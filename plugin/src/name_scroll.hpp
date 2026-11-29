@@ -32,4 +32,20 @@ bool busy(void* text, float x, float y);
 // What this control measured for this text; -1 not yet. 0: it could not be measured.
 float known_width(void* text, const std::string& message);
 
+// A row of a game list (music_titles.cpp): as drive, but a text wider than its place slides only while `move` (the focused row);
+// otherwise it stays at its start, clipped at its place's edge, at full size. `poll` > 1: a text at rest (fits, or held at its
+// start) is looked at once every `poll` frames.
+// `check_visible` false: the caller decided the row is in service by the game's own test (its ListIndex): ActualVisible not asked.
+void drive_list(void* text, bool move, uint32_t poll, bool check_visible = true);
+// What the scroller holds on this text now: 0 nothing (as the game has it), 1 measuring, 2 full size (fit off, inside its place),
+// 3 clipped at its start (not moving), 4 sliding
+int state_of(void* text);
+// Its state dropped without touching it: the control is gone (its screen closed and freed)
+void forget(void* text);
+// For a module that drives texts without frame() having run this LateUpdateBehavior (its own gate off): the frame count moves on
+void tick();
+// What the scroller holds on this text, for a diagnostic log line: found (its control point, alignment, fit, region as found),
+// measured width of its title, settled / measuring / sliding. Its own state only: the text is not read.
+std::string describe(void* text);
+
 }  // namespace slots::namescroll

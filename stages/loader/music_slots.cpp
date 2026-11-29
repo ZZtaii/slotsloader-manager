@@ -13,7 +13,9 @@
 #include "archive.hpp"
 #include "music_bank.hpp"
 #include "music_logo_default.hpp"
+#include "music_numbers.hpp"
 #include "music_rsz.hpp"
+#include "music_title.hpp"
 #include "music_wem.hpp"
 #include "pak.hpp"
 #include "stage_log.hpp"
@@ -31,7 +33,7 @@ namespace mb = music_bank;
 namespace mr = music_rsz;
 
 // Part of the fingerprint: bump it when what is written for a track changes.
-const char* MUSIC_FORMAT_VERSION = "musicslots-1";
+const char* MUSIC_FORMAT_VERSION = "musicslots-3";   // 2: titles from the tags, ordering prefix cut, file name order; 3: aliases
 constexpr uint32_t kTemplateTrack = 70009018;   // the game track whose files every added track is built from
 constexpr uint32_t kFallbackTrack = 70012001;   // a removed track's number plays this game track (SF6's main theme)
 constexpr uint32_t kTrigger = 0x84d27bf9;       // the trigger every BGM event list names (the play request)
@@ -170,9 +172,9 @@ bool game_read(PakReader& g, const std::string& p, std::vector<uint8_t>& out) {
 }
 
 // ---- the registry: stable numbers ----
-struct RegSeries { std::string key, name; uint32_t id = 0; };
-struct RegTrack { std::string key, title; uint32_t id = 0, series = 0; bool present = false; };
-struct Registry { std::vector<RegSeries> series; std::vector<RegTrack> tracks; };
+using RegSeries = music_numbers::RegSeries;
+using RegTrack = music_numbers::RegTrack;
+using Registry = music_numbers::Registry;
 Registry load_registry(const std::wstring& path) {
     Registry r;
     std::vector<uint8_t> d;
@@ -194,13 +196,15 @@ Registry load_registry(const std::wstring& path) {
             k.key = key; k.id = uint32_t(strtoul(id.c_str(), nullptr, 10));
             if (json_field(line, "series", v)) k.series = uint32_t(strtoul(v.c_str(), nullptr, 10));
             json_field(line, "title", k.title);
+            json_field(line, "audio", k.audio);
+            if (json_field(line, "alias", v)) k.alias = uint32_t(strtoul(v.c_str(), nullptr, 10));
             if (k.id / 10000000 == 7 && k.series >= kDefaultSeries && k.series <= kLastSeries) r.tracks.push_back(k);
         }
     }
     return r;
 }
 bool save_registry(const std::wstring& path, const Registry& r) {
-    std::string t = "{\n  \"version\": 1,\n  \"note\": \"the numbers the added music keeps from one start to the next (SF6 Slots Loader); do not edit\",\n  \"entries\": [\n";
+    std::string t = "{\n  \"version\": 2,\n  \"note\": \"the numbers the added music keeps from one start to the next (SF6 Slots Loader); do not edit\",\n  \"entries\": [\n";
     bool first = true;
     for (auto& s : r.series) {
         t += std::string(first ? "" : ",\n") + "    {\"kind\": \"series\", \"key\": " + json_str(s.key) + ", \"id\": " + std::to_string(s.id) + ", \"name\": " + json_str(s.name) + "}";
@@ -208,7 +212,8 @@ bool save_registry(const std::wstring& path, const Registry& r) {
     }
     for (auto& k : r.tracks) {
         t += std::string(first ? "" : ",\n") + "    {\"kind\": \"track\", \"key\": " + json_str(k.key) + ", \"id\": " + std::to_string(k.id) + ", \"series\": " +
-             std::to_string(k.series) + ", \"title\": " + json_str(k.title) + "}";
+             std::to_string(k.series) + ", \"title\": " + json_str(k.title) + (k.audio.empty() ? "" : ", \"audio\": " + json_str(k.audio)) +
+             (k.alias ? ", \"alias\": " + std::to_string(k.alias) : "") + "}";
         first = false;
     }
     t += "\n  ]\n}\n";
@@ -306,6 +311,13 @@ bool make_logo(const std::vector<uint8_t>& img, const std::vector<uint8_t>& tpl,
 struct UseData { bool present = false; std::vector<uint8_t> bank; std::vector<std::pair<uint32_t, std::vector<uint8_t>>> media; };
 struct Track {
     std::string key, title, series_key;
+    std::string order_name;          // the file / archive / folder name the series' order follows (music_title::natural_less)
+    bool prefix_cut = false;         // the title is the file name with its ordering prefix cut off
+    bool from_tag = false;           // the title is the file's tag
+    bool readable = true;
+    std::string audio;               // music_title::audio_digest: the track's identity (renames, moves, tag edits) and cache key
+    std::string cache_v1;            // the cache name of 1.52.2 (the whole file's FNV-64 and size): taken over once
+    uint32_t order = 0;              // its place in its series (1 = first)
     std::wstring file;               // an audio file
     bool mod = false;                // a replacement-style mod: its banks (uses) below
     UseData uses[3];
@@ -430,20 +442,31 @@ Scan scan(const std::wstring& game_dir) {
         CreateDirectoryW((game_dir + L"\\reframework").c_str(), nullptr);
         CreateDirectoryW(s.dir.c_str(), nullptr);
     }
-    if (!exists(s.dir + L"\\README.txt")) {
+    {   // written when missing, rewritten when it is an older text of ours
         const char* t =
             "Music added to Street Fighter 6 by the SF6 Slots Loader (nothing of the game's own music is replaced).\r\n\r\n"
             "  Song.mp3              a track (.mp3 .ogg .wav .flac) in the series \"Wael3rd\"\r\n"
-            "  My Series\\*.mp3       a series named after the folder, its tracks in file name order\r\n"
+            "  My Series\\*.mp3       a series named after the folder, its tracks in file name order (2 before 10)\r\n"
             "  My Series\\cover.png   that series' logo (or cover.jpg, else the first picture of the folder)\r\n"
             "  A music mod (.7z, .zip, .rar or its folder, the game's sound files as Fluffy Mod Manager installs them)\r\n"
             "                        an added track: the game's track it replaced stays as it is\r\n\r\n"
-            "A track's title is its file name without the extension. The tracks are in the Music Player, the Character BGM\r\n"
-            "settings and the battle BGM, after all the game's series. A change here is taken at the next game start.\r\n\r\n"
+            "A track's title is the file's own title tag (MP3 ID3, OGG / FLAC comments, WAV INFO) when it has one, else its file\r\n"
+            "name without the extension and without an ordering number in front: \"07 - Song.mp3\", \"07.Song.mp3\", \"07_Song.mp3\"\r\n"
+            "and \"07) Song.mp3\" all show \"Song\" (\"99 Luftballons.mp3\", a number then only a space, keeps its name). The order\r\n"
+            "follows the file names, numbers compared as numbers, so such a number orders the tracks without showing. A music\r\n"
+            "mod shows its modinfo.ini name. The tracks are in the Music Player, the Character BGM settings and the battle BGM,\r\n"
+            "after all the game's series. A change here is taken at the next game start.\r\n\r\n"
+            "A track keeps its number (a Character BGM set on it stays) when its file or its folder is renamed or its tags are\r\n"
+            "edited: it is recognised by its audio. A file moved to another folder gets a number of that folder's series, and its\r\n"
+            "old number goes on playing it. A file deleted: its number plays the game's main theme.\r\n\r\n"
             "The logo: the ideal picture is SQUARE, 512x512 or any larger square. It is cut to a circle: keep the important part\r\n"
             "(text, face) inside the central circle with a small margin, the corners are cut off. Another shape is cut to its\r\n"
             "centre square first.\r\n";
-        write_file(s.dir + L"\\README.txt", t, strlen(t));
+        std::vector<uint8_t> old;
+        const char* ours = "Music added to Street Fighter 6 by the SF6 Slots Loader";
+        if (!read_file(s.dir + L"\\README.txt", old) ||
+            (old.size() >= strlen(ours) && memcmp(old.data(), ours, strlen(ours)) == 0 && std::string(old.begin(), old.end()) != t))
+            write_file(s.dir + L"\\README.txt", t, strlen(t));
     }
     s.present = true;
     std::string acc;
@@ -484,9 +507,19 @@ bool build(const Scan& sc, PakWriter& w, PakReader& game, const Unpack& unpack, 
     std::vector<Track> tracks;
     std::map<std::string, SeriesIn> series_in;       // by key ("" = the default series)
     series_in[""] = SeriesIn{ "", kDefaultSeriesName, L"", 0 };
+    auto file_track = [](Track& t, const std::wstring& name) {   // its title (tag, else name) and audio identity
+        const std::string stem = narrow(stem_w(name));
+        t.title = music_title::cut_order_prefix(stem); t.prefix_cut = t.title != stem; t.order_name = narrow(name);
+        std::vector<uint8_t> raw;
+        if (!read_file(t.file, raw) || raw.empty()) { t.readable = false; return; }
+        t.audio = music_title::audio_digest(raw.data(), raw.size());
+        t.cache_v1 = hex16(fnv64(raw.data(), raw.size())) + "_" + std::to_string(raw.size());
+        const std::string tag = music_title::tag_title(raw.data(), raw.size());
+        if (!tag.empty()) { t.title = tag; t.from_tag = true; }
+    };
     auto add_mod = [&](const std::wstring& root, const std::string& key, const std::wstring& name) {
         Track t;
-        t.key = key; t.mod = true; t.title = narrow(stem_w(name));
+        t.key = key; t.mod = true; t.title = narrow(stem_w(name)); t.order_name = narrow(name);
         std::string why;
         if (!read_mod(root, t, why)) { slog("  music: %s: not added (%s)", narrow(name).c_str(), why.c_str()); ++res.skipped; return; }
         tracks.push_back(std::move(t));
@@ -496,7 +529,7 @@ bool build(const Scan& sc, PakWriter& w, PakReader& game, const Unpack& unpack, 
         if (!src.dir) {
             if (music_wem::audio_extension(e)) {
                 Track t;
-                t.key = lower_a(narrow(src.name)); t.title = narrow(stem_w(src.name)); t.file = src.path;
+                t.key = lower_a(narrow(src.name)); t.file = src.path; file_track(t, src.name);
                 tracks.push_back(std::move(t));
             } else if (archive_ext(e)) {
                 std::wstring dir;
@@ -523,7 +556,7 @@ bool build(const Scan& sc, PakWriter& w, PakReader& game, const Unpack& unpack, 
                 else if (first_image.empty()) first_image = src.path + L"\\" + f.name;
             } else if (music_wem::audio_extension(fe)) {
                 Track t;
-                t.key = skey + "/" + lower_a(narrow(f.name)); t.title = narrow(stem_w(f.name)); t.file = src.path + L"\\" + f.name; t.series_key = skey;
+                t.key = skey + "/" + lower_a(narrow(f.name)); t.file = src.path + L"\\" + f.name; t.series_key = skey; file_track(t, f.name);
                 tracks.push_back(std::move(t));
                 ++n;
             }
@@ -585,36 +618,24 @@ bool build(const Scan& sc, PakWriter& w, PakReader& game, const Unpack& unpack, 
     Registry reg = load_registry(reg_path);
     std::set<uint32_t> series_taken;
     for (size_t k = 1; k < ser.inst.size(); ++k) if (ser.types[k] == mr::kSerRecord) series_taken.insert(ser.inst[k][0].u);
-    auto series_id = [&](SeriesIn& s) {
-        if (s.key.empty()) return kDefaultSeries;
-        for (auto& r : reg.series) if (r.key == s.key) { r.name = s.name; return r.id; }
-        std::set<uint32_t> busy = series_taken;
-        for (auto& r : reg.series) busy.insert(r.id);
-        for (uint32_t id = kFirstFolderSeries; id <= kLastSeries; ++id)
-            if (!busy.count(id)) { reg.series.push_back({ s.key, s.name, id }); return id; }
-        return 0u;
-    };
-    if (!std::any_of(reg.series.begin(), reg.series.end(), [](const RegSeries& r) { return r.key.empty(); }))
-        reg.series.push_back({ "", kDefaultSeriesName, kDefaultSeries });
-    for (auto& [k, s] : series_in) {
-        s.id = series_id(s);
-        if (!s.id) slog("  music: folder %s: no series number left (100 at most): its tracks are left out", s.name.c_str());
-    }
-    for (auto& r : reg.tracks) r.present = false;
-    for (auto& t : tracks) {
-        t.series = series_in.count(t.series_key) ? series_in[t.series_key].id : 0;
-        if (!t.series) continue;
-        for (auto& r : reg.tracks) if (r.key == t.key && r.series == t.series) { t.id = r.id; r.present = true; r.title = t.title; }
-        if (t.id) continue;
-        std::set<uint32_t> busy(game_numbers);
-        for (auto& r : reg.tracks) busy.insert(r.id);
-        for (uint32_t n = 1; n <= 999; ++n) {
-            const uint32_t id = 70000000 + t.series * 1000 + n;
-            if (!busy.count(id)) { t.id = id; reg.tracks.push_back({ t.key, t.title, id, t.series, true }); break; }
-        }
-        if (!t.id) slog("  music: %s: no number left in its series (999 at most): left out", t.title.c_str());
+    std::stable_sort(tracks.begin(), tracks.end(), [](const Track& a, const Track& b) { return music_title::natural_less(a.order_name, b.order_name); });
+    {
+        std::vector<music_numbers::Folder> folders;
+        for (auto& [k, s] : series_in) folders.push_back({ s.key, s.name, 0 });
+        std::sort(folders.begin(), folders.end(), [](const auto& a, const auto& b) { return music_title::natural_less(a.key, b.key); });
+        std::vector<music_numbers::Track> nt;
+        for (auto& t : tracks) nt.push_back({ t.key, t.series_key, t.audio, t.title, t.mod, 0, 0 });
+        std::vector<std::string> log;
+        music_numbers::assign(reg, folders, nt, series_taken, game_numbers, log);
+        for (auto& l : log) slog("  music: %s", l.c_str());
+        for (auto& f : folders) series_in[f.key].id = f.id;
+        for (size_t i = 0; i < tracks.size(); ++i) { tracks[i].id = nt[i].id; tracks[i].series = nt[i].series; }
     }
     tracks.erase(std::remove_if(tracks.begin(), tracks.end(), [](const Track& t) { return !t.id; }), tracks.end());
+    {   // each series' order: its file names, numbers compared as numbers (tracks is in that order here)
+        std::map<uint32_t, uint32_t> next;
+        for (auto& t : tracks) t.order = ++next[t.series];
+    }
     std::sort(tracks.begin(), tracks.end(), [](const Track& a, const Track& b) { return a.id < b.id; });
 
     // 5. each track: its audio (converted, or from the cache), its three uses' files
@@ -628,7 +649,7 @@ bool build(const Scan& sc, PakWriter& w, PakReader& game, const Unpack& unpack, 
             return false;
         }
     }
-    struct Row { uint32_t id, series; std::string title; bool battle; };
+    struct Row { uint32_t id, series; std::string title; bool battle; uint32_t order; };
     std::vector<Row> rows;
     std::vector<std::pair<int, std::pair<std::string, std::string>>> scene_rows;   // use -> (key, prefab path)
     auto put = [&](const std::string& path, std::vector<uint8_t> data) { w.add_uncompressed(H(path), std::move(data)); ++res.files; };
@@ -638,11 +659,16 @@ bool build(const Scan& sc, PakWriter& w, PakReader& game, const Unpack& unpack, 
         std::vector<uint8_t> wem;
         double dur_ms = 0;
         if (!t.mod) {
+            if (!t.readable) { slog("  music: %s: not readable, left out", narrow(t.file).c_str()); ++res.skipped; continue; }
+            const std::wstring cache = sc.data_dir + L"\\cache\\a" + widen(t.audio) + L".adpcm.wem";
+            bool from_cache = read_file(cache, wem) && wem.size() > music_wem::wem_header_size();
+            if (!from_cache) {   // 1.52.2's cache name: taken over (renamed), not converted again
+                const std::wstring v1 = sc.data_dir + L"\\cache\\" + widen(t.cache_v1) + L".adpcm.wem";
+                from_cache = read_file(v1, wem) && wem.size() > music_wem::wem_header_size();
+                if (from_cache) MoveFileExW(v1.c_str(), cache.c_str(), MOVEFILE_REPLACE_EXISTING);
+            }
             std::vector<uint8_t> raw;
-            if (!read_file(t.file, raw)) { slog("  music: %s: not readable, left out", t.title.c_str()); ++res.skipped; continue; }
-            const std::string ck = hex16(fnv64(raw.data(), raw.size())) + "_" + std::to_string(raw.size());
-            const std::wstring cache = sc.data_dir + L"\\cache\\" + widen(ck) + L".adpcm.wem";
-            const bool from_cache = read_file(cache, wem) && wem.size() > music_wem::wem_header_size();
+            if (!from_cache && !read_file(t.file, raw)) { slog("  music: %s: not readable, left out", narrow(t.file).c_str()); ++res.skipped; continue; }
             if (!from_cache) {
                 music_wem::Pcm pcm;
                 std::string err;
@@ -659,8 +685,9 @@ bool build(const Scan& sc, PakWriter& w, PakReader& game, const Unpack& unpack, 
             uint32_t data_size;
             memcpy(&data_size, &wem[music_wem::wem_header_size() - 4], 4);
             dur_ms = double(data_size) / (0x24 * 2) * 64 / 48.0;
-            slog("  music: %u \"%s\": %s, %.1f s of audio, %s (%.0f ms)", t.id, t.title.c_str(), narrow(t.file.substr(sc.dir.size() + 1)).c_str(),
-                 dur_ms / 1000, from_cache ? "from the cache" : "converted to Wwise ADPCM", ms_since(tt));
+            slog("  music: %u \"%s\" (title from %s, place %u): %s, %.1f s of audio, %s (%.0f ms)", t.id, t.title.c_str(),
+                 t.from_tag ? "the file's tag" : t.prefix_cut ? "the file name, ordering prefix cut" : "the file name", t.order,
+                 narrow(t.file.substr(sc.dir.size() + 1)).c_str(), dur_ms / 1000, from_cache ? "from the cache" : "converted to Wwise ADPCM", ms_since(tt));
         }
         const std::string tid = std::to_string(t.id);
         const uint32_t media_new = new_id("sf6music|" + tid + "|media");
@@ -748,19 +775,29 @@ bool build(const Scan& sc, PakWriter& w, PakReader& game, const Unpack& unpack, 
             if (p.find("/streaming/") != std::string::npos) w.note_source(src);
         }
         scene_rows.insert(scene_rows.end(), my_rows.begin(), my_rows.end());
-        rows.push_back({ t.id, t.series, t.title, battle });
+        rows.push_back({ t.id, t.series, t.title, battle, t.order });
         ++res.tracks;
-        if (t.mod) slog("  music: %u \"%s\": a music mod's banks renumbered (%s) (%.0f ms)", t.id, t.title.c_str(),
+        if (t.mod) slog("  music: %u \"%s\" (title from its modinfo.ini, place %u): a music mod's banks renumbered (%s) (%.0f ms)", t.id, t.title.c_str(), t.order,
                         battle ? "battle, Music Player, preview" : "Music Player, preview", ms_since(tt));
     }
 
-    // 6. removed tracks (in the registry, their file gone): their number plays the game's main theme, no row in the lists
+    // 6. numbers without a row in the lists: an alias plays its track (a renamed folder's old copy, a moved track's old number),
+    //    a removed track (its file gone) the game's main theme
+    std::map<uint32_t, bool> built;   // id -> has its battle use
+    for (auto& r : rows) built[r.id] = r.battle;
     for (auto& r : reg.tracks) {
-        if (r.present) continue;
-        for (int u = 0; u < 3; ++u)
-            if (game.find(H(paths_of(kFallbackTrack, u).pfb))) scene_rows.push_back({ u, { key9(r.id), paths_of(kFallbackTrack, u).prefab_ref } });
+        if (r.present && !r.alias) continue;
+        const uint32_t to = r.alias ? music_numbers::plays(reg, r.alias) : 0;
+        for (int u = 0; u < 3; ++u) {
+            const bool alias_use = to && built.count(to) && (u != 0 || built[to]);
+            const uint32_t src = alias_use ? to : kFallbackTrack;
+            if (alias_use || game.find(H(paths_of(kFallbackTrack, u).pfb))) scene_rows.push_back({ u, { key9(r.id), paths_of(src, u).prefab_ref } });
+        }
         ++res.removed;
-        slog("  music: %u \"%s\": its file is gone: the number now plays the game's track %u (a saved Character BGM stays valid)", r.id, r.title.c_str(), kFallbackTrack);
+        if (to && built.count(to))
+            slog("  music: %u \"%s\": an alias, plays %u (a saved Character BGM on it plays that track)", r.id, r.title.c_str(), to);
+        else
+            slog("  music: %u \"%s\": its file is gone: the number now plays the game's track %u (a saved Character BGM stays valid)", r.id, r.title.c_str(), kFallbackTrack);
     }
     if (rows.empty() && !res.removed) { save_registry(reg_path, reg); slog("  music: nothing to add"); return false; }
 
@@ -835,7 +872,7 @@ bool build(const Scan& sc, PakWriter& w, PakReader& game, const Unpack& unpack, 
             rec[2] = mr::U(mr::File::kNew + 0);
             rec[3] = mr::U(r.series);
             rec[4] = mr::U(mr::File::kNew + 1);
-            rec[6] = mr::U(1000000 + r.series * 1000 + r.id % 1000);
+            rec[6] = mr::U(1000000 + r.series * 1000 + r.order);     // after the game's; in a series, its file name order
             rec[8] = mr::U(mr::File::kNew + 2);
             rec[9] = mr::U(0);                                    // StreamNG: never (the Music Player's only check)
             rec[10] = mr::U(mr::File::kNew + 3);
@@ -865,7 +902,7 @@ bool build(const Scan& sc, PakWriter& w, PakReader& game, const Unpack& unpack, 
     put(SCENE, scene.build());
 
     save_registry(reg_path, reg);
-    slog("  music: %zu track(s) added in %zu series, %zu converted, %zu from the cache, %zu removed (kept as the main theme), %zu skipped, %zu files (%.0f ms)",
+    slog("  music: %zu track(s) added in %zu series, %zu converted, %zu from the cache, %zu numbers without a row (aliases, removed files), %zu skipped, %zu files (%.0f ms)",
          res.tracks, res.series, res.converted, res.cached, res.removed, res.skipped, res.files, ms_since(t0));
     return true;
 }

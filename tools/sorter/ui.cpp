@@ -24,6 +24,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <cstdarg>
 #include <condition_variable>
 #include <deque>
 #include <map>
@@ -31,6 +32,8 @@
 #include <mutex>
 #include <thread>
 
+#include "crash_report.hpp"
+#include "music.hpp"
 #include "pictures.hpp"
 #include "sorter.hpp"
 #include "suite_update.hpp"
@@ -78,10 +81,14 @@ struct Item {
     Msg error;
     float progress = -1.f;
     bool exists = false;
+    std::wstring series;               // a music track: the series folder it goes into ("": the default series, Wael3rd)
 };
 
 enum Action { A_NONE, A_ROW, A_LEFT, A_RIGHT, A_TOGGLE, A_BROWSE, A_GAME, A_INSTALL, A_REMOVE, A_QUIT, A_MIN, A_CLOSE,
-              A_TAB, A_CAT, A_OPEN, A_LAUNCH, A_CELL, A_MAX, A_NSFW, A_UPDATE, A_ZIP };   // A_TAB / A_CAT / A_CELL: item is the tab / the category / the cell
+              A_TAB, A_CAT, A_OPEN, A_LAUNCH, A_CELL, A_MAX, A_NSFW, A_UPDATE, A_ZIP,   // A_TAB / A_CAT / A_CELL: item is the tab / the category / the cell
+              A_MLEFT, A_MRIGHT,                // a track's series (Installed, Music): item is its row
+              A_NEW_SERIES, A_RENAME, A_IMAGE, A_ADD_TRACKS, A_DEL_SERIES, A_EDIT_OK, A_EDIT_CANCEL,
+              A_CROP_SAVE, A_CROP_CENTRE, A_CROP_OTHER, A_CROP_CANCEL, A_CRASH, A_CRASH_SHOW, A_SEND };
 
 struct Hit {
     D2D1_RECT_F r;
@@ -106,12 +113,13 @@ struct InstCat {
     std::wstring dir;                  // under reframework
     bool present = false;              // the folder is there
     bool pictures = false;             // shown as a grid of the mods' pictures (colour files have none: a list of names)
+    bool music = false;                // music_mods: its series and their tracks (App::music)
     int count = 0;
     std::vector<InstGroup> groups;
 };
 
 const UINT MSG_INIT = WM_APP + 1, MSG_CLASSIFIED = WM_APP + 2, MSG_PROGRESS = WM_APP + 3, MSG_PLACED = WM_APP + 4,
-           MSG_PICTURE = WM_APP + 5, MSG_UPDATE = WM_APP + 6;
+           MSG_PICTURE = WM_APP + 5, MSG_UPDATE = WM_APP + 6, MSG_CRASH = WM_APP + 7, MSG_SENT = WM_APP + 8;
 
 struct InitResult { int gen; bool costume_ok, stage_ok; std::string costume_note, stage_note; };
 struct ClassResult { int gen; int item; Classification c; };
@@ -266,6 +274,9 @@ private:
 // ---------------------------------------------------------------------------------------------
 
 enum { OPT_LANG = 0, OPT_SELF = 1, OPT_SUITE = 2, OPT_ROWS = 3 };   // the Options page's rows, top to bottom
+// The pages: 0 To install, 1 Installed, 2 Options, 3 Crash report. The tabs show them in this order; Q / E go along it, round.
+const int kTabOrder[4] = { 0, 1, 3, 2 };
+enum { CR_DUMP = 0, CR_MAKE = 1, CR_SEND = 2, CR_ROWS = 3 };   // the Crash report page's rows
 
 struct UpdateJob {
     int kind = 0;                      // as UpdateResult's
@@ -413,6 +424,9 @@ struct App {
     HWND hwnd = nullptr;
     Worker* worker = nullptr;
     ID2D1HwndRenderTarget* rt = nullptr;
+    ID2D1DCRenderTarget* dcrt = nullptr;   // use_dc: the window drawn into its DC (its own target reported it hidden while shown)
+    bool use_dc = false;
+    int occluded_paints = 0;
     ClassifyContext shot_ctx;         // --shot: classification in line
     float W = 1180, H = 720;          // DIPs
     bool tracking = false;
@@ -442,6 +456,38 @@ struct App {
     Msg up_note;                      // the update was installed: said until the next update action
     bool kept_zip = false;            // a zip kept by the updates (has_kept_zip), looked at on the Options page and after an update
     std::string up_fail;              // it was not: the updater's own sentence, in the language of the moment
+    // Music
+    std::vector<MusicSeries> music;   // Installed, Music: the series of music_mods (the default one first)
+    std::vector<std::wstring> series_list;   // the folder series, the values of a track's Series (To install)
+    int edit = 0;                     // a series name being typed in the footer: 1 a new series, 2 a series renamed (edit_from)
+    std::wstring edit_text, edit_from;
+    double edit_t0 = 0;               // the caret blinks from there
+    struct Crop {                     // the crop tool of a series' logo (a screen over the Installed tab)
+        bool on = false;
+        std::wstring series;          // its folder
+        std::wstring src;             // the picture cropped
+        DecodedImage img;             // for the screen (its longer side 2048 at most)
+        ID2D1Bitmap* bmp = nullptr;
+        ID2D1RenderTarget* owner = nullptr;
+        double cx = 0, cy = 0, side = 0;   // the square kept, in the picture's own pixels
+        bool drag = false;
+        float mx0 = 0, my0 = 0;
+        double cx0 = 0, cy0 = 0;
+        D2D1_RECT_F box{};            // where the picture is drawn
+        float k = 1.f;                // DIPs per pixel of the picture
+    } crop;
+    // The crash report (Options)
+    bool crash_dump = true;           // the crash dump goes in the report (the .bat's default answer, Yes)
+    int crash_sel = CR_MAKE;          // the Crash report page's row under the cursor
+    bool crash_signed = false;        // a sign-in for the mods' server is on this PC (Report a bug's, or the tests')
+    bool send_busy = false;           // the report is on its way to the server
+    bool sent_tried = false;          // a send of the last report was tried: send_last says how it went
+    CrashSent send_last;
+    bool crash_busy = false;
+    CrashLook crash;                  // what the game folder holds, looked at on the Options page
+    CrashReport crash_last;           // the last report made
+    Msg crash_note;
+    bool crash_note_error = false;
 
     Item* find(int id) { for (auto& it : items) if (it.id == id) return &it; return nullptr; }
 };
@@ -511,7 +557,13 @@ bool item_has_sub(const Item& it) {
     return it.exists || it.done != Item::None;
 }
 
+// A music track goes into music_mods, or into the folder of the series chosen for it
+void apply_series(Item& it) {
+    if (it.c.music == Classification::Track) it.c.dest_dir = std::wstring(kMusicDir) + (it.series.empty() ? L"" : L"\\" + it.series);
+}
+
 void refresh_exists(App& a) {
+    a.series_list = music_series_folders(a.game_dir);
     for (auto& it : a.items)
         it.exists = !it.reading && it.c.cat != Category::Unknown && it.done != Item::Installed &&
                     destination_exists(a.game_dir, it.c, it.nsfw);
@@ -536,14 +588,20 @@ void queue_classify(App& a, Item& it) {
     }
 }
 
-void add_paths(App& a, const std::vector<std::wstring>& paths) {
+// series: music tracks added for that series (the Installed tab's Add tracks); "" the default one
+void add_paths(App& a, const std::vector<std::wstring>& paths, const std::wstring& series = L"") {
     for (auto& p : paths) {
         bool dup = false;
-        for (auto& it : a.items) dup = dup || lower_w(it.path) == lower_w(p);
+        for (auto& it : a.items) {
+            if (lower_w(it.path) != lower_w(p)) continue;
+            dup = true;
+            if (!series.empty() && it.done != Item::Installed) { it.series = series; apply_series(it); }   // asked again for a series
+        }
         if (dup) continue;
         Item it;
         it.id = a.next_id++;
         it.path = p;
+        it.series = series;
         it.c.path = p;
         std::wstring q = p;
         while (!q.empty() && (q.back() == L'\\' || q.back() == L'/')) q.pop_back();
@@ -589,9 +647,19 @@ void select(App& a, int i, bool sub) {
 void change_value(App& a, int i, bool sub, int dir) {
     if (i < 0 || i >= (int)a.items.size()) return;
     Item& it = a.items[i];
-    (void)dir;
     if (sub) {
         if (item_selectable_sub(it)) { it.replace = !it.replace; if (it.done == Item::Skipped) it.done = Item::None; }
+    } else if (!it.reading && it.c.music == Classification::Track && it.done != Item::Installed && it.done != Item::Installing) {
+        // its series: the default one, then the series of music_mods, round
+        std::vector<std::wstring> all(1);
+        all.insert(all.end(), a.series_list.begin(), a.series_list.end());
+        int k = 0;
+        for (int j = 0; j < (int)all.size(); ++j) if (_wcsicmp(all[j].c_str(), it.series.c_str()) == 0) k = j;
+        const int n = (int)all.size();
+        it.series = all[((k + (dir < 0 ? -1 : 1)) % n + n) % n];
+        apply_series(it);
+        if (it.done == Item::Skipped || it.done == Item::Failed) it.done = Item::None;
+        refresh_exists(a);
     } else if (!it.reading && it.c.cat == Category::Costume && it.done != Item::Installed && it.done != Item::Installing) {
         it.nsfw = !it.nsfw;
         if (it.done == Item::Skipped || it.done == Item::Failed) it.done = Item::None;
@@ -645,8 +713,10 @@ void browse(App& a) {
     d->GetOptions(&o);
     d->SetOptions(o | FOS_ALLOWMULTISELECT | FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST);
     d->SetTitle(T(D_ADD).c_str());
-    COMDLG_FILTERSPEC spec[] = { { L"Mods (*.zip; *.7z; *.rar; *.pak; *.user.2)", L"*.zip;*.7z;*.rar;*.pak;*.user.2" }, { L"*.*", L"*.*" } };
-    d->SetFileTypes(2, spec);
+    COMDLG_FILTERSPEC spec[] = { { L"Mods (*.zip; *.7z; *.rar; *.pak; *.user.2; *.mp3; *.ogg; *.wav; *.flac)",
+                                   L"*.zip;*.7z;*.rar;*.pak;*.user.2;*.mp3;*.ogg;*.wav;*.flac" },
+                                 { L"Music (*.mp3; *.ogg; *.wav; *.flac)", L"*.mp3;*.ogg;*.wav;*.flac" }, { L"*.*", L"*.*" } };
+    d->SetFileTypes(3, spec);
     std::vector<std::wstring> paths;
     if (SUCCEEDED(d->Show(a.hwnd))) {
         IShellItemArray* arr = nullptr;
@@ -733,16 +803,26 @@ void scan_installed(App& a) {
         { T_I_COSTUMES, L"costume_mods", true, false }, { T_I_COSTUMES_NSFW, L"costume_mods_nsfw", true, false },
         { T_I_STAGES, L"stage_mods", false, false },    { T_I_UI, L"ui_mods", false, false },
         { T_I_TITLE, L"title_mods", false, false },     { T_CAT_COLOURS, L"color_mods", true, true },
+        { T_CAT_MUSIC, L"music_mods", false, false },
     };
     a.inst.clear();
+    a.music = music_scan(a.game_dir);
+    a.series_list.clear();
+    for (auto& s : a.music) if (!s.folder.empty()) a.series_list.push_back(s.folder);
     for (auto& k : kCats) {
         InstCat c;
         c.label = k.label;
         c.dir = k.dir;
-        c.pictures = !k.colours;
+        c.music = lower_w(k.dir) == L"music_mods";
+        c.pictures = !k.colours && !c.music;
         const std::wstring dir = a.game_dir + L"\\reframework\\" + k.dir;
         const DWORD at = a.game_dir.empty() ? INVALID_FILE_ATTRIBUTES : GetFileAttributesW(long_path_w(dir).c_str());
         c.present = at != INVALID_FILE_ATTRIBUTES && (at & FILE_ATTRIBUTE_DIRECTORY);
+        if (c.music) {   // its series (the default one is there even before music_mods is)
+            for (auto& s : a.music) c.count += (int)s.tracks.size();
+            a.inst.push_back(c);
+            continue;
+        }
         if (c.present) {
             const auto by_name = [](const InstEntry& x, const InstEntry& y) { return compare_names(x.name, y.name) < 0; };
             std::vector<InstEntry> folders, files;
@@ -810,6 +890,42 @@ struct Grid {
 };
 const float kHeadH = 34.f, kNameH = 30.f;
 
+// ---- the Installed page's Music: a row per series (its disc, its name, how many tracks), its tracks under it ----
+bool is_music(const App& a) { return a.page == 1 && a.cat >= 0 && a.cat < (int)a.inst.size() && a.inst[a.cat].music && !a.game_dir.empty(); }
+struct MRow { int s = 0, t = -1; float y = 0, h = 0; };   // t -1: the series' own row
+const float kSeriesH = 62.f, kTrackH = 34.f, kEmptyH = 30.f;
+std::vector<MRow> music_rows(const App& a) {
+    std::vector<MRow> v;
+    float y = 0;
+    for (int s = 0; s < (int)a.music.size(); ++s) {
+        v.push_back({s, -1, y, kSeriesH});
+        y += kSeriesH + 6.f;
+        for (int t = 0; t < (int)a.music[s].tracks.size(); ++t) { v.push_back({s, t, y, kTrackH}); y += kTrackH + 4.f; }
+        if (a.music[s].tracks.empty()) y += kEmptyH;
+        y += 14.f;
+    }
+    return v;
+}
+float music_height(const App& a) {
+    const auto v = music_rows(a);
+    if (v.empty()) return 0;
+    const MRow& l = v.back();
+    return l.y + l.h + (l.t < 0 && a.music[l.s].tracks.empty() ? 6.f + kEmptyH : 0.f) + 14.f;
+}
+const MusicSeries* music_series_at(const App& a) {   // the series of the row the cursor is on
+    if (!is_music(a) || !a.inst_grid) return nullptr;
+    const auto v = music_rows(a);
+    if (a.inst_sel < 0 || a.inst_sel >= (int)v.size()) return nullptr;
+    return &a.music[v[a.inst_sel].s];
+}
+const MusicTrack* music_track_at(const App& a) {
+    if (!is_music(a) || !a.inst_grid) return nullptr;
+    const auto v = music_rows(a);
+    if (a.inst_sel < 0 || a.inst_sel >= (int)v.size() || v[a.inst_sel].t < 0) return nullptr;
+    return &a.music[v[a.inst_sel].s].tracks[v[a.inst_sel].t];
+}
+void ensure_music_visible(App& a);
+
 Grid grid_layout(const App& a) {
     Grid g;
     if (a.cat < 0 || a.cat >= (int)a.inst.size() || !a.inst[a.cat].pictures) return g;
@@ -838,6 +954,7 @@ Grid grid_layout(const App& a) {
 }
 
 void ensure_cell_visible(App& a, const Grid& g) {
+    if (is_music(a)) { ensure_music_visible(a); return; }
     if (a.inst_sel < 0 || a.inst_sel >= (int)g.cells.size()) return;
     const InstPanel p = inst_panel(a);
     const D2D1_RECT_F& r = g.cells[a.inst_sel].r;
@@ -849,9 +966,10 @@ void ensure_cell_visible(App& a, const Grid& g) {
 // Right from the categories: the cursor goes into the grid
 void enter_grid(App& a) {
     const Grid g = grid_layout(a);
-    if (g.cells.empty()) return;
+    const int n = is_music(a) ? (int)music_rows(a).size() : (int)g.cells.size();
+    if (!n) return;
     a.inst_grid = true;
-    a.inst_sel = std::max(0, std::min(a.inst_sel, (int)g.cells.size() - 1));
+    a.inst_sel = std::max(0, std::min(a.inst_sel, n - 1));
     a.sel_t0 = now_s();
     ensure_cell_visible(a, g);
     invalidate(a);
@@ -865,6 +983,17 @@ void leave_grid(App& a) {
 
 // The arrows in the grid. Left from the first column: back to the categories.
 void move_cell(App& a, int dx, int dy) {
+    if (is_music(a)) {   // up and down through the rows; left and right are the track's series (music_shift)
+        const int n = (int)music_rows(a).size();
+        if (!n) { leave_grid(a); return; }
+        if (dx < 0) { leave_grid(a); return; }
+        const int i = std::max(0, std::min(n - 1, a.inst_sel + dy));
+        if (i != a.inst_sel) a.sel_t0 = now_s();
+        a.inst_sel = i;
+        ensure_music_visible(a);
+        invalidate(a);
+        return;
+    }
     const Grid g = grid_layout(a);
     const int n = (int)g.cells.size();
     if (!n) { leave_grid(a); return; }
@@ -908,10 +1037,20 @@ void show_zip(App& a) {
     if (has_kept_zip(a)) sf6up::show_downloads(sf6up::Paths(a.game_dir));
 }
 
+void set_page(App& a, int page);
+// Q / E: the tab before / after, in the tabs' order, round
+void step_page(App& a, int dir) {
+    int pos = 0;
+    for (int k = 0; k < 4; ++k) if (kTabOrder[k] == a.page) pos = k;
+    set_page(a, kTabOrder[((pos + dir) % 4 + 4) % 4]);
+}
+
 void set_page(App& a, int page) {
-    page = ((page % 3) + 3) % 3;   // 0: To install, 1: Installed, 2: Options; the tabs wrap
-    if (page == a.page) return;
+    if (page < 0 || page > 3) return;   // 0: To install, 1: Installed, 2: Options, 3: Crash report
+    if (page == a.page || a.crop.on) return;   // the crop tool is left by its own keys (save or cancel)
+    a.edit = 0;
     a.page = page;
+    if (page == 3) { a.crash = crash_look(a.game_dir); a.crash_signed = crash_signin(a.game_dir).ok; }
     a.inst_grid = false;
     a.panel_scroll = 0;
     a.sel_t0 = now_s();
@@ -941,6 +1080,21 @@ void select_category(App& a, int i) {
 
 // The selected category's folder, in Explorer; the cursor on a mod's picture: its folder, the mod selected there
 void open_category(App& a) {
+    if (a.hwnd && is_music(a)) {   // the series' folder, or the track selected in it
+        const std::wstring root = a.game_dir + L"\\" + kMusicDir;
+        CreateDirectoryW(long_path_w(a.game_dir + L"\\reframework").c_str(), nullptr);
+        CreateDirectoryW(long_path_w(root).c_str(), nullptr);
+        const MusicSeries* s = music_series_at(a);
+        const MusicTrack* t = music_track_at(a);
+        const std::wstring dir = s && !s->folder.empty() ? root + L"\\" + s->folder : root;
+        if (t) {
+            const std::wstring arg = L"/select,\"" + dir + L"\\" + t->file + L"\"";
+            ShellExecuteW(a.hwnd, L"open", L"explorer.exe", arg.c_str(), nullptr, SW_SHOWNORMAL);
+        } else {
+            ShellExecuteW(a.hwnd, L"open", dir.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+        }
+        return;
+    }
     if (!a.hwnd || a.cat < 0 || a.cat >= (int)a.inst.size() || !a.inst[a.cat].present) return;
     if (a.inst_grid) {
         const InstCat& c = a.inst[a.cat];
@@ -985,6 +1139,313 @@ void move_nsfw_selected(App& a) {
     }
     a.sel_t0 = now_s();
     invalidate(a);
+}
+
+// ---- Music: the series of the Installed tab, a series' name typed in the footer, the crop tool of its logo ----
+
+void ensure_music_visible(App& a) {
+    const auto v = music_rows(a);
+    if (a.inst_sel < 0 || a.inst_sel >= (int)v.size()) return;
+    const InstPanel p = inst_panel(a);
+    const MRow& r = v[a.inst_sel];
+    const float view = p.bottom - p.y0;
+    float bottom = r.y + r.h + 10.f;
+    if (r.t < 0 && a.music[r.s].tracks.empty()) bottom += kEmptyH;   // its "no track" line with it
+    if (bottom > a.panel_scroll + view) a.panel_scroll = bottom - view;
+    if (r.y - 4.f < a.panel_scroll) a.panel_scroll = std::max(0.f, r.y - 4.f);
+}
+
+// The cursor on the row of a series (s), or of a file of it (file), after the rows changed
+void music_select(App& a, const std::wstring& folder, const std::wstring& file) {
+    const auto v = music_rows(a);
+    for (int i = 0; i < (int)v.size(); ++i) {
+        const MusicSeries& s = a.music[v[i].s];
+        if (_wcsicmp(s.folder.c_str(), folder.c_str()) != 0) continue;
+        if (file.empty() ? v[i].t < 0 : (v[i].t >= 0 && _wcsicmp(s.tracks[v[i].t].file.c_str(), file.c_str()) == 0)) {
+            a.inst_grid = true;
+            a.inst_sel = i;
+            a.sel_t0 = now_s();
+            ensure_music_visible(a);
+            return;
+        }
+    }
+}
+
+std::string series_name(const std::wstring& folder) { return folder.empty() ? std::string(kDefaultSeries) : to_utf8(folder); }
+
+void note(App& a, const Msg& m, bool error) { a.inst_note = m; a.inst_note_error = error; invalidate(a); }
+
+// Left / right on a track: into the previous / next series (its file renamed into that folder); music mods stay in the default one
+void music_shift(App& a, int row, int dir) {
+    const auto v = music_rows(a);
+    if (row < 0 || row >= (int)v.size() || v[row].t < 0) return;
+    const MusicSeries& s = a.music[v[row].s];
+    const MusicTrack t = s.tracks[v[row].t];
+    a.inst_grid = true;
+    a.inst_sel = row;
+    if (t.mod || a.music.size() < 2) { invalidate(a); return; }
+    const int n = (int)a.music.size();
+    const std::wstring from = s.folder, to = a.music[((v[row].s + (dir < 0 ? -1 : 1)) % n + n) % n].folder;
+    const MoveResult r = music_move_track(a.game_dir, from, t.file, to);
+    if (r.ok) {
+        scan_installed(a);
+        music_select(a, to, t.file);
+        note(a, {T_NOTE_TRACK_MOVED, {series_name(to)}}, false);   // a new number there, the old one an alias
+    } else {
+        note(a, r.error, true);
+    }
+}
+
+// A series' name, typed in the footer (Enter confirms, Esc cancels)
+void begin_edit(App& a, int kind, const std::wstring& from) {
+    if (a.game_dir.empty() || a.crop.on) return;
+    a.edit = kind;
+    a.edit_from = from;
+    a.edit_text = kind == 2 ? from : std::wstring();
+    a.edit_t0 = now_s();
+    a.inst_note = Msg();
+    invalidate(a);
+}
+
+void commit_edit(App& a) {
+    if (!a.edit) return;
+    std::wstring name = a.edit_text;
+    while (!name.empty() && name.back() == L' ') name.pop_back();
+    while (!name.empty() && name[0] == L' ') name.erase(0, 1);
+    const int kind = a.edit;
+    if (name.empty() || (kind == 2 && name == a.edit_from)) { a.edit = 0; invalidate(a); return; }
+    const MoveResult r = kind == 1 ? music_new_series(a.game_dir, name) : music_rename_series(a.game_dir, a.edit_from, name);
+    if (!r.ok) { note(a, r.error, true); return; }   // the name stays, to be changed
+    a.edit = 0;
+    if (kind == 2)   // the tracks waiting for it follow it
+        for (auto& it : a.items) if (_wcsicmp(it.series.c_str(), a.edit_from.c_str()) == 0) { it.series = name; apply_series(it); }
+    if (kind == 1 && a.page == 0 && a.sel < (int)a.items.size()) {   // made from a track of the list: that track goes there
+        Item& it = a.items[a.sel];
+        if (!it.reading && it.c.music == Classification::Track && it.done != Item::Installed) { it.series = name; apply_series(it); }
+    }
+    refresh_exists(a);
+    if (a.page == 1) {
+        scan_installed(a);
+        music_select(a, name, L"");
+    }
+    note(a, kind == 1 ? Msg{T_NOTE_SERIES_MADE, {to_utf8(name)}} : Msg{T_NOTE_SERIES_RENAMED, {to_utf8(name)}}, false);
+}
+
+// Del on a series with no track: its folder to the Recycle Bin
+void remove_series(App& a) {
+    const MusicSeries* s = music_series_at(a);
+    if (!s || s->folder.empty() || !s->tracks.empty() || music_track_at(a)) return;
+    const std::wstring folder = s->folder;
+    const MoveResult r = music_remove_series(a.game_dir, folder);
+    if (!r.ok) { note(a, r.error, true); return; }
+    scan_installed(a);
+    a.inst_sel = std::max(0, std::min(a.inst_sel, (int)music_rows(a).size() - 1));
+    for (auto& it : a.items) if (_wcsicmp(it.series.c_str(), folder.c_str()) == 0) { it.series.clear(); apply_series(it); }
+    refresh_exists(a);
+    note(a, {T_NOTE_SERIES_REMOVED, {to_utf8(folder)}}, false);
+}
+
+// A file dialog of the tool (the one Browse uses), for pictures or music files
+std::vector<std::wstring> pick_files(App& a, TextId title, bool pictures, bool multi) {
+    std::vector<std::wstring> paths;
+    if (!a.hwnd) return paths;
+    IFileOpenDialog* d = nullptr;
+    if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&d)))) return paths;
+    DWORD o = 0;
+    d->GetOptions(&o);
+    d->SetOptions(o | FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST | (multi ? FOS_ALLOWMULTISELECT : 0));
+    d->SetTitle(T(title).c_str());
+    COMDLG_FILTERSPEC pic[] = { { L"Pictures (*.png; *.jpg; *.jpeg; *.bmp; *.gif; *.webp)", L"*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp" }, { L"*.*", L"*.*" } };
+    COMDLG_FILTERSPEC mus[] = { { L"Music (*.mp3; *.ogg; *.wav; *.flac)", L"*.mp3;*.ogg;*.wav;*.flac" }, { L"*.*", L"*.*" } };
+    d->SetFileTypes(2, pictures ? pic : mus);
+    if (SUCCEEDED(d->Show(a.hwnd))) {
+        IShellItemArray* arr = nullptr;
+        if (SUCCEEDED(d->GetResults(&arr)) && arr) {
+            DWORD n = 0;
+            arr->GetCount(&n);
+            for (DWORD i = 0; i < n; ++i) {
+                IShellItem* si = nullptr;
+                if (FAILED(arr->GetItemAt(i, &si))) continue;
+                PWSTR p = nullptr;
+                if (SUCCEEDED(si->GetDisplayName(SIGDN_FILESYSPATH, &p)) && p) { paths.push_back(p); CoTaskMemFree(p); }
+                si->Release();
+            }
+            arr->Release();
+        }
+    }
+    d->Release();
+    return paths;
+}
+
+// B on a series: music files for it, into the To install list (copied from there, Skip / Replace as any mod)
+void add_tracks(App& a) {
+    if (!is_music(a)) return;
+    const MusicSeries* s = music_series_at(a);
+    const std::wstring folder = s ? s->folder : std::wstring();
+    const std::vector<std::wstring> paths = pick_files(a, D_ADD_TRACKS, false, true);
+    if (paths.empty()) return;
+    add_paths(a, paths, folder);
+    set_page(a, 0);
+}
+
+// ---- the crop tool ----
+void crop_clamp(App::Crop& c) {
+    const double w = c.img.full_w, h = c.img.full_h, most = std::min(w, h);
+    c.side = std::max(std::min(most, std::max(16.0, most / 40.0)), std::min(c.side, most));
+    c.cx = std::max(c.side / 2, std::min(w - c.side / 2, c.cx));
+    c.cy = std::max(c.side / 2, std::min(h - c.side / 2, c.cy));
+}
+void crop_centre(App::Crop& c) {   // the loader's own cut: the centre square
+    c.side = std::min(c.img.full_w, c.img.full_h);
+    c.cx = c.img.full_w / 2.0;
+    c.cy = c.img.full_h / 2.0;
+}
+bool crop_load(App& a, const std::wstring& path, const CoverSource* zone) {
+    DecodedImage img;
+    if (!image_decode(path, 2048, img)) { note(a, {T_NOTE_IMAGE_UNREADABLE, {}}, true); return false; }
+    release(a.crop.bmp);
+    a.crop.owner = nullptr;
+    a.crop.img = std::move(img);
+    a.crop.src = path;
+    crop_centre(a.crop);
+    if (zone && zone->have_zone && zone->side > 0 && zone->side <= std::min(a.crop.img.full_w, a.crop.img.full_h)) {
+        a.crop.side = zone->side;
+        a.crop.cx = zone->x + zone->side / 2.0;
+        a.crop.cy = zone->y + zone->side / 2.0;
+    }
+    crop_clamp(a.crop);
+    invalidate(a);
+    return true;
+}
+// I on a series: the crop tool with its picture (the original kept by the last crop, else the loader's logo), else one chosen
+void open_crop(App& a, const std::wstring& folder) {
+    if (folder.empty() || a.game_dir.empty()) return;
+    const std::wstring dir = a.game_dir + L"\\" + kMusicDir + L"\\" + folder;
+    const CoverSource cs = music_cover_source(dir);
+    std::wstring path = cs.path;
+    if (path.empty()) {
+        const auto p = pick_files(a, D_PICK_IMAGE, true, false);
+        if (p.empty()) return;
+        path = p[0];
+    }
+    if (!crop_load(a, path, path == cs.path ? &cs : nullptr)) return;
+    a.crop.on = true;
+    a.crop.series = folder;
+    a.crop.drag = false;
+    a.edit = 0;
+    a.sel_t0 = now_s();
+    invalidate(a);
+}
+void close_crop(App& a) {
+    if (a.crop.drag && a.hwnd) ReleaseCapture();
+    release(a.crop.bmp);
+    a.crop = App::Crop();
+    invalidate(a);
+}
+void crop_other(App& a) {
+    const auto p = pick_files(a, D_PICK_IMAGE, true, false);
+    if (!p.empty()) crop_load(a, p[0], nullptr);
+}
+void crop_save(App& a) {
+    App::Crop& c = a.crop;
+    if (!c.on) return;
+    const int side = (int)std::lround(c.side);
+    const int x = (int)std::lround(c.cx - c.side / 2), y = (int)std::lround(c.cy - c.side / 2);
+    const std::wstring folder = c.series;
+    const CoverSaved r = music_cover_save(c.src, x, y, side, a.game_dir + L"\\" + kMusicDir + L"\\" + folder);
+    if (!r.ok) { note(a, {T_NOTE_COVER_FAILED, {r.error}}, true); return; }
+    close_crop(a);
+    scan_installed(a);
+    music_select(a, folder, L"");
+    note(a, {T_NOTE_COVER_SAVED, {std::to_string(r.side)}}, false);
+}
+void crop_move(App& a, double dx, double dy) {   // by a part of the square's side
+    a.crop.cx += dx * a.crop.side;
+    a.crop.cy += dy * a.crop.side;
+    crop_clamp(a.crop);
+    invalidate(a);
+}
+void crop_zoom(App& a, double f) {   // f < 1: a smaller square (closer in)
+    a.crop.side *= f;
+    crop_clamp(a.crop);
+    invalidate(a);
+}
+
+// ---- the crash report (Options) ----
+void make_crash_report(App& a) {
+    if (a.crash_busy || a.game_dir.empty()) return;
+    a.crash = crash_look(a.game_dir);
+    a.crash_note = Msg();
+    if (!a.crash.has_log && !a.crash.has_dump) { a.crash_note = {T_CR_NOTHING, {}}; a.crash_note_error = true; invalidate(a); return; }
+    const HWND h = a.hwnd;
+    if (!h) return;
+    a.crash_busy = true;
+    const std::wstring game = a.game_dir;
+    const bool dump = a.crash_dump;
+    const std::wstring out = a.opt.report_out;   // tests: a folder of theirs, else the Desktop
+    std::thread([h, game, dump, out] {
+        const bool com = SUCCEEDED(CoInitializeEx(nullptr, COINIT_MULTITHREADED));   // DXGI, the shell's folder
+        auto* r = new CrashReport(crash_make(game, dump, out));
+        if (com) CoUninitialize();
+        if (!PostMessageW(h, MSG_CRASH, 0, (LPARAM)r)) delete r;
+    }).detach();
+    invalidate(a);
+}
+void send_crash_report(App& a);
+void crash_done(App& a, CrashReport& r) {
+    a.crash_busy = false;
+    a.crash_note_error = !r.ok;
+    if (r.ok) {
+        a.crash_last = r;
+        a.sent_tried = false;   // a new report: not sent yet
+        a.send_last = CrashSent();
+        a.crash_note = {T_NOTE_CRASH_MADE, {to_utf8(r.zip.substr(r.zip.find_last_of(L'\\') + 1)), std::to_string((r.zip_size + 1023) / 1024)}};
+        if (a.hwnd && a.opt.report_out.empty()) {
+            const std::wstring arg = L"/select,\"" + r.zip + L"\"";
+            ShellExecuteW(a.hwnd, L"open", L"explorer.exe", arg.c_str(), nullptr, SW_SHOWNORMAL);
+        }
+    } else {
+        a.crash_note = r.error;
+    }
+    if (r.ok && a.opt.send_after) send_crash_report(a);   // tests: --send
+    invalidate(a);
+}
+// S on the Crash report tab: the report made last, to the mods' server (never by itself)
+void send_crash_report(App& a) {
+    if (!a.hwnd || a.send_busy || a.crash_busy || !a.crash_last.ok) return;
+    const CrashSignin s = crash_signin(a.game_dir);
+    a.crash_signed = s.ok;
+    a.sent_tried = true;
+    if (!s.ok) {   // nothing to send with: said, the zip stays
+        a.send_last = CrashSent();
+        a.send_last.why = {T_CR_WHY_SIGNIN, {}};
+        a.crash_note = {T_CR_NOT_SENT, {tr(a.send_last.why)}};
+        a.crash_note_error = true;
+        invalidate(a);
+        return;
+    }
+    a.send_busy = true;
+    a.crash_note = Msg();
+    const HWND h = a.hwnd;
+    std::thread([h, rep = a.crash_last, s] {
+        auto* r = new CrashSent(crash_send(rep, s));
+        if (!PostMessageW(h, MSG_SENT, 0, (LPARAM)r)) delete r;
+    }).detach();
+    invalidate(a);
+}
+void sent_done(App& a, const CrashSent& r) {
+    a.send_busy = false;
+    a.send_last = r;
+    a.crash_note_error = !r.ok;
+    const std::string kb = std::to_string((r.bytes + 1023) / 1024);
+    a.crash_note = r.ok ? Msg{r.replaced ? T_CR_SENT_REPLACED : T_CR_SENT, {kb}} : Msg{T_CR_NOT_SENT, {tr(r.why)}};
+    invalidate(a);
+}
+
+void show_crash_zip(App& a) {
+    if (!a.hwnd || !a.crash_last.ok || !file_exists_w(a.crash_last.zip)) return;
+    const std::wstring arg = L"/select,\"" + a.crash_last.zip + L"\"";
+    ShellExecuteW(a.hwnd, L"open", L"explorer.exe", arg.c_str(), nullptr, SW_SHOWNORMAL);
 }
 
 // ---- the game: running or not, started through Steam ----
@@ -1324,6 +1785,10 @@ struct Painter {
             a.hits.push_back({D2D1::RectF(r.right - 30.f, r.top, r.right, r.bottom), A_RIGHT, item, sub});
             a.hits.push_back({D2D1::RectF(r.left + 30.f, r.top, r.right - 30.f, r.bottom), A_TOGGLE, item, sub});
         }
+        if (text_w(v, g_f.cat) > r.right - r.left - 50.f) {   // never cut: it scrolls when the row is selected
+            marquee(v, g_f.cat, r.left + 25.f, r.top, r.right - r.left - 50.f, r.bottom - r.top, vc, selected, 0);
+            return;
+        }
         IDWriteTextLayout* l = layout(v, g_f.cat, r.right - r.left - 50.f, r.bottom - r.top);
         if (l) {
             l->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
@@ -1428,8 +1893,9 @@ struct Painter {
             a.hits.push_back({D2D1::RectF(x - 4.f, top, x + kw + 4.f, top + bh), A_TAB, -1});
             x += kw + 10.f;
         }
-        const TextId ids[3] = { T_TAB_SORT, T_TAB_INSTALLED, T_TAB_OPTIONS };
-        for (int k = 0; k < 3; ++k) {
+        const TextId ids[4] = { T_TAB_SORT, T_TAB_INSTALLED, T_TAB_OPTIONS, T_TAB_CRASH };
+        for (int pos = 0; pos < 4; ++pos) {
+            const int k = kTabOrder[pos];
             const std::wstring s = T(ids[k]);
             const float tw = text_w(s, g_f.band), w = tw + 34.f;
             const D2D1_RECT_F r = D2D1::RectF(x, top, x + w, top + bh);
@@ -1445,6 +1911,8 @@ struct Painter {
             if (k == 2 && !on && ((a.up_check.state == SuiteCheck::Available && !a.up_check.ignored) ||
                                   a.self_check.state == SelfCheck::Available))
                 fill(D2D1::RectF(r.right - 12.f, r.top + 5.f, r.right - 6.f, r.top + 11.f), kYellow);
+            if (k == 3 && !on && a.crash.has_dump && a.crash.dump_age_h < 24)   // a crash of today waits to be reported
+                fill(D2D1::RectF(r.right - 12.f, r.top + 5.f, r.right - 6.f, r.top + 11.f), kRed);
             a.hits.push_back({r, A_TAB, k});
             x += w + 4.f;
         }
@@ -1552,6 +2020,8 @@ struct Painter {
 
     std::wstring category_label(const Item& it) {
         if (it.reading) return T(T_CAT_READING);
+        if (it.c.cat == Category::Music)
+            return T(it.c.music == Classification::Track ? T_CAT_TRACK : it.c.music == Classification::Series ? T_CAT_SERIES : T_CAT_MUSIC_MOD);
         std::wstring s = T(category_text(it.c.cat));
         if ((it.c.cat == Category::Costume || it.c.cat == Category::Colours) && !it.c.characters.empty()) {
             if (it.c.characters.size() <= 2) {
@@ -1581,7 +2051,15 @@ struct Painter {
         text(upper(T(T_COL_MOD)), g_f.caption, x0 + 18.f, 102.f, 200.f, 20.f, 0x8E94A6);
         text(upper(T(T_COL_CATEGORY)), g_f.caption, cat_x, 102.f, 200.f, 20.f, 0x8E94A6);
         {
-            IDWriteTextLayout* l = layout(upper(T(T_COL_NSFW)), g_f.caption, x0 + rw - val_x, 20.f);
+            // the column of the rows' choice: NSFW for a costume, the series for a music track
+            bool costume = false, track = false;
+            for (auto& it : a.items) {
+                costume = costume || (!it.reading && it.c.cat == Category::Costume);
+                track = track || (!it.reading && it.c.music == Classification::Track);
+            }
+            const std::wstring cap = track && !costume ? upper(T(T_COL_SERIES))
+                                   : track ? upper(T(T_COL_NSFW)) + L" / " + upper(T(T_COL_SERIES)) : upper(T(T_COL_NSFW));
+            IDWriteTextLayout* l = layout(cap, g_f.caption, x0 + rw - val_x, 20.f);
             if (l) { l->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER); rt->DrawTextLayout(D2D1::Point2F(val_x, 102.f), l, B(0x8E94A6)); l->Release(); }
         }
         // content height
@@ -1604,7 +2082,8 @@ struct Painter {
                 const bool unknown = !it.reading && it.c.cat == Category::Unknown;
                 const uint32_t name_c = selrow ? kDark : unknown ? 0x9A9DA6 : kText;
                 const uint32_t bgc = selrow ? 0xDCE7F5 : 0x1F2025;
-                marquee(it.c.name, g_f.row, x0 + 18.f, y, cat_x - x0 - 30.f, rh, name_c, selrow, bgc);
+                const bool titled = !it.reading && (it.c.music == Classification::Track || it.c.music == Classification::MusicMod) && !it.c.title.empty();
+                marquee(titled ? W8(it.c.title) : it.c.name, g_f.row, x0 + 18.f, y, cat_x - x0 - 30.f, rh, name_c, selrow, bgc);
                 // category
                 uint32_t cc = selrow ? kBlueDeep : kBlue;
                 if (it.reading) cc = selrow ? 0x5A5D66 : kTextDim;
@@ -1617,6 +2096,12 @@ struct Painter {
                     const bool can = it.done != Item::Installed && it.done != Item::Installing;
                     value_control(D2D1::RectF(val_x, y, x0 + rw - 6.f, y + rh), T(it.nsfw ? T_YES : T_NO), selrow, can, i, false,
                                   selrow ? kDark : (it.nsfw ? kYellow : kText));
+                }
+                // its series (music tracks)
+                if (!it.reading && it.c.music == Classification::Track) {
+                    const bool can = it.done != Item::Installed && it.done != Item::Installing;
+                    value_control(D2D1::RectF(val_x, y, x0 + rw - 6.f, y + rh), W8(series_name(it.series)), selrow, can, i, false,
+                                  selrow ? kDark : (it.series.empty() ? kText : kYellow));
                 }
             }
             y += rh;
@@ -1754,6 +2239,99 @@ struct Painter {
         release(hill);
         fill(D2D1::RectF(cx + 6.f, cy - 8.f, cx + 10.f, cy - 4.f), 0xFFFFFF, 0.18f);
     }
+    // A series' logo as the Music Player shows it: the picture's centre square (zone: a square of the bitmap instead), in a disc
+    // with its white ring
+    void disc(float cx, float cy, float r, ID2D1Bitmap* b, bool loading, float ring = 2.f, const D2D1_RECT_F* zone = nullptr) {
+        ID2D1EllipseGeometry* e = nullptr;
+        g_d2d->CreateEllipseGeometry(D2D1::Ellipse(D2D1::Point2F(cx, cy), r, r), &e);
+        if (!e) return;
+        rt->FillGeometry(e, B(0x131418));
+        if (b) {
+            const D2D1_SIZE_F s = b->GetSize();
+            D2D1_RECT_F z = zone ? *zone : D2D1::RectF((s.width - std::min(s.width, s.height)) / 2, (s.height - std::min(s.width, s.height)) / 2,
+                                                         (s.width + std::min(s.width, s.height)) / 2, (s.height + std::min(s.width, s.height)) / 2);
+            const float k = 2 * r / std::max(1.f, z.right - z.left);
+            ID2D1BitmapBrush* bb = nullptr;
+            rt->CreateBitmapBrush(b, D2D1::BitmapBrushProperties(D2D1_EXTEND_MODE_CLAMP, D2D1_EXTEND_MODE_CLAMP, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR),
+                                  D2D1::BrushProperties(1.f, D2D1::Matrix3x2F::Scale(k, k) *
+                                                                 D2D1::Matrix3x2F::Translation(cx - r - z.left * k, cy - r - z.top * k)), &bb);
+            if (bb) rt->FillGeometry(e, bb);
+            release(bb);
+        } else if (loading) {
+            spinner(cx - 11.f, cy, 0xC8CCD8);
+        }
+        release(e);
+        if (ring > 0) {
+            rt->DrawEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), r + ring / 2, r + ring / 2), B(0xFFFFFF), ring);
+            rt->DrawEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), r + ring + 0.5f, r + ring + 0.5f), B(0x000000, 0.35f), 1.f);
+        }
+    }
+    std::wstring logo_of(const MusicSeries& s) { return s.logo.empty() ? music_default_logo_file() : s.logo; }
+
+    // ---- the Installed page's Music: the series, each with its disc, its tracks under it ----
+    void music_panel(const InstPanel& ip, float py, float y0, float bottom) {
+        const auto rows = music_rows(a);
+        const int side = picture_side(128);
+        for (int i = 0; i < (int)rows.size(); ++i) {
+            const MRow& mr = rows[i];
+            const MusicSeries& s = a.music[mr.s];
+            const float y = py + mr.y;
+            const float extra = mr.t < 0 && s.tracks.empty() ? 6.f + kEmptyH : 0.f;
+            if (y + mr.h + extra < y0 - 4.f || y > bottom) continue;
+            const bool sel = a.inst_grid && i == a.inst_sel;
+            if (mr.t < 0) {
+                const D2D1_RECT_F r = D2D1::RectF(ip.lx, y, ip.gx1, y + mr.h);
+                const D2D1_RECT_F vis = D2D1::RectF(r.left, std::max(r.top, y0), r.right, std::min(r.bottom, bottom));
+                a.hits.push_back({vis, A_CELL, i});
+                row_shell(r, sel, !sel && a.mouse.x >= 0 && hit_at(vis));
+                const float dr = 22.f, dcx = r.left + 18.f + dr, dcy = y + mr.h / 2;
+                const std::wstring logo = logo_of(s);
+                Pic& p = picture(logo, s.logo_stamp, side);
+                disc(dcx, dcy, dr, p.bmp, p.state == Pic::Loading);
+                const std::wstring n = s.tracks.size() == 1 ? T(T_I_TRACKS_1) : T(T_I_TRACKS, {std::to_string(s.tracks.size())});
+                const float nw = text_w(n, g_f.cat);
+                const float tx = dcx + dr + 16.f, tw = r.right - 18.f - nw - 20.f - tx;
+                marquee(W8(series_name(s.folder)), g_f.row, tx, y + 7.f, tw, 26.f, sel ? kDark : kText, sel, 0);
+                const std::wstring sub = s.folder.empty() ? T(T_I_DEFAULT_SERIES)
+                                       : s.logo.empty() ? T(T_I_NO_LOGO) : T(T_I_LOGO, {to_utf8(s.logo.substr(s.logo.find_last_of(L'\\') + 1))});
+                marquee(sub, g_f.sub, tx, y + 33.f, tw, 22.f, sel ? 0x4A4E58 : 0x9A9EAA, sel, 0);
+                text(n, g_f.cat, r.right - 18.f - nw, y, nw + 4.f, mr.h, sel ? kBlueDeep : s.tracks.empty() ? kTextDim : kBlue);
+                if (s.tracks.empty()) marquee(T(T_I_NO_TRACK), g_f.sub, r.left + 44.f, y + mr.h + 6.f, r.right - r.left - 44.f, kEmptyH, kTextDim, true, 0);
+            } else {
+                const MusicTrack& t = s.tracks[mr.t];
+                const D2D1_RECT_F r = D2D1::RectF(ip.lx + 30.f, y, ip.gx1, y + mr.h);
+                const D2D1_RECT_F vis = D2D1::RectF(r.left, std::max(r.top, y0), r.right, std::min(r.bottom, bottom));
+                // the link to its series, as the sub-rows of the To install list
+                line(r.left - 14.f, y - 4.f, r.left - 14.f, y + mr.h / 2, kLine, 0.35f);
+                line(r.left - 14.f, y + mr.h / 2, r.left - 3.f, y + mr.h / 2, kLine, 0.35f);
+                a.hits.push_back({vis, A_CELL, i});
+                row_shell(r, sel, !sel && a.mouse.x >= 0 && hit_at(vis), 7.f, true);
+                char num[8];
+                snprintf(num, sizeof num, "%02d", mr.t + 1);
+                text(W8(num), g_f.cat, r.left + 14.f, y, 30.f, mr.h, sel ? kBlueDeep : 0x7D8292);
+                // the track's title (its file name); at the right its kind, or, under the cursor, its series to change (< >)
+                const bool control = sel && !t.mod && a.music.size() > 1;
+                const size_t dot = t.file.find_last_of(L'.');
+                const std::wstring title = W8(t.title.title);   // as the game shows it; its file is said in the footer on focus
+                const std::wstring tag = t.mod ? T(T_CAT_MUSIC_MOD) : upper(t.file.substr(dot + 1));
+                const float vw = control ? std::min(260.f, (r.right - r.left) * 0.40f) : text_w(tag, g_f.cat) + 36.f, vx = r.right - 6.f - vw;
+                marquee(title, g_f.sub, r.left + 46.f, y, vx - r.left - 58.f, mr.h, sel ? kDark : kText, sel, 0);
+                if (!control) {
+                    text(tag, g_f.cat, vx + 18.f, y, vw - 18.f, mr.h, sel ? 0x4A4E58 : 0x7D8292);
+                } else {
+                    const size_t h0 = a.hits.size();
+                    value_control(D2D1::RectF(vx, y, r.right - 6.f, y + mr.h), W8(series_name(s.folder)), sel, a.music.size() > 1, i, false,
+                                  sel ? kDark : kTextSoft);
+                    for (size_t k = h0; k < a.hits.size(); ++k) {   // the music panel's own arrows (outside the list's rows)
+                        a.hits[k].a = a.hits[k].a == A_LEFT ? A_MLEFT : A_MRIGHT;
+                        a.hits[k].r.top = std::max(a.hits[k].r.top, y0);
+                        a.hits[k].r.bottom = std::min(a.hits[k].r.bottom, bottom);
+                    }
+                }
+            }
+        }
+    }
+
     // A mod's cell: its picture, its name under it (scrolled when the cursor is on it), in the rows' shell
     void cell(const D2D1_RECT_F& r, float pic_h, const std::wstring& name, Pic& p, bool sel, bool hot) {
         row_shell(r, sel, hot);
@@ -1892,6 +2470,132 @@ struct Painter {
         }
     }
 
+    // ---- the Crash report page: the crash found and its two rows at the left, what the report holds at the right ----
+    void crash_page() {
+        const float x0 = 36.f, x1 = 36.f + std::floor((a.W - 72.f) * 0.5f), top = 108.f, bottom = a.H - 100.f;
+        const float rw = x1 - x0, rh = 40.f, vw = std::min(260.f, rw * 0.42f);
+        a.list_rect = D2D1::RectF(x0, top, x1, bottom);
+        const CrashLook& k = a.crash;
+        float y = top;
+        panel_band(x0, x1, y, T(T_CR_FOUND));
+        y += 40.f;
+        auto para = [&](const std::wstring& s, uint32_t col, IDWriteTextFormat* f, float x, float w) {
+            const float h = std::max(21.f, text_h(s, f, w));
+            text(s, f, x, y, w, h + 4.f, col);
+            y += h + 6.f;
+        };
+        // the crash: when, from the dump, else the log alone, else none
+        {
+            std::wstring v;
+            uint32_t c = kText;
+            if (a.game_dir.empty()) { v = T(R_NO_GAME); c = kYellow; }
+            else if (k.has_dump) {
+                const double h = k.dump_age_h;
+                v = T(T_CR_STATE_DUMP, {h < 1 ? tr(T_CR_MINUTES, {std::to_string((int)std::lround(h * 60))})
+                                        : h < 48 ? tr(T_CR_HOURS, {std::to_string((int)std::lround(h))})
+                                        : tr(T_CR_DAYS, {std::to_string((int)std::lround(h / 24))})});
+                v += L"  \u00B7  " + W8(k.dump_time);
+            } else if (k.has_log) v = T(T_CR_STATE_LOG);
+            else { v = T(T_CR_NONE); c = kTextDim; }
+            para(v, c, g_f.row, x0 + 18.f, rw - 36.f);
+            if (k.has_dump && k.dump_age_h > 24) para(T(T_CR_OLD_DUMP), kYellow, g_f.value_wrap, x0 + 18.f, rw - 36.f);
+            if (k.has_log && !k.log_has_crash) para(T(T_CR_NO_CRASH_LOG), kYellow, g_f.value_wrap, x0 + 18.f, rw - 36.f);
+        }
+        y += 10.f;
+        {   // the dump in the report: Yes / No
+            const bool sel = a.crash_sel == CR_DUMP, can = k.has_dump && !a.crash_busy;
+            const D2D1_RECT_F r = D2D1::RectF(x0, y, x1, y + rh);
+            row_shell(r, sel, !sel && a.mouse.x >= 0 && hit_at(r));
+            a.hits.push_back({r, A_ROW, CR_DUMP, false});
+            marquee(T(T_O_CRASH_DUMP), g_f.row, x0 + 18.f, y, rw - vw - 36.f, rh, sel ? kDark : kText, sel, 0);
+            value_control(D2D1::RectF(r.right - 6.f - vw, y, r.right - 6.f, y + rh),
+                          k.has_dump ? T(a.crash_dump ? T_YES : T_NO) : std::wstring(L"\u2014"), sel, can, CR_DUMP, false,
+                          sel ? kDark : a.crash_dump && k.has_dump ? kYellow : kText);
+            y += rh + 6.f;
+        }
+        {   // the action, a row of its own (F does it from anywhere on the page)
+            const bool sel = a.crash_sel == CR_MAKE, can = !a.crash_busy && !a.game_dir.empty() && (k.has_log || k.has_dump);
+            const D2D1_RECT_F r = D2D1::RectF(x0, y, x1, y + rh);
+            row_shell(r, sel, !sel && can && a.mouse.x >= 0 && hit_at(r));
+            if (can || sel) a.hits.push_back({r, A_ROW, CR_MAKE, false});
+            const std::wstring s = a.crash_busy ? T(T_CR_MAKING) : T(T_H_MAKE_REPORT);
+            marquee(s, g_f.row, x0 + 18.f, y, rw - 36.f, rh, sel ? kDark : can ? kText : kTextDim, sel, 0);
+            if (a.crash_busy) { spinner(x0 + 30.f + text_w(s, g_f.row), y + rh / 2, sel ? kBlueDeep : kBlue); a.animating = true; }
+            y += rh + 6.f;
+        }
+        {   // the send: only once a report is made, and only when pressed
+            const bool sel = a.crash_sel == CR_SEND, can = a.crash_last.ok && !a.send_busy && !a.crash_busy;
+            const D2D1_RECT_F r = D2D1::RectF(x0, y, x1, y + rh);
+            row_shell(r, sel, !sel && can && a.mouse.x >= 0 && hit_at(r));
+            if (can || sel) a.hits.push_back({r, A_ROW, CR_SEND, false});
+            const std::wstring s = a.send_busy ? T(T_CR_SENDING) : T(T_H_SEND);
+            marquee(s, g_f.row, x0 + 18.f, y, rw - 36.f, rh, sel ? kDark : can ? kText : kTextDim, sel, 0);
+            if (a.send_busy) { spinner(x0 + 30.f + text_w(s, g_f.row), y + rh / 2, sel ? kBlueDeep : kBlue); a.animating = true; }
+            y += rh + 18.f;
+        }
+        // made: where it is, and what to do with it
+        if (a.crash_last.ok) {
+            text(T(T_CR_ZIP), g_f.label, x0 + 4.f, y, rw, 24.f, kBlue);
+            y += 26.f;
+            para(W8(to_utf8(a.crash_last.zip)) + L"  (" + std::to_wstring((a.crash_last.zip_size + 1023) / 1024) + L" KB)", 0xE6E6E6,
+                 g_f.value_wrap, x0 + 14.f, rw - 18.f);
+            // the send's outcome: sent, sent in place of an earlier send of this crash, or why not (the zip stays)
+            if (a.sent_tried && !a.send_busy) {
+                const CrashSent& sr = a.send_last;
+                const std::string kb = std::to_string((sr.bytes + 1023) / 1024);
+                para(sr.ok ? T(sr.replaced ? T_CR_SENT_REPLACED : T_CR_SENT, {kb}) : T(T_CR_NOT_SENT, {tr(sr.why)}),
+                     sr.ok ? kYellow : kRed, g_f.value_wrap, x0 + 14.f, rw - 18.f);
+                if (sr.ok && sr.dump_left_out) para(T(T_CR_SENT_NO_DUMP), kYellow, g_f.value_wrap, x0 + 14.f, rw - 18.f);
+            } else {
+                para(T(T_CR_THEN_TEXT), kTextSoft, g_f.value_wrap, x0 + 14.f, rw - 18.f);
+            }
+        } else {
+            text(T(T_CR_THEN), g_f.label, x0 + 4.f, y, rw, 24.f, kBlue);
+            y += 26.f;
+            para(T(T_CR_THEN_TEXT), kTextSoft, g_f.value_wrap, x0 + 14.f, rw - 18.f);
+        }
+        vrule(x1 + 22.f, 112.f, a.H - 104.f, 0.55f);
+
+        // at the right: what the report holds, in plain words
+        const float px = x1 + 48.f, pr = a.W - 36.f, lx = px + 22.f, vx = px + 32.f, pw = pr - vx - 4.f;
+        panel_band(px, pr, top, T(T_CR_HOLDS));
+        const float y0 = top + 40.f;
+        a.panel_rect = D2D1::RectF(px, top, pr, bottom);
+        a.panel_view = bottom - y0;
+        a.panel_scroll = std::max(0.f, std::min(a.panel_scroll, std::max(0.f, a.panel_h - a.panel_view)));
+        Fade pf = push_fade(D2D1::RectF(px, y0 - 2.f, pr + 2.f, bottom), 0.f, 0.f, a.panel_h > a.panel_view + 1.f ? 28.f : 0.f);
+        y = y0 - a.panel_scroll;
+        auto item = [&](const wchar_t* file, TextId what, bool on) {
+            text(file, g_f.label, lx, y, pr - lx, 24.f, on ? kBlue : kTextDim);
+            y += 24.f;
+            para(T(what), on ? 0xE6E6E6 : kTextDim, g_f.value_wrap, vx, pw);
+            y += 4.f;
+        };
+        item(L"report.txt", T_CR_F_REPORT, true);
+        item(L"re2_framework_log.txt", T_CR_F_LOG, k.has_log || a.game_dir.empty());
+        item(L"sf6core.log", T_CR_F_CORE, true);
+        item(L"reframework_crash.dmp", T_CR_F_DUMP, k.has_dump && a.crash_dump);
+        y += 6.f;
+        text(T(T_CR_TAKEN), g_f.label, lx, y, pr - lx, 24.f, kBlue);
+        y += 24.f;
+        para(T(T_CR_TAKEN_TEXT), 0xE6E6E6, g_f.value_wrap, vx, pw);
+        y += 4.f;   // the send: what goes, where, under which account; or why it cannot go
+        text(T(T_CR_SEND_HEAD), g_f.label, lx, y, pr - lx, 24.f, kBlue);
+        y += 24.f;
+        para(T(a.crash_signed ? T_CR_SEND_WHAT : T_CR_NO_SIGNIN), a.crash_signed ? 0xE6E6E6 : kYellow, g_f.value_wrap, vx, pw);
+        pop_fade(pf);
+        const float h_before = a.panel_h;
+        a.panel_h = y + a.panel_scroll - y0;
+        if (std::fabs(a.panel_h - h_before) > 1.f) a.animating = true;   // laid out with the height of before: once more
+        if (a.panel_h > a.panel_view + 1.f) {   // the game's thin scroll bar
+            const float bx = pr - 3.f;
+            fill(D2D1::RectF(bx, y0, bx + 3.f, bottom), 0xFFFFFF, 0.08f);
+            const float th = std::max(30.f, a.panel_view * a.panel_view / a.panel_h);
+            const float ty = y0 + (a.panel_view - th) * (a.panel_scroll / (a.panel_h - a.panel_view));
+            fill(D2D1::RectF(bx, ty, bx + 3.f, ty + th), 0x1E6FD9);
+        }
+    }
+
     // ---- the Installed page: the mod folders at the left, what the selected one holds at the right ----
     void installed() {
         const float x0 = 36.f, x1 = 36.f + std::floor((a.W - 72.f) * 0.33f);
@@ -1926,6 +2630,8 @@ struct Painter {
         const bool pictures = c && c->pictures && !c->groups.empty();
         const Grid grid = pictures ? grid_layout(a) : Grid();
         if (pictures) a.panel_h = grid.height;
+        const bool music = c && c->music && !a.game_dir.empty();
+        if (music) a.panel_h = music_height(a);
         const float h_before = a.panel_h;
         a.panel_view = bottom - y0;
         a.panel_scroll = std::max(0.f, std::min(a.panel_scroll, std::max(0.f, a.panel_h - a.panel_view)));
@@ -1940,7 +2646,10 @@ struct Painter {
         auto group_name = [&](const InstGroup& g) {
             return g.kind == InstGroup::Character ? g.name : T(g.kind == InstGroup::Several ? T_I_SEVERAL : T_I_ALL_CHARS);
         };
-        if (!c || c->groups.empty()) {
+        if (music) {
+            music_panel(ip, py, y0, bottom);
+            py += music_height(a);
+        } else if (!c || c->groups.empty()) {
             value(T(T_I_EMPTY), kTextDim);
         } else if (pictures) {
             // a section per character: its name, how many mods it has, then their pictures
@@ -1989,6 +2698,102 @@ struct Painter {
         }
     }
 
+    // ---- the crop tool: the picture with the square kept at the left, the disc as the Music Player shows it at the right ----
+    void crop_page() {
+        App::Crop& c = a.crop;
+        const float x0 = 36.f, x1 = 36.f + std::floor((a.W - 72.f) * 0.56f), top = 108.f, bottom = a.H - 100.f;
+        panel_band(x0, x1, top, T(T_CROP_ZONE, {to_utf8(c.series)}));
+        // the picture, whole, in its box
+        const D2D1_RECT_F area = D2D1::RectF(x0 + 4.f, top + 40.f, x1 - 4.f, bottom - 58.f);
+        fill(area, 0x0A0E1D, 0.55f);
+        rt->DrawRectangle(D2D1::RectF(area.left + 0.5f, area.top + 0.5f, area.right - 0.5f, area.bottom - 0.5f), B(kLine, 0.35f), 1.f);
+        for (float cx : {area.left, area.right}) for (float cy : {area.top, area.bottom}) fill(D2D1::RectF(cx - 2.f, cy - 2.f, cx + 2.f, cy + 2.f), 0xD8D8D8, 0.9f);
+        if (c.img.w > 0 && (!c.bmp || c.owner != rt)) {
+            release(c.bmp);
+            rt->CreateBitmap(D2D1::SizeU((UINT32)c.img.w, (UINT32)c.img.h), c.img.pbgra.data(), (UINT32)c.img.w * 4,
+                             D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED)), &c.bmp);
+            c.owner = rt;
+        }
+        const float bw = area.right - area.left - 24.f, bh = area.bottom - area.top - 24.f;
+        c.k = std::min(bw / std::max(1, c.img.full_w), bh / std::max(1, c.img.full_h));
+        const float dw = c.img.full_w * c.k, dh = c.img.full_h * c.k;
+        const float ix = std::floor(area.left + (area.right - area.left - dw) / 2), iy = std::floor(area.top + (area.bottom - area.top - dh) / 2);
+        c.box = D2D1::RectF(ix, iy, ix + dw, iy + dh);
+        if (c.bmp) rt->DrawBitmap(c.bmp, c.box, 1.f, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
+        // what is cut off, darkened; the square kept, its circle (the disc), its corners
+        const float sx0 = ix + float((c.cx - c.side / 2) * c.k), sy0 = iy + float((c.cy - c.side / 2) * c.k), ss = float(c.side * c.k);
+        const D2D1_RECT_F sq = D2D1::RectF(sx0, sy0, sx0 + ss, sy0 + ss);
+        fill(D2D1::RectF(c.box.left, c.box.top, c.box.right, sq.top), 0x000000, 0.62f);
+        fill(D2D1::RectF(c.box.left, sq.bottom, c.box.right, c.box.bottom), 0x000000, 0.62f);
+        fill(D2D1::RectF(c.box.left, sq.top, sq.left, sq.bottom), 0x000000, 0.62f);
+        fill(D2D1::RectF(sq.right, sq.top, c.box.right, sq.bottom), 0x000000, 0.62f);
+        {   // the corners of the square, outside the disc: what the game cuts off, lightly darkened too
+            ID2D1RectangleGeometry* rg = nullptr;
+            ID2D1EllipseGeometry* eg = nullptr;
+            ID2D1PathGeometry* pg = nullptr;
+            g_d2d->CreateRectangleGeometry(sq, &rg);
+            g_d2d->CreateEllipseGeometry(D2D1::Ellipse(D2D1::Point2F(sx0 + ss / 2, sy0 + ss / 2), ss / 2, ss / 2), &eg);
+            g_d2d->CreatePathGeometry(&pg);
+            ID2D1GeometrySink* sk = nullptr;
+            if (rg && eg && pg && SUCCEEDED(pg->Open(&sk))) {
+                rg->CombineWithGeometry(eg, D2D1_COMBINE_MODE_EXCLUDE, nullptr, sk);
+                sk->Close();
+                sk->Release();
+                rt->FillGeometry(pg, B(0x000000, 0.38f));
+            }
+            release(pg); release(eg); release(rg);
+        }
+        rt->DrawRectangle(D2D1::RectF(sq.left + 0.5f, sq.top + 0.5f, sq.right - 0.5f, sq.bottom - 0.5f), B(0xFFFFFF, 0.55f), 1.f);
+        rt->DrawEllipse(D2D1::Ellipse(D2D1::Point2F(sx0 + ss / 2, sy0 + ss / 2), ss / 2, ss / 2), B(0xFFFFFF), 2.f);
+        for (float cx : {sq.left, sq.right}) for (float cy : {sq.top, sq.bottom}) fill(D2D1::RectF(cx - 3.f, cy - 3.f, cx + 3.f, cy + 3.f), 0xFFFFFF);
+        if (hit_at(c.box) || c.drag) a.animating = true;
+        // under it: the picture's name and what is kept of it
+        const std::wstring name = c.src.substr(c.src.find_last_of(L"\\/") + 1);
+        marquee(T(T_CROP_SOURCE, {to_utf8(name)}), g_f.sub, x0 + 18.f, bottom - 54.f, x1 - x0 - 36.f, 24.f, kTextSoft, true, 0);
+        const int side = (int)std::lround(c.side);
+        marquee(T(T_CROP_INFO, {std::to_string(side), std::to_string(c.img.full_w), std::to_string(c.img.full_h)}), g_f.sub, x0 + 18.f,
+                bottom - 30.f, x1 - x0 - 36.f, 24.f, 0x9A9EAA, true, 0);
+        vrule(x1 + 22.f, 112.f, a.H - 104.f, 0.55f);
+
+        // the preview: the disc, large and small, as the loader makes them (512 and 256) and the game draws them
+        const float px = x1 + 48.f, pr = a.W - 36.f;
+        panel_band(px, pr, top, T(T_CROP_PREVIEW));
+        const float pw = pr - px;
+        const float D = std::floor(std::min({(pw - 60.f) / 1.5f - 28.f, (bottom - top) * 0.46f, 300.f}));
+        const D2D1_RECT_F plate = D2D1::RectF(px, top + 40.f, pr, top + 40.f + D + 44.f);
+        {   // the Music Player's own dark, lit from the top right
+            ID2D1LinearGradientBrush* g = nullptr;
+            ID2D1GradientStopCollection* st = nullptr;
+            D2D1_GRADIENT_STOP s[2] = { {0.f, rgb(0x1A2146)}, {1.f, rgb(0x0A0D1C)} };
+            rt->CreateGradientStopCollection(s, 2, &st);
+            rt->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(D2D1::Point2F(plate.right, plate.top), D2D1::Point2F(plate.left, plate.bottom)), st, &g);
+            rt->FillRectangle(plate, g);
+            release(g);
+            release(st);
+            rt->DrawRectangle(D2D1::RectF(plate.left + 0.5f, plate.top + 0.5f, plate.right - 0.5f, plate.bottom - 0.5f), B(kLine, 0.35f), 1.f);
+        }
+        const float s0 = c.img.full_w ? float(c.img.w) / c.img.full_w : 1.f;   // the bitmap's pixels per picture pixel
+        const D2D1_RECT_F zone = D2D1::RectF(float((c.cx - c.side / 2) * s0), float((c.cy - c.side / 2) * s0),
+                                             float((c.cx + c.side / 2) * s0), float((c.cy + c.side / 2) * s0));
+        // the large one (512) and the small one (256) side by side, centred in the plate
+        const float sm = std::floor(D / 2);
+        const bool both = D + 40.f + sm < pw - 40.f;
+        const float left = plate.left + std::floor((pw - (both ? D + 40.f + sm : D)) / 2);
+        const float big_cx = left + D / 2, cy = plate.top + 22.f + D / 2;
+        disc(big_cx, cy, D / 2, c.bmp, false, 4.f, &zone);
+        if (both) disc(left + D + 40.f + sm / 2, cy + D / 2 - sm / 2, sm / 2, c.bmp, false, 3.f, &zone);
+        // the advice, and what is saved
+        float y = plate.bottom + 16.f;
+        auto para = [&](const std::wstring& s, uint32_t col, IDWriteTextFormat* f) {
+            const float h = std::max(21.f, text_h(s, f, pw - 8.f));
+            text(s, f, px + 4.f, y, pw - 8.f, h + 4.f, col);
+            y += h + 8.f;
+        };
+        para(T(T_CROP_ADVICE), 0xE6E6E6, g_f.value_wrap);
+        para(T(T_CROP_OUT, {std::to_string(music_cover_out_side(side))}), kTextSoft, g_f.value_wrap);
+        if (side < 512) para(T(T_CROP_SMALL), kYellow, g_f.value_wrap);
+    }
+
     // ---- the button that starts the game (through Steam), at the right of the key hints ----
     void launch_button(float cy) {
         const bool starting = game_starting(a);
@@ -2035,7 +2840,8 @@ struct Painter {
         if (!it) {
             value(T(T_P_NOTHING), kTextDim);
         } else {
-            if (!it->reading && it->c.cat != Category::Unknown && (it->c.kind == ItemKind::Folder || it->c.kind == ItemKind::Archive)) {
+            if (!it->reading && it->c.cat != Category::Unknown && it->c.music != Classification::Series &&
+                (it->c.kind == ItemKind::Folder || it->c.kind == ItemKind::Archive)) {
                 // the mod's own picture, whole; the box is there from the start (while it is read, and for a mod that has none):
                 // nothing under it moves
                 Pic& p = picture(it->path, 0, picture_side(512));
@@ -2056,6 +2862,22 @@ struct Painter {
                     rt->DrawRectangle(D2D1::RectF(box.left + 0.5f, box.top + 0.5f, box.right - 0.5f, box.bottom - 0.5f), B(0xFFFFFF, 0.20f), 1.f);
                     y += bh + 12.f;
                 }
+            }
+            if (!it->reading && (it->c.music == Classification::Track || it->c.music == Classification::Series)) {
+                // a track: the disc of the series it goes into; a series: its own, as the Music Player shows it
+                std::wstring logo;
+                uint64_t stamp = 0;
+                if (it->c.music == Classification::Series) {
+                    if (it->c.kind == ItemKind::Folder) logo = music_series_logo(it->c.copy_root.empty() ? it->path : it->c.copy_root, &stamp);
+                    else if (picture(it->path, 0, picture_side(256)).state != Pic::None) logo = it->path;   // an archive's own picture
+                } else if (!it->series.empty()) {
+                    logo = music_series_logo(a.game_dir + L"\\" + kMusicDir + L"\\" + it->series, &stamp);
+                }
+                if (logo.empty()) logo = music_default_logo_file();
+                Pic& p = picture(logo, stamp, picture_side(256));
+                const float r = std::floor(std::min((pr - lx) * 0.22f, (bottom - y0) * 0.16f));
+                disc(lx + 4.f + r, y + r + 4.f, r, p.bmp, p.state == Pic::Loading, 3.f);
+                y += 2 * r + 22.f;
             }
             label(T_P_NAME);
             value(it->c.name);
@@ -2080,6 +2902,22 @@ struct Painter {
                     std::string who;
                     for (auto& x : it->c.characters) who += (who.empty() ? "" : ", ") + x;
                     value(W8(who));
+                    gapv();
+                }
+                if (it->c.cat == Category::Music && it->c.music != Classification::MusicMod) {
+                    label(T_COL_SERIES);
+                    value(it->c.music == Classification::Series ? it->c.dest_name : W8(series_name(it->series)),
+                          it->c.music == Classification::Track && !it->series.empty() ? kYellow : 0xE6E6E6);
+                    if (it->c.music == Classification::Track && it->done != Item::Installed)
+                        value(T(T_SERIES_HINT, {kDefaultSeries}), 0x8D92A0);
+                    gapv();
+                }
+                if (it->c.music == Classification::Track || it->c.music == Classification::MusicMod) {
+                    // its title in the game, and where it comes from (the file's own name is above)
+                    label(T_P_TITLE);
+                    value(W8(it->c.title));
+                    const int fr = it->c.title_from;
+                    value(T(fr == 2 ? T_TITLE_FROM_TAG : fr == 1 ? T_TITLE_FROM_CUT : fr == 3 ? T_TITLE_FROM_MODINFO : T_TITLE_FROM_NAME), 0x8D92A0);
                     gapv();
                 }
                 label(T_P_DEST);
@@ -2110,16 +2948,65 @@ struct Painter {
     }
 
     // ---- the footer: a description line and the key hints ----
+    // A series' name being typed: a row of the selected look in place of the footer's line, its caret blinking
+    void edit_row() {
+        const D2D1_RECT_F r = D2D1::RectF(36.f, a.H - 92.f, a.W - 36.f, a.H - 56.f);
+        row_shell(r, true, false, 8.f);
+        const std::wstring lab = a.edit == 1 ? T(T_EDIT_NEW) : T(T_EDIT_RENAME, {to_utf8(a.edit_from)});
+        const float lw = std::min(text_w(lab, g_f.footer), (r.right - r.left) * 0.45f);
+        marquee(lab, g_f.footer, r.left + 18.f, r.top + 4.f, lw, 28.f, kBlueDeep, true, 0);
+        const float tx = r.left + 18.f + lw + 14.f, avail = r.right - 18.f - tx;
+        const std::wstring v = a.edit_text;
+        const float tw = text_w(v, g_f.row);
+        const float off = std::max(0.f, tw + 6.f - avail);   // a long name: its end (where one types) stays in sight
+        rt->PushAxisAlignedClip(D2D1::RectF(tx, r.top, tx + avail, r.bottom), D2D1_ANTIALIAS_MODE_ALIASED);
+        text(v, g_f.row, tx - off, r.top + 3.f, tw + 40.f, 30.f, kDark);
+        if (std::fmod(t - a.edit_t0, 1.0) < 0.6) fill(D2D1::RectF(tx - off + tw + 1.f, r.top + 8.f, tx - off + tw + 3.f, r.bottom - 8.f), kBar);
+        rt->PopAxisAlignedClip();
+        a.animating = true;
+    }
+
     void footer() {
+        const float fcy = a.H - 42.f;
+        if (a.edit) {
+            edit_row();
+            if (a.inst_note.id != T__COUNT) marquee(T(a.inst_note), g_f.footer, 36.f, a.H - 120.f, a.W - 72.f, 28.f, a.inst_note_error ? kRed : kYellow, true, 0);
+            launch_button(fcy);
+            float x = hint(38.f, fcy, L"Enter", T(T_H_CONFIRM), A_EDIT_OK);
+            hint(x, fcy, L"Esc", T(T_H_CANCEL), A_EDIT_CANCEL);
+            return;
+        }
+        if (a.crop.on) {
+            const bool n = a.inst_note.id != T__COUNT;
+            marquee(n ? T(a.inst_note) : T(T_CROP_NOTE), g_f.footer, 36.f, a.H - 88.f, a.W - 72.f, 28.f, n ? (a.inst_note_error ? kRed : kYellow) : 0xDADADA, true, 0);
+            launch_button(fcy);
+            float x = hint(38.f, fcy, L"F", T(T_H_SAVE), A_CROP_SAVE);
+            x = hint(x, fcy, L"\u2190\u2191\u2192\u2193", T(T_H_MOVE), A_NONE);
+            x = hint(x, fcy, L"+ \u2212", T(T_H_ZOOM), A_NONE);
+            x = hint(x, fcy, L"R", T(T_H_CENTRE), A_CROP_CENTRE);
+            x = hint(x, fcy, L"B", T(T_H_OTHER_IMAGE), A_CROP_OTHER);
+            hint(x, fcy, L"Esc", T(T_H_CANCEL), A_CROP_CANCEL);
+            return;
+        }
         const SuiteCheck& up = a.up_check;
         const SelfCheck& me = a.self_check;
         const bool up_row = a.page == 2 && a.opt_sel == OPT_SUITE;   // on the suite's updates row: what it does, and F
         const bool self_row = a.page == 2 && a.opt_sel == OPT_SELF;  // on the sorter's own
-        std::wstring note = T(a.page == 1 ? T_NOTE_INSTALLED : a.page != 2 ? T_NOTE : up_row ? T_NOTE_UPDATES
-                              : self_row ? T_NOTE_SELF_UPDATES : T_NOTE_OPTIONS);
+        const bool crash_row = a.page == 3;
+        std::wstring note = T(a.page == 1 ? (is_music(a) ? T_NOTE_MUSIC : T_NOTE_INSTALLED) : a.page == 3 ? (a.crash_sel == CR_DUMP ? T_NOTE_CRASH_DUMP : T_NOTE_CRASH)
+                              : a.page != 2 ? T_NOTE : up_row ? T_NOTE_UPDATES : self_row ? T_NOTE_SELF_UPDATES : T_NOTE_OPTIONS);
         uint32_t nc = 0xDADADA;
+        if (const MusicTrack* mt = a.page == 1 ? music_track_at(a) : nullptr) {
+            const std::string f = to_utf8(mt->file);
+            const TextId id = mt->title.from == TitleFrom::Tag ? T_I_FILE_TAG : mt->title.from == TitleFrom::NameCut ? T_I_FILE_CUT
+                            : mt->title.from == TitleFrom::Modinfo ? T_I_FILE_MODINFO : T_I_FILE_NAME;
+            note = T(id, {f});
+        }
         if (a.launch_failed) { note = T(T_NOTE_LAUNCH_FAILED); nc = kRed; }
-        else if (a.page == 1 && a.inst_note.id != T__COUNT) { note = T(a.inst_note); nc = a.inst_note_error ? kRed : kYellow; }
+        else if (a.page <= 1 && a.inst_note.id != T__COUNT) { note = T(a.inst_note); nc = a.inst_note_error ? kRed : kYellow; }
+        else if (crash_row && a.crash_busy) note = T(T_CR_MAKING);
+        else if (crash_row && a.send_busy) note = T(T_CR_SENDING);
+        else if (crash_row && a.crash_note.id != T__COUNT) { note = T(a.crash_note); nc = a.crash_note_error ? kRed : kYellow; }
         else if (a.up_busy == 2) note = progress_text() + L"  " + (a.up_self ? T(T_TITLE) + L" " + W8(me.latest) : L"SF6 Mod Suite " + W8(up.latest));
         else if (a.installing) note = T(T_SUB_INSTALLING) + L"  " + std::to_wstring(a.install_count) + L" / " + std::to_wstring(a.install_total);
         else if (a.page == 2 && !a.up_fail.empty()) { note = marked(W8(a.up_fail)); nc = kRed; }
@@ -2143,12 +3030,32 @@ struct Painter {
         launch_button(cy);
         // The keys are the game's own: F confirms, Esc leaves (Enter does what F does)
         float x = 38.f;
-        if (a.page == 1) {
+        if (is_music(a)) {
+            // the music's keys: what the row under the cursor allows
+            const MusicSeries* s = music_series_at(a);
+            const MusicTrack* mt = music_track_at(a);
+            x = hint(x, cy, L"F", T(T_H_OPEN_FOLDER), A_OPEN);
+            x = hint(x, cy, L"N", T(T_H_NEW_SERIES), A_NEW_SERIES);
+            if (a.inst_grid) x = hint(x, cy, L"B", T(T_H_ADD_TRACKS), A_ADD_TRACKS);
+            if (s && !s->folder.empty() && !mt) {
+                x = hint(x, cy, L"I", T(T_H_IMAGE), A_IMAGE);
+                x = hint(x, cy, L"R", T(T_H_RENAME), A_RENAME);
+                if (s->tracks.empty()) x = hint(x, cy, L"Del", T(T_H_REMOVE_SERIES), A_DEL_SERIES);
+            }
+            if (mt && !mt->mod && a.music.size() > 1) x = hint(x, cy, L"\u2190 \u2192", T(T_H_MOVE_TRACK), A_NONE);
+            x = hint(x, cy, L"Esc", T(a.inst_grid ? T_H_BACK : T_H_QUIT), A_QUIT);
+        } else if (a.page == 1) {
             x = hint(x, cy, L"F", T(T_H_OPEN_FOLDER), A_OPEN, a.cat >= 0 && a.cat < (int)a.inst.size() && a.inst[a.cat].present);
             // on a costume's picture: N moves it to the other costume folder (the normal ones <-> the NSFW ones)
             if (nsfw_movable(a)) x = hint(x, cy, L"N", T(a.inst[a.cat].dir == L"costume_mods" ? T_H_MARK_NSFW : T_H_UNMARK_NSFW), A_NSFW);
             x = hint(x, cy, L"G", T(T_H_GAME), A_GAME);
             x = hint(x, cy, L"Esc", T(a.inst_grid ? T_H_BACK : T_H_QUIT), A_QUIT);
+        } else if (a.page == 3) {
+            x = hint(x, cy, L"F", T(T_H_MAKE_REPORT), A_CRASH, !a.crash_busy && !a.game_dir.empty() && (a.crash.has_log || a.crash.has_dump));
+            if (a.crash_last.ok) x = hint(x, cy, L"S", T(T_H_SEND), A_SEND, !a.send_busy && !a.crash_busy);
+            if (a.crash_last.ok) x = hint(x, cy, L"O", T(T_H_OPEN_FOLDER), A_CRASH_SHOW);
+            x = hint(x, cy, L"G", T(T_H_GAME), A_GAME, !a.crash_busy);
+            x = hint(x, cy, L"Esc", T(T_H_QUIT), A_QUIT);
         } else if (a.page == 2) {
             if (a.opt_sel == OPT_SUITE)
                 x = hint(x, cy, L"F", T(update_installable(a) ? T_H_UPDATE : T_H_CHECK), A_UPDATE, !a.up_busy && !a.game_dir.empty());
@@ -2165,6 +3072,9 @@ struct Painter {
             bool any = false;
             for (auto& it : a.items) any = any || (!it.reading && it.c.cat != Category::Unknown && it.done != Item::Installed);
             x = hint(x, cy, L"F", T(T_H_INSTALL_ALL), A_INSTALL, any && !a.installing && !a.game_dir.empty());
+            const Item* si = a.sel < (int)a.items.size() ? &a.items[a.sel] : nullptr;
+            if (si && !si->reading && si->c.music == Classification::Track && si->done != Item::Installed && !a.game_dir.empty())
+                x = hint(x, cy, L"N", T(T_H_NEW_SERIES), A_NEW_SERIES);
             x = hint(x, cy, L"Del", T(T_H_REMOVE), A_REMOVE, !a.installing);
             x = hint(x, cy, L"B", T(T_H_ADD), A_BROWSE);
             x = hint(x, cy, L"Esc", T(T_H_QUIT), A_QUIT);
@@ -2180,8 +3090,10 @@ struct Painter {
         background();
         header();
         strip();
-        if (a.page == 1) installed();
+        if (a.crop.on) crop_page();
+        else if (a.page == 1) installed();
         else if (a.page == 2) options();
+        else if (a.page == 3) crash_page();
         else if (a.items.empty()) drop_zone();
         else { list(); panel(); }
         footer();
@@ -2229,14 +3141,70 @@ void move_sel(App& a, int dir) {
     invalidate(a);
 }
 
+// The music's actions, from a key or a click (the key hints)
+void music_action(App& a, Action act) {
+    const MusicSeries* s = music_series_at(a);
+    const bool on_track = music_track_at(a) != nullptr;
+    switch (act) {
+        case A_NEW_SERIES: begin_edit(a, 1, L""); break;
+        case A_RENAME: if (s && !s->folder.empty() && !on_track) begin_edit(a, 2, s->folder); break;
+        case A_IMAGE: if (s && !s->folder.empty() && !on_track) open_crop(a, s->folder); break;
+        case A_ADD_TRACKS: add_tracks(a); break;
+        case A_DEL_SERIES: remove_series(a); break;
+        default: break;
+    }
+}
+
 void do_action(App& a, const Hit& h) {
+    if (a.edit) {   // a name being typed: its two keys only
+        if (h.a == A_EDIT_OK) commit_edit(a);
+        else if (h.a == A_EDIT_CANCEL) { a.edit = 0; invalidate(a); }
+        else if (h.a == A_MIN || h.a == A_MAX || h.a == A_CLOSE) { a.edit = 0; do_action(a, h); }
+        return;
+    }
+    if (a.crop.on) {
+        switch (h.a) {
+            case A_CROP_SAVE: crop_save(a); break;
+            case A_CROP_CENTRE: crop_centre(a.crop); invalidate(a); break;
+            case A_CROP_OTHER: crop_other(a); break;
+            case A_CROP_CANCEL: close_crop(a); break;
+            case A_MIN: ShowWindow(a.hwnd, SW_MINIMIZE); break;
+            case A_MAX: ShowWindow(a.hwnd, IsZoomed(a.hwnd) ? SW_RESTORE : SW_MAXIMIZE); break;
+            case A_CLOSE: PostMessageW(a.hwnd, WM_CLOSE, 0, 0); break;
+            case A_LAUNCH: launch_game(a); break;
+            default: break;
+        }
+        return;
+    }
     if (a.page == 2 && h.a == A_ROW) { select_option(a, h.item); return; }       // the Options page's rows
     if (a.page == 2 && (h.a == A_LEFT || h.a == A_RIGHT || h.a == A_TOGGLE)) {   // its value row: the language
         select_option(a, 0);
         change_language(a, h.a == A_LEFT ? -1 : 1);
         return;
     }
+    if (a.page == 3 && h.a == A_ROW) {   // the Crash report page: its rows (a click on the action row makes the report)
+        if (a.crash_sel != h.item) { a.crash_sel = h.item; a.sel_t0 = now_s(); }
+        if (h.item == CR_MAKE) make_crash_report(a);
+        if (h.item == CR_SEND) send_crash_report(a);
+        invalidate(a);
+        return;
+    }
+    if (a.page == 3 && (h.a == A_LEFT || h.a == A_RIGHT || h.a == A_TOGGLE)) {   // the dump: Yes / No
+        a.crash_sel = CR_DUMP;
+        if (a.crash.has_dump && !a.crash_busy) a.crash_dump = !a.crash_dump;
+        invalidate(a);
+        return;
+    }
     switch (h.a) {
+        case A_MLEFT: case A_MRIGHT: music_shift(a, h.item, h.a == A_MLEFT ? -1 : 1); break;
+        case A_NEW_SERIES:
+            if (a.page == 0) begin_edit(a, 1, L"");
+            else music_action(a, h.a);
+            break;
+        case A_RENAME: case A_IMAGE: case A_ADD_TRACKS: case A_DEL_SERIES: music_action(a, h.a); break;
+        case A_CRASH: make_crash_report(a); break;
+        case A_CRASH_SHOW: show_crash_zip(a); break;
+        case A_SEND: send_crash_report(a); break;
         case A_ROW: select(a, h.item, h.sub); invalidate(a); break;
         case A_LEFT: select(a, h.item, h.sub); change_value(a, h.item, h.sub, -1); break;
         case A_RIGHT: case A_TOGGLE: select(a, h.item, h.sub); change_value(a, h.item, h.sub, 1); break;
@@ -2249,7 +3217,7 @@ void do_action(App& a, const Hit& h) {
         case A_MIN: ShowWindow(a.hwnd, SW_MINIMIZE); break;
         case A_MAX: ShowWindow(a.hwnd, IsZoomed(a.hwnd) ? SW_RESTORE : SW_MAXIMIZE); break;
         case A_NSFW: move_nsfw_selected(a); break;
-        case A_TAB: set_page(a, h.item == -1 ? a.page - 1 : h.item == -2 ? a.page + 1 : h.item); break;   // Q, E, a tab
+        case A_TAB: if (h.item < 0) step_page(a, h.item == -1 ? -1 : 1); else set_page(a, h.item); break;   // Q, E, a tab
         case A_CAT: select_category(a, h.item); break;
         case A_CELL:
             if (!a.inst_grid || a.inst_sel != h.item) a.sel_t0 = now_s();
@@ -2289,6 +3257,25 @@ bool in_buttons(App& a, float x, float y) {
     return false;
 }
 
+// SF6_MODSORTER_DIAG=1: the window's drawing set-up and first presents, written to %TEMP%\SF6_ModSorter_diag.log (a window
+// that shows nothing on a PC: what Direct2D, the window and Windows' compositor say)
+bool diag_on() {
+    static const int on = [] { wchar_t b[8]; return GetEnvironmentVariableW(L"SF6_MODSORTER_DIAG", b, 8) && b[0] == L'1' ? 1 : 0; }();
+    return on != 0;
+}
+void diag(const char* fmt, ...) {
+    wchar_t tmp[MAX_PATH + 1];
+    if (!GetTempPathW(MAX_PATH + 1, tmp)) return;
+    FILE* f = nullptr;
+    if (_wfopen_s(&f, (std::wstring(tmp) + L"SF6_ModSorter_diag.log").c_str(), L"a") || !f) return;
+    va_list ap;
+    va_start(ap, fmt);
+    vfprintf(f, fmt, ap);
+    va_end(ap);
+    fputc('\n', f);
+    fclose(f);
+}
+
 void create_rt(App& a) {
     if (a.rt) return;
     RECT rc;
@@ -2296,11 +3283,42 @@ void create_rt(App& a) {
     const float dpi = (float)GetDpiForWindow(a.hwnd);
     D2D1_RENDER_TARGET_PROPERTIES p = D2D1::RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_DEFAULT,
                                                                    D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE), dpi, dpi);
-    g_d2d->CreateHwndRenderTarget(p, D2D1::HwndRenderTargetProperties(a.hwnd, D2D1::SizeU(rc.right, rc.bottom)), &a.rt);
+    const HRESULT hr = g_d2d->CreateHwndRenderTarget(p, D2D1::HwndRenderTargetProperties(a.hwnd, D2D1::SizeU(rc.right, rc.bottom)), &a.rt);
+    if (diag_on()) {
+        RECT wr{};
+        GetWindowRect(a.hwnd, &wr);
+        MONITORINFO mi{sizeof mi};
+        GetMonitorInfoW(MonitorFromWindow(a.hwnd, MONITOR_DEFAULTTONULL) ? MonitorFromWindow(a.hwnd, MONITOR_DEFAULTTONEAREST) : nullptr, &mi);
+        BOOL cloaked = FALSE;
+        DwmGetWindowAttribute(a.hwnd, 14 /* DWMWA_CLOAKED */, &cloaked, sizeof cloaked);
+        diag("render target: hr=%08lx size %ldx%ld dpi %.0f; window %ld,%ld..%ld,%ld on a monitor: %s (%ld,%ld..%ld,%ld); visible %d, cloaked %d, zoomed %d",
+             (unsigned long)hr, rc.right, rc.bottom, dpi, wr.left, wr.top, wr.right, wr.bottom,
+             MonitorFromWindow(a.hwnd, MONITOR_DEFAULTTONULL) ? "yes" : "NO", mi.rcMonitor.left, mi.rcMonitor.top, mi.rcMonitor.right,
+             mi.rcMonitor.bottom, (int)IsWindowVisible(a.hwnd), (int)cloaked, (int)IsZoomed(a.hwnd));
+    }
+}
+
+// The window drawn through its DC: a DC target bound to the paint's DC (the same drawing, copied in by GDI)
+void paint_dc(App& a, HDC hdc) {
+    if (!a.dcrt) {
+        const float dpi = (float)GetDpiForWindow(a.hwnd);
+        D2D1_RENDER_TARGET_PROPERTIES p = D2D1::RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_DEFAULT,
+                                                                       D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE), dpi, dpi);
+        const HRESULT hr = g_d2d->CreateDCRenderTarget(&p, &a.dcrt);
+        diag("DC target: hr=%08lx", (unsigned long)hr);
+        if (!a.dcrt) return;
+    }
+    RECT rc;
+    GetClientRect(a.hwnd, &rc);
+    if (FAILED(a.dcrt->BindDC(hdc, &rc))) return;
+    if (render(a, a.dcrt) == D2DERR_RECREATE_TARGET) {
+        drop_pictures(a, false);
+        release(a.dcrt);
+    }
 }
 
 bool needs_timer(App& a) {
-    if (a.installing || a.loading || a.up_busy) return true;
+    if (a.installing || a.loading || a.up_busy || a.crash_busy || a.send_busy || a.edit) return true;
     for (auto& it : a.items) if (it.reading || it.done == Item::Installing) return true;
     return a.animating;   // a marquee scrolling
 }
@@ -2384,6 +3402,7 @@ LRESULT CALLBACK wnd_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
         const RECT* r = reinterpret_cast<const RECT*>(lp);
         SetWindowPos(h, nullptr, r->left, r->top, r->right - r->left, r->bottom - r->top, SWP_NOZORDER | SWP_NOACTIVATE);
         if (a.rt) a.rt->SetDpi((float)HIWORD(wp), (float)HIWORD(wp));
+        if (a.dcrt) a.dcrt->SetDpi((float)HIWORD(wp), (float)HIWORD(wp));
         return 0;
     }
     case WM_SIZE:
@@ -2400,9 +3419,39 @@ LRESULT CALLBACK wnd_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
     case WM_PAINT: {
         PAINTSTRUCT ps;
         BeginPaint(h, &ps);
+        if (a.use_dc) {
+            // drawn into the window's own DC (GDI shows it): the window's own target was never shown (paint_dc)
+            paint_dc(a, ps.hdc);
+            EndPaint(h, &ps);
+            return 0;
+        }
         create_rt(a);
         if (a.rt) {
-            if (render(a, a.rt) == D2DERR_RECREATE_TARGET) {   // made again at the next paint, the pictures' bitmaps with it
+            const HRESULT hr = render(a, a.rt);
+            const bool occluded = SUCCEEDED(hr) && (a.rt->CheckWindowState() & D2D1_WINDOW_STATE_OCCLUDED) && IsWindowVisible(h) && !IsIconic(h);
+            if (diag_on()) {   // the first presents: what EndDraw said, and what the window's own surface now holds
+                static int n = 0;
+                if (n < 4) {
+                    ++n;
+                    HDC dc = GetDC(h);
+                    const COLORREF px = GetPixel(dc, 60, 130), px2 = GetPixel(dc, 600, 400);
+                    ReleaseDC(h, dc);
+                    diag("present %d: EndDraw hr=%08lx, occluded %d, the window's pixels (60,130)=%06lx (600,400)=%06lx (the drawing's are 23242a-ish)",
+                         n, (unsigned long)hr, (int)occluded, (unsigned long)px, (unsigned long)px2);
+                }
+            }
+            // Direct2D says the window is hidden and shows nothing, while it is on screen (seen on PC3: Windows 11 build
+            // 26300): from the second such paint on, the window is drawn into its DC instead, for good
+            if (occluded && ++a.occluded_paints >= 2) {
+                a.use_dc = true;
+                diag("the window's target reports it occluded while it is visible: drawn through its DC from now on");
+                drop_pictures(a, false);
+                release(a.rt);
+                InvalidateRect(h, nullptr, FALSE);
+            } else if (!occluded) {
+                a.occluded_paints = 0;
+            }
+            if (hr == D2DERR_RECREATE_TARGET) {   // made again at the next paint, the pictures' bitmaps with it
                 drop_pictures(a, false);
                 release(a.rt);
             }
@@ -2422,6 +3471,12 @@ LRESULT CALLBACK wnd_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
     case WM_MOUSEMOVE: {
         const float s = dip_scale(h);
         a.mouse = {LONG(GET_X_LPARAM(lp) / s), LONG(GET_Y_LPARAM(lp) / s)};
+        if (a.crop.drag && a.crop.k > 0) {
+            App::Crop& c = a.crop;
+            c.cx = c.cx0 + (GET_X_LPARAM(lp) / s - c.mx0) / c.k;
+            c.cy = c.cy0 + (GET_Y_LPARAM(lp) / s - c.my0) / c.k;
+            crop_clamp(c);
+        }
         if (!a.tracking) {
             TRACKMOUSEEVENT t{sizeof t, TME_LEAVE, h, 0};
             TrackMouseEvent(&t);
@@ -2438,15 +3493,40 @@ LRESULT CALLBACK wnd_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
     case WM_LBUTTONDOWN: {
         const float s = dip_scale(h);
         const float x = GET_X_LPARAM(lp) / s, y = GET_Y_LPARAM(lp) / s;
-        if (a.inst_note.id != T__COUNT) { a.inst_note = Msg(); invalidate(a); }
-        if (const Hit* hit = hit_test(a, x, y)) { Hit copy = *hit; do_action(a, copy); }
+        if (a.inst_note.id != T__COUNT && !a.edit) { a.inst_note = Msg(); invalidate(a); }
+        if (const Hit* hit = hit_test(a, x, y)) { Hit copy = *hit; do_action(a, copy); return 0; }
+        App::Crop& c = a.crop;
+        if (c.on && x >= c.box.left && x < c.box.right && y >= c.box.top && y < c.box.bottom && c.k > 0) {
+            // a press outside the square puts it there first; then it follows the mouse
+            const double px = (x - c.box.left) / c.k, py = (y - c.box.top) / c.k;
+            if (std::fabs(px - c.cx) > c.side / 2 || std::fabs(py - c.cy) > c.side / 2) { c.cx = px; c.cy = py; crop_clamp(c); }
+            c.drag = true;
+            c.mx0 = x; c.my0 = y; c.cx0 = c.cx; c.cy0 = c.cy;
+            SetCapture(h);
+            invalidate(a);
+        }
         return 0;
     }
+    case WM_LBUTTONUP:
+        if (a.crop.drag) { a.crop.drag = false; ReleaseCapture(); invalidate(a); }
+        return 0;
+    case WM_CAPTURECHANGED:
+        a.crop.drag = false;
+        return 0;
+    case WM_CHAR:
+        // a series' name being typed: the characters a folder name may hold (Enter, Esc and Backspace are WM_KEYDOWN's)
+        if (a.edit && wp >= 0x20 && music_name_char_ok((wchar_t)wp) && a.edit_text.size() < 100) {
+            a.edit_text.push_back((wchar_t)wp);
+            a.edit_t0 = now_s();
+            invalidate(a);
+        }
+        return 0;
     case WM_MOUSEWHEEL: {
         POINT pt{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
         ScreenToClient(h, &pt);
         const float s = dip_scale(h);
         const float x = pt.x / s, d = -GET_WHEEL_DELTA_WPARAM(wp) / 120.f * 72.f;
+        if (a.crop.on) { crop_zoom(a, std::pow(0.92, GET_WHEEL_DELTA_WPARAM(wp) / 120.0)); return 0; }   // up: closer in
         if (a.page == 2) return 0;
         if (a.page == 1 || x >= a.panel_rect.left) a.panel_scroll = std::max(0.f, std::min(a.panel_scroll + d, std::max(0.f, a.panel_h - a.panel_view)));
         else a.list_scroll = std::max(0.f, std::min(a.list_scroll + d, std::max(0.f, a.list_h - a.list_view)));
@@ -2454,11 +3534,49 @@ LRESULT CALLBACK wnd_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
         return 0;
     }
     case WM_KEYDOWN:
+        if (a.edit) {   // a series' name being typed: every other key is a letter (WM_CHAR)
+            if (wp == VK_RETURN) commit_edit(a);
+            else if (wp == VK_ESCAPE) { a.edit = 0; a.inst_note = Msg(); invalidate(a); }
+            else if (wp == VK_BACK && !a.edit_text.empty()) {
+                a.edit_text.pop_back();
+                if (!a.edit_text.empty() && a.edit_text.back() >= 0xD800 && a.edit_text.back() < 0xDC00) a.edit_text.pop_back();
+                a.edit_t0 = now_s();
+                invalidate(a);
+            } else if (wp == 'V' && (GetKeyState(VK_CONTROL) & 0x8000) && OpenClipboard(h)) {   // Ctrl+V: a name pasted
+                if (HANDLE d = GetClipboardData(CF_UNICODETEXT)) {
+                    if (const wchar_t* p = static_cast<const wchar_t*>(GlobalLock(d))) {
+                        for (; *p && a.edit_text.size() < 100; ++p) if (music_name_char_ok(*p)) a.edit_text.push_back(*p);
+                        GlobalUnlock(d);
+                    }
+                }
+                CloseClipboard();
+                invalidate(a);
+            }
+            return 0;
+        }
         if (a.inst_note.id != T__COUNT) { a.inst_note = Msg(); invalidate(a); }   // the last move's note: until the next key or click
+        if (a.crop.on) {
+            const bool shift = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
+            const double st = shift ? 0.10 : 0.02;
+            switch (wp) {
+                case VK_LEFT: crop_move(a, -st, 0); break;
+                case VK_RIGHT: crop_move(a, st, 0); break;
+                case VK_UP: crop_move(a, 0, -st); break;
+                case VK_DOWN: crop_move(a, 0, st); break;
+                case VK_ADD: case VK_OEM_PLUS: case VK_PRIOR: crop_zoom(a, 0.92); break;
+                case VK_SUBTRACT: case VK_OEM_MINUS: case VK_NEXT: crop_zoom(a, 1 / 0.92); break;
+                case 'R': crop_centre(a.crop); invalidate(a); break;
+                case 'B': crop_other(a); break;
+                case VK_RETURN: case 'F': if (!(lp & (1 << 30))) crop_save(a); break;
+                case VK_ESCAPE: close_crop(a); break;
+                default: break;
+            }
+            return 0;
+        }
         // the game's keys: Q / E change the tab (they wrap), F confirms, Esc leaves
         switch (wp) {
-            case 'Q': set_page(a, a.page - 1); return 0;
-            case 'E': set_page(a, a.page + 1); return 0;
+            case 'Q': step_page(a, -1); return 0;
+            case 'E': step_page(a, 1); return 0;
             case 'L': launch_game(a); return 0;
             case 'G': pick_game(a); return 0;
             case VK_ESCAPE:
@@ -2466,6 +3584,29 @@ LRESULT CALLBACK wnd_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
                 else PostMessageW(h, WM_CLOSE, 0, 0);
                 return 0;
             default: break;
+        }
+        if (is_music(a)) {
+            const float most = std::max(0.f, a.panel_h - a.panel_view), step = std::max(60.f, a.panel_view - 60.f);
+            const bool on_track = music_track_at(a) != nullptr;
+            const bool once = !(lp & (1 << 30));   // not again while the key is held
+            switch (wp) {
+                case VK_UP: if (a.inst_grid) move_cell(a, 0, -1); else select_category(a, a.cat - 1); break;
+                case VK_DOWN: if (a.inst_grid) move_cell(a, 0, 1); else select_category(a, a.cat + 1); break;
+                case VK_LEFT: if (a.inst_grid && on_track) music_shift(a, a.inst_sel, -1); else if (a.inst_grid) leave_grid(a); break;
+                case VK_RIGHT: if (a.inst_grid && on_track) music_shift(a, a.inst_sel, 1); else if (!a.inst_grid) enter_grid(a); break;
+                case VK_RETURN: case 'F': open_category(a); break;
+                case 'N': if (once) music_action(a, A_NEW_SERIES); break;
+                case 'R': if (once) music_action(a, A_RENAME); break;
+                case 'I': if (once) music_action(a, A_IMAGE); break;
+                case 'B': if (once && a.inst_grid) music_action(a, A_ADD_TRACKS); break;
+                case VK_DELETE: if (once) music_action(a, A_DEL_SERIES); break;
+                case VK_PRIOR: a.panel_scroll = std::max(0.f, a.panel_scroll - step); invalidate(a); break;
+                case VK_NEXT: a.panel_scroll = std::min(most, a.panel_scroll + step); invalidate(a); break;
+                case VK_HOME: a.panel_scroll = 0; invalidate(a); break;
+                case VK_END: a.panel_scroll = most; invalidate(a); break;
+                default: break;
+            }
+            return 0;
         }
         if (a.page == 1) {
             const float most = std::max(0.f, a.panel_h - a.panel_view), step = std::max(60.f, a.panel_view - 60.f);
@@ -2480,6 +3621,21 @@ LRESULT CALLBACK wnd_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
                 case VK_NEXT: a.panel_scroll = std::min(most, a.panel_scroll + step); invalidate(a); break;
                 case VK_HOME: a.panel_scroll = 0; invalidate(a); break;
                 case VK_END: a.panel_scroll = most; invalidate(a); break;
+                default: break;
+            }
+            return 0;
+        }
+        if (a.page == 3) {
+            switch (wp) {
+                case VK_UP: a.crash_sel = (a.crash_sel + CR_ROWS - 1) % CR_ROWS; a.sel_t0 = now_s(); invalidate(a); break;
+                case VK_DOWN: a.crash_sel = (a.crash_sel + 1) % CR_ROWS; a.sel_t0 = now_s(); invalidate(a); break;
+                case VK_LEFT: case VK_RIGHT:
+                    if (a.crash_sel == CR_DUMP && a.crash.has_dump && !a.crash_busy) { a.crash_dump = !a.crash_dump; invalidate(a); }
+                    break;
+                case VK_RETURN: if (!(lp & (1 << 30))) { if (a.crash_sel == CR_SEND) send_crash_report(a); else make_crash_report(a); } break;
+                case 'F': if (!(lp & (1 << 30))) make_crash_report(a); break;   // not again while held
+                case 'S': if (!(lp & (1 << 30))) send_crash_report(a); break;
+                case 'O': if (!(lp & (1 << 30))) show_crash_zip(a); break;
                 default: break;
             }
             return 0;
@@ -2504,6 +3660,11 @@ LRESULT CALLBACK wnd_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
             case VK_RETURN: case 'F': if (a.items.empty()) browse(a); else install_all(a); break;
             case VK_DELETE: case VK_BACK: if (!a.installing) remove_selected(a); break;
             case 'B': browse(a); break;
+            case 'N':   // a new series, for the selected music track
+                if (!(lp & (1 << 30)) && a.sel < (int)a.items.size() && !a.items[a.sel].reading &&
+                    a.items[a.sel].c.music == Classification::Track && a.items[a.sel].done != Item::Installed)
+                    begin_edit(a, 1, L"");
+                break;
             case VK_HOME: select(a, 0, false); ensure_visible(a); invalidate(a); break;
             case VK_END: select(a, (int)a.items.size() - 1, false); ensure_visible(a); invalidate(a); break;
             default: break;
@@ -2520,8 +3681,23 @@ LRESULT CALLBACK wnd_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
             paths.push_back(p);
         }
         DragFinish(d);
+        if (a.crop.on) {   // a picture dropped on the crop tool: the one cropped now
+            if (paths.size() == 1) crop_load(a, paths[0], nullptr);
+            return 0;
+        }
         add_paths(a, paths);
         set_page(a, 0);   // dropped on another tab: the list they went to is shown
+        return 0;
+    }
+    case MSG_SENT: {
+        std::unique_ptr<CrashSent> r(reinterpret_cast<CrashSent*>(lp));
+        sent_done(a, *r);
+        return 0;
+    }
+    case MSG_CRASH: {
+        std::unique_ptr<CrashReport> r(reinterpret_cast<CrashReport*>(lp));
+        crash_done(a, *r);
+        a.crash = crash_look(a.game_dir);
         return 0;
     }
     case MSG_INIT: {
@@ -2553,6 +3729,7 @@ LRESULT CALLBACK wnd_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
             it->c = std::move(r->c);
             it->reading = false;
             it->nsfw = it->c.nsfw_guess;
+            apply_series(*it);
             refresh_exists(a);
         }
         invalidate(a);
@@ -2586,7 +3763,7 @@ LRESULT CALLBACK wnd_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
         return 0;
     }
     case WM_CLOSE:
-        if (a.installing || a.up_busy == 2) return 0;   // a copy or an update is running: the window stays until it is done
+        if (a.installing || a.up_busy == 2 || a.crash_busy || a.send_busy) return 0;   // a copy, an update or a report is being made: the window stays
         DestroyWindow(h);
         return 0;
     case WM_DESTROY:
@@ -2651,6 +3828,10 @@ int run_shot(const UiOptions& o) {
     }
     for (int n : o.nsfw_yes) if (n >= 0 && n < (int)a.items.size()) a.items[n].nsfw = true;
     for (int n : o.replace) if (n >= 0 && n < (int)a.items.size()) a.items[n].replace = true;
+    for (size_t k = 0; k + 1 < o.series.size(); k += 2) {
+        const int n = _wtoi(o.series[k].c_str());
+        if (n >= 0 && n < (int)a.items.size()) { a.items[n].series = o.series[k + 1]; apply_series(a.items[n]); }
+    }
     refresh_exists(a);
     if (o.install) {
         for (auto& it : a.items) {
@@ -2667,7 +3848,7 @@ int run_shot(const UiOptions& o) {
         a.sel = std::min(o.select, (int)a.items.size() - 1);
         a.sel_sub = o.select_sub && item_selectable_sub(a.items[a.sel]);
     }
-    a.page = o.page == 1 || o.page == 2 ? o.page : 0;
+    a.page = o.page >= 1 && o.page <= 3 ? o.page : 0;
     a.cat = o.category;
     if (a.page == 1) scan_installed(a);
     if (a.page == 2) a.kept_zip = has_kept_zip(a);
@@ -2677,6 +3858,7 @@ int run_shot(const UiOptions& o) {
     for (int k = 0; k < std::abs(o.lang_step); ++k) change_language(a, o.lang_step < 0 ? -1 : 1);
     // --update: the updates row's states, in line (--select 1 on the Options page puts the cursor on it)
     if (a.page == 2 && o.select >= 0) a.opt_sel = std::min(o.select, OPT_ROWS - 1);
+    if (a.page == 3 && o.select >= 0) a.crash_sel = std::min(o.select, CR_ROWS - 1);
     if (o.update == 1 || o.update >= 3) a.up_check = suite_check(a.game_dir, false, o.manifest, &a.self_check);
     if (o.update == 2) a.up_busy = 1;
     if (o.update == 3 || o.update == 5 || o.update == 6) a.up_busy = 2;
@@ -2702,11 +3884,17 @@ int run_shot(const UiOptions& o) {
     D2D1_RENDER_TARGET_PROPERTIES p = D2D1::RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_DEFAULT,
                                                                    D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED), 96.f, 96.f);
     if (!bmp || FAILED(g_d2d->CreateWicBitmapRenderTarget(bmp, p, &rt))) { release(bmp); release(wic); return 3; }
-    a.sel_t0 = now_s();
+    a.sel_t0 = now_s() - o.marquee;   // --marquee S: as S seconds after the cursor came (a long name scrolled)
     // twice: the first pass lays the list out (its height, the hit list); the selected row is then scrolled into view, as on screen
+    if (a.page == 3) { a.crash = crash_look(a.game_dir); a.crash_signed = crash_signin(a.game_dir).ok; }
+    if (!o.crop.empty() && a.page == 1) open_crop(a, o.crop);
+    if (!o.edit.empty()) { begin_edit(a, 1, L""); a.edit_text = o.edit; }
     render(a, rt);
     ensure_visible(a);
-    if (a.page == 1 && a.inst_grid) {
+    if (is_music(a) && a.inst_grid) {
+        a.inst_sel = std::max(0, std::min(a.inst_sel, (int)music_rows(a).size() - 1));
+        ensure_music_visible(a);
+    } else if (a.page == 1 && a.inst_grid) {
         const Grid g = grid_layout(a);
         a.inst_sel = std::max(0, std::min(a.inst_sel, (int)g.cells.size() - 1));
         a.inst_grid = !g.cells.empty();
@@ -2775,7 +3963,23 @@ int run_window(const UiOptions& o) {
     set_game_dir(a, o.game_dir);
     if (!o.items.empty()) add_paths(a, o.items);
     a.cat = o.category;
-    if (o.page == 1 || o.page == 2) set_page(a, o.page);
+    if (o.page >= 1 && o.page <= 3) set_page(a, o.page);
+    // tests: the cursor on a row, a series' track, the crop tool, a name being typed (the screenshots of the window)
+    if (a.page == 2 && o.select >= 0) a.opt_sel = std::min(o.select, OPT_ROWS - 1);
+    if (a.page == 3 && o.select >= 0) a.crash_sel = std::min(o.select, CR_ROWS - 1);
+    if (a.page == 1 && o.select >= 0) {
+        a.inst_grid = true;
+        a.inst_sel = o.select;
+        if (is_music(a)) { a.inst_sel = std::max(0, std::min(a.inst_sel, (int)music_rows(a).size() - 1)); ensure_music_visible(a); }
+    }
+    for (size_t k = 0; k + 1 < o.series.size(); k += 2) {
+        const int n = _wtoi(o.series[k].c_str());
+        if (n >= 0 && n < (int)a.items.size()) a.items[n].series = o.series[k + 1];
+    }
+    if (o.select >= 0 && a.page == 0 && !a.items.empty()) select(a, o.select, o.select_sub);
+    if (!o.crop.empty() && a.page == 1) open_crop(a, o.crop);
+    if (!o.edit.empty()) { begin_edit(a, 1, L""); a.edit_text = o.edit; }
+    if (!o.report_out.empty() && a.page == 3) make_crash_report(a);
     check_game(a, true);
     ShowWindow(a.hwnd, SW_SHOWNORMAL);
     UpdateWindow(a.hwnd);
@@ -2793,5 +3997,6 @@ int run_window(const UiOptions& o) {
     a.updater = nullptr;
     drop_pictures(a, true);
     release(a.rt);
+    release(a.dcrt);
     return 0;
 }
