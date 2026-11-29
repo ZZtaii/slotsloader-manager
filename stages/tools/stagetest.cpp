@@ -6,6 +6,7 @@
 //                               the title packs' choice (title_slots.hpp), the UI packs' tree (ui_slots.hpp) and the
 //                               loaders' cache folders (common/cache_dirs.hpp, on a scratch folder under %TEMP%)
 //        stagetest --check-title-banks <game dir> <bank file>...   (read-only) the game's title event banks against these banks
+//        stagetest --music <game dir> <work dir> [<music mod>...]   the added music built on a scratch game folder and checked
 //        stagetest --make-base <out.pak> <natives path>...   a stand-in for the game's re_chunk_000.pak (each path holds
 //                               a few bytes of its own), for the copies of the game's own files
 #include <windows.h>
@@ -20,6 +21,13 @@
 #include "../loader/stage_loader.hpp"
 #include "../loader/stage_log.hpp"
 #include "../loader/title_slots.hpp"
+#include "../loader/music_slots.hpp"
+#include "../loader/music_bank.hpp"
+#include "../loader/music_rsz.hpp"
+#include "archive.hpp"
+#include "structural_msg.hpp"
+#include <map>
+#include <set>
 #include "../loader/ui_slots.hpp"
 #include "../loader/pic_cache.hpp"
 
@@ -1102,6 +1110,279 @@ int make_base(int argc, wchar_t** argv) {
 
 }  // namespace
 
+// ---- Added music (music_slots): the loader's build on a scratch game folder, read back and checked structure by structure ----
+//   stagetest --music <game dir> <work dir> [<extra source>...]
+// The game's files come from <game dir>\re_chunk_000.pak (read only). <work dir>\game gets reframework\music_mods with the test
+// tones of stages\tools\testdata\music (an MP3, an Ogg, a FLAC; a folder "Test Series" with a 5.1 WAV and its cover) and the
+// extra sources (a music mod's archive or folder). Three builds: the first converts, the second must take everything from the
+// cache and write the same pak, the third runs with one file removed (its number must then play the game's main theme).
+namespace mt {
+
+std::wstring exe_dir() {
+    wchar_t b[MAX_PATH];
+    GetModuleFileNameW(nullptr, b, MAX_PATH);
+    std::wstring p = b;
+    return p.substr(0, p.find_last_of(L'\\'));
+}
+void copy_tree(const std::wstring& from, const std::wstring& to) {
+    CreateDirectoryW(to.c_str(), nullptr);
+    WIN32_FIND_DATAW fd;
+    HANDLE h = FindFirstFileW((from + L"\\*").c_str(), &fd);
+    if (h == INVALID_HANDLE_VALUE) return;
+    do {
+        const std::wstring n = fd.cFileName;
+        if (n == L"." || n == L"..") continue;
+        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) copy_tree(from + L"\\" + n, to + L"\\" + n);
+        else CopyFileW((from + L"\\" + n).c_str(), (to + L"\\" + n).c_str(), FALSE);
+    } while (FindNextFileW(h, &fd));
+    FindClose(h);
+}
+bool read(PakReader& p, const std::string& path, std::vector<uint8_t>& out) {
+    const PakEntry* e = p.find(pak_path_hash(std::string_view(path)));
+    if (!e) return false;
+    out = p.read(*e);
+    return !out.empty();
+}
+struct Reg { uint32_t id, series; std::string title; };
+std::vector<Reg> registry(const std::wstring& data_dir) {
+    std::vector<Reg> out;
+    FILE* f = nullptr;
+    if (_wfopen_s(&f, (data_dir + L"\\registry.json").c_str(), L"rb") || !f) return out;
+    char line[4096];
+    while (fgets(line, sizeof line, f)) {
+        std::string l = line;
+        if (l.find("\"kind\": \"track\"") == std::string::npos) continue;
+        Reg r{};
+        size_t i = l.find("\"id\": ");
+        r.id = uint32_t(strtoul(l.c_str() + i + 6, nullptr, 10));
+        i = l.find("\"series\": ");
+        r.series = uint32_t(strtoul(l.c_str() + i + 10, nullptr, 10));
+        i = l.find("\"title\": \"");
+        r.title = l.substr(i + 10, l.rfind('"') - i - 10);
+        out.push_back(r);
+    }
+    fclose(f);
+    return out;
+}
+
+struct Run { music_slots::Result res; std::wstring pak; bool built = false; };
+Run build_once(const std::wstring& game, PakReader& base, const std::wstring& pak) {
+    Run r;
+    r.pak = pak;
+    const music_slots::Scan s = music_slots::scan(game);
+    PakWriter w;
+    auto unpack = [&](const music_slots::Source& src, std::wstring& out) {
+        out = game + L"\\reframework\\music_mods\\.cache\\" + src.name;
+        CreateDirectoryW((game + L"\\reframework\\music_mods\\.cache").c_str(), nullptr);
+        CreateDirectoryW(out.c_str(), nullptr);
+        const ArchiveResult a = archive_extract(src.path, out, [](const std::wstring& e) {
+            std::wstring l = e;
+            for (auto& c : l) c = (wchar_t)towlower(c);
+            return l.find(L"natives/") != std::wstring::npos || l.size() > 4 && l.substr(l.size() - 4) == L".ini";
+        });
+        return a.ok;
+    };
+    r.built = music_slots::build(s, w, base, unpack, r.res);
+    if (r.built) w.write(narrow(pak).c_str());
+    return r;
+}
+
+// Every structure of the pak, against the registry and the game's ids
+void verify(const std::wstring& pak, const std::wstring& data_dir, PakReader& base, const std::vector<uint32_t>& removed) {
+    PakReader p;
+    check(p.open(narrow(pak).c_str()), "the pak opens");
+    const std::vector<Reg> reg = registry(data_dir);
+    std::set<uint32_t> taken;
+    {
+        std::vector<uint8_t> d;
+        FILE* f = nullptr;
+        if (!_wfopen_s(&f, (data_dir + L"\\game_ids.bin").c_str(), L"rb") && f) {
+            uint8_t b[65536];
+            for (size_t n; (n = fread(b, 1, sizeof b, f)) > 0;) d.insert(d.end(), b, b + n);
+            fclose(f);
+        }
+        for (size_t i = 8; i + 4 <= d.size(); i += 4) { uint32_t v; memcpy(&v, &d[i], 4); taken.insert(v); }
+    }
+    check(taken.size() > 1000, "the game's BGM ids read (cached)");
+    // the game tables, parsed with the same schemas
+    std::vector<uint8_t> cb, sb, lb, mb_, tb, smb;
+    music_rsz::File cat, ser, logo, scn;
+    check(read(p, "natives/stm/product/sound/bgmuidatauserdata.user.2", cb) && cat.parse(cb, music_rsz::catalogue_schema(), false), "catalogue: parses");
+    check(read(p, "natives/stm/product/message/sound/bgmseriesmessageuserdata.user.2", sb) && ser.parse(sb, music_rsz::series_schema(), false), "series table: parses");
+    check(read(p, "natives/stm/product/gui/data/musicplayer_logo/bgmlogotexturecatalogdata_ver1230.user.2", lb) && logo.parse(lb, music_rsz::logo_schema(), false),
+          "logo catalogue: parses");
+    check(read(p, "natives/stm/product/flow/version_update/ver_02_0110/snd_cmn.scn.20", mb_) && scn.parse(mb_, music_rsz::scene_schema(), true), "scene: parses");
+    std::map<std::string, std::string> titles, snames;
+    check(read(p, "natives/stm/product/message/sound/bgmtitlemessage.msg.21", tb) && read_msg_texts(tb, 1, titles), "title messages: read");
+    check(read(p, "natives/stm/product/message/sound/bgmseriesmessage.msg.21", smb) && read_msg_texts(smb, 1, snames), "series messages: read");
+    std::map<uint32_t, std::vector<music_rsz::Value>> rows;
+    for (size_t k = 1; k < cat.inst.size(); ++k) if (cat.types[k] == music_rsz::kCatRecord) rows[cat.inst[k][0].u] = cat.inst[k];
+    std::map<std::string, std::map<std::string, std::string>> containers;   // container -> key -> prefab
+    for (size_t k = 1; k < scn.inst.size(); ++k)
+        if (scn.types[k] == music_rsz::kCmp)
+            for (uint32_t d : scn.inst[k][5].refs) {
+                const auto& dc = scn.inst[d];
+                bool hash_ok = dc[1].u == music_rsz::key_hash(dc[0].s);
+                if (!hash_ok) printf("    key %s: hash %08x, expected %08x\n", dc[0].s.c_str(), dc[1].u, music_rsz::key_hash(dc[0].s));
+                containers[scn.inst[k][3].s][dc[0].s] = scn.inst[dc[2].u][1].s;
+            }
+    std::set<uint32_t> series_rows, logo_rows;
+    for (size_t k = 1; k < ser.inst.size(); ++k) if (ser.types[k] == music_rsz::kSerRecord) series_rows.insert(ser.inst[k][0].u);
+    for (size_t k = 1; k < logo.inst.size(); ++k) if (logo.types[k] == music_rsz::kLogoRow) logo_rows.insert(logo.inst[k][0].u);
+    std::set<uint32_t> series_used;
+    char b[256];
+    for (auto& r : reg) {
+        const bool gone = std::find(removed.begin(), removed.end(), r.id) != removed.end();
+        char key[16];
+        snprintf(key, sizeof key, "%09u", r.id);
+        if (gone) {
+            bool fb = true;
+            for (int u = 0; u < 3; ++u) fb &= containers[music_slots::use_container(u)][key] == music_slots::paths_of(70012001, u).prefab_ref;
+            snprintf(b, sizeof b, "%u \"%s\" (removed): no catalogue row, its number plays the main theme in the 3 containers", r.id, r.title.c_str());
+            check(!rows.count(r.id) && fb, b);
+            continue;
+        }
+        series_used.insert(r.series);
+        const auto it = rows.find(r.id);
+        snprintf(b, sizeof b, "%u \"%s\": catalogue row (series %u, sort last, StreamNG off), title message", r.id, r.title.c_str(), r.series);
+        check(it != rows.end() && it->second[3].u == r.series && it->second[6].u > 1000000 && it->second[9].u == 0 &&
+              titles["BgmTitleMessage" + std::to_string(r.id)] == r.title, b);
+        for (int u = 0; u < 3; ++u) {
+            const music_slots::UsePaths up = music_slots::paths_of(r.id, u);
+            std::vector<uint8_t> pfb, cnt, el, pac, bank, stub, stream;
+            const bool have = read(p, up.pfb, pfb) && read(p, up.cnt, cnt) && read(p, up.el, el) && read(p, up.pac, pac) && read(p, up.bank, bank) &&
+                              read(p, up.stub, stub) && read(p, up.stream, stream);
+            if (!have) {
+                snprintf(b, sizeof b, "%u %s: absent (a mod without that bank)", r.id, music_slots::use_container(u));
+                check(u == 0 && !containers[music_slots::use_container(u)].count(key) && it != rows.end() && it->second[11].u == 0, b);
+                continue;
+            }
+            // bank: every object read exactly, sources in DIDX and the package, prefetch = head of the streamed media, one event in the event list
+            std::vector<music_bank::Object> os;
+            std::vector<music_bank::Chunk> cs;
+            bool ok = music_bank::objects(bank, os) && music_bank::chunks(bank, cs);
+            std::vector<music_bank::Stream> st;
+            size_t head_end = 0;
+            ok = ok && music_bank::spck_streams(stream, st, &head_end) && stub.size() == head_end && std::equal(stub.begin(), stub.end(), stream.begin());
+            std::set<uint32_t> defined;
+            for (auto& o : os) defined.insert(o.id);
+            uint32_t ev = 0;
+            int tracks = 0, segs = 0;
+            const music_bank::Chunk* di = music_bank::chunk(cs, "DIDX");
+            const music_bank::Chunk* da = music_bank::chunk(cs, "DATA");
+            for (auto& o : os) {
+                if (o.type == music_bank::kEvent) ev = o.id;
+                if (o.type == music_bank::kMusicTrack) {
+                    music_bank::Track t;
+                    ok = ok && music_bank::read_track(bank, o, t) && t.consumed && defined.count(t.nb.parent);
+                    for (auto& s : t.sources) {
+                        bool in_pkg = false, pre_ok = false;
+                        for (auto& x : st) in_pkg |= x.id == s.media;
+                        for (size_t k = 0; di && k + 12 <= di->size; k += 12)
+                            if (music_bank::rd32(bank, di->data + k) == s.media) {
+                                const uint32_t off = music_bank::rd32(bank, di->data + k + 4), sz = music_bank::rd32(bank, di->data + k + 8);
+                                for (auto& x : st)
+                                    if (x.id == s.media && sz == s.in_memory)
+                                        pre_ok = std::equal(bank.begin() + da->data + off, bank.begin() + da->data + off + sz, stream.begin() + x.offset);
+                            }
+                        ok = ok && in_pkg && pre_ok;
+                    }
+                    ++tracks;
+                }
+                if (o.type == music_bank::kMusicSegment) {
+                    music_bank::Segment s;
+                    ok = ok && music_bank::read_segment(bank, o, s) && s.consumed;
+                    for (uint32_t c : s.children) ok = ok && defined.count(c);
+                    ++segs;
+                }
+            }
+            for (uint32_t id : music_bank::own_ids(bank)) ok = ok && !taken.count(id);
+            bool trig = false;
+            for (size_t i = 0; i + 8 <= el.size(); ++i) trig |= music_bank::rd32(el, i) == 0x84d27bf9 && music_bank::rd32(el, i + 4) == ev;
+            const std::string stem = music_slots::stem_of(r.id, u);
+            auto names = [&](const std::vector<uint8_t>& d) {
+                std::string s;
+                for (size_t i = 0; i + 1 < d.size(); i += 2) s += d[i + 1] == 0 && d[i] >= 32 && d[i] < 127 ? char(d[i]) : '\n';
+                return s.find(stem) != std::string::npos;
+            };
+            snprintf(b, sizeof b, "%u %-18s: bank (%d tracks, %d segments) read exactly, ids new, package + prefetch, event list, prefab/container/package named",
+                     r.id, music_slots::use_container(u), tracks, segs);
+            check(ok && trig && tracks >= 2 && names(pfb) && names(cnt) && names(pac) && containers[music_slots::use_container(u)][key] == up.prefab_ref, b);
+        }
+    }
+    for (uint32_t sid : series_used) {
+        char n3[8];
+        snprintf(n3, sizeof n3, "%03u", sid);
+        std::vector<uint8_t> tl, ts, pl, ps;
+        const std::string d = "natives/stm/product/gui/data/musicplayer_logo/";
+        const bool tex = read(p, d + "texture_l/tex_bgmsr" + n3 + "_iam.tex.241101895", tl) && read(p, d + "texture_s/tex_bgmsr" + n3 + "_s_iam.tex.241101895", ts) &&
+                         read(p, d + "texture_l/prefab/tex_bgmsr" + n3 + "_iam.pfb.17", pl) && read(p, d + "texture_s/prefab/tex_bgmsr" + n3 + "_s_iam.pfb.17", ps);
+        uint32_t fl = 0, fs = 0;
+        if (tex) { memcpy(&fl, &tl[16], 4); memcpy(&fs, &ts[16], 4); }
+        // the disc: corners transparent, centre opaque (BC3 alpha of the first block and of a centre block)
+        auto alpha_block = [](const std::vector<uint8_t>& t, int S, int bx, int by) { return t[56 + (size_t(by) * (S / 4) + bx) * 16]; };
+        snprintf(b, sizeof b, "series %u \"%s\": row, name, logo catalogue row, 512 + 256 BC3 discs (corner clear, centre opaque), prefabs",
+                 sid, snames["BgmSeriesMessage" + std::to_string(sid)].c_str());
+        check(tex && series_rows.count(sid) && logo_rows.count(sid) && !snames["BgmSeriesMessage" + std::to_string(sid)].empty() && fl == 78 && fs == 78 &&
+              tl.size() == 56 + 512 * 512 && ts.size() == 56 + 256 * 256 && alpha_block(tl, 512, 0, 0) == 0 && alpha_block(tl, 512, 64, 64) == 255, b);
+    }
+}
+
+int run(int argc, wchar_t** argv) {
+    const std::wstring game = argv[2], work = argv[3], fake = work + L"\\game";
+    printf("Added music: build, read back, cache, removal\n");
+    cache_dirs::remove_tree(fake);
+    CreateDirectoryW(work.c_str(), nullptr);
+    CreateDirectoryW(fake.c_str(), nullptr);
+    CreateDirectoryW((fake + L"\\reframework").c_str(), nullptr);
+    const std::wstring mm = fake + L"\\reframework\\music_mods";
+    copy_tree(exe_dir() + L"\\..\\stages\\tools\\testdata\\music", mm);
+    for (int i = 4; i < argc; ++i) {
+        std::wstring s = argv[i], name = s.substr(s.find_last_of(L"\\/") + 1);
+        if (GetFileAttributesW(s.c_str()) & FILE_ATTRIBUTE_DIRECTORY) copy_tree(s, mm + L"\\" + name);
+        else CopyFileW(s.c_str(), (mm + L"\\" + name).c_str(), FALSE);
+    }
+    PakReader base;
+    if (!base.open(narrow(game + L"\\re_chunk_000.pak").c_str())) { printf("re_chunk_000.pak not readable\n"); return 1; }
+    const std::wstring data = fake + L"\\reframework\\data\\SF6_MusicSlots_Data";
+    slog_open(fake.c_str());
+    const auto t0 = GetTickCount64();
+    Run a = build_once(fake, base, work + L"\\music1.pak");
+    printf("  first build: %zu tracks, %zu series, %zu converted, %zu skipped, %zu files, %llu ms\n", a.res.tracks, a.res.series, a.res.converted, a.res.skipped,
+           a.res.files, GetTickCount64() - t0);
+    check(a.built && a.res.tracks == 4 + size_t(argc - 4) && a.res.series == 2 && a.res.converted >= 4 && a.res.skipped == 0,
+          "first build: the 4 tones converted, 2 series, every extra source (an audio file or a music mod at the top) added");
+    check(GetFileAttributesW((mm + L"\\README.txt").c_str()) != INVALID_FILE_ATTRIBUTES, "music_mods\\README.txt written");
+    verify(a.pak, data, base, {});
+    Run c = build_once(fake, base, work + L"\\music2.pak");
+    PakReader p1, p2;
+    bool same = p1.open(narrow(a.pak).c_str()) && p2.open(narrow(c.pak).c_str()) && p1.entry_count() == p2.entry_count();
+    if (same) {
+        std::vector<Reg> reg = registry(data);
+        for (auto& r : reg)
+            for (int u = 0; u < 3; ++u) {
+                const music_slots::UsePaths up = music_slots::paths_of(r.id, u);
+                for (auto& path : { up.bank, up.stream, up.el }) {
+                    std::vector<uint8_t> x, y;
+                    const bool hx = read(p1, path, x), hy = read(p2, path, y);
+                    same &= hx == hy && x == y;
+                }
+            }
+    }
+    check(c.built && c.res.converted == 0 && c.res.cached == a.res.cached + a.res.converted && same, "second build: all from the cache, the same numbers and files");
+    // a file removed: its number stays, playing the game's main theme
+    std::vector<Reg> reg = registry(data);
+    uint32_t gone = 0;
+    for (auto& r : reg) if (r.title == "Tone A (mp3)") gone = r.id;
+    DeleteFileW((mm + L"\\Tone A (mp3).mp3").c_str());
+    Run d = build_once(fake, base, work + L"\\music3.pak");
+    check(d.built && d.res.removed == 1 && gone, "third build: the removed file's number kept");
+    verify(d.pak, data, base, { gone });
+    return g_fails ? 1 : 0;
+}
+
+}  // namespace mt
+
 int wmain(int argc, wchar_t** argv) {
     if (argc >= 2 && wcscmp(argv[1], L"--selftest") == 0) {
         test_classify();
@@ -1118,6 +1399,7 @@ int wmain(int argc, wchar_t** argv) {
     }
     if (argc >= 3 && wcscmp(argv[1], L"--make-base") == 0) return make_base(argc, argv);
     if (argc >= 3 && wcscmp(argv[1], L"--check-title-banks") == 0) return check_title_banks(argc, argv);
+    if (argc >= 4 && wcscmp(argv[1], L"--music") == 0) return mt::run(argc, argv);
     if (argc < 2) { fprintf(stderr, "usage: stagetest <fake game dir> | stagetest --selftest | stagetest --make-base <out.pak> <path>...\n"); return 2; }
     slog_open(argv[1]);
     std::vector<StageVariant> vars;

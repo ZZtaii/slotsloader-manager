@@ -2,6 +2,41 @@
   "format": "sf6suite-notes-1",
   "releases": [
     {
+      "version": "1.52.2",
+      "date": "2026-11-29",
+      "new": [],
+      "fixed": [
+        "[Slots Loader] Battle Hub spectating: a watched fighter whose character has an extra outfit chosen in Battle Settings now loads and wears it (before, no fighter could load)."
+      ],
+      "modified": []
+    },
+    {
+      "version": "1.52.1",
+      "date": "2026-11-29",
+      "new": [],
+      "fixed": [
+        "[Slots Loader] Training keeps the chosen extra stage after leaving Training or after an online match."
+      ],
+      "modified": [
+        "[Slots Loader] Random stage in Battle Settings now draws from every ticked stage, extra stages included, with a random variation of the stage drawn. Online, only the game's base stage is sent.",
+        "[Slots Loader] Costume pak rebuilds are much faster (about 3.5x), and a loader update no longer rewrites the entries that did not change.",
+        "[Training Lab] Display Hitbox and Perfect Parry values are now Off / P1 / P2 / P1/P2. Display Hitbox is Off by default."
+      ]
+    },
+    {
+      "version": "1.52.0",
+      "date": "2026-11-28",
+      "new": [
+        "[Training Lab] New package: hitboxes and hurtboxes drawn by the game's own interface, in Training only. Turn them on in the Training pause menu > Screen Display Settings > Display Hitbox (No / P1 / P2 / Both).",
+        "[Training Lab] Perfect Parry row on the same page: each parry of the chosen side is judged PERFECT, EARLY or LATE (in frames), or LOCKED when pressed again too soon.",
+        "[Slots Loader] Added music: put MP3, OGG, WAV or FLAC files, or music mods, in reframework\\music_mods. Each becomes a new track of the Music Player and the BGM settings; the game's own music is not replaced.",
+        "[Slots Loader] A folder in music_mods is a series named after it, its picture used as the series logo. Changes are taken at the next game start.",
+        "[Native Core] The in-game update can now install packages you do not have yet: after this update it offers Training Lab (Yes / No / Ignore). It is also in its own zip and the all-in-one."
+      ],
+      "fixed": [],
+      "modified": []
+    },
+    {
       "version": "1.51.2",
       "date": "2026-11-28",
       "new": [],

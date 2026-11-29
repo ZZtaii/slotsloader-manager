@@ -10,6 +10,11 @@
 //                  "size": 974145, "sha256": "<64 hex>", "file": "SF6_ModSorter.exe" } ] }
 // "tools" (optional, since suite 1.34.0): the programs of the release that are no package and update themselves (the Mod Sorter
 // reads its own entry; the game never installs one). The updaters before it ignore the key.
+// A package's optional keys (updater 10, suite 1.52.0; the updaters before it read the keys they know and ignore these):
+//   "offer_new": true                      offered to the players who do not have it (make_plan), not only updated
+//   "requires": { "native_core": "0.9.38" } the packages (id -> least version) it needs: planned with it, or it is not planned
+// Each read on its own: an "offer_new" that is not a boolean counts as false, a "requires" that is not an object of at most 8
+// id -> version strings leaves that package out of the plan (requires_bad, noted); the manifest stays good either way.
 // Read as hostile: 64 KiB at most, nesting 8 at most, every field of the expected type, a known id's proof must be the one this code
 // knows (the manifest cannot point the updater at another file), an unknown id is skipped (a later package an older updater does not
 // know), an asset is a bare file name, its size 64 MiB at most. Anything else: the whole manifest is refused. A tool's entry that is
@@ -50,9 +55,14 @@ constexpr int64_t kAssetMaxBytes = 64ll * 1024 * 1024;
 constexpr size_t kMaxPackages = 16;
 constexpr size_t kMaxTools = 8;
 
+constexpr size_t kMaxRequires = 8;
+
 struct ManifestPackage {
     std::string id, name, version, asset, sha256, proof;
     int64_t size = 0;
+    bool offer_new = false;                                       // "offer_new": true
+    std::vector<std::pair<std::string, std::string>> needs;       // "requires": id -> least version, in the manifest's order
+    std::string requires_bad;                                     // why its "requires" could not be read ("": it could)
 };
 struct ManifestTool {
     std::string id, name, version, asset, sha256;
@@ -65,6 +75,7 @@ struct Manifest {
     std::vector<std::string> skipped;        // ids it does not know (logged)
     std::vector<ManifestTool> tools;         // the entries as expected only
     std::vector<std::string> tool_notes;     // why a tool's entry was left out (logged)
+    std::vector<std::string> package_notes;  // an optional key of a package that was not as expected (logged)
 };
 bool parse_manifest(const std::string& text, Manifest* out, std::string* why);
 const ManifestTool* find_tool(const Manifest& m, const std::string& id);
@@ -80,18 +91,33 @@ struct Installed {
 };
 struct PlanItem {
     ManifestPackage pkg;
-    std::string from;             // the installed version
+    std::string from;             // the installed version ("" for a package not installed: fresh)
+    bool fresh = false;           // not installed: the install adds it (its box line says "(new)")
+    std::string needed_by;        // planned because that package needs it ("": on its own)
 };
 struct Plan {
     std::string suite, tag;
     std::vector<PlanItem> items;
     std::vector<std::string> notes;          // why a package is not offered, for the log
 };
+// The player's past answers about packages new to them (state.json, State): what make_plan leaves out of a fresh offer
+struct NewRules {
+    std::vector<std::string> declined;       // "declined_new": offered as new, answered Ignore
+    std::vector<std::string> seen;           // "seen_installed": once seen installed (a package gone since was removed by the player)
+};
 // A package installed whose manifest version is strictly newer than what its DLL reports. The Slots Loader is left out when the
 // Slotsloader Manager installed it (manager_mode): the Manager owns those files. In that mode any other package the Manager
 // installed is left out too (Installed::managed: the Native Core, say): replacing its files would leave the Manager's record of
 // them wrong. Outside Manager mode nothing changes. Nothing when `ignored` is the manifest's suite.
-Plan make_plan(const Manifest& m, const std::vector<Installed>& installed, bool manager_mode, const std::string& ignored);
+// Updater 10: a package not installed whose entry says "offer_new" is planned fresh, when some package of the suite is installed,
+// outside Manager mode, and not declined or seen before (rules). Then each planned package's "requires": a need met by what is
+// installed or planned is kept; otherwise the needed package is planned too when the release has it at that version and it can be
+// (an update allowed by the rules above, or fresh outside Manager mode, whatever `rules` say: the player is asked in the same box);
+// otherwise the package that needs it is left out, with its reason in the notes. The items are in the manifest's order.
+Plan make_plan(const Manifest& m, const std::vector<Installed>& installed, bool manager_mode, const std::string& ignored,
+               const NewRules& rules = {});
+// One item for a log line: "color_mod 0.26.0 -> 0.26.1", "training_lab new 1.0.0" (", for recording_manager" when needed by it)
+std::string plan_item_text(const PlanItem& it);
 
 // ---- zip entries: where a package file may go ----
 enum class Entry {
@@ -117,6 +143,8 @@ struct State {
     bool check = true;                       // "check_for_updates": false turns the whole updater off (README)
     bool check_managed = false;              // "check_in_manager_mode": true lets the game check when the Slotsloader Manager installed the loader
     std::string ignored;                     // "ignored_suite_version": Ignore was answered for that version
+    std::vector<std::string> declined_new;   // "declined_new": packages offered as new and answered Ignore: never offered fresh again
+    std::vector<std::string> seen_installed; // "seen_installed": packages a check saw installed (one gone since is not offered fresh)
     std::vector<std::string> cleanup;        // "pending_cleanup": the .old-<version> files of the last update, deleted at the next start
     std::string raw;                         // the text it was read from: unknown keys are kept when written back
 };

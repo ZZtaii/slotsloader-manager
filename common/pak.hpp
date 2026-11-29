@@ -178,6 +178,13 @@ public:
     // away, crash included. False (everything stays in memory) when it cannot be made. The pak written
     // is the same either way.
     bool spill_to(const char* path, uint64_t min_size = 1 << 20, uint64_t keep_in_memory = 0);
+    // The same, the scratch file being the pak itself (write() with this path): the big data is written once, at
+    // its place in the pak, after room left for the header and `rows` table rows (zeros between the table and
+    // the data, the offsets are absolute). write() then adds the rest and the table. More entries than rows:
+    // write() copies everything into a new file, as with spill_to. The file is deleted when the writer goes
+    // away without a write() that succeeded, crash included.
+    bool spill_into_pak(const char* pak_path, uint64_t min_size = 1 << 20, uint64_t keep_in_memory = 0,
+                        uint32_t rows = 1u << 16);
 
     // Store a pre-compressed blob verbatim (passthrough).
     void add_raw(uint64_t hash, std::vector<uint8_t> blob,
@@ -232,7 +239,10 @@ public:
     // Entries shared through add_same_source, and the bytes not read for them.
     size_t source_hits() const { return source_hits_; }
     uint64_t source_bytes() const { return source_bytes_; }
-    uint64_t spilled_bytes() const { return spill_end_; }
+    uint64_t spilled_bytes() const { return spill_end_ - spill_base_; }
+    // spill_into_pak: data written into the pak, then replaced (replace()) and so left there unused
+    uint64_t dead_bytes() const { return dead_bytes_; }
+    bool wrote_in_place() const { return wrote_in_place_; }
     // Entries taken from the previous pak, and the bytes not read from their sources.
     size_t previous_hits() const { return previous_hits_; }
     uint64_t previous_bytes() const { return previous_bytes_; }
@@ -260,6 +270,12 @@ private:
     uint64_t keep_in_memory_ = 0, kept_in_memory_ = 0;
     uint64_t spill_end_ = 0;
     uint64_t given_back_ = 0;  // spill bytes below this were given back by write()
+    std::string spill_pak_;    // spill_into_pak: the pak's path, else empty
+    uint64_t spill_base_ = 0;  // spill_into_pak: the first data byte (after the header and the rows), else 0
+    uint32_t spill_rows_ = 0;
+    uint64_t dead_bytes_ = 0;
+    bool wrote_in_place_ = false;
+    bool write_in_place(bool durable);
     void* prev_ = nullptr;     // HANDLE of the previous pak (use_previous), closed by write()
     std::unordered_map<std::string, SourceData> prev_sources_;
     size_t previous_hits_ = 0;

@@ -8,6 +8,11 @@
                   it is listed apart, under "tools" (id, name, version, zip, size, sha256, the program in the zip), where
                   the tool itself reads whether a newer one is out (tools/sorter/suite_update.cpp). Older updaters ignore
                   that key.
+                  Updater 10 on (suite 1.52.0), two optional keys per package, ignored by older updaters:
+                  "offer_new": true for the packages of OFFER_NEW (offered to players who do not have them, not only updated),
+                  "requires": {"native_core": "<version>"} from the zip's modinfo.ini ("Requires SF6 Native Core X or newer",
+                  the line make_suite_packages.py writes from its *_MIN_CORE): the updater plans the core with it, or leaves
+                  the package out. A requirement the release's own core does not meet stops the script.
 
 make_bundle.py calls it at its end, so every release folder gets one. Checked, the script stops: a zip that is no known package or two
 zips of one package; a package's modinfo.ini without a version; an entry the updater would refuse (the same rules as
@@ -42,7 +47,15 @@ KNOWN = [
     ("recording_manager", "reframework/plugins/SF6_CRSMNative.dll"),
     ("profile_mod", "reframework/plugins/profile_mod.dll"),
     ("custom_combos", "reframework/plugins/SF6_CustomCombos.dll"),   # 1.37.0 on (an older updater skips an id it does not know)
+    ("training_lab", "reframework/plugins/SF6_TrainingLab.dll"),     # 1.52.0 on (updater 9; an older one skips it)
 ]
+# The packages the in-game updater (10 and later) offers to the players who do not have them yet: "offer_new": true in every
+# manifest while the id is here (a package new in an earlier release is still offered: the first updater able to install it came
+# later). The player's Ignore, or removing the package, is remembered (state.json declined_new / seen_installed): never offered
+# again. Training Lab (1.52.0) is the first.
+OFFER_NEW = {"training_lab"}
+# What a package's modinfo.ini says it needs (make_suite_packages.py writes it from its *_MIN_CORE): "requires" in the manifest
+NEEDS_CORE = re.compile(r"Requires SF6 Native Core (\d{1,6}(?:\.\d{1,6}){0,3}(?:-[A-Za-z0-9.]+)?) or newer")
 ROOT_FILES = {"amd_ags_x64.dll", "amd_ags_x64_real.dll", "sf6_slotsclean.exe"}
 MOD_FOLDERS = {"costume_mods", "costume_mods_nsfw", "color_mods", "stage_mods", "title_mods", "ui_mods"}
 RESERVED = re.compile(r"^(con|prn|aux|nul|clock\$|conin\$|conout\$|com[0-9]|lpt[0-9])$", re.I)
@@ -83,6 +96,13 @@ def entry_ok(name):
     if ls[1] in MOD_FOLDERS:
         return len(seg) == 3
     return False
+
+
+def vtuple(v):
+    """A version's numbers, for a compare (its -suffix sorts before the release, as in update_logic.cpp)."""
+    base, _, pre = v.partition("-")
+    n = [int(x) for x in base.split(".")]
+    return tuple(n + [0] * (4 - len(n))) + ((0, pre) if pre else (1, ""),)
 
 
 def modinfo_of(z):
@@ -131,10 +151,22 @@ def build_manifest(release, version):
         v = info.get("version", "")
         if not VERSION.match(v):
             sys.exit("make_manifest: %s: its modinfo.ini has no version" % n)
-        packages.append({"id": pid, "name": info.get("name") or pid, "version": v, "asset": n,
-                         "size": os.path.getsize(path), "sha256": sha256(path), "proof": proof})
+        entry = {"id": pid, "name": info.get("name") or pid, "version": v, "asset": n,
+                 "size": os.path.getsize(path), "sha256": sha256(path), "proof": proof}
+        if pid in OFFER_NEW:
+            entry["offer_new"] = True
+        need = NEEDS_CORE.search(info.get("description", ""))
+        if need and pid != "native_core":
+            entry["requires"] = {"native_core": need.group(1)}
+        packages.append(entry)
     order = [i for i, _ in KNOWN]
     packages.sort(key=lambda p: order.index(p["id"]))
+    # every requirement met by the release itself: else updater 10 would never install that package
+    have = {p["id"]: p["version"] for p in packages}
+    for p in packages:
+        for dep, least in p.get("requires", {}).items():
+            if dep not in have or vtuple(have[dep]) < vtuple(least):
+                sys.exit("make_manifest: %s %s needs %s %s or newer, the release has %s" % (p["id"], p["version"], dep, least, have.get(dep, "none")))
     m = {"format": FORMAT, "suite": version, "tag": "v" + version, "packages": packages}
     tools = build_tools(release)
     if tools:
@@ -221,7 +253,8 @@ def write_manifest(release, version, out=None):
         f.write("\n")
     print("manifest: %s (%d packages, suite %s)" % (out, len(m["packages"]), version))
     for p in m["packages"]:
-        print("  %-18s %-8s %-36s %9d %s" % (p["id"], p["version"], p["asset"], p["size"], p["sha256"][:16]))
+        extra = "".join([" new" if p.get("offer_new") else ""] + [" needs %s %s" % kv for kv in p.get("requires", {}).items()])
+        print("  %-18s %-8s %-36s %9d %s%s" % (p["id"], p["version"], p["asset"], p["size"], p["sha256"][:16], extra))
     for p in m.get("tools", []):
         print("  %-18s %-8s %-36s %9d %s  (tool)" % (p["id"], p["version"], p["asset"], p["size"], p["sha256"][:16]))
     return out

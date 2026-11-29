@@ -9,6 +9,7 @@
 #endif
 #include <windows.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cstdio>
 #include <ctime>
@@ -121,7 +122,7 @@ void check_worker() {
     for (auto& n : r.plan.notes) log(n);
     if (r.plan.items.empty()) { log("nothing newer to offer (latest release " + r.plan.suite + ")"); set_state(St::Done); return; }
     std::string offer = "release " + r.plan.suite + " offers:";
-    for (auto& it : r.plan.items) offer += " " + it.pkg.id + " " + it.from + " -> " + it.pkg.version + ";";
+    for (auto& it : r.plan.items) offer += " " + plan_item_text(it) + ";";
     log(offer);
     {
         std::lock_guard lk(g_mx);
@@ -163,12 +164,20 @@ void install_worker() {
 
 void ignore_worker() {
     std::string suite;
+    std::vector<std::string> fresh;                  // the packages offered as new: declined for good (a later release does not ask again)
     {
         std::lock_guard lk(g_mx);
         suite = g_plan.suite;
+        for (auto& it : g_plan.items)
+            if (it.fresh) fresh.push_back(it.pkg.id);
     }
-    const bool ok = update_state(*g_paths, [&](State& s) { s.ignored = suite; });
+    const bool ok = update_state(*g_paths, [&](State& s) {
+        s.ignored = suite;
+        for (auto& id : fresh)
+            if (std::find(s.declined_new.begin(), s.declined_new.end(), id) == s.declined_new.end()) s.declined_new.push_back(id);
+    });
     log("release " + suite + (ok ? " ignored: not offered again" : " ignored, but state.json could not be written"));
+    for (auto& id : fresh) log(id + (ok ? ": declined, never offered as new again (declined_new)" : ": declined, but state.json could not be written"));
 }
 
 void show_zip_worker() {

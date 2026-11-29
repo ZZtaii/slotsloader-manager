@@ -96,6 +96,7 @@
 #include "name_scroll.hpp"
 #include "scroll_logic.hpp"
 #include "replay_music.hpp"
+#include "music_guard.hpp"
 #include "replay_tab.hpp"
 #include "words.hpp"
 #include "colormod_link.hpp"
@@ -2471,6 +2472,7 @@ void tick() {
 
 void frame() {
     replaymusic::frame();                         // its hooks' check, whatever the screen: they must be in before a replay
+    musicguard::frame();                          // the added music's online guard (music_guard.cpp; OFF for now)
     if (!g_init) { g_init = true; try { init(); } catch (...) { logf("replay tab: EXCEPTION at init"); } }
     if (!g_ok) return;
     if (!g_up && !g_ours.load() && !g_leaving && (g_frame % kPollEvery) != 0) return;

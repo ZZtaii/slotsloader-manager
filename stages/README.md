@@ -70,14 +70,17 @@ stage select screen (Fighting Ground > Versus) keeps its UP / DOWN, unchanged.
   next one on the focused cell; the guide bar shows "Stage Variation" only when that stage has some (this hint needs the
   Native Core 0.8.2 or newer). **Confirm** chooses the shown variation; leaving the cell without confirming puts
   the chosen one back.
-- Random Stage Settings: each cell has its own tick. When the game's random lands on a stage that has ticked cells,
-  one of them is loaded.
+- Random Stage Settings: each cell has its own tick. Battle Settings' Random draws among every ticked cell, tiles
+  included, each as likely as any other (the game's own draw counted a stage and its tiles as one). Only the drawn
+  cell's original stage id goes to matchmaking. When the match is on it, your PC loads the drawn cell. When the
+  opponent's stage is used instead, one of that stage's ticked cells is loaded.
 - The VS screen shows the stage that is really loaded.
 - Online is safe: only the original stage ids travel (the Training Room for a tile over it). The mod is visible on
   your PC only, so the other player sees the original stage.
 - Each menu keeps its own choice: Battle Settings', Training's and Replays' are separate (Battle Settings' is used for
   online battles, Training's when Training loads its stage, Replays' for replays, the stage select screen's UP / DOWN
-  for the battles it starts). Replay files only ever hold the vanilla stage id.
+  for the battles it starts). Replay files only ever hold the vanilla stage id. Each battle's own load applies the
+  choice of its menu: Training's tile stays after leaving Training, and after an online match found from Training.
 - Pictures: the mod's own stage-select picture and thumbnail when it ships them, else cut from its screenshot,
   else the stage's own picture with the mod's name.
 - `reframework\stage_mods\stage_slots.ini` overrides the guess and the names, one section per mod (the mod's key, its
@@ -193,6 +196,42 @@ then be ticked in the game, without Fluffy.
   The top level has `"game_textures": { "<real resource>": "<resource of the game's own copy>" }` for those textures.
   Without a `ui_mods` folder nothing is done: the stage pak is not rebuilt, and the
   registry goes.
+
+## Added music
+
+`reframework\music_mods` (made with its README at the first start): every track there is ADDED to the game's Music
+Player, Character BGM settings and battle BGM; nothing of the game's music is replaced (`stages/loader/music_slots.cpp`).
+
+- `Song.mp3` (`.mp3 .ogg .wav .flac`): a track of the series **Wael3rd** (the default logo, `packaging/art/music_default_logo.png`,
+  embedded by `tools/music/make_default_logo.py`).
+- `My Series\*.mp3`: a series named after the folder, tracks in file name order; its logo is `cover.png` / `cover.jpg`, else
+  the folder's first picture, else the default. Every logo is cut to its centre square, resized to 512 and 256 and masked to
+  a disc (anti-aliased edge, transparent corners: the game's logos are such discs), written BC3.
+- A replacement-style music mod (an archive or folder with the game's sound files, `snd_container\cnt_bgm\...`, as Fluffy
+  installs them): its banks are renumbered and added as a new track named from its `modinfo.ini`; its own containers (the
+  redirect of the game's track) are not used, the game's track stays.
+
+Per track and use (battle, Music Player, preview): the prefab, container, event list and package of the game's track
+70009018 renamed; its bank derived from that track's bank (the intro segment once, the main segment looped, the battle bank's
+MusicSwitch state tree kept; the main segment's short extra layer taken out), playing one media: the audio decoded (dr_mp3,
+stb_vorbis, dr_wav, dr_flac), stereo, 48 kHz, Wwise IMA ADPCM (the format the game played in the tests of 28/11), streamed
+from its package with a 0.5 s prefetch in the bank. Then one row each in `bgmuidatauserdata` (SortId 1000000 +: after every
+game row, StreamNG off), `bgmtitlemessage.msg` and the prefab containers of `flow/version_update/ver_02_0110/snd_cmn.scn`
+(BGM_JUKEBOX, BGM_JUKEBOXPREVIEW, BGM_BATTLEJUKEBOX: the Music Player finds a track's prefab there by its number's text);
+per series a row of `bgmseriesmessageuserdata`, its name in `bgmseriesmessage.msg`, a logo pair and a row of
+`bgmlogotexturecatalogdata_ver1230`. Every game table is parsed and must rebuild byte-identical first, else no music is added
+(a game update: logged). All of it is built from the game's own files read from `re_chunk_000.pak`; nothing of them is shipped.
+
+Numbers stay from one start to the next (`reframework\data\SF6_MusicSlots_Data\registry.json`): series 900 (Wael3rd) and
+901 to 999 (folders), tracks `70000000 + series x 1000 + n`. The new Wwise ids are checked against those of the game's BGM banks
+(cached in `game_ids.bin`). A file removed keeps its number, which then plays the game's main theme (70012001) and has no row
+in the lists, so a saved Character BGM stays valid. The converted audio is cached by content in `cache\`: an unchanged library
+is not converted again. The stage pak is rebuilt when `music_mods` changes; without any track, nothing changes for anyone.
+
+Online: the music is local. The plugin's `music_guard.cpp` replaces our numbers by the game's main theme in the Music Player and
+Character BGM settings the game sends to Capcom's server (`HatoClientAPI.Api.Outlog`); OFF until checked in game.
+`stagetest --music <game dir> <work dir> [music mod...]` builds three times on a scratch folder (conversion, cache, a file
+removed) and checks every structure read back.
 
 ## Limits
 

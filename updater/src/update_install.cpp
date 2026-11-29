@@ -9,6 +9,7 @@
 #endif
 #include <windows.h>
 
+#include <algorithm>
 #include <ctime>
 #include <mutex>
 #include <set>
@@ -99,7 +100,21 @@ CheckResult run_check(const Paths& p, const VersionReader& version_of, const std
     if (!parse_manifest(manifest_text, &m, &r.why)) return r;
     r.ok = true;
     const std::vector<Installed> installed = detect_installed(p.root, version_of);
-    r.plan = make_plan(m, installed, manager_mode(p.root), ignored);
+    // the packages seen installed, kept in state.json (only when one is added): one gone since was removed by the player, and is
+    // never offered back as new. Nothing written where no package of the suite is installed.
+    const State st = load_state(p);
+    std::vector<std::string> add;
+    for (auto& i : installed)
+        if (i.present && std::find(st.seen_installed.begin(), st.seen_installed.end(), i.id) == st.seen_installed.end()) add.push_back(i.id);
+    if (!add.empty())
+        update_state(p, [&](State& s) {
+            for (auto& id : add)
+                if (std::find(s.seen_installed.begin(), s.seen_installed.end(), id) == s.seen_installed.end()) s.seen_installed.push_back(id);
+        });
+    NewRules rules;
+    rules.declined = st.declined_new;
+    rules.seen = st.seen_installed;                    // as it was before this check: a package installed now is not "removed"
+    r.plan = make_plan(m, installed, manager_mode(p.root), ignored, rules);
     for (auto& i : installed)
         if (i.present) r.plan.notes.push_back(i.id + " installed, reports " + (i.version.empty() ? std::string("no version") : i.version));
     return r;

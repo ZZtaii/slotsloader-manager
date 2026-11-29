@@ -168,26 +168,60 @@ ApplyFn loader_apply() {
     return fn;
 }
 
+// The loader's SF6StageSlots_Mark (28/11 diagnostic): a line of ours in SF6_StageSlots.log, in order with its "selection",
+// "serve" and "trace" lines (to the millisecond). Absent (older loader): nothing.
+using MarkFn = void (*)(const char*);
+void loader_mark(const std::string& text) {
+    static MarkFn fn = nullptr;
+    static bool looked = false;
+    if (!looked) {
+        looked = true;
+        if (HMODULE h = GetModuleHandleW(L"amd_ags_x64.dll")) fn = reinterpret_cast<MarkFn>(GetProcAddress(h, "SF6StageSlots_Mark"));
+        logf("stages: loader's SF6StageSlots_Mark %s", fn ? "found: decisions are marked in SF6_StageSlots.log" : "not found (older loader)");
+    }
+    if (fn) fn(("[f" + std::to_string(g_frame) + "] " + text).c_str());
+}
+
 void train_loaded_forget();                                  // Training's record of the looks its stages are loaded with (below)
 
 // The only writer of state.json. apply_menu >= 0: that menu's choice (or `serve`, a choice made for this load: Random's
 // pick) becomes what the loader serves (told at once through its export when it changed); -1: the menus' choices are
 // saved, the served selection stays. Any thread (g_mx).
+// A failed write (the loader's watcher had the file open: two writes on one frame, 21:59:03 on 28/11) is no silent loss: the
+// loader is told through its export all the same, tick() writes the file again, then tells the loader again (its watcher
+// republishes the file whole at each change: an older file read after the export put the older selection back).
+bool g_state_dirty = false;                                    // g_mx: state.json's last write failed (written again by tick)
+uint32_t g_state_dirty_at = 0;
 void save_state(int apply_menu = stagelogic::kClassic, const char* why = nullptr, const stagelogic::Choice* serve = nullptr) {
     std::lock_guard<std::recursive_mutex> lk(g_mx);
     if (apply_menu >= 0 && apply_menu < stagelogic::kMenus) g_state.active = serve ? *serve : g_state.menu[apply_menu];
     const std::string o = stagelogic::state_json(g_state);
-    { int64_t pt = perf::begin(); if (!write_file(kState, o)) logf("stages: cannot write state.json"); perf::end(perf::StateWrite, pt); }
-    if (apply_menu < 0 || g_state.active == g_applied) return;
+    bool written = false;
+    { int64_t pt = perf::begin(); written = write_file(kState, o); perf::end(perf::StateWrite, pt); }
+    const bool was_dirty = g_state_dirty;
+    if (!written) {
+        if (!g_state_dirty) g_state_dirty_at = g_frame;
+        g_state_dirty = true;
+        if (!was_dirty || (g_frame - g_state_dirty_at) % 60 == 0)
+            logf("stages: cannot write state.json (%s, error %lu): the loader is told directly, the file is written again at the next frame",
+             why ? why : "no reason given", GetLastError());
+    } else g_state_dirty = false;
+    if (apply_menu < 0 || g_state.active == g_applied) {
+        if (!written || was_dirty) if (ApplyFn fn = loader_apply()) fn(o.c_str());   // the file and the loader may disagree
+        return;
+    }
     if (apply_menu != stagelogic::kTraining) train_loaded_forget();   // Training's stage then loads with that choice
     g_applied = g_state.active;
     post(EV_STAGE_GRID);                                   // the frame loads its pictures ahead of the VS screen
+    // the whole selection, every stage: the loader serves exactly this map (each publish replaces the last one), so a stage
+    // left out of it is served plain (29/11: a stage's own look drawn over Training's tile, the tile was gone at once)
     std::string what;
     for (auto& [id, key] : g_applied) what += (what.empty() ? "" : ", ") + std::to_string(id) + " -> " + key;
+    what += what.empty() ? "every stage plain" : "; every other stage plain";
     int r = -1;
     if (ApplyFn fn = loader_apply()) r = fn(o.c_str());
-    logf("stages: %s's choice served%s%s: %s%s", stagelogic::menu_key(apply_menu), why ? " (" : "", why ? why : "",
-         what.empty() ? "vanilla everywhere" : what.c_str(), r < 0 ? "" : r == 0 ? " [loader: not running]" : " [loader told]");
+    logf("stages: %s's choice served%s%s%s: %s%s", stagelogic::menu_key(apply_menu), why ? " (" : "", why ? why : "", why ? ")" : "",
+         what.c_str(), r < 0 ? "" : r == 0 ? " [loader: not running]" : " [loader told]");
 }
 
 // 0 = vanilla, i = variants[i - 1]
@@ -793,6 +827,7 @@ int pre_vs(int argc, void** argv, REFrameworkTypeDefinitionHandle*, unsigned lon
     int64_t pt = perf::begin();
     if (argc >= 2) g_vs_comp.store(reinterpret_cast<uintptr_t>(argv[1]));
     post(EV_VS);
+    loader_mark("VS screen: VSInfoOffline.Activate");
     perf::end(perf::HkVsActivate, pt);
     return REFRAMEWORK_HOOK_CALL_ORIGINAL;
 }
@@ -830,8 +865,13 @@ template <perf::Id ID> void post_vs(void**, REFrameworkTypeDefinitionHandle, uns
 
 constexpr const char* kCodecheckCache = "reframework/data/SF6_CostumeSlots_data/codecheck_stages.txt";
 
+// 28/11 (PC1's static read of the game): the stage's own load (kLoad*: the methods that ask for the stage's path, each with
+// its flow map's description) and the game's Random draw for Battle Settings (kRandomDraw)
 enum Hook : size_t { kSetupList, kGetList, kConvert, kDecide, kUpdateList, kSelChanged, kBattleDesc, kTrainStage, kReplayDesc,
-                     kInitStageList, kButtonY, kTrainApply, kReloadSetup, kHooks };
+                     kInitStageList, kButtonY, kTrainApply, kReloadSetup, kLoadSetup, kLoadRequest, kLoadReload, kTrainLoad,
+                     kRandomDraw, kHooks };
+// 29/11: BattleFlowMap.requestBattleContent (exe+0x552dbb0 in this build; no flow map overrides it) never ran in runs 1 and 2,
+// online or in Training. It stays hooked (harmless); the online look is served at the Random draw (post_random_draw).
 codecheck::Batch g_check;
 bool g_check_started = false, g_hooks_done = false;
 bool g_hooked[kHooks] = {};
@@ -886,6 +926,16 @@ struct DecideGuard { uintptr_t obj = 0; uint32_t base = 0; std::string before; u
 thread_local DecideGuard tl_decide;
 thread_local uintptr_t tl_replay_map = 0;
 std::atomic<int32_t> g_replay_stage{-1};
+// Inside the game's Random draw (hGUI.GetRandomSelectableStageId, pre to post, this thread): its checkBattleSetting argument
+// and the pool list hGUI.GetStageSelectStageIdList built for it (a reference held until the post; n0 its count then)
+struct DrawCall { bool on = false; bool battle = false; uintptr_t list = 0; int n0 = -1; };
+thread_local DrawCall tl_draw;
+sl::Draw g_draw;                                               // g_mx: the plugin's last Random draw for Battle Settings
+uint32_t g_draw_at = 0;                                        // g_mx: its frame (the game asks twice per search, a frame apart)
+std::map<uint32_t, std::string> g_prepick;                     // g_mx: each other stage with tiles: its entry if the match is on it
+                                                               // (the opponent's stage), drawn with our draw and served with it
+std::vector<int32_t> g_battle_disabled;                        // g_mx: Battle Settings' random-off ids, as last read from its grid
+bool g_battle_disabled_known = false;
 
 const Variant* variant_of(uint32_t base, const std::string& key) {
     auto v = g_variants.find(base);
@@ -1068,6 +1118,10 @@ bool read_rand_off(Obj* grid, std::vector<int32_t>& out) {
         if (r.exception_thrown) return false;
         out.push_back(static_cast<int32_t>(r.dword));
     }
+    if (reinterpret_cast<uintptr_t>(grid) == g_grid.obj && g_grid.menu == sl::kBattle) {   // for the Random draw (post_random_draw)
+        g_battle_disabled = out;
+        g_battle_disabled_known = true;
+    }
     return true;
 }
 // Random Stage Settings' entries for the Y key (stages_logic.hpp tick_all): the grid's, Random and Battle Hub left out, each
@@ -1105,6 +1159,19 @@ void post_setup_list(void**, REFrameworkTypeDefinitionHandle, unsigned long long
 
 // The list the game builds for the grid: the tiles go in (only while SetupList runs on this thread)
 void post_get_list(void** ret_val, REFrameworkTypeDefinitionHandle, unsigned long long) {
+    // inside the game's Random draw: the list it draws from (it removes its disable list from it, then draws an index)
+    if (tl_draw.on && !tl_draw.list && ret_val && *ret_val && !g_closing.load(std::memory_order_relaxed)) {
+        try {
+            Obj* l = reinterpret_cast<Obj*>(*ret_val);
+            if (alive(l)) {
+                Ret rc = call(m_list_count, l);
+                l->add_ref();
+                tl_draw.list = reinterpret_cast<uintptr_t>(l);
+                tl_draw.n0 = rc.exception_thrown ? -1 : static_cast<int>(rc.dword);
+            }
+        } catch (...) { tl_draw.list = 0; }
+        return;
+    }
     const SetupFlag f = tl_setup;
     if (!f.obj || g_closing.load(std::memory_order_relaxed) || !ret_val || !*ret_val) return;
     tl_setup.obj = 0;                                          // the first list of this SetupList only
@@ -1219,6 +1286,10 @@ int pre_decide(int argc, void** argv, REFrameworkTypeDefinitionHandle*, unsigned
                 }
                 g_grid.preview = {};
                 if (g_state.random[g_grid.menu] != (s.base == sl::kRandomStage)) g_state.random[g_grid.menu] = s.base == sl::kRandomStage;
+                if (g_grid.menu == sl::kBattle && s.base != sl::kRandomStage && g_draw.valid) {
+                    g_draw = {};
+                    logf("stages: battle: a stage chosen in Battle Settings: the last Random draw is forgotten");
+                }
                 auto& choice = g_state.menu[g_grid.menu];
                 const auto old = choice.find(s.base);
                 const auto was = g_applied.find(s.base);
@@ -1295,6 +1366,116 @@ void serve_menu(int menu, int32_t stage, const char* why) {
          k.empty() ? "of the stage itself" : k.c_str());
     save_state(menu, why, &c);
 }
+
+// ---- one serve per battle load (28/11) ----------------------------------------------------------------------------------
+// Training: the look each stage was served with before the first choice made for it in Training's grid since the stage was
+// last loaded: the look that stage is loaded with, when it is the one loaded (g_mx). Emptied when the game applies a change
+// of stage, when Training's stage loads, and when another menu's choice is served.
+std::map<uint32_t, std::string> g_train_loaded;
+std::atomic<uint32_t> g_net_at{0};                             // the frame an online battle was last set up (0 never)
+std::string g_last_decision;                                   // g_mx: the last decision line (the same one is not logged again)
+uint32_t g_last_decision_at = 0;
+
+uint32_t next_rand() {                                         // g_mx
+    static uint32_t s = GetTickCount() ^ 0x2545F491u;
+    s = s * 1664525u + 1013904223u;
+    return s >> 8;
+}
+std::string look_name(uint32_t base, const std::string& key) {
+    if (key.empty()) return "its own look";
+    const Variant* v = variant_of(base, key);
+    if (v && !v->tile) {
+        const auto vars = variations_of(base);
+        return "variation " + std::to_string(cycle_of(base, key)) + " of " + std::to_string(vars.size()) + " " + key + " \"" + v->name + "\"";
+    }
+    return key + (v ? " \"" + v->name + "\" (tile)" : std::string(" (not a variant of it)"));
+}
+// Random on a stage's own entry: its own look or one of its variations, each as likely (Wael 29/11; stages_logic random_look)
+std::string random_look_of(uint32_t base) {                     // g_mx
+    std::vector<std::string> keys;
+    for (const Variant* v : variations_of(base)) keys.push_back(v->key);
+    return sl::random_look(keys, next_rand());
+}
+// One line per decision: menu, stage, the look served for it, why (the same line again within 2 s is not repeated)
+void decision_log(int menu, int32_t stage, const std::string& key, const std::string& why) {
+    std::string line = std::string("stages: decision: ") + (menu >= 0 ? sl::menu_key(menu) : "none") + ", stage " +
+                       std::to_string(stage) + " -> " + (stage >= 0 ? look_name(static_cast<uint32_t>(stage), key) : "-") + " (" + why + ")";
+    if (line == g_last_decision && g_frame - g_last_decision_at < 120) return;
+    g_last_decision = line;
+    g_last_decision_at = g_frame;
+    logf("%s", line.c_str());
+    loader_mark(line.substr(8));                               // without "stages: "
+}
+
+// Battle Settings' choices with Random's entries for this PC: the stage of our draw gets the drawn entry, every other stage
+// with tiles its pre-pick (one of its ticked entries, drawn with our draw). The match's id is not needed: each stage's look
+// touches that stage's files only, so the whole map can be served before the match is known. The stage files of an online
+// battle are asked for before BattleFlowMap.setupBattleAsset, during the VS screen (29/11: tiles served at setupBattleAsset,
+// no "serve" line, the grid on screen three times out of three).
+// Every stage with variants is named or left out on purpose (left out = plain): its own entry drawn gives a random look
+// among its own and its variations (random_look_of), never Battle Settings' kept variation (that one is for the stage chosen
+// directly, not on Random).
+sl::Choice battle_random_choice() {                           // g_mx
+    sl::Choice c = g_state.menu[sl::kBattle];
+    static const std::set<std::string> none;
+    for (auto& [b, vars] : g_variants) {
+        if (vars.empty()) continue;
+        std::string key;
+        if (g_draw.valid && b == g_draw.base) key = g_draw.key;
+        else {
+            auto p = g_prepick.find(b);
+            if (p == g_prepick.end()) {
+                const auto keys = entry_keys(b);
+                auto o = g_state.off[sl::kBattle].find(b);
+                std::string k = keys.size() < 2 ? std::string()
+                                                : sl::pick_ticked(keys, o == g_state.off[sl::kBattle].end() ? none : o->second, next_rand());
+                if (k.empty()) k = random_look_of(b);
+                p = g_prepick.emplace(b, k).first;
+            }
+            key = p->second;
+        }
+        c = sl::with_look(c, b, key);
+    }
+    return c;
+}
+
+// An online battle (stage: the match's id, -1 not known yet): Battle Settings' choices, with Random's entries when it is on
+// Random (battle_random_choice). Served on this PC only: the id stays the game's.
+void serve_net(int32_t stage, const std::string& why) {
+    std::lock_guard<std::recursive_mutex> lk(g_mx);
+    g_net_at.store(g_frame ? g_frame : 1);
+    const bool rnd = g_state.random[sl::kBattle] || g_draw.valid;
+    const sl::Choice c = rnd ? battle_random_choice() : g_state.menu[sl::kBattle];
+    std::string w;
+    if (!rnd) w = "Battle Settings' own choice";
+    else if (stage < 0) w = "Battle Settings on Random, the match's stage not known yet: our draw and the other stages' pre-picks";
+    else if (g_draw.valid && static_cast<uint32_t>(stage) == g_draw.base) w = "our Random draw for this match";
+    else w = std::string("Battle Settings on Random, the match on another stage than our draw") +
+             (g_draw.valid ? " (the opponent's)" : " (no draw of ours seen)") + ": its pre-pick";
+    auto now = stage >= 0 ? c.find(static_cast<uint32_t>(stage)) : c.end();
+    std::string drawn;
+    if (stage < 0 && g_draw.valid) {
+        auto d = c.find(g_draw.base);
+        drawn = "; drawn stage " + std::to_string(g_draw.base) + " -> " + look_name(g_draw.base, d != c.end() ? d->second : std::string());
+    }
+    decision_log(sl::kBattle, stage, now != c.end() ? now->second : std::string(), w + drawn + "; " + why +
+                 (stage >= 0 ? "; online: stage " + std::to_string(stage) + " only" : std::string()));
+    save_state(sl::kBattle, why.c_str(), &c);
+}
+
+// A battle of `menu` loads its stage: that menu's choice is served (kBattle: serve_net)
+void serve_load(int menu, int32_t stage, const std::string& why) {
+    if (menu == sl::kBattle) { serve_net(stage, why); return; }
+    std::lock_guard<std::recursive_mutex> lk(g_mx);
+    if (menu < 0 || menu >= sl::kMenus) return;
+    const sl::Choice& c = g_state.menu[menu];
+    auto k = stage >= 0 ? c.find(static_cast<uint32_t>(stage)) : c.end();
+    const bool same = g_state.active == c && !g_state_dirty;
+    decision_log(menu, stage, k != c.end() ? k->second : std::string(), std::string(sl::menu_key(menu)) + "'s choice; " + why +
+                 (same ? "; already served" : ""));
+    if (menu == sl::kTraining) g_train_loaded.clear();          // its stage loads with what is served now
+    if (!same) save_state(menu, why.c_str());
+}
 thread_local uintptr_t tl_battle_desc = 0;
 int pre_battle_desc(int argc, void** argv, REFrameworkTypeDefinitionHandle*, unsigned long long) {
     tl_battle_desc = (argc >= 3 && !g_closing.load(std::memory_order_relaxed)) ? reinterpret_cast<uintptr_t>(argv[2]) : 0;
@@ -1309,15 +1490,10 @@ void post_battle_desc(void**, REFrameworkTypeDefinitionHandle, unsigned long lon
         Obj* desc = reinterpret_cast<Obj*>(d);
         Obj* stage = d && alive(desc) ? obj_field(desc, f_desc_stage) : nullptr;
         if (stage) g_played.store(i32_field(stage, f_stage_id, -1));
-        serve_menu(sl::kBattle, stage ? i32_field(stage, f_stage_id, -1) : -1,
-                   "an online battle is set up: on this PC only, the opponent and the server keep the vanilla id");
+        serve_net(stage ? i32_field(stage, f_stage_id, -1) : -1, "an online battle is set up (FGBattleSession.SetupBattleDesc)");
     } catch (...) { logf("stages: EXCEPTION serving Battle Settings' choice"); }
     perf::end(perf::HkStgApply, pt);
 }
-// Training: the look each stage was served with before the first choice made for it in Training's grid since the stage was
-// last loaded: the look that stage is loaded with, when it is the one loaded (g_mx). Emptied when the game applies a change
-// of stage, when Training sets its stage, and when another menu's choice is served.
-std::map<uint32_t, std::string> g_train_loaded;
 
 // Training reloads its stage when its menu applies a stage id that is not the saved one (tf_SelectMenu.ApplayShortCutSelect,
 // read 22/11 in the game's code: IsStageChange and _GameData.StageID != _tData.SelectMenu.SM_Stage_ID -> SM_Stage_ID
@@ -1460,12 +1636,191 @@ int pre_training_stage(int argc, void** argv, REFrameworkTypeDefinitionHandle*, 
     if (g_closing.load(std::memory_order_relaxed)) return REFRAMEWORK_HOOK_CALL_ORIGINAL;
     int64_t pt = perf::begin();
     try {
-        { std::lock_guard<std::recursive_mutex> lk(g_mx); g_train_loaded.clear(); }   // its stage loads with what is served now
+        // TrainingManager.SetStage keeps a copy of the desc as Training's start stage (read 28/11 on PC1). The game calls it
+        // when Training ends (TrainingFlowMap.onEnd), when a match found from Training is decided
+        // (bBattleFlow.setupMatchingResultDecide), and when Training starts from a replay / a room / the Battle Hub. It is no
+        // stage load: the loads serve their own menu (pre_stage_load). It still serves Training's choice (a Training entered
+        // by a path the load hooks miss), except right after an online battle was set up: served then, Training's choice
+        // replaced Battle Settings' (and our Random draw) for the online battle (21:59:03 on 28/11, the same frame).
         Obj* desc = argc >= 3 ? reinterpret_cast<Obj*>(argv[2]) : nullptr;
-        serve_menu(sl::kTraining, desc && alive(desc) ? i32_field(desc, f_stage_id, -1) : -1, "Training sets its stage");
+        const int32_t id = desc && alive(desc) ? i32_field(desc, f_stage_id, -1) : -1;
+        const uint32_t na = g_net_at.load();
+        if (na && g_frame - na <= 600) {
+            std::lock_guard<std::recursive_mutex> lk(g_mx);
+            decision_log(sl::kTraining, id, std::string(), "TrainingManager.SetStage " + std::to_string(g_frame - na) +
+                         " frames after an online battle was set up (a match found from Training): nothing served, the online "
+                         "battle keeps Battle Settings' choice; Training's is served again when its stage loads");
+        } else {
+            { std::lock_guard<std::recursive_mutex> lk(g_mx); g_train_loaded.clear(); }   // its stage loads with what is served now
+            serve_menu(sl::kTraining, id, "TrainingManager.SetStage (Training's start stage kept)");
+        }
     } catch (...) { logf("stages: EXCEPTION serving Training's choice"); }
     perf::end(perf::HkStgApply, pt);
     return REFRAMEWORK_HOOK_CALL_ORIGINAL;
+}
+
+// ---- the stage's own load (28/11) ----------------------------------------------------------------------------------------
+// PC1 (28/11): no single method loads the stage; the static app.constant.scn.getStagePath(Int32, Boolean) is asked by every
+// load AND unload, and by World Tour, Avatar, Tutorial...: not hooked (a serve switched during an unload would unload the
+// other look's files). Hooked instead: the battle loaders that ask for it, each with its flow map's description
+// (BattleFlowMap.setupBattleAsset, requestBattleContent, ReloadBattleAsset; TrainingFlowMap.onLoadBattleResource). Each
+// serves the menu of its battle (stages_logic.hpp load_menu) before the original runs: Training's tile comes back at every
+// Training load (its entry, its restart, the return after a match, a re-entry), the online battle gets Battle Settings'.
+API::Field* f_desc_rule = nullptr;                             // app.battle.BattleDesc.Rule
+std::string g_load_skip_logged;                                // the last "not a menu's battle" line
+template <Hook H> int pre_stage_load(int argc, void** argv, REFrameworkTypeDefinitionHandle*, unsigned long long) {
+    if (g_closing.load(std::memory_order_relaxed) || argc < 2) return REFRAMEWORK_HOOK_CALL_ORIGINAL;
+    int64_t pt = perf::begin();
+    try {
+        Obj* map = reinterpret_cast<Obj*>(argv[1]);
+        if (map && alive(map)) {
+            TD* t = map->get_type_definition();
+            const std::string tn = t ? t->get_full_name() : std::string("?");
+            Obj* desc = get_obj(map, "m_desc");
+            int mode = -1;
+            bool net = false;
+            int32_t stage = -1;
+            if (desc && alive(desc)) {
+                Obj* rule = f_desc_rule ? obj_field(desc, f_desc_rule) : get_obj(desc, "Rule");
+                if (void* p = rule ? field_ptr(rule, "GameMode") : nullptr) mode = *static_cast<uint8_t*>(p);
+                net = bool_field(desc, f_desc_net);
+                Obj* sd = obj_field(desc, f_desc_stage);
+                stage = sd ? i32_field(sd, f_stage_id, -1) : -1;
+            }
+            const bool replay = tn.find("Replay") != std::string::npos;
+            int menu = H == kTrainLoad ? sl::kTraining : sl::load_menu(replay, mode, net);
+            {   // the same call again within a second (a loader asked each frame): nothing new to decide
+                static struct { size_t h = SIZE_MAX; uintptr_t map = 0; int32_t stage = -2; int menu = -2; uint32_t at = 0; } s_last;
+                std::lock_guard<std::recursive_mutex> lk(g_mx);
+                const bool again = s_last.h == H && s_last.map == reinterpret_cast<uintptr_t>(map) && s_last.stage == stage &&
+                                   s_last.menu == menu && g_frame - s_last.at < 60 && !g_state_dirty;
+                s_last = { H, reinterpret_cast<uintptr_t>(map), stage, menu, g_frame };
+                if (again) { perf::end(perf::HkStgApply, pt); return REFRAMEWORK_HOOK_CALL_ORIGINAL; }
+            }
+            const std::string where = g_check.entry(H).label + " on " + tn + ", game mode " + std::to_string(mode) + (net ? ", online" : ", offline");
+            if (menu < 0) {
+                std::lock_guard<std::recursive_mutex> lk(g_mx);
+                if (where != g_load_skip_logged) {
+                    g_load_skip_logged = where;
+                    logf("stages: load: stage %d (%s): not a menu's battle, the selection served stays", stage, where.c_str());
+                    loader_mark("load: stage " + std::to_string(stage) + " (" + where + "): not a menu's battle");
+                }
+            } else {
+                serve_load(menu, stage, "its stage loads: " + where);
+            }
+        }
+    } catch (...) { logf("stages: EXCEPTION at a stage load (%s)", g_check.entry(H).label.c_str()); }
+    perf::end(perf::HkStgApply, pt);
+    return REFRAMEWORK_HOOK_CALL_ORIGINAL;
+}
+
+// ---- Battle Settings' Random: one draw over every ticked entry (28/11) -----------------------------------------------------
+// hGUI.GetRandomSelectableStageId(checkBattleSetting) is the game's draw for a stage on Random, made on this PC before
+// matchmaking (MatchingManager.SetFGMatchingSetting -> hMatching.GetStageId, read 28/11 on PC1): it asks
+// hGUI.GetStageSelectStageIdList for the selectable ids, removes its disable list from that List, draws an index. The
+// pool is read from that List after the draw (post_get_list keeps it); the plugin draws one entry among every ticked one
+// (stages_logic.hpp draw_entries) and hands back its vanilla id: the matching setting, the server and the opponent only
+// see that id; this PC shows the entry when the match is on it (serve_net).
+int pre_random_draw(int argc, void** argv, REFrameworkTypeDefinitionHandle*, unsigned long long) {
+    tl_draw = {};
+    if (g_closing.load(std::memory_order_relaxed) || argc < 2) return REFRAMEWORK_HOOK_CALL_ORIGINAL;
+    tl_draw.on = true;
+    tl_draw.battle = (reinterpret_cast<uintptr_t>(argv[1]) & 0xFF) != 0;   // static: argv[1] is its Boolean
+    return REFRAMEWORK_HOOK_CALL_ORIGINAL;
+}
+void post_random_draw(void** ret_val, REFrameworkTypeDefinitionHandle, unsigned long long) {
+    const DrawCall dc = tl_draw;
+    tl_draw = {};
+    Obj* list = reinterpret_cast<Obj*>(dc.list);
+    if (!dc.on) return;
+    int64_t pt = perf::begin();
+    try {
+        if (ret_val && !g_closing.load(std::memory_order_relaxed)) {
+            const int32_t game = static_cast<int32_t>(static_cast<uint32_t>(reinterpret_cast<uintptr_t>(*ret_val)));
+            std::lock_guard<std::recursive_mutex> lk(g_mx);
+            std::vector<uint32_t> pool;
+            bool read = list && alive(list);
+            if (read) {
+                Ret rc = call(m_list_count, list);
+                const int n = rc.exception_thrown ? -1 : static_cast<int>(rc.dword);
+                read = n >= 0;
+                for (int i = 0; read && i < n; ++i) {
+                    Ret r = call(m_list_item, list, { arg_i32(i) });
+                    if (r.exception_thrown) read = false;
+                    else pool.push_back(r.dword);
+                }
+            }
+            const size_t from_game = pool.size();
+            // the List the game drew from: its disable list removed from it (n0 > its count now); the same count: nothing
+            // removed, or the game drew from a copy: the disable list last read from Battle Settings' grid is removed here
+            size_t removed_here = 0;
+            if (read && dc.n0 >= 0 && static_cast<int>(pool.size()) == dc.n0 && g_battle_disabled_known) {
+                const size_t before = pool.size();
+                pool.erase(std::remove_if(pool.begin(), pool.end(), [](uint32_t id) {
+                    return std::find(g_battle_disabled.begin(), g_battle_disabled.end(), static_cast<int32_t>(id)) != g_battle_disabled.end(); }),
+                    pool.end());
+                removed_here = before - pool.size();
+            }
+            const bool game_in = std::find(pool.begin(), pool.end(), static_cast<uint32_t>(game)) != pool.end();
+            if (!dc.battle) {
+                decision_log(sl::kBattle, game, std::string(), "the game's Random draw without Battle Settings' pool (checkBattleSetting "
+                             "false): its stage kept");
+            } else if (!read) {
+                decision_log(sl::kBattle, game, std::string(), "the game's Random draw: its pool not seen (" +
+                             std::string(g_hooked[kGetList] ? "the List not readable" : "hGUI.GetStageSelectStageIdList not hooked") +
+                             "): its stage kept, its tiles picked when the match is set up");
+            } else if (!game_in) {
+                decision_log(sl::kBattle, game, std::string(), "the game's Random draw: its stage is not in the pool read (" +
+                             std::to_string(pool.size()) + " ids): its stage kept");
+            } else {
+                std::map<uint32_t, std::vector<std::string>> keys_of;
+                for (uint32_t id : pool) {
+                    auto k = entry_keys(id);
+                    if (k.size() > 1) keys_of[id] = std::move(k);
+                }
+                const auto entries = sl::draw_entries(pool, keys_of, g_state.off[sl::kBattle], sl::kRandomStage, sl::kBattleHubStage);
+                if (entries.empty()) {
+                    decision_log(sl::kBattle, game, std::string(), "the game's Random draw: no ticked entry in its pool: its stage kept");
+                } else if (g_draw.valid && g_frame - g_draw_at <= 120 &&
+                           std::find(pool.begin(), pool.end(), g_draw.base) != pool.end()) {
+                    // the same search asks again a frame later (29/11: two calls per search): the same draw
+                    *ret_val = reinterpret_cast<void*>(static_cast<uintptr_t>(g_draw.base));
+                    decision_log(sl::kBattle, static_cast<int32_t>(g_draw.base), g_draw.key, "the same search asks again " +
+                                 std::to_string(g_frame - g_draw_at) + " frame(s) after our draw: our draw kept (the game had drawn " +
+                                 std::to_string(game) + ")");
+                } else {
+                    const sl::DrawEntry& e = entries[next_rand() % entries.size()];
+                    *ret_val = reinterpret_cast<void*>(static_cast<uintptr_t>(e.base));
+                    const std::string look = e.key.empty() ? random_look_of(e.base) : e.key;   // its own entry: a random look
+                    g_draw = { true, e.base, look };
+                    g_draw_at = g_frame;
+                    g_prepick.clear();                                 // the other stages' entries are drawn again with it
+                    if (!g_state.random[sl::kBattle]) {
+                        g_state.random[sl::kBattle] = true;
+                        save_state(-1, "Battle Settings' stage is Random (the game drew one)");
+                    }
+                    std::string pool_note = std::to_string(from_game) + " ids in the game's List, " + std::to_string(dc.n0) + " before its removal";
+                    if (removed_here) pool_note += ", minus " + std::to_string(removed_here) + " off in Battle Settings' grid (the game drew from a copy)";
+                    else if (static_cast<int>(from_game) == dc.n0)
+                        pool_note += g_battle_disabled_known ? ", none off in Battle Settings' grid"
+                                                             : ", nothing removed by the game and its grid not read this session: NOT VERIFIED";
+                    decision_log(sl::kBattle, static_cast<int32_t>(e.base), look,
+                                 std::string(e.key.empty() ? "random look of its own entry, 1 of " +
+                                                             std::to_string(variations_of(e.base).size() + 1) + " looks; " : "") +
+                                 "our Random draw: one of " + std::to_string(entries.size()) + " ticked entries (" + pool_note +
+                                 "); the game had drawn " + std::to_string(game) + "; stage " + std::to_string(e.base) +
+                                 " goes to the matching setting");
+                    // served at once, before matchmaking: a stage's look touches that stage's files only, and the online
+                    // battle asks for its stage's files before any later point we know of (29/11). A Training load meanwhile
+                    // serves Training's own choice again (pre_stage_load).
+                    const sl::Choice c = battle_random_choice();
+                    save_state(sl::kBattle, "our Random draw, served at once (before matchmaking)", &c);
+                }
+            }
+        }
+    } catch (...) { logf("stages: EXCEPTION after the game's Random stage draw: the game's draw kept"); }
+    if (list) list->release();
+    perf::end(perf::HkStgApply, pt);
 }
 int pre_replay_desc(int argc, void** argv, REFrameworkTypeDefinitionHandle*, unsigned long long) {
     tl_replay_map = (argc >= 2 && !g_closing.load(std::memory_order_relaxed)) ? reinterpret_cast<uintptr_t>(argv[1]) : 0;
@@ -2251,6 +2606,7 @@ void grid_frame() {
                     const bool rnd = static_cast<uint32_t>(d) == sl::kRandomStage;
                     if (g_grid.menu >= 0 && g_state.random[g_grid.menu] != rnd) {
                         g_state.random[g_grid.menu] = rnd;
+                        if (!rnd && g_grid.menu == sl::kBattle) g_draw = {};
                         save_state(-1, "the menu's stage is Random or not");
                     }
                 }
@@ -2820,6 +3176,19 @@ void start_grid_check() {
     add(tdb->find_type("app.training.tf_SelectMenu"), "ApplayShortCutSelect", 0, "app.training.tf_SelectMenu.ApplayShortCutSelect()", true);
     add(tdb->find_type("app.battle.BattleFlowMap"), "SetupReloadBattleAsset", 1, "app.battle.BattleFlowMap.SetupReloadBattleAsset(BattleDesc)",
         f_desc_stage && f_stage_id);
+    // 28/11: the stage's own load and the game's Random draw (PC1's static read; signatures by name, the parameter count logged)
+    f_desc_rule = t_desc ? field_of(t_desc, "Rule") : nullptr;
+    TD* t_bfm = tdb->find_type("app.battle.BattleFlowMap");
+    const bool load_ok = f_desc_stage && f_stage_id && f_desc_net;
+    add(t_bfm, "setupBattleAsset", -1, "app.battle.BattleFlowMap.setupBattleAsset", load_ok);
+    add(t_bfm, "requestBattleContent", -1, "app.battle.BattleFlowMap.requestBattleContent", load_ok);
+    add(t_bfm, "ReloadBattleAsset", -1, "app.battle.BattleFlowMap.ReloadBattleAsset", load_ok);
+    TD* t_tfm = nullptr;
+    for (const char* n : { "app.battle.TrainingFlowMap", "app.training.TrainingFlowMap", "app.TrainingFlowMap" })
+        if (!t_tfm) t_tfm = tdb->find_type(n);
+    if (!t_tfm) logf("stages: Training's flow map type not found (app.battle.TrainingFlowMap...): its load is seen through BattleFlowMap only");
+    add(t_tfm, "onLoadBattleResource", -1, "TrainingFlowMap.onLoadBattleResource", load_ok);
+    add(t_gui, "GetRandomSelectableStageId", 1, "app.helper.hGUI.GetRandomSelectableStageId(Boolean)", grid_ok);
     g_check.start(kCodecheckCache, "stage grids");
     g_check_started = true;
 }
@@ -2843,6 +3212,11 @@ void install_grid_hooks() {
         { kButtonY, pre_button_y, nullptr },
         { kTrainApply, pre_training_apply, post_training_apply },
         { kReloadSetup, pre_reload_setup_stage, post_reload_setup_stage },
+        { kLoadSetup, pre_stage_load<kLoadSetup>, nullptr },
+        { kLoadRequest, pre_stage_load<kLoadRequest>, nullptr },
+        { kLoadReload, pre_stage_load<kLoadReload>, nullptr },
+        { kTrainLoad, pre_stage_load<kTrainLoad>, nullptr },
+        { kRandomDraw, pre_random_draw, post_random_draw },
     };
     // the tiles need the list, its owner (SetupList) and Decide: one refused, none of the three
     const bool core = g_check.unique(kSetupList) && g_check.unique(kGetList) && g_check.unique(kDecide);
@@ -2861,6 +3235,11 @@ void install_grid_hooks() {
     }
     if (!g_hooked[kBattleDesc]) logf("stages: Battle Settings' stage choice is served as soon as it is made (its battle hook is missing)");
     if (!g_hooked[kReplayDesc]) logf("stages: the replay picker's choice is served as soon as it is made (its replay hook is missing)");
+    if (!g_hooked[kLoadSetup] && !g_hooked[kLoadRequest] && !g_hooked[kLoadReload] && !g_hooked[kTrainLoad])
+        logf("stages: WARNING, no stage load hooked: each menu's choice is served at its own event only (as before 28/11)");
+    if (!g_hooked[kRandomDraw] || !g_hooked[kGetList])
+        logf("stages: Battle Settings' Random is the game's draw (%s): a tile comes up only when the game lands on its stage",
+             !g_hooked[kRandomDraw] ? "its draw is not hooked" : "its pool is not seen");
 }
 
 std::vector<uint32_t> g_vanilla_ids;                           // the game's stage-select order (entries())
@@ -3021,6 +3400,15 @@ void tick(uint32_t ev) {
     if (!g_variant_count) {
         if (g_hint_replay_at) replay_hint_frame();
         return;
+    }
+    STG_STEP("tick: state.json written again after a failed write");
+    {
+        std::lock_guard<std::recursive_mutex> lk(g_mx);
+        if (g_state_dirty) {
+            const uint32_t since = g_frame - g_state_dirty_at;
+            save_state(-1, "written again after a failed write");
+            if (!g_state_dirty) logf("stages: state.json written again %u frame(s) after a failed write; the loader told again", since);
+        }
     }
     STG_STEP("tick: the choices' files asked for ahead (preload_choices)");
     preload_choices();

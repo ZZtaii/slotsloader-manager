@@ -432,7 +432,18 @@ bool write_file(const char* path, const std::string& data) {
     bool ok = fwrite(data.data(), 1, data.size(), f) == data.size();
     ok = (fclose(f) == 0) && ok;
     if (!ok) { DeleteFileA(tmp.c_str()); return false; }
-    return MoveFileExA(tmp.c_str(), path, MOVEFILE_REPLACE_EXISTING) != 0;
+    // a reader holding the file a moment (stages: the loader's watcher reads state.json as soon as it changes, 28/11) makes the
+    // rename fail: tried again a few times, 2 ms apart, before the caller is told
+    for (int i = 0; i < 5; ++i) {
+        if (MoveFileExA(tmp.c_str(), path, MOVEFILE_REPLACE_EXISTING)) return true;
+        const DWORD e = GetLastError();
+        if (e != ERROR_SHARING_VIOLATION && e != ERROR_ACCESS_DENIED && e != ERROR_LOCK_VIOLATION) break;
+        Sleep(2);
+    }
+    const DWORD e = GetLastError();
+    DeleteFileA(tmp.c_str());
+    SetLastError(e);
+    return false;
 }
 
 bool file_mtime(const char* path, FILETIME& out) {

@@ -15,7 +15,9 @@ python pak_manifest.py --compare before.txt <pak or manifest>
 ```
 
 `--compare` prints whether the whole files are identical and whether the entries are (offsets left
-out), and exits 0 only when both are. Used to prove that a loader change leaves its pak unchanged:
+out), and exits 0 only when both are, 2 when only the entries are. Since 28/11 the loader writes the big files
+into the pak as they come (`PakWriter::spill_into_pak`): the layout of two builds can differ (the free memory decides
+which files wait in memory; an entry taken from the previous pak lands after the others), the entries may not. Used to prove that a loader change leaves its pak unchanged:
 build with the previous loader, keep the manifest, build with the new one from the same registry
 state (blank the `"fingerprint"` of `registry.json` to force a build), compare.
 
@@ -24,8 +26,8 @@ state (blank the `"fingerprint"` of `registry.json` to force a build), compare.
 IncrementalPak (the next build takes the files that did not change from the pak in place, see
 `pak_sources.tsv` in `loader_core.cpp`) against a full build. For each scenario: a full build makes
 the previous pak; the scenario changes the mods; an incremental build and a full build start from the
-same registry state; their paks must be identical byte for byte, and the files written beside them
-too.
+same registry state; their paks must hold the same entries byte for byte (`--compare` exit 0 or 2), and the
+files written beside them must be identical.
 
 ```
 powershell -File incremental_test.ps1 -Exe build\costume_loader.exe -Lab <lab> -BasePak <game>\re_chunk_000.pak `

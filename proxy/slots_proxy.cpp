@@ -47,6 +47,12 @@ extern "C" __declspec(dllexport) int SF6StageSlots_Apply(const char* state_json)
     __except (EXCEPTION_EXECUTE_HANDLER) { return 0; }
 }
 
+// A line of the plugin's in SF6_StageSlots.log, in order with the redirect's own lines (stage_redirect.hpp)
+extern "C" __declspec(dllexport) void SF6StageSlots_Mark(const char* text) {
+    __try { stage_slots_mark(text); }
+    __except (EXCEPTION_EXECUTE_HANDLER) {}
+}
+
 // The title screen's background chosen in the game, served at the next return to the title (stage_redirect.hpp)
 extern "C" __declspec(dllexport) void SF6TitleSlots_Select(const char* choice) {
     __try { title_slots_select(choice); }

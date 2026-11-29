@@ -34,6 +34,11 @@ void stage_slots_start(const wchar_t* game_dir, const std::vector<StageVariant>*
 // variant is served, 1 when none, 0 when the stage slots are not running. Exported by amd_ags_x64.dll as
 // SF6StageSlots_Apply.
 int stage_slots_apply(const char* state_json);
+// A line of the plugin's in this log ("mark <text>"), so its events (a Random draw, an online battle set up, the VS screen,
+// a stage load) and this log's "selection" / "serve" / "trace" lines read in one order, to the millisecond. Exported by
+// amd_ags_x64.dll as SF6StageSlots_Mark. Written only while reframework\data\SF6_StageSlots_Data\debug.txt asks for a
+// trace (a "trace=<part of a path>" line): off, a call costs one load.
+void stage_slots_mark(const char* text);
 
 // The title screen's backgrounds (stage_loader_titles), before stage_slots_start. Every visit of the title reads its movies
 // (title_start / title_loop / title_end, read 07/11) through path_to_hash: the chosen background's copies are served in place

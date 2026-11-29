@@ -10,6 +10,8 @@
   SF6_ProfileMod_<version>.zip         reframework/plugins/profile_mod.dll (needs the core)
   SF6_CustomCombos_<version>.zip       reframework/plugins/SF6_CustomCombos.dll and the tables it reads, under
                                        reframework/data/SF6_CustomTrials_data/ (needs the core 0.9.14: its GUID texts)
+  SF6_TrainingLab_<version>.zip        reframework/plugins/SF6_TrainingLab.dll alone, no config (the DLL makes
+                                       reframework/data/SF6_TrainingLab/config.json; needs the core 0.9.38: pm_game_row)
 
 Custom Combos ships the fighters' tables the DLL reads to name and judge the moves, from the tracked
 custom_combos/data/SF6_CustomTrials_data/ (_labels/<Fighter>.json, _actions/<Fighter>.json, _end_delays.json), and the
@@ -23,7 +25,7 @@ CC_MIN_CORE. The DLL creates the rest
 itself (config.json, _rec_settings.json, the fighters' folders, _trash). The tables are written with LF line ends, as the
 repository stores them, whatever the checkout did to them.
 
-The core, Color Mod, Recording Manager, Profile Mod and Custom Combos versions are read from their sources. No game path is shared by two
+The core, Color Mod, Recording Manager, Profile Mod, Custom Combos and Training Lab versions are read from their sources. No game path is shared by two
 packages: the core is its own package, so every mod that needs it uses the same one.
 
 The Recording Manager's config.json holds the Community Worker's address and its API key. It never goes into git: it
@@ -57,6 +59,9 @@ CC_MIN_CORE = "0.9.14"       # text_new / text_set / obj_set_guid (GUID texts): 
 CC = os.path.join(REPO, "custom_combos")
 CC_DATA_REL = "custom_combos/data/SF6_CustomTrials_data"
 G_CC_DATA = "reframework/data/SF6_CustomTrials_data"
+TL_MIN_CORE = "0.9.38"       # pm_game_row (its Display Hitbox row); ui_clone_control and ui_set_* (0.8.2) for the boxes themselves
+TL = os.path.join(REPO, "traininglab")
+G_TL_DLL = "reframework/plugins/SF6_TrainingLab.dll"
 CRSM_OWNERS = ("community", "files", "replay", "reversal", "record", "ui")
 CRSM_CONFIG_REL = "crsm/package/config.json"
 G_CRSM_CONFIG = "reframework/data/SF6_Community_data/config.json"
@@ -274,6 +279,45 @@ CC_README = CRLF.join([
     "",
 ])
 
+TL_README = CRLF.join([
+    "SF6 Training Lab v%s",
+    "====================",
+    "",
+    "Hitbox display, drawn by the game's own interface (no overlay window): hitboxes, hurtboxes, pushboxes, throw boxes,",
+    "throwable boxes, proximity, unique and clash boxes, in the colours of the community's hitbox viewers. In Training,",
+    "hurtboxes take the colour of the fighter's frame state from the Frame Meter: startup green, recovery blue, hitstun",
+    "yellow. The boxes are drawn under the battle HUD and hidden while the game is paused.",
+    "",
+    "TURN IT ON: Training pause menu > Screen Display Settings > Display Hitbox, right under Virtual Controller:",
+    "Off / P1 / P2 / P1/P2 (Off by default). The choice is kept in reframework/data/SF6_TrainingLab/config.json and",
+    "applies to every battle until set back to Off.",
+    "",
+    "PERFECT PARRY: the Perfect Parry row under it (Off / P1 / P2 / P1/P2) judges each parry of the chosen side: PERFECT,",
+    "EARLY or LATE by frames, LOCKED when pressed again too soon, shown in the game's own side notice.",
+    "",
+    "SETTINGS (reframework/data/SF6_TrainingLab/config.json, read again a few seconds after it changes):",
+    "  \"display\": 0 Off (default), 1 P1, 2 P2, 3 P1/P2 (the menu row writes it)",
+    "  \"kinds\": {\"hitbox\": true, \"hurtbox\": true, \"pushbox\": true, \"throwbox\": true, \"throwhurtbox\": true,",
+    "            \"proximity\": true, \"uniquebox\": true, \"clash\": true}: one switch per kind of box",
+    "  \"fill\": false draws the outlines only; \"line_px\": the outline's thickness in screen pixels (1)",
+    "  \"renderer\": \"primitive\" draws the boxes as 3D quads instead of interface rectangles (a fallback)",
+    "  \"enabled\": false turns the mod off",
+    "A reframework/data/native_boxes.json of an earlier test build is copied there once, its settings kept.",
+    "",
+    "REQUIRES the SF6 Native Core package (%s or newer) from the same release. With an older core the boxes work",
+    "but the Display Hitbox row is missing (REFramework's log says: [TrainingLab] (menu) the Native Core has no",
+    "pm_game_row); without the core the default renderer draws nothing.",
+    "",
+    "UPDATES: once per launch the game asks GitHub (github.com) whether a newer SF6 Mod Suite release exists (nothing about",
+    "you is sent) and, if so, offers it at the main menu. \"check_for_updates\": false in",
+    "reframework/data/SF6_Update_data/state.json turns this off.",
+    "",
+    "INSTALL: Fluffy Mod Manager (install this zip as a mod), or copy reframework/ into the game folder.",
+    "REQUIREMENTS: REFramework in dinput8.dll, official build 1.5.8 or newer (plugin API 1.10).",
+    "LOG: REFramework's log, lines starting with [TrainingLab]",
+    "",
+])
+
 def vtuple(v):
     return tuple(int(x) for x in re.match(r"\d+(?:\.\d+)*", v).group(0).split("."))
 
@@ -418,6 +462,18 @@ def cc_package(out_dir, version, core_v, data):
           "validated (%s); no config.json"
           % (len(data), G_CC_DATA, sum(len(b) for _, b in data), (len(data) - n_trials - 1) // 2, n_trials,
              ", ".join("%s %d" % kv for kv in sorted(by.items())) or "none"))
+    return out
+
+def tl_package(out_dir, version, core_v):
+    print("== SF6 Training Lab %s" % version)
+    if vtuple(core_v) < vtuple(TL_MIN_CORE):
+        sys.exit("Training Lab: needs the SF6 Native Core %s (pm_game_row), the release's is %s" % (TL_MIN_CORE, core_v))
+    out = os.path.join(out_dir, "SF6_TrainingLab_%s.zip" % version)
+    write_zip(out,
+              "name=SF6 Training Lab\nversion=%s\ndescription=Hitbox display drawn by the game's own interface, turned on in Training > Screen Display Settings > Display Hitbox (Off / P1 / P2 / P1/P2), and a Perfect Parry timing verdict (Perfect Parry row). Requires SF6 Native Core %s or newer.\nauthor=Wael\nNameAsBundle=SF6 Training Lab\n" % (version, TL_MIN_CORE),
+              TL_README % (version, TL_MIN_CORE),
+              [(os.path.join(REPO, "build", "traininglab", "SF6_TrainingLab.dll"), G_TL_DLL)])
+    print("  no config.json shipped (the DLL makes it: an update keeps the player's); needs SF6 Native Core %s" % TL_MIN_CORE)
     return out
 
 def write_zip(out, modinfo, readme, files, dirs=(), texts=()):
@@ -573,6 +629,9 @@ def main():
     cc_v = version_in(os.path.join(CC, "custom_combos.cpp"), r'kVersion\s*=\s*"([^"]+)"')
     check_fresh("Custom Combos", "build/custom_combos/SF6_CustomCombos.dll", [("custom_combos", CODE), core_api, ("plugin/include", HEADERS)], cc_v)
     cc_tables = cc_data()
+    tl_v = version_in(os.path.join(TL, "src", "version.hpp"), r'kVersion\s*=\s*"([^"]+)"')
+    check_fresh("Training Lab", "build/traininglab/SF6_TrainingLab.dll",
+                [("traininglab/src", CODE), core_api, ("core/third_party/reframework/include", HEADERS)], tl_v)
     if not a.without_report:
         rm_v = version_in(os.path.join(REPO, "report_mod", "src", "host.cpp"), r'kVersion\s*=\s*"([^"]+)"')
         check_fresh("Report a bug", "build/report_mod/report_mod.dll", [("report_mod/src", CODE), ("crsm/src", CODE), ("plugin/src/scroll_logic.hpp", CODE), core_api], rm_v)
@@ -609,6 +668,7 @@ def main():
               [(os.path.join(REPO, "build", "profile_mod", "profile_mod.dll"), "reframework/plugins/profile_mod.dll")])
 
     cc_zip = cc_package(a.out, cc_v, core_v, cc_tables)
+    tl_zip = tl_package(a.out, tl_v, core_v)
 
     print("== SF6 Slots Loader %s" % a.version)
     sl_zip = os.path.join(a.out, "SF6_SlotsLoader_v%s.zip" % a.version)
@@ -617,7 +677,7 @@ def main():
     if a.without_report: cmd += ["--without-report"]
     if subprocess.call(cmd) != 0: sys.exit("make_fluffy_package.py failed")
 
-    zips = {"core": core_zip, "colormod": cm_zip, "profile": pm_zip, "combos": cc_zip, "slots": sl_zip}
+    zips = {"core": core_zip, "colormod": cm_zip, "profile": pm_zip, "combos": cc_zip, "traininglab": tl_zip, "slots": sl_zip}
     if not a.without_crsm:
         zips["crsm"] = crsm_package(a.out)
     check_private(zips.values(), not a.without_report)

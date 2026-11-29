@@ -179,7 +179,7 @@ README_TXT = CRLF.join([
     "it the choices already in settings.json still apply at launch).",
     "",
     "CONFLICTS: this DLL loads nothing else. If another tool wants the same entry point",
-    "(HARD READ, MatchScout, any amd_ags_x64.dll proxy), rename THAT one to amd_ags_x64_chain.dll",
+    "(any other amd_ags_x64.dll proxy), rename THAT one to amd_ags_x64_chain.dll",
     "and keep the genuine AMD library as amd_ags_x64_real.dll: both are then loaded, in that order.",
     "If the game already has an amd_ags_x64.dll from another tool, chain it instead of",
     "overwriting it: rename that one to amd_ags_x64_real.dll first.",
@@ -370,6 +370,9 @@ def main():
             # interface mods: the folder (its presence turns the interface packs on; empty, nothing is changed)
             z.writestr("reframework/ui_mods/README.txt", UI_MODS_TXT)
             print("  %-70s %10s  %s" % ("reframework/ui_mods/", "-", "structure"))
+            # added music: NOT in the zip. The in-game updaters (8 to 10) refuse any file under reframework/music_mods/ (not one
+            # of their mod folders), so the whole Slots Loader update would be refused; the stage loader makes the folder and
+            # its README.txt at every start when missing (stages/loader/music_slots.cpp, scan()).
             gt = os.path.join(REF, "data", "SF6_TitleSlots_Data", "game_title.jpg")
             if not os.path.exists(gt): sys.exit("manquant : " + gt)
             z.write(gt, "reframework/data/SF6_TitleSlots_Data/game_title.jpg")

@@ -34,7 +34,7 @@ std::string offer(const std::string& lang, const Plan& plan) {
     std::string lines;
     for (auto& it : plan.items) {
         if (!lines.empty()) lines += "\n";
-        lines += format(tr(lang, Word::Line), { it.pkg.name, it.from, it.pkg.version });
+        lines += it.fresh ? format(tr(lang, Word::LineNew), { it.pkg.name, it.pkg.version }) : format(tr(lang, Word::Line), { it.pkg.name, it.from, it.pkg.version });
     }
     return format(tr(lang, Word::Offer), { plan.suite, lines, plan.suite });
 }

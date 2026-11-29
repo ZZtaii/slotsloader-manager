@@ -25,6 +25,7 @@
 #include "stage_loader.hpp"
 #include "stage_log.hpp"
 #include "title_slots.hpp"
+#include "music_slots.hpp"
 #include "ui_slots.hpp"
 #include "pic_cache.hpp"
 
@@ -1276,7 +1277,7 @@ void pic_prune(PicCache& c) {
 // said once and tried again at the next pass that rebuilds the pak, not at every launch.
 void prune_archive_caches(const std::wstring& game_dir) {
     std::string summary;
-    for (const wchar_t* folder : { L"stage_mods", L"title_mods", L"ui_mods" }) {
+    for (const wchar_t* folder : { L"stage_mods", L"title_mods", L"ui_mods", L"music_mods" }) {
         const std::wstring root = game_dir + L"\\reframework\\" + folder + L"\\.cache";
         const std::set<std::wstring>& used = g_unpacked[lower_w(root)];
         const cache_dirs::Pruned r = cache_dirs::prune(root, cache_dirs::is_hex16, [&](const std::wstring& n) { return used.count(n) > 0; });
@@ -1782,7 +1783,8 @@ void run(const std::wstring& game_dir, std::vector<StageVariant>& out) {
     auto sources = list_sources(mods_dir);
     TitleScan title = scan_titles(game_dir);
     UIScan ui = scan_ui(game_dir);
-    const std::string fp = compute_fingerprint(sources, index_path, title.fingerprint + ui.fingerprint);
+    const music_slots::Scan music = music_slots::scan(game_dir);   // reframework\music_mods: added music ("" without any)
+    const std::string fp = compute_fingerprint(sources, index_path, title.fingerprint + ui.fingerprint + music.fingerprint);
 
     auto paks = classify_patch_paks(game_dir);
     int max_mod = 0;
@@ -2010,6 +2012,22 @@ void run(const std::wstring& game_dir, std::vector<StageVariant>& out) {
     const size_t ui_pictures = add_ui_previews(ui, writer);
     if (ui.present) slog("  ui packs: %zu private copies, %zu picture(s) (%.0f ms in all)", ui_private, ui_pictures, ms() - t_ui);
 
+    // Added music (music_slots.cpp): its tracks', series' and the game tables' files at their real paths
+    music_slots::Result music_res;
+    if (!music.fingerprint.empty()) {
+        PakReader mbase;
+        std::vector<std::unique_ptr<PakReader>> msubs;
+        if (open_game_paks(game_dir, mbase, msubs)) {
+            auto unpack = [&](const music_slots::Source& m, std::wstring& out_dir) {
+                Source src{ m.name, m.path, false, archive_sniff(m.path), m.size, m.mtime };
+                return src.archive != ArchiveKind::None && unpack_archive(src, game_dir + L"\\reframework\\music_mods\\.cache", out_dir);
+            };
+            music_slots::build(music, writer, mbase, unpack, music_res);
+        } else {
+            slog("  music: re_chunk_000.pak not readable: no added music");
+        }
+    }
+
     // Our old pak goes; the costume loader's pak moves up when it sits where ours goes (it is
     // rebuilt right after us anyway, its mod list having changed).
     for (auto& p : stage_paks) {
@@ -2022,7 +2040,7 @@ void run(const std::wstring& game_dir, std::vector<StageVariant>& out) {
              narrow(leaf(p.path)).c_str());
     }
     size_t pak_entries = 0;
-    if (!vars.empty() || title_files + startup_files + title_pictures + title_private + ui_private + ui_real + ui_game + ui_pictures > 0) {
+    if (!vars.empty() || title_files + startup_files + title_pictures + title_private + ui_private + ui_real + ui_game + ui_pictures + music_res.files > 0) {
         if (file_exists(target_path)) {
             std::wstring up = patch_path(game_dir, target + 1);
             if (file_exists(up) || !MoveFileW(target_path.c_str(), up.c_str())) {
@@ -2055,8 +2073,8 @@ void run(const std::wstring& game_dir, std::vector<StageVariant>& out) {
     pic_prune(g_pic_ui);
     prune_archive_caches(game_dir);
     out = std::move(vars);
-    slog("built: %zu variant(s) from %zu option(s), %zu title pack file(s), %zu UI pack file(s), %.1f ms", out.size(), options.size(),
-         title_files + startup_files, ui_private + ui_real + ui_game, ms());
+    slog("built: %zu variant(s) from %zu option(s), %zu title pack file(s), %zu UI pack file(s), %zu added track(s), %.1f ms", out.size(), options.size(),
+         title_files + startup_files, ui_private + ui_real + ui_game, music_res.tracks, ms());
 }
 
 } // namespace

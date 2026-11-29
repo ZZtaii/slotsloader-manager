@@ -245,6 +245,83 @@ static void test_ticks() {
     auto served = loader_parse(js);
     check(served.size() == 1 && served[0].second == "tB", "the loader's scan still reads the served selection only");
 
+    // 28/11: the menu a battle's load serves, Random over every ticked entry, the online serve
+    std::printf("Stage load and Random over every entry (28/11)\n");
+    check(load_menu(false, 2, false) == kTraining && load_menu(false, 2, true) == kTraining, "game mode 2: Training's choice (online Training too)");
+    check(load_menu(false, 14, true) == kBattle, "an online match: Battle Settings' choice");
+    check(load_menu(true, 14, true) == kReplay && load_menu(true, 2, false) == kReplay, "a replay's flow map: the replay picker's, whatever its mode");
+    check(load_menu(false, 3, false) == -1, "Versus offline: none (the classic screen served already)");
+    const std::map<uint32_t, std::vector<std::string>> kof0 = { { 0, keys } };
+    Off off0;
+    off0[0] = { "" };                                                   // Training Room's own look unticked, both tiles ticked
+    auto de = draw_entries({ 10, 0, 20, 999999, 500000, 10 }, kof0, off0, 999999, 500000);
+    check(de.size() == 4 && de[0].base == 10 && de[1].key == "tA" && de[2].key == "tB" && de[3].base == 20,
+          "entries: one per id without tiles, each ticked entry of a stage with tiles; Random, Battle Hub, repeats left out");
+    Off off_tiles_only;
+    off_tiles_only[0] = { "" };
+    auto only = draw_entries({ 0 }, kof0, off_tiles_only, 999999, 500000);
+    check(only.size() == 2 && only[0].key == "tA" && only[1].key == "tB", "only tiles ticked (pool {0}): only the tiles are drawn");
+    Off none_stored;
+    auto all = draw_entries({ 0, 10 }, kof0, none_stored, 999999, 500000);
+    check(all.size() == 4, "nothing stored: the stage's own look and its tiles all count");
+    {   // uniform over entries: 21 stages, stage 0 with 8 tiles ticked and its own look: 29 entries, each about 1/29
+        std::vector<uint32_t> pool;
+        for (uint32_t i = 0; i < 21; ++i) pool.push_back(i == 0 ? 0 : i * 10000);
+        std::vector<std::string> k8 = { "" };
+        for (int ti = 0; ti < 8; ++ti) k8.push_back("t" + std::to_string(ti));
+        auto e29 = draw_entries(pool, { { 0, k8 } }, {}, 999999, 500000);
+        check(e29.size() == 29, "21 stages + 8 tiles: 29 entries");
+        int tiles = 0;
+        for (auto& e : e29) tiles += e.base == 0 && !e.key.empty() ? 1 : 0;
+        check(tiles == 8, "each tile is an entry of its own (8 of 29, was 8 of 189 by the game's draw)");
+    }
+    Draw dr{ true, 0, "tB" };
+    auto ns = net_serve(dr, 0, true, "tA");
+    check(ns.set && ns.key == "tB" && ns.why == NetWhy::OurDraw, "the match is on our draw's base: our drawn tile");
+    ns = net_serve(dr, 10, true, "");
+    check(ns.set && ns.key.empty() && ns.why == NetWhy::OtherStage, "the opponent's stage won: that stage's pick");
+    ns = net_serve(Draw{}, 0, false, "tA");
+    check(!ns.set && ns.why == NetWhy::Choice, "Battle Settings not on Random, no draw: its own choice");
+    Choice bc = { { 0, "tA" }, { 70000, "varX" } };
+    check(with_entry(bc, 0, "tB", true).at(0) == "tB", "a drawn tile replaces the stage's choice");
+    check(!with_entry(bc, 0, "", true).count(0), "its own entry drawn over a tile choice: the plain stage");
+    check(with_entry(bc, 70000, "", false).at(70000) == "varX", "its own entry drawn: its chosen variation stays");
+    {   // 29/11: an "own look" draw while Training's tile was served: the battle's serve names every stage it serves, and the
+        // loader serves exactly that map (each publish replaces the last), so stage 0 is plain, not Training's tile
+        State st;
+        st.menu[kTraining][0] = "tSuzaku";
+        st.active = st.menu[kTraining];                                     // Training's stage loaded with its tile
+        check(loader_parse(state_json(st)).size() == 1, "before: Training's tile served for stage 0");
+        st.menu[kBattle] = { { 70000, "varX" } };
+        st.active = with_entry(st.menu[kBattle], 0, "", false);             // battle's serve: our draw, stage 0's own look
+        auto sv = loader_parse(state_json(st));
+        bool zero = false;
+        for (auto& [id, key] : sv) zero = zero || id == 0;
+        check(!zero && sv.size() == 1 && sv[0].first == 70000, "own look drawn: stage 0 left out of the served map = plain; 70000 kept");
+        st.active = with_entry(st.menu[kBattle], 0, "tB", false);
+        sv = loader_parse(state_json(st));
+        check(sv.size() == 2 && sv[0].first == 0 && sv[0].second == "tB", "a tile drawn: stage 0 named with it");
+        check(!with_entry(st.menu[kTraining], 0, "", true).count(0), "own look over a tile choice: never the tile");
+    }
+    {   // 29/11 (Wael): Random on a stage's own entry draws its look among its own and its variations, uniformly
+        const std::vector<std::string> vars = { "v1", "v2", "v3" };
+        check(random_look({}, 7).empty(), "no variation: its own look");
+        check(random_look(vars, 0).empty() && random_look(vars, 1) == "v1" && random_look(vars, 3) == "v3" && random_look(vars, 4).empty(),
+              "own look and each variation in turn");
+        int seen[4] = {};
+        for (uint32_t r = 0; r < 4000; ++r) {
+            const std::string k = random_look(vars, r * 2654435761u >> 8);
+            seen[k.empty() ? 0 : k[1] - '0']++;
+        }
+        check(seen[0] > 800 && seen[1] > 800 && seen[2] > 800 && seen[3] > 800, "about a quarter each over 4000 draws");
+        auto ent = draw_entries({ 0, 70000 }, { { 0, { "", "tA" } } }, {}, 999999, 500000);
+        check(ent.size() == 3, "variations are no draw entries: a stage with variations only is one entry (its weight kept)");
+        Choice kept = { { 0, "v2" } };                                      // Battle Settings' X-key variation for stage 0
+        check(!with_look(kept, 0, "").count(0), "Random's own look: the plain stage, the kept variation cleared");
+        check(with_look(kept, 0, "v3").at(0) == "v3", "Random's variation replaces the kept one");
+        check(with_entry(kept, 0, "", false).at(0) == "v2", "the stage chosen directly (not Random): the kept variation stays");
+    }
+
     // the Y key: tick all, or untick all but the entry under the cursor
     std::printf("Random Stage Settings: tick all / untick all\n");
     const std::map<uint32_t, std::vector<std::string>> kof = { { 0, keys } };   // stage 0 has tiles tA, tB; 10, 20 none

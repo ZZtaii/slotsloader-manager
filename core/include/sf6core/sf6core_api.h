@@ -359,6 +359,34 @@ typedef struct SF6CorePmRowDesc {
     float       arrow_spread;   /* spin: extra distance between the arrows, 0 = the game's layout */
 } SF6CorePmRowDesc;
 
+/* Core 0.9.38 (pm_game_row): a spin row of the client at the end of one of the
+ * GAME's pages of the menu. page_func is the page's own TrainingFuncType: a
+ * primary tab without sub-pages (7 = Screen Display Settings) or a page of a
+ * strip (107 Record, 108 Replay, 134 / 135 / 136 the reversal pages). */
+typedef struct SF6CorePmGameRowDesc {
+    uint32_t    struct_size;
+    int32_t     page_func;      /* the game page's _FuncType (not a primary tab with sub-pages, not 345) */
+    int32_t     kind;           /* SF6CORE_PM_SPIN (the only kind taken) */
+    const char* title;
+    const char* guide;
+    uint32_t    capacity;       /* option slots built once (1..64) */
+    float       arrow_spread;   /* extra distance between the arrows, 0 = the game's layout */
+    /* read only when struct_size covers them; a shorter pre-release struct
+     * gets SF6CORE_PM_PLACE_END */
+    int32_t     place;          /* SF6CorePmPlace */
+    int32_t     index;          /* SF6CORE_PM_PLACE_BEFORE: before the game's row `index` of the page (0-based
+                                 * among the game's own rows, ours not counted; past the last = the end) */
+} SF6CorePmGameRowDesc;
+
+/* Where pm_game_row puts the row among the game's rows of the page. Rows
+ * of ours at the same place keep their creation order. */
+typedef enum SF6CorePmPlace {
+    SF6CORE_PM_PLACE_END         = 0,   /* after the page's last row */
+    SF6CORE_PM_PLACE_AFTER_SPINS = 1,   /* right after the page's last spin row (before the separator / buttons
+                                         * that follow; a page without spins: the end) */
+    SF6CORE_PM_PLACE_BEFORE      = 2    /* before the game's row `index` */
+} SF6CorePmPlace;
+
 typedef struct SF6CorePmHint {
     int32_t     button;         /* the game's digital config id (decide 90, cancel 91, X 92, Y 93, LB 94, RB 95, LT 96, RT 97) */
     const char* text;           /* copied by the core before the callback returns to the game */
@@ -910,6 +938,21 @@ typedef struct SF6CoreAPI {
      * API, 2 = the core's own hook, 0 = asked before the core's own start (kept: called once the core chose its route). ERR_DISABLED: neither route (the game's GUI draw not found); ERR_INVALID_ARG: no fn, or 8 observers already. The
      * observer stays until the client unregisters. */
     SF6CoreStatus (SF6CORE_CALL *gui_draw_observe)(SF6CoreClient* client, int32_t (*fn)(void* element, void* context), int32_t* out_route);
+
+    /* -- Increment 17: a client's row in a game page of the training pause menu (append-only) --
+     *
+     * Probe with SF6CORE_HAS(api, pm_game_row) (core >= 0.9.38). */
+
+    /* A spin row in the game page desc->page_func (SF6CorePmGameRowDesc), inserted into that page's own row list by
+     * the install pass (menu closed) where desc->place says (the end, after the page's last spin, or
+     * before one of the game's rows; rows at the same place in the order they were asked).
+     * The same row as pm_row's spin: spin_value / on_spin / on_confirm / hints, pm_set_options, pm_set_texts,
+     * pm_remove (out at the next pass, the game's rows as they were), pm_row_of, pm_row_part. Put back after the game
+     * rebuilds its menu data. No on_page_shown for a game page. Returns the row id, -1 on failure (logged): not a
+     * spin, page_func <= 0 or 345, a capacity out of 1..64, or the page known full (13 rows at most, the game's
+     * included; a page found full at the pass leaves the last rows out, logged). A page_func found nowhere, or naming
+     * a primary tab with sub-pages, leaves the row waiting (logged). Any thread. */
+    int64_t       (SF6CORE_CALL *pm_game_row)(SF6CoreClient* client, const SF6CorePmGameRowDesc* desc);
 
 } SF6CoreAPI;
 

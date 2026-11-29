@@ -404,6 +404,77 @@ inline std::string pick_ticked(const std::vector<std::string>& keys, const std::
     return on.empty() ? std::string() : on[r % on.size()];
 }
 
+// ---- the stage load: which menu's choice a battle loads with (Wael 28/11: "faut tout bien fixer") ----------------------
+// The loader serves one selection; before 28/11 it was the one the last menu event left (Training's was served at
+// TrainingManager.SetStage, which the game calls when Training ENDS and when a match is found from it, read 28/11 on PC1),
+// so a Training stage loaded after an online match came with Battle Settings' choice. Now every battle's own load serves the
+// menu its description belongs to. replay: its flow map is a replay's; mode: app.EGameMode of its description (2 Training);
+// net: BattleDesc.IsNetwork. -1: none of the menus (Arcade, Versus...: the classic screen served its choice already).
+constexpr int kModeTraining = 2;
+inline int load_menu(bool replay, int mode, bool net) {
+    if (replay) return kReplay;
+    if (mode == kModeTraining) return kTraining;
+    if (net) return kBattle;
+    return -1;
+}
+
+// ---- Random over every ticked entry (Wael 28/11) ------------------------------------------------------------------------
+// The game draws among its pool of vanilla ids (hGUI.GetRandomSelectableStageId: the selectable list, the disable list
+// removed, System.Random.Next; on this PC, before matchmaking, read 28/11 on PC1). A stage and its tiles share one id, so a
+// tile came up (1 / ids) x (1 / its stage's ticked entries) of the time. The plugin draws instead among the entries: each id
+// of the pool with no tiles is one entry, a stage with tiles gives its ticked entries (its own look when ticked, each ticked
+// tile). Only the drawn entry's vanilla id is handed back to the game (the matching setting, the network).
+struct DrawEntry { uint32_t base = 0; std::string key; };   // key "" a stage's own entry
+inline std::vector<DrawEntry> draw_entries(const std::vector<uint32_t>& pool, const std::map<uint32_t, std::vector<std::string>>& keys_of,
+                                           const Off& off, uint32_t random_id, uint32_t hub_id) {
+    std::vector<DrawEntry> out;
+    static const std::set<std::string> none;
+    std::set<uint32_t> seen;
+    for (uint32_t id : pool) {
+        if (id == random_id || id == hub_id || !seen.insert(id).second) continue;
+        auto k = keys_of.find(id);
+        if (k == keys_of.end() || k->second.size() < 2) { out.push_back({ id, std::string() }); continue; }
+        auto o = off.find(id);
+        for (auto& key : k->second)
+            if (is_ticked(k->second, o == off.end() ? none : o->second, true, key)) out.push_back({ id, key });
+    }
+    return out;
+}
+
+// Online: the entry served for the match's stage. draw: the plugin's last Random draw for Battle Settings (valid, its base,
+// its entry); stage: the match's id (the server keeps one of the two players' ids). Our draw when the match is on its base;
+// another id (the opponent's stage won): one of that stage's ticked entries (`pick`, drawn by the caller) when Battle Settings
+// is on Random, else Battle Settings' own choice for it.
+struct Draw { bool valid = false; uint32_t base = 0; std::string key; };
+enum class NetWhy { OurDraw, OtherStage, Choice };
+struct NetServe { bool set = false; std::string key; NetWhy why = NetWhy::Choice; };   // set: key replaces the menu's choice
+inline NetServe net_serve(const Draw& d, uint32_t stage, bool random_on, const std::string& pick) {
+    if (d.valid && d.base == stage) return { true, d.key, NetWhy::OurDraw };
+    if (random_on) return { true, pick, NetWhy::OtherStage };
+    return { false, std::string(), NetWhy::Choice };
+}
+// A key that replaces a menu's choice for this load: a tile, or "" (the stage's own entry: its chosen variation stays)
+inline Choice with_entry(Choice c, uint32_t base, const std::string& key, bool chosen_is_tile) {
+    if (!key.empty()) c[base] = key;
+    else if (chosen_is_tile || c[base].empty()) c.erase(base);
+    return c;
+}
+
+// Random's look for a stage's own entry (Wael 29/11): its own look or one of its variations, each as likely (the stage keeps
+// its single weight in the draw: variations are no draw entries). variations: the stage's variation keys in cycle order;
+// r: a random number. "" its own look.
+inline std::string random_look(const std::vector<std::string>& variations, uint32_t r) {
+    const size_t i = r % (variations.size() + 1);
+    return i == 0 ? std::string() : variations[i - 1];
+}
+// A look served exactly for this load (Random's): a key, or "" the plain stage (Battle Settings' kept variation is NOT kept:
+// on Random the look is drawn; the kept variation is the look of the stage chosen directly)
+inline Choice with_look(Choice c, uint32_t base, const std::string& key) {
+    if (key.empty()) c.erase(base);
+    else c[base] = key;
+    return c;
+}
+
 // Random Stage Settings' Y key (Wael 09/11, as the title screen's Random list): every entry ticked when one is not, else
 // every entry unticked but the one under the cursor (the game keeps one stage in its pool). entries: the grid's (stage id,
 // "" its own entry or a tile's key), Random and Battle Hub left out; keys_of: entry_keys of each stage; disabled: the
