@@ -28,6 +28,7 @@
 #include "../../common/file_sha256.hpp"
 #include "../../common/manager_mode.hpp"
 #include "../../common/outfit_display.hpp"
+#include "alias_files.hpp"
 #include "carrier.hpp"
 #include "codecheck_rt.hpp"
 #include "colormod_link.hpp"
@@ -1829,8 +1830,9 @@ bool alias_everywhere() {
 // wearing it). Per carrier: the setting may change while files of the former one are held.
 std::map<std::pair<int, int>, int> g_held;
 // Slots whose files the plugin asked for next to a carrier's and not unloaded yet, per fighter: never more than the
-// game holds of that carrier, so they go once every fighter in it is gone (a mirror's opponent leaving keeps them)
-struct Extra { int slot, cls, n, carrier; };
+// game holds of that carrier, so they go once every fighter in it is gone (a mirror's opponent leaving keeps them). Each
+// one names the flow map it was asked of (alias_files.hpp: they count for the fighters that flow map builds)
+using Extra = alias_files::Extra;
 std::map<int, std::vector<Extra>> g_extra;
 // Online matches ask for the fighters' files as managed files (requestManagedFighterAssetLoad, no unload: the game
 // releases them itself). The slot's asked for that way, per fighter: in the current batch of requests (until the
@@ -2047,14 +2049,18 @@ bool slot_held(int fid, int slot, bool online_only = false) {
 // managed ones asked for in this batch; never the last online match's managed files, the game released them after that
 // match (22/11, A.K.I. in Rival AI after an online match: no request of her files at all, the slot worn on the strength of
 // the online match's, an invisible fighter, two instant KOs).
-bool slot_held_now(int fid, int slot, bool online) {
-    if (online) return slot_held(fid, slot, true);
-    if (auto b = g_mbatch.find(fid); b != g_mbatch.end() && b->second > 0)
-        if (auto m = g_mlive.find(fid); m != g_mlive.end() && m->second == slot) return true;
+// Online also the not managed ones asked of the flow map that builds these fighters (`map`): a spectated match asks for its
+// fighters that way (app.battle.SpectateFlowMap, 28/11: the slot was dressed for its files, then taken off at the build,
+// "no character", see alias_files.hpp).
+bool slot_held_now(int fid, int slot, bool online, Obj* map) {
+    bool managed = false;
+    if (auto m = g_mlive.find(fid); m != g_mlive.end() && m->second == slot) {
+        if (online) managed = true;
+        else if (auto b = g_mbatch.find(fid); b != g_mbatch.end() && b->second > 0) managed = true;
+    }
+    static const std::vector<Extra> none;
     auto ex = g_extra.find(fid);
-    if (ex == g_extra.end()) return false;
-    for (auto& x : ex->second) if (x.slot == slot) return true;
-    return false;
+    return alias_files::held_for_build(online, managed, ex == g_extra.end() ? none : ex->second, slot, map);
 }
 // ---- the CPU battles of the Battle Hub: the Learning AI match ("V-Rival", game mode 22), the exam (20), a cabinet's CPU (21) ----
 // app.battle.CpuBattleFlowMapBase.LoadBattleAsset asks for each fighter's files itself, from FighterDesc.Costume alone: none of
@@ -2181,18 +2187,23 @@ void on_carrier_load(Obj* map, int fid, int cls, int n) {
         alias_line(fid, what.c_str(), d);
         return;
     }
-    int have = 0;
-    for (auto& x : g_extra[fid]) have += x.slot == slot;
+    // (this flow map's own requests only: another one's files go with it, a spectated match's flow map ends without
+    // unloading its fighters, alias_files.hpp)
+    const int have = alias_files::asked_by(g_extra[fid], slot, map);
     if (have >= need) return;
     g_in_request = true;
     auto r = call(m_req_load, map, { arg_i32(fid), arg_i32(cls), arg_i32(slot), arg_i32(n) });
     g_in_request = false;
     if (wjournal::on()) wjournal::log("ALIAS_LOAD map=%p F%d v%d cls=%d n=%d ok=%d", (void*)map, fid, slot, cls, n, r.exception_thrown ? 0 : 1);
     if (r.exception_thrown) { logf("[F%d] alias: the slot's files could not be asked for: no alias", fid); return; }
-    g_extra[fid].push_back({ slot, cls, n, carrier_of(fid) });
+    g_extra[fid].push_back({ slot, cls, n, carrier_of(fid), map });
     for (auto& f : d.f) if (f.fid == fid && wears_slot(d, f, slot)) dress_drawn(d, f, slot);
     alias_line(fid, ("slot v" + std::to_string(slot)).c_str(), d);
-    logf("[F%d] alias: slot v%02d's files asked for next to %s's", fid, slot, carrier_name(fid).c_str());
+    if (d.net) {   // (an online battle that asks for its fighters' files not managed: a spectated match)
+        auto* td = map ? map->get_type_definition() : nullptr;
+        logf("[F%d] alias: slot v%02d's files asked of %s next to %s's (online, not managed: they count for the fighters this flow map builds)",
+             fid, slot, td ? td->get_full_name().c_str() : "?", carrier_name(fid).c_str());
+    } else logf("[F%d] alias: slot v%02d's files asked for next to %s's", fid, slot, carrier_name(fid).c_str());
 }
 
 // The game unloads the files of a carrier `cos` of `fid` it holds: the slot's asked for next to them go with the last
@@ -2204,9 +2215,10 @@ void on_carrier_unload(Obj* map, int fid, int cos) {
         int with = 0;
         for (auto& x : ex) with += x.carrier == cos;
         if (with <= held) break;
-        auto it = std::find_if(ex.rbegin(), ex.rend(), [cos](const Extra& x) { return x.carrier == cos; });
-        const Extra e = *it;
-        ex.erase(std::next(it).base());
+        const int at = alias_files::unload_pick(ex, cos, map);   // (this flow map's own request first)
+        if (at < 0) break;
+        const Extra e = ex[at];
+        ex.erase(ex.begin() + at);
         g_in_request = true;
         auto r = call(m_req_unload, map, { arg_i32(fid), arg_i32(e.cls), arg_i32(e.slot), arg_i32(e.n) });
         g_in_request = false;
@@ -2888,7 +2900,7 @@ int pre_setup_fighters(int argc, void** argv, REFrameworkTypeDefinitionHandle*, 
                     continue;
                 }
                 if (!wears_slot(d, f, slot)) continue;
-                if (!slot_held_now(f.fid, slot, d.net) && !content_held(map, f.fid, slot)) {
+                if (!slot_held_now(f.fid, slot, d.net, map) && !content_held(map, f.fid, slot)) {
                     logf("[F%d] alias: the slot's files were not asked for before the fighters were built: not aliased, %s worn (%s, game mode %d)",
                          f.fid, carrier_name(f.fid).c_str(), d.net ? "online" : "offline", d.mode);
                     continue;

@@ -130,7 +130,8 @@ static const char* OLD_TEX_SUFFIXES[] = { "143230113" }; // known old tex versio
 static const int   N_OLD_TEX = 1;
 
 // Part of the fingerprint: LOADER_PAK_ID changes whenever the loader starts producing a different pak,
-// so that installing a new loader regenerates the pak once even if no mod changed. LOADER_META_ID changes
+// so that installing a new loader regenerates the pak once even if no mod changed (the files whose read rules did not
+// change are taken from the pak in place: pak_sources.tsv, RULES_TEX / RULES_USER / RULES_SWAP). LOADER_META_ID changes
 // when only what is written beside the pak changes (registry, outfits.json, costume_options.json,
 // variants.json, colour swatches): the next launch writes them again and keeps the pak (3d). The json
 // files name the loader by LOADER_PAK_ID.
@@ -851,6 +852,7 @@ static std::vector<uint8_t> swap_official(const std::string& path) {
     g_swap_donors[path] = data;
     return data;
 }
+// A change to what this (or swap_repairs.cpp) writes changes RULES_SWAP: the incremental build reads those files again
 static size_t repair_mod_swap(std::vector<uint8_t>& data, const std::string& path, const std::string& source, bool* known_user = nullptr) {
     if (known_user) *known_user = false;
     if (!g_swap_repairs || path.empty()) return 0;
@@ -925,7 +927,8 @@ static void load_current_crcs(PakReader& base_pak) {
            "signatures, and the outfits using them may never finish loading\n");
 }
 
-// source: file name for the log (disk path, or the pak entry hash)
+// source: file name for the log (disk path, or the pak entry hash). A change to what this writes changes RULES_TEX
+// (textures) or RULES_USER (USER files): the incremental build reads those files again (read_rules_tag)
 static size_t upgrade_mod_user(std::vector<uint8_t>& data, const std::string& source) {
     if (data.size() >= 4 && memcmp(data.data(), "TEX\0", 4) == 0) {
         int fixed = 0;
@@ -1291,7 +1294,8 @@ struct ModFileRef {
         return d;
     }
 
-    // Read raw: returns (blob, attrib, decompressed_size).
+    // Read raw: returns (blob, attrib, decompressed_size). A change to which entries come back decompressed (or to what
+    // read_data does beyond the repairs) changes PAK_SOURCES_FORMAT: the previous pak's data would not be what this reads.
     // Disk files -> attrib=0, blob=file content (uncompressed).
     // A small pak entry is decompressed to check whether it is a user file with a stale signature;
     // if so it is returned upgraded and uncompressed.
@@ -1337,27 +1341,54 @@ static void note_pak_ident(const PakReader* r, const std::string& path) {
     uint64_t sz = 0, mt = 0;
     if (file_stat_long(path, sz, mt)) g_pak_ident[r] = str_lower(path) + "|" + std::to_string(sz) + "|" + std::to_string(mt);
 }
+// The rules that can change a mod file's bytes as it is read (read_data / read_raw), each with its own id, part of the
+// lasting key of the files it can touch: change an id when its code changes what it writes, and the next build reads
+// again only those files (the pak id no longer decides it). A rule whose reach a file's path cannot tell: change
+// PAK_SOURCES_FORMAT, every entry is read again.
+static const char* RULES_TEX = "tex1";    // upgrade_mod_user: a texture's mip table (texture_mip_check)
+static const char* RULES_USER = "usr1";   // upgrade_mod_user: colour files' type signatures and 2023 layout
+static const char* RULES_SWAP = "swp1";   // repair_mod_swap (swap_repairs.cpp), only while the swap repairs are on
+// The rules a file's path says can touch it, for its lasting key: "" when none
+static std::string read_rules_tag(const ModFileRef& mf) {
+    const std::string p = str_lower(mf.pak_path.empty() ? mf.disk_path : mf.pak_path);
+    if (p.empty()) return std::string("|r=") + RULES_TEX + "," + RULES_USER + (g_swap_repairs ? std::string(",") + RULES_SWAP : "");
+    std::string t;
+    if (p.find(".tex.") != std::string::npos) t += std::string(",") + RULES_TEX;
+    if (p.find(".user.") != std::string::npos) t += std::string(",") + RULES_USER;
+    if (g_swap_repairs && !mf.pak_path.empty() && (str_ends_with(p, ".scn.20") || p.find(".user.") != std::string::npos))
+        t += std::string(",") + RULES_SWAP;
+    return t.empty() ? t : "|r=" + t.substr(1);
+}
+// A file whose data shows a kind its path's rules leave out (a texture or a USER file under another name): its rules
+// cannot be named by its path, it is read again at every build
+static bool rules_cover(const std::string& lasting, const std::vector<uint8_t>& d) {
+    if (lasting.empty() || d.size() < 4) return true;
+    const size_t r = lasting.rfind("|r=");   // a path holds no '|'
+    const char* need = memcmp(d.data(), "TEX\0", 4) == 0 ? RULES_TEX : memcmp(d.data(), "USR\0", 4) == 0 ? RULES_USER : nullptr;
+    return !need || (r != std::string::npos && lasting.find(need, r) != std::string::npos);
+}
 static std::string lasting_key(const char* how, const ModFileRef& mf) {
     if (mf.is_disk()) {
         uint64_t sz = 0, mt = 0;
         if (!file_stat_long(mf.disk_path, sz, mt)) return {};
         return std::string(how) + "|d|" + str_lower(mf.disk_path) + "|" + std::to_string(sz) + "|" + std::to_string(mt)
-             + (mf.content_tag.empty() ? std::string() : "|" + mf.content_tag);
+             + (mf.content_tag.empty() ? std::string() : "|" + mf.content_tag) + read_rules_tag(mf);
     }
     auto it = g_pak_ident.find(mf.pak);
     if (it == g_pak_ident.end()) return {};
     char hx[24];
     snprintf(hx, sizeof hx, "%016llx", (unsigned long long)mf.hash);
-    return std::string(how) + "|p|" + it->second + "|" + hx;
+    return std::string(how) + "|p|" + it->second + "|" + hx + read_rules_tag(mf);
 }
 
 static void put_mod_raw(PakWriter& w, uint64_t h, const ModFileRef& mf) {
     const std::string key = source_key("raw", mf);
     if (w.add_same_source(h, key)) return;
-    const std::string lasting = lasting_key("raw", mf);
+    std::string lasting = lasting_key("raw", mf);
     if (!w.add_previous(h, lasting)) {
         std::vector<uint8_t> raw; int64_t att, ds;
         mf.read_raw(raw, att, ds);
+        if ((att & 0xFF) == 0 && !rules_cover(lasting, raw)) lasting.clear();
         w.add_raw(h, std::move(raw), att, ds);
     }
     w.note_source(key, lasting);
@@ -1365,8 +1396,12 @@ static void put_mod_raw(PakWriter& w, uint64_t h, const ModFileRef& mf) {
 static void put_mod_data(PakWriter& w, uint64_t h, const ModFileRef& mf) {
     const std::string key = source_key("data", mf);
     if (w.add_same_source(h, key)) return;
-    const std::string lasting = lasting_key("data", mf);
-    if (!w.add_previous(h, lasting)) w.add_uncompressed(h, mf.read_data());
+    std::string lasting = lasting_key("data", mf);
+    if (!w.add_previous(h, lasting)) {
+        auto d = mf.read_data();
+        if (!rules_cover(lasting, d)) lasting.clear();
+        w.add_uncompressed(h, std::move(d));
+    }
     w.note_source(key, lasting);
 }
 // The game's paks are named in the header of pak_sources.tsv: an entry by its pak (base pak, DLC paks
@@ -1519,11 +1554,12 @@ static bool retire_pak(const PakInfo& op, int top_foreign, bool* kept_as_stub = 
     return false;
 }
 
-// A pak being written is <pak>.tmp until it is complete, its big files wait in <pak>.spill (deleted with
-// the loader's handle): what a crash or a power cut left of them is removed. The stage loader, which runs
-// before, has finished with its own .tmp files by then.
+// A pak being written is <pak>.tmp until it is complete (deleted with the loader's handle until then; copied
+// into <pak>.tmp.copy when it has more entries than rows reserved; <pak>.spill: the big files of loaders before
+// 28/11): what a crash or a power cut left of them is removed. The stage loader, which runs before, has finished
+// with its own .tmp files by then.
 static void drop_temp_paks(const std::string& pak_dir) {
-    for (const char* ext : {".pak.tmp", ".pak.spill"}) {
+    for (const char* ext : {".pak.tmp", ".pak.tmp.copy", ".pak.spill"}) {
         WIN32_FIND_DATAA fd;
         HANDLE h = FindFirstFileA((pak_dir + "\\re_chunk_000.pak.patch_*" + ext).c_str(), &fd);
         if (h == INVALID_HANDLE_VALUE) continue;
@@ -13230,18 +13266,22 @@ static void log_asked_kept(const AskedJournal& then, const AskedJournal& now) {
 // ============================================================================
 // After each build pak_sources.tsv (beside the registry) lists where the pak holds the data of every file
 // put in it exactly as read (put_mod_raw / put_mod_data / put_game_raw), by a key naming the same bytes at
-// the next build (lasting_key). Its header names the loader's pak id, the game's paks and the pak itself
+// the next build (lasting_key). Its header names the list's format, the game's paks and the pak itself
 // (name, size, date). The next build takes that data from the pak in place instead of reading the sources
 // again, for every outfit whose files did not change; the pak comes out the same as a full build
 // (costumes/tools/fastpak_test checks it byte for byte). IncrementalPak=off (costume_mods\settings.ini)
-// reads every source again.
-static const char* PAK_SOURCES_FORMAT = "sf6-pak-sources-1";   // change it when what a key means changes
+// reads every source again. The loader's pak id is not in the header: a bump evaluates every slot again but
+// reads only the files whose key changed. The rules that change a file's bytes as it is read are in its key
+// (RULES_TEX / RULES_USER / RULES_SWAP, read_rules_tag); a header that does not match, or a list that does
+// not read, reads every source again.
+// 2 (28/11): no pak id in the header, the read rules in the keys (1: LOADER_PAK_ID after the format)
+static const char* PAK_SOURCES_FORMAT = "sf6-pak-sources-2";   // change it when what a key means changes
 static const char* PAK_SOURCES_FILE = "pak_sources.tsv";
 
 static std::string pak_sources_header(const std::string& game_fp, const std::string& pak_path) {
     uint64_t sz = 0, mt = 0;
     if (!file_stat_long(pak_path, sz, mt)) return {};
-    return std::string(PAK_SOURCES_FORMAT) + "\t" + LOADER_PAK_ID + "\t" + game_fp + "\t"
+    return std::string(PAK_SOURCES_FORMAT) + "\t" + game_fp + "\t"
          + str_lower(pak_path.substr(pak_path.find_last_of("\\/") + 1)) + "\t" + std::to_string(sz) + "\t" + std::to_string(mt);
 }
 
@@ -14202,19 +14242,19 @@ int costume_loader_run(const wchar_t* game_dir_w, const wchar_t* base_pak_overri
         }
     }
     PakWriter writer;
-    // The big files wait in a scratch file beside the pak, past what the free memory holds without
-    // paging (half of what is free beyond 4 GB, the game itself still to load; 8 GB at most)
+    // The big files go straight into the new pak (<pak>.tmp, step 8) as they come, written once, past what the free
+    // memory holds without paging (half of what is free beyond 4 GB, the game itself still to load; 8 GB at most)
     {
         MEMORYSTATUSEX ms{};
         ms.dwLength = sizeof(ms);
         const uint64_t gb = uint64_t(1) << 30;
         uint64_t keep = 0;
         if (GlobalMemoryStatusEx(&ms) && ms.ullAvailPhys > 4 * gb) keep = std::min((ms.ullAvailPhys - 4 * gb) / 2, 8 * gb);
-        if (writer.spill_to((target_path + ".spill").c_str(), 1 << 20, keep))
-            logf("  big files kept in memory up to %.1f GB (%.1f GB free), then in %s.spill\n", keep / double(gb),
-                 ms.ullAvailPhys / double(gb), target_name);
+        if (writer.spill_into_pak((target_path + ".tmp").c_str(), 1 << 20, keep))
+            logf("  big files kept in memory up to %.1f GB (%.1f GB free), then written into %s.tmp as they come\n",
+                 keep / double(gb), ms.ullAvailPhys / double(gb), target_name);
         else
-            logf("  WARN: cannot create %s.spill, the pak is built in memory\n", target_path.c_str());
+            logf("  WARN: cannot create %s.tmp, the pak is built in memory\n", target_path.c_str());
     }
     // The files that did not change since the last build are taken from the pak in place
     const std::string game_fp = base_pak_fingerprint(base_path) + dlc_fingerprint(game_dir);
@@ -14617,7 +14657,11 @@ int costume_loader_run(const wchar_t* game_dir_w, const wchar_t* base_pak_overri
         logf("  %zu of them added again from the same file, not read twice (%.1f MB)\n",
              writer.source_hits(), writer.source_bytes() / 1048576.0);
     if (writer.spilled_bytes())
-        logf("  %.1f MB held in the spill file while building, not in memory\n", writer.spilled_bytes() / 1048576.0);
+        logf(writer.wrote_in_place() ? "  %.1f MB written into the pak as they came, not held in memory\n"
+                                     : "  %.1f MB held in a scratch file while building, not in memory\n",
+             writer.spilled_bytes() / 1048576.0);
+    if (writer.dead_bytes())
+        logf("  %.1f MB of the pak hold files replaced while building (unused)\n", writer.dead_bytes() / 1048576.0);
     if (writer.previous_hits())
         logf("  %zu entries taken from the previous pak, not read from their sources (%.1f MB)\n",
              writer.previous_hits(), writer.previous_bytes() / 1048576.0);

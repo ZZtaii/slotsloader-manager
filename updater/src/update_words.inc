@@ -15,6 +15,7 @@ enum class Word : int {
     WhyFiles,   // update.why_files
     Downloading,   // update.downloading
     Installing,   // update.installing
+    LineNew,   // update.line_new
     Count
 };
 
@@ -36,6 +37,7 @@ inline constexpr const char* kText[kLangCount][static_cast<int>(Word::Count)] = 
         "a file could not be replaced",
         "Downloading SF6 Mod Suite %s: %s %%",
         "Installing SF6 Mod Suite %s...",
+        "%s %s (new)",
     },
     {   // fr
         "Mise \303\240 jour de SF6 Mod Suite",
@@ -52,6 +54,7 @@ inline constexpr const char* kText[kLangCount][static_cast<int>(Word::Count)] = 
         "un fichier n'a pas pu \303\252tre remplac\303\251",
         "T\303\251l\303\251chargement de SF6 Mod Suite %s : %s %%",
         "Installation de SF6 Mod Suite %s...",
+        "%s %s (nouveau)",
     },
     {   // ja
         "SF6 Mod Suite \343\201\256\343\202\242\343\203\203\343\203\227\343\203\207\343\203\274\343\203\210",
@@ -68,6 +71,7 @@ inline constexpr const char* kText[kLangCount][static_cast<int>(Word::Count)] = 
         "\343\203\225\343\202\241\343\202\244\343\203\253\343\202\222\347\275\256\343\201\215\346\217\233\343\201\210\343\202\211\343\202\214\343\201\276\343\201\233\343\202\223\343\201\247\343\201\227\343\201\237",
         "SF6 Mod Suite %s \343\202\222\343\203\200\343\202\246\343\203\263\343\203\255\343\203\274\343\203\211\344\270\255\357\274\232%s%%",
         "SF6 Mod Suite %s \343\202\222\343\202\244\343\203\263\343\202\271\343\203\210\343\203\274\343\203\253\344\270\255...",
+        "%s %s\357\274\210\346\226\260\350\246\217\357\274\211",
     },
     {   // zh-Hans
         "SF6 Mod Suite \346\233\264\346\226\260",
@@ -84,6 +88,7 @@ inline constexpr const char* kText[kLangCount][static_cast<int>(Word::Count)] = 
         "\346\227\240\346\263\225\346\233\277\346\215\242\346\237\220\344\270\252\346\226\207\344\273\266",
         "\346\255\243\345\234\250\344\270\213\350\275\275 SF6 Mod Suite %s\357\274\232%s%%",
         "\346\255\243\345\234\250\345\256\211\350\243\205 SF6 Mod Suite %s...",
+        "%s %s\357\274\210\346\226\260\357\274\211",
     },
     {   // it
         "Aggiornamento di SF6 Mod Suite",
@@ -100,6 +105,7 @@ inline constexpr const char* kText[kLangCount][static_cast<int>(Word::Count)] = 
         "non \303\250 stato possibile sostituire un file",
         "Download di SF6 Mod Suite %s: %s %%",
         "Installazione di SF6 Mod Suite %s...",
+        "%s %s (nuovo)",
     },
     {   // de
         "SF6 Mod Suite-Update",
@@ -116,6 +122,7 @@ inline constexpr const char* kText[kLangCount][static_cast<int>(Word::Count)] = 
         "eine Datei konnte nicht ersetzt werden",
         "SF6 Mod Suite %s wird heruntergeladen: %s %%",
         "SF6 Mod Suite %s wird installiert...",
+        "%s %s (neu)",
     },
     {   // es
         "Actualizaci\303\263n de SF6 Mod Suite",
@@ -132,6 +139,7 @@ inline constexpr const char* kText[kLangCount][static_cast<int>(Word::Count)] = 
         "no se ha podido sustituir un archivo",
         "Descargando SF6 Mod Suite %s: %s %%",
         "Instalando SF6 Mod Suite %s...",
+        "%s %s (nuevo)",
     },
     {   // es-419
         "Actualizaci\303\263n de SF6 Mod Suite",
@@ -148,6 +156,7 @@ inline constexpr const char* kText[kLangCount][static_cast<int>(Word::Count)] = 
         "no se pudo reemplazar un archivo",
         "Descargando SF6 Mod Suite %s: %s %%",
         "Instalando SF6 Mod Suite %s...",
+        "%s %s (nuevo)",
     },
     {   // ru
         "\320\236\320\261\320\275\320\276\320\262\320\273\320\265\320\275\320\270\320\265 SF6 Mod Suite",
@@ -164,6 +173,7 @@ inline constexpr const char* kText[kLangCount][static_cast<int>(Word::Count)] = 
         "\320\275\320\265 \321\203\320\264\320\260\320\273\320\276\321\201\321\214 \320\267\320\260\320\274\320\265\320\275\320\270\321\202\321\214 \321\204\320\260\320\271\320\273",
         "\320\227\320\260\320\263\321\200\321\203\320\267\320\272\320\260 SF6 Mod Suite %s: %s %%",
         "\320\243\321\201\321\202\320\260\320\275\320\276\320\262\320\272\320\260 SF6 Mod Suite %s...",
+        "%s %s (\320\275\320\276\320\262\321\213\320\271)",
     },
     {   // pl
         "Aktualizacja SF6 Mod Suite",
@@ -180,6 +190,7 @@ inline constexpr const char* kText[kLangCount][static_cast<int>(Word::Count)] = 
         "nie uda\305\202o si\304\231 zast\304\205pi\304\207 pliku",
         "Pobieranie SF6 Mod Suite %s: %s%%",
         "Instalowanie SF6 Mod Suite %s...",
+        "%s %s (nowy)",
     },
     {   // pt
         "Atualiza\303\247\303\243o do SF6 Mod Suite",
@@ -196,6 +207,7 @@ inline constexpr const char* kText[kLangCount][static_cast<int>(Word::Count)] = 
         "n\303\243o foi poss\303\255vel substituir um arquivo",
         "Baixando o SF6 Mod Suite %s: %s%%",
         "Instalando o SF6 Mod Suite %s...",
+        "%s %s (novo)",
     },
     {   // ko
         "SF6 Mod Suite \354\227\205\353\215\260\354\235\264\355\212\270",
@@ -212,6 +224,7 @@ inline constexpr const char* kText[kLangCount][static_cast<int>(Word::Count)] = 
         "\355\214\214\354\235\274\354\235\204 \352\265\220\354\262\264\355\225\230\354\247\200 \353\252\273\355\226\210\354\212\265\353\213\210\353\213\244",
         "SF6 Mod Suite %s \353\213\244\354\232\264\353\241\234\353\223\234 \354\244\221: %s%%",
         "SF6 Mod Suite %s \354\204\244\354\271\230 \354\244\221...",
+        "%s %s (\354\213\240\352\267\234)",
     },
     {   // zh-Hant
         "SF6 Mod Suite \346\233\264\346\226\260",
@@ -228,6 +241,7 @@ inline constexpr const char* kText[kLangCount][static_cast<int>(Word::Count)] = 
         "\347\204\241\346\263\225\346\233\277\346\217\233\346\237\220\345\200\213\346\252\224\346\241\210",
         "\346\255\243\345\234\250\344\270\213\350\274\211 SF6 Mod Suite %s\357\274\232%s%%",
         "\346\255\243\345\234\250\345\256\211\350\243\235 SF6 Mod Suite %s...",
+        "%s %s\357\274\210\346\226\260\357\274\211",
     },
     {   // ar
         "\330\252\330\255\330\257\331\212\330\253 SF6 Mod Suite",
@@ -244,5 +258,6 @@ inline constexpr const char* kText[kLangCount][static_cast<int>(Word::Count)] = 
         "\330\252\330\271\330\260\331\221\330\261 \330\247\330\263\330\252\330\250\330\257\330\247\331\204 \330\243\330\255\330\257 \330\247\331\204\331\205\331\204\331\201\330\247\330\252",
         "\330\254\330\247\330\261\331\215 \330\252\331\206\330\262\331\212\331\204 SF6 Mod Suite %s: %s%%",
         "\330\254\330\247\330\261\331\215 \330\252\330\253\330\250\331\212\330\252 SF6 Mod Suite %s...",
+        "%s %s (\330\254\330\257\331\212\330\257)",
     },
 };

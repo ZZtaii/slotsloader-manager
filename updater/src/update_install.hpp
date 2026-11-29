@@ -49,7 +49,8 @@ struct CheckResult {
     std::string why;
     Plan plan;                    // plan.items empty: nothing to offer
 };
-// manifest_text: the manifest's text, as fetched (http in game, a file in the tests)
+// manifest_text: the manifest's text, as fetched (http in game, a file in the tests). The player's answers about new packages
+// (state.json declined_new / seen_installed) are read here; the packages installed and not yet in seen_installed are added to it.
 CheckResult run_check(const Paths& p, const VersionReader& version_of, const std::string& manifest_text, const std::string& ignored);
 
 // ---- the install ----

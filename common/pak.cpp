@@ -508,6 +508,29 @@ bool PakWriter::spill_to(const char* path, uint64_t min_size, uint64_t keep_in_m
     return true;
 }
 
+bool PakWriter::spill_into_pak(const char* pak_path, uint64_t min_size, uint64_t keep_in_memory, uint32_t rows) {
+    if (spill_) return true;
+    HANDLE h = CreateFileA(pak_path, GENERIC_READ | GENERIC_WRITE | DELETE, FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr,
+                           CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (h == INVALID_HANDLE_VALUE) return false;
+    // Deleted with the last handle until write() has finished it: a build cut short leaves nothing
+    FILE_DISPOSITION_INFO del{};
+    del.DeleteFile = TRUE;
+    if (!SetFileInformationByHandle(h, FileDispositionInfo, &del, sizeof(del))) {
+        CloseHandle(h);
+        DeleteFileA(pak_path);
+        return false;
+    }
+    spill_ = h;
+    spill_pak_ = pak_path;
+    spill_rows_ = rows;
+    spill_base_ = uint64_t(sizeof(PakHeader)) + uint64_t(rows) * ENTRY_SIZE;
+    spill_min_ = min_size;
+    keep_in_memory_ = keep_in_memory;
+    spill_end_ = spill_base_;
+    return true;
+}
+
 void PakWriter::store(RawEntry& e) {
     e.size = e.blob.size();
     if (!spill_ || given_back_ || e.blob.size() < spill_min_) return;
@@ -534,7 +557,7 @@ bool PakWriter::read_stored(const RawEntry& o, uint64_t at, void* dst, size_t n)
         if (n) std::memcpy(dst, o.blob.data() + at, n);
         return true;
     }
-    if (o.spill_at >= 0 && uint64_t(o.spill_at) < given_back_) return false;   // given back by write()
+    if (o.spill_at >= 0 && (uint64_t(o.spill_at) < given_back_ || !spill_)) return false;   // given back, or closed, by write()
     if (o.spill_at < 0 && !prev_) return false;   // closed by write()
     const HANDLE file = HANDLE(o.spill_at >= 0 ? spill_ : prev_);
     const uint64_t base = uint64_t(o.spill_at >= 0 ? o.spill_at : o.prev_at);
@@ -720,6 +743,7 @@ bool PakWriter::replace(uint64_t hash, std::vector<uint8_t> data) {
                 entries_[j].alias = heir;
             }
         }
+        if (heir < 0 && e.spill_at >= 0 && !spill_pak_.empty()) dead_bytes_ += e.size;   // stays in the pak, unused
     }
     e.blob = std::move(data);
     e.attributes = 0;
@@ -748,7 +772,115 @@ void PakWriter::add_uncompressed(uint64_t hash, std::vector<uint8_t> data) {
     push(std::move(e));
 }
 
+// spill_into_pak: the data not in the pak yet (held in memory, or in the previous pak) goes after the data already
+// there, in entry order, then the header and the table at the start
+bool PakWriter::write_in_place(bool durable) {
+    const HANDLE f = HANDLE(spill_);
+    std::vector<int64_t> offs(entries_.size(), 0);
+    uint64_t end = spill_end_;
+    for (size_t i = 0; i < entries_.size(); ++i) {
+        const RawEntry& re = entries_[i];
+        if (re.alias >= 0) continue;
+        if (re.spill_at >= 0) { offs[i] = re.spill_at; continue; }
+        offs[i] = int64_t(end);
+        end += re.size;
+    }
+    const size_t cap = size_t(16) << 20;
+    std::vector<uint8_t> buf, chunk;
+    buf.reserve(cap);
+    uint64_t pos = spill_end_;
+    auto put_at = [&](uint64_t at, const uint8_t* p, size_t k) {
+        for (size_t done = 0; done < k;) {
+            OVERLAPPED ov{};
+            ov.Offset = DWORD(at + done);
+            ov.OffsetHigh = DWORD((at + done) >> 32);
+            const DWORD n = DWORD(std::min<size_t>(k - done, size_t(64) << 20));
+            DWORD w = 0;
+            if (!WriteFile(f, p + done, n, &w, &ov) || w != n) return false;
+            done += n;
+        }
+        return true;
+    };
+    auto flush = [&]() {
+        const bool ok = put_at(pos, buf.data(), buf.size());
+        pos += buf.size();
+        buf.clear();
+        return ok;
+    };
+    auto put = [&](const uint8_t* p, size_t k) {
+        if (buf.size() + k > cap && !flush()) return false;
+        if (k >= cap) { const bool ok = put_at(pos, p, k); pos += k; return ok; }
+        buf.insert(buf.end(), p, p + k);
+        return true;
+    };
+    bool ok = true;
+    for (size_t i = 0; i < entries_.size() && ok; ++i) {
+        const RawEntry& re = entries_[i];
+        if (re.alias >= 0 || re.size == 0 || re.spill_at >= 0) continue;
+        if (in_memory(re)) { ok = put(re.blob.data(), re.blob.size()); continue; }
+        if (chunk.empty()) chunk.resize(cap);
+        for (uint64_t at = 0; at < re.size && ok; at += chunk.size()) {
+            const size_t k = size_t(std::min<uint64_t>(chunk.size(), re.size - at));
+            ok = read_stored(re, at, chunk.data(), k) && put(chunk.data(), k);
+        }
+    }
+    ok = ok && flush() && pos == end;
+
+    // Header and table; the rows reserved past them stay zeros
+    PakHeader hdr{};
+    hdr.magic = PAK_MAGIC;
+    hdr.major = 4;
+    hdr.minor = 0;
+    hdr.features = 0;
+    hdr.count = uint32_t(entries_.size());
+    hdr.fingerprint = 0;
+    std::vector<uint8_t> table(sizeof(PakHeader) + entries_.size() * sizeof(PakEntryDisk));
+    std::memcpy(table.data(), &hdr, sizeof(hdr));
+    for (size_t i = 0; i < entries_.size(); ++i) {
+        const RawEntry& re = entries_[i];
+        const RawEntry& src = (re.alias >= 0) ? entries_[size_t(re.alias)] : re;
+        PakEntryDisk d{};
+        d.hash_lower        = uint32_t(re.hash & 0xFFFFFFFF);
+        d.hash_upper        = uint32_t(re.hash >> 32);
+        d.offset            = (re.alias >= 0) ? offs[size_t(re.alias)] : offs[i];
+        d.compressed_size   = int64_t(src.size);
+        d.decompressed_size = re.decompressed_size;
+        d.attributes        = re.attributes;
+        d.checksum          = 0;
+        std::memcpy(table.data() + sizeof(PakHeader) + i * sizeof(PakEntryDisk), &d, sizeof(d));
+    }
+    ok = ok && put_at(0, table.data(), table.size());
+
+    if (prev_) {   // the previous pak is replaced or retired next
+        CloseHandle(HANDLE(prev_));
+        prev_ = nullptr;
+    }
+    if (ok && durable) ok = FlushFileBuffers(f) != 0;
+    if (ok) {   // finished: kept
+        FILE_DISPOSITION_INFO keep{};
+        keep.DeleteFile = FALSE;
+        ok = SetFileInformationByHandle(f, FileDispositionInfo, &keep, sizeof(keep)) != 0;
+    }
+    ok = CloseHandle(f) && ok;
+    spill_ = nullptr;
+    if (ok) {
+        written_at_.assign(entries_.size(), 0);
+        for (size_t i = 0; i < entries_.size(); ++i)
+            written_at_[i] = entries_[i].alias >= 0 ? offs[size_t(entries_[i].alias)] : offs[i];
+        wrote_in_place_ = true;
+    }
+    return ok;
+}
+
 bool PakWriter::write(const char* path, bool durable) {
+    // spill_into_pak: the pak is finished in place; with more entries than rows reserved, everything is copied into
+    // another file, which then takes the pak's name
+    std::string copy_to;
+    if (!spill_pak_.empty() && spill_ && _stricmp(path, spill_pak_.c_str()) == 0) {
+        if (entries_.size() <= spill_rows_) return write_in_place(durable);
+        copy_to = spill_pak_ + ".copy";
+        path = copy_to.c_str();
+    }
     FILE* fp = std::fopen(path, "wb");
     if (!fp) return false;
     std::setvbuf(fp, nullptr, _IOFBF, size_t(1) << 20);
@@ -812,7 +944,7 @@ bool PakWriter::write(const char* path, bool durable) {
             const size_t k = size_t(std::min<uint64_t>(buf.size(), re.size - at));
             ok = read_stored(re, at, buf.data(), k) && std::fwrite(buf.data(), 1, k, fp) == k;
         }
-        if (re.spill_at < 0) continue;   // from the previous pak
+        if (re.spill_at < 0 || !spill_pak_.empty()) continue;   // from the previous pak, or the pak being replaced
         copied[i] = 1;
         while (next_live < live.size() && copied[live[next_live].second]) next_live++;
         const uint64_t upto = next_live < live.size() ? uint64_t(live[next_live].first) : spill_end_;
@@ -836,6 +968,12 @@ bool PakWriter::write(const char* path, bool durable) {
         ok = ok && FlushFileBuffers(HANDLE(_get_osfhandle(_fileno(fp))));
     }
     ok = (std::fclose(fp) == 0) && ok;
+    if (!copy_to.empty()) {   // the pak begun in place goes (deleted with its handle), the copy takes its name
+        CloseHandle(HANDLE(spill_));
+        spill_ = nullptr;
+        ok = ok && MoveFileExA(copy_to.c_str(), spill_pak_.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
+        if (!ok) DeleteFileA(copy_to.c_str());
+    }
     if (ok) {
         written_at_.assign(entries_.size(), 0);
         for (size_t i = 0; i < entries_.size(); ++i)

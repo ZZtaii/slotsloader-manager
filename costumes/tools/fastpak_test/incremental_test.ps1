@@ -2,7 +2,8 @@
 #
 # For each scenario: a full build makes the "previous" pak and its pak_sources.tsv; the scenario changes
 # the mods; an incremental build (IncrementalPak=on) and a full build (IncrementalPak=off) then start from
-# the same registry state, and their paks must be byte for byte the same (pak_manifest.py, whole file),
+# the same registry state, and their paks must hold the same entries byte for byte (pak_manifest.py; the whole file
+# may differ in layout since the big files go into the pak as they come),
 # as must the files written beside them. Every change is undone at the end and the lab's data folder is
 # put back as it was; the lab's pak is the last one built.
 #
@@ -128,7 +129,9 @@ try {
         for ($i = $undo.Count - 1; $i -ge 0; $i--) { & $undo[$i] }
         $undo = @()
         $cmp = & python $manifest --compare (Join-Path $Work "man_${sc}_full.txt") (Join-Path $Work "man_${sc}_inc.txt")
-        $pakSame = $LASTEXITCODE -eq 0
+        # 0: whole file identical; 2: the same entries, the same bytes per entry, another layout (the big files are written
+        # into the pak as they come, 28/11: an entry taken from the previous pak lands after them)
+        $pakSame = $LASTEXITCODE -eq 0 -or $LASTEXITCODE -eq 2
         $cmp | Select-Object -First 2 | ForEach-Object { "    $_" }
         $jsonSame = Same-Json (Join-Path $Work "state_${sc}_full") (Join-Path $Work "state_${sc}_inc")
         $results += [PSCustomObject]@{ Scenario = $sc; PakIdentical = $pakSame; FilesIdentical = ($jsonSame | Select-Object -Last 1)

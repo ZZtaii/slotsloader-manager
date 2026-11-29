@@ -118,10 +118,20 @@ static void test_manifest() {
     const std::string good = manifest_json(good_manifest());
     Manifest m;
     std::string why;
-    check(parse_manifest(good, &m, &why) && m.packages.size() == 6 && m.suite == "1.30.1", "a good manifest: " + why);
+    check(parse_manifest(good, &m, &why) && m.packages.size() == 7 && m.suite == "1.30.1", "a good manifest: " + why);
     {   // Custom Combos (1.37.0): known, by its own DLL (an updater before 1.37.0 skips the id: "an unknown package skipped" below)
         const KnownPackage* cc = find_known("custom_combos");
         check(cc && std::string(cc->proof) == "reframework/plugins/SF6_CustomCombos.dll", "custom_combos known, its proof SF6_CustomCombos.dll");
+    }
+    {   // Training Lab (1.52.0, updater 9): known, by its own DLL; an updater before it skips the id, as above
+        const KnownPackage* tl = find_known("training_lab");
+        check(tl && std::string(tl->proof) == "reframework/plugins/SF6_TrainingLab.dll" && std::string(tl->name) == "SF6 Training Lab",
+              "training_lab known, its proof SF6_TrainingLab.dll");
+        bool parsed = false;
+        for (auto& p : m.packages) parsed |= p.id == "training_lab" && p.proof == "reframework/plugins/SF6_TrainingLab.dll";
+        check(parsed, "training_lab read from a manifest");
+        check(!parses(replace_once(good, "\"proof\": \"reframework/plugins/SF6_TrainingLab.dll\"", "\"proof\": \"reframework/plugins/SF6_NativeBoxes.dll\"")),
+              "training_lab with another proof file");
     }
     // malformed
     check(!parses(""), "empty");
@@ -165,7 +175,7 @@ static void test_manifest() {
     // unknown packages: skipped, the rest kept
     {
         std::string t = replace_once(good, "\"packages\": [", "\"packages\": [{\"id\": \"future_mod\", \"whatever\": [1, 2]},");
-        check(parse_manifest(t, &m, &why) && m.packages.size() == 6 && m.skipped.size() == 1 && m.skipped[0] == "future_mod", "an unknown package skipped: " + why);
+        check(parse_manifest(t, &m, &why) && m.packages.size() == 7 && m.skipped.size() == 1 && m.skipped[0] == "future_mod", "an unknown package skipped: " + why);
         check(!parses(replace_once(good, "\"packages\": [", "\"packages\": [{\"id\": \"../x\"},")), "an unknown id that is not a name");
         check(!parses(replace_once(good, "\"packages\": [", "\"packages\": [7,")), "a package that is not an object");
     }
@@ -186,7 +196,7 @@ static void test_manifest() {
         w.tools.push_back(tool());
         const std::string with = manifest_json(w);
         Manifest r;
-        check(parse_manifest(with, &r, &why) && r.packages.size() == 6 && r.tools.size() == 1 && r.tool_notes.empty(), "a manifest with a tool: " + why);
+        check(parse_manifest(with, &r, &why) && r.packages.size() == 7 && r.tools.size() == 1 && r.tool_notes.empty(), "a manifest with a tool: " + why);
         const ManifestTool* t = find_tool(r, "mod_sorter");
         check(t && t->version == "1.1.0" && t->asset == "SF6_ModSorter_1.1.0.zip" && t->size == 4321 && t->file == "SF6_ModSorter.exe" &&
               t->sha256 == std::string(64, 'b'), "the tool read back");
@@ -200,7 +210,7 @@ static void test_manifest() {
             spoil(b.tools[0]);
             Manifest g;
             const bool ok = parse_manifest(manifest_json(b), &g, &why);
-            check(ok && g.packages.size() == 6 && g.tools.empty() && g.tool_notes.size() == 1, "a tool " + what + ": left out, the manifest kept");
+            check(ok && g.packages.size() == 7 && g.tools.empty() && g.tool_notes.size() == 1, "a tool " + what + ": left out, the manifest kept");
         };
         left_out("whose file is a path", [](ManifestTool& x) { x.file = "..\\SF6_ModSorter.exe"; });
         left_out("whose file is in a folder", [](ManifestTool& x) { x.file = "bin/SF6_ModSorter.exe"; });
@@ -220,9 +230,9 @@ static void test_manifest() {
         }
         Manifest g;
         check(parse_manifest(replace_once(good, "\"packages\": [", "\"tools\": {\"id\": \"mod_sorter\"}, \"packages\": ["), &g, &why) &&
-              g.packages.size() == 6 && g.tools.empty() && g.tool_notes.size() == 1, "tools that is no list: left out");
+              g.packages.size() == 7 && g.tools.empty() && g.tool_notes.size() == 1, "tools that is no list: left out");
         check(parse_manifest(replace_once(good, "\"packages\": [", "\"tools\": [7, \"x\"], \"packages\": ["), &g, &why) &&
-              g.packages.size() == 6 && g.tools.empty() && g.tool_notes.size() == 2, "tools that are no objects: left out");
+              g.packages.size() == 7 && g.tools.empty() && g.tool_notes.size() == 2, "tools that are no objects: left out");
     }
 }
 
@@ -237,7 +247,7 @@ static void test_plan() {
     std::map<std::string, std::string> reports = { { "slots_loader", "1.26.0" }, { "color_mod", "0.26.0" }, { "native_core", "0.9.10" }, { "profile_mod", "1.0.0" } };
     auto reader = [&](const KnownPackage& k) { auto it = reports.find(k.id); return it == reports.end() ? std::string() : it->second; };
     const auto inst = detect_installed(root, reader);
-    check(inst.size() == 6, "six packages looked at");
+    check(inst.size() == 7, "seven packages looked at");
     int present = 0;
     for (auto& i : inst) present += i.present;
     check(present == 4, "four present (profile_mod's DLL is not there, whatever it would report)");
@@ -271,6 +281,29 @@ static void test_plan() {
     check(plan.items.empty(), "the ignored release: nothing");
     plan = make_plan(m, detect_installed(root, reader), false, "1.30.0");
     check(plan.items.size() == 2, "a later release than the ignored one: asked again");
+    // a package new in the release (Training Lab, 1.52.0): never installed by the updater, updated once its DLL is there
+    {
+        bool tl_item = false, tl_note = false;
+        plan = make_plan(m, detect_installed(root, reader), false, "");
+        for (auto& it : plan.items) tl_item |= it.pkg.id == "training_lab";
+        for (auto& n : plan.notes) tl_note |= n.find("training_lab") != std::string::npos;
+        check(!tl_item && !tl_note && plan.items.size() == 2, "training_lab in the manifest, not installed: not offered, no note");
+        put(join(root, "reframework/plugins/SF6_TrainingLab.dll"), "tl");
+        reports["training_lab"] = "1.0.0";
+        for (auto& p : m.packages) if (p.id == "training_lab") p.version = "1.0.1";
+        plan = make_plan(m, detect_installed(root, reader), false, "");
+        tl_item = false;
+        for (auto& it : plan.items) tl_item |= it.pkg.id == "training_lab" && it.from == "1.0.0" && it.pkg.version == "1.0.1";
+        check(tl_item && plan.items.size() == 3, "training_lab installed at 1.0.0, 1.0.1 out: offered with the others");
+        reports["training_lab"] = "1.0.1";
+        plan = make_plan(m, detect_installed(root, reader), false, "");
+        tl_item = false;
+        for (auto& it : plan.items) tl_item |= it.pkg.id == "training_lab";
+        check(!tl_item, "training_lab current: not offered");
+        DeleteFileW(join(root, "reframework/plugins/SF6_TrainingLab.dll").c_str());
+        reports.erase("training_lab");
+        for (auto& p : m.packages) if (p.id == "training_lab") p.version = "9.9.9";
+    }
 
     // manager mode read from the Manager's list, as the plugin reads it
     check(!manager_mode(root), "no list: not manager mode");
@@ -828,6 +861,269 @@ static void test_downloads() {
     remove_tree(root);
 }
 
+// ---- packages new to the player (updater 10): "offer_new", "requires", the answers remembered, the install of one ----
+static bool has_item(const Plan& p, const std::string& id, bool fresh) {
+    for (auto& it : p.items)
+        if (it.pkg.id == id && it.fresh == fresh) return true;
+    return false;
+}
+static bool has_note(const Plan& p, const std::string& part) {
+    for (auto& n : p.notes)
+        if (n.find(part) != std::string::npos) return true;
+    return false;
+}
+static std::string ids_of(const Plan& p) {
+    std::string s;
+    for (auto& it : p.items) s += (s.empty() ? "" : ",") + it.pkg.id + (it.fresh ? "(new)" : "");
+    return s;
+}
+
+static void test_new_packages() {
+    // the manifest: the keys read, written back, an older manifest unchanged
+    Manifest m = good_manifest();
+    for (auto& p : m.packages)
+        if (p.id == "training_lab") { p.offer_new = true; p.needs = { { "native_core", "0.9.38" } }; }
+    const std::string text = manifest_json(m);
+    check(text.find("\"offer_new\": true") != std::string::npos && text.find("\"requires\": {") != std::string::npos, "offer_new and requires written");
+    check(manifest_json(good_manifest()).find("offer_new") == std::string::npos && manifest_json(good_manifest()).find("requires") == std::string::npos,
+          "a manifest without them: neither key (the text of the releases before updater 10)");
+    Manifest r;
+    std::string why;
+    check(parse_manifest(text, &r, &why) && r.package_notes.empty(), "a manifest with offer_new and requires: read: " + why);
+    const ManifestPackage* tl = nullptr;
+    for (auto& p : r.packages) if (p.id == "training_lab") tl = &p;
+    check(tl && tl->offer_new && tl->needs.size() == 1 && tl->needs[0].first == "native_core" && tl->needs[0].second == "0.9.38", "training_lab: offered as new, needs native_core 0.9.38");
+    check(manifest_json(r) == text, "written back the same");
+    {
+        Manifest old;
+        check(parse_manifest(manifest_json(good_manifest()), &old, &why), "an older manifest: read");
+        bool none = true;
+        for (auto& p : old.packages) none = none && !p.offer_new && p.needs.empty() && p.requires_bad.empty();
+        check(none, "an older manifest: nothing offered as new, nothing needed");
+    }
+    // each key on its own: the manifest stays good
+    auto tl_entry = [](const std::string& t, Manifest* out) {
+        std::string w;
+        if (!parse_manifest(t, out, &w)) return (const ManifestPackage*)nullptr;
+        for (auto& p : out->packages) if (p.id == "training_lab") return (const ManifestPackage*)&p;
+        return (const ManifestPackage*)nullptr;
+    };
+    {
+        Manifest g;
+        const ManifestPackage* p = tl_entry(replace_once(text, "\"offer_new\": true", "\"offer_new\": \"yes\""), &g);
+        check(p && !p->offer_new && g.package_notes.size() == 1, "offer_new not a boolean: false, noted, the manifest kept");
+        for (const char* bad : { "\"requires\": \"native_core\"", "\"requires\": [\"native_core\"]", "\"requires\": {\"native_core\": 38}",
+                                 "\"requires\": {\"native_core\": \"latest\"}", "\"requires\": {\"../x\": \"1.0\"}",
+                                 "\"requires\": {\"a\": \"1\", \"b\": \"1\", \"c\": \"1\", \"d\": \"1\", \"e\": \"1\", \"f\": \"1\", \"g\": \"1\", \"h\": \"1\", \"i\": \"1\"}" }) {
+            std::string t = text;
+            const size_t a = t.find("\"requires\": {"), b = t.find('}', a);
+            t.replace(a, b + 1 - a, bad);
+            Manifest h;
+            const ManifestPackage* q = tl_entry(t, &h);
+            check(q && !q->requires_bad.empty() && q->needs.empty() && h.packages.size() == 7, std::string("a bad requires (") + bad + "): the package marked, the manifest kept");
+        }
+    }
+
+    // the plan. The installed: the Slots Loader, the core and the Color Mod, all current but the core
+    auto inst = [](std::map<std::string, std::string> v) {
+        std::vector<Installed> out;
+        for (auto& k : known_packages()) {
+            Installed i;
+            i.id = k.id;
+            auto it = v.find(k.id);
+            i.present = it != v.end();
+            if (i.present) i.version = it->second;
+            out.push_back(i);
+        }
+        return out;
+    };
+    Manifest rel = r;                                // the release: every package 9.9.9, training_lab new, needing native_core 0.9.38
+    const auto base = inst({ { "slots_loader", "9.9.9" }, { "native_core", "9.9.9" }, { "color_mod", "9.9.9" } });
+    Plan plan = make_plan(rel, base, false, "");
+    check(plan.items.size() == 1 && has_item(plan, "training_lab", true) && plan.items[0].from.empty(), "a new package, its need met: offered as new: " + ids_of(plan));
+    check(plan_item_text(plan.items[0]) == "training_lab new 9.9.9", "its log text: " + plan_item_text(plan.items[0]));
+    {
+        const std::string en = text::offer("en", plan), fr = text::offer("fr", plan);
+        check(en.find("\nSF6 Training Lab 9.9.9 (new)\n") != std::string::npos && en.find("->") == std::string::npos, "the box line: " + en);
+        check(fr.find("SF6 Training Lab 9.9.9 (nouveau)") != std::string::npos, "the box line in French: " + fr);
+        for (const char* l : { "en", "fr", "ja", "zh-Hans", "it", "de", "es", "es-419", "ru", "pl", "pt", "ko", "zh-Hant", "ar" }) {
+            const std::string t = text::offer(l, plan);
+            check(t.find("SF6 Training Lab 9.9.9") != std::string::npos && t.find("%s") == std::string::npos && t.find(" -> ") == std::string::npos,
+                  std::string("new line in ") + l + ": every slot filled");
+        }
+    }
+    // not offered as new: no offer_new (as before updater 10, no note), declined, seen before, Manager mode, nothing installed, ignored
+    check(make_plan(good_manifest(), base, false, "").items.empty() && !has_note(make_plan(good_manifest(), base, false, ""), "training_lab"),
+          "no offer_new: not installed, not offered, no note (as before)");
+    plan = make_plan(rel, base, false, "", { { "training_lab" }, {} });
+    check(plan.items.empty() && has_note(plan, "declined by the player"), "declined: not offered, noted");
+    plan = make_plan(rel, base, false, "", { {}, { "slots_loader", "training_lab" } });
+    check(plan.items.empty() && has_note(plan, "removed since"), "seen installed before, gone now: removed by the player, not offered");
+    plan = make_plan(rel, base, true, "");
+    check(plan.items.empty() && has_note(plan, "the updater adds no package there"), "manager mode: no new package, noted");
+    plan = make_plan(rel, inst({}), false, "");
+    check(plan.items.empty() && has_note(plan, "no package of the suite is installed"), "nothing of the suite installed: nothing offered");
+    plan = make_plan(rel, base, false, "1.30.1");
+    check(plan.items.empty(), "the release ignored: the new package not offered either");
+    plan = make_plan(rel, base, false, "1.30.0");
+    check(has_item(plan, "training_lab", true), "a later release than the ignored one: offered");
+    // with updates: in the manifest's order, one box
+    plan = make_plan(rel, inst({ { "slots_loader", "9.9.8" }, { "native_core", "9.9.9" }, { "color_mod", "9.9.8" } }), false, "");
+    check(ids_of(plan) == "slots_loader,color_mod,training_lab(new)", "updates and a new package together, in the manifest's order: " + ids_of(plan));
+
+    // the needs
+    auto with_need = [&](const std::string& id, const std::string& dep, const std::string& least) {
+        for (auto& p : rel.packages) if (p.id == id) p.needs = { { dep, least } };
+    };
+    // met by the update planned
+    plan = make_plan(rel, inst({ { "slots_loader", "9.9.9" }, { "native_core", "0.9.30" } }), false, "");
+    check(ids_of(plan) == "native_core,training_lab(new)" && plan.items[0].needed_by.empty(), "the need met by the core's own update: " + ids_of(plan));
+    // pulled in: the core not installed (a Slots Loader alone)
+    plan = make_plan(rel, inst({ { "slots_loader", "9.9.9" } }), false, "");
+    check(ids_of(plan) == "native_core(new),training_lab(new)", "the needed core not installed: planned new with it: " + ids_of(plan));
+    if (plan.items.size() == 2)
+        check(plan.items[0].needed_by == "training_lab" && plan_item_text(plan.items[0]) == "native_core new 9.9.9, for training_lab", "the core's log text: " + plan_item_text(plan.items[0]));
+    // pulled in even when it was declined as new on its own (the player is asked in the same box)
+    plan = make_plan(rel, inst({ { "slots_loader", "9.9.9" } }), false, "", { { "native_core" }, {} });
+    check(ids_of(plan) == "native_core(new),training_lab(new)", "a declined package needed by a planned one: planned with it: " + ids_of(plan));
+    // an update that needs a newer core: the core's update is planned anyway; a Manager's core: the update left out
+    with_need("color_mod", "native_core", "9.9.9");
+    plan = make_plan(rel, inst({ { "slots_loader", "9.9.9" }, { "native_core", "9.9.0" }, { "color_mod", "9.9.0" }, { "training_lab", "9.9.9" } }), false, "");
+    check(ids_of(plan) == "color_mod,native_core", "an update needing the core's update: both: " + ids_of(plan));
+    {
+        auto mgr = inst({ { "slots_loader", "9.9.9" }, { "native_core", "9.9.0" }, { "color_mod", "9.9.0" }, { "training_lab", "9.9.9" } });
+        for (auto& i : mgr) if (i.id == "native_core") i.managed = true;
+        plan = make_plan(rel, mgr, true, "");
+        check(plan.items.empty() && has_note(plan, "color_mod 9.9.9: needs native_core 9.9.9 or newer (native_core: installed by the Slotsloader Manager"),
+              "manager mode, the core the Manager's: the Color Mod that needs a newer one left out: " + ids_of(plan));
+        for (auto& i : mgr) if (i.id == "native_core") i.version = "9.9.9";
+        plan = make_plan(rel, mgr, true, "");
+        check(ids_of(plan) == "color_mod", "manager mode, the Manager's core new enough: the Color Mod updated as before: " + ids_of(plan));
+    }
+    with_need("color_mod", "native_core", "0.0.1");
+    // cannot be met: the release's core too old, an unknown package, a package the release does not have; and in cascade
+    with_need("training_lab", "native_core", "10.0.0");
+    plan = make_plan(rel, base, false, "");
+    check(plan.items.empty() && has_note(plan, "training_lab 9.9.9: needs native_core 10.0.0 or newer (the release has native_core 9.9.9): not offered"),
+          "a need the release cannot meet: left out with its reason");
+    with_need("training_lab", "future_core", "1.0.0");
+    plan = make_plan(rel, base, false, "");
+    check(plan.items.empty() && has_note(plan, "future_core is not a package this version knows"), "a need on an unknown package: left out");
+    {
+        Manifest no_core = rel;
+        no_core.packages.erase(std::remove_if(no_core.packages.begin(), no_core.packages.end(), [](const ManifestPackage& p) { return p.id == "native_core"; }),
+                               no_core.packages.end());
+        for (auto& p : no_core.packages) if (p.id == "training_lab") p.needs = { { "native_core", "9.9.9" } };
+        plan = make_plan(no_core, inst({ { "slots_loader", "9.9.9" } }), false, "");
+        check(plan.items.empty() && has_note(plan, "the release has no native_core"), "the needed package not in the release, not installed: left out");
+        plan = make_plan(no_core, inst({ { "slots_loader", "9.9.9" }, { "native_core", "9.9.9" } }), false, "");
+        check(ids_of(plan) == "training_lab(new)", "not in the release, but installed new enough: met");
+    }
+    // in cascade: the Color Mod's update needs Training Lab, which needs a core the release does not have
+    with_need("training_lab", "native_core", "10.0.0");
+    with_need("color_mod", "training_lab", "9.9.9");
+    plan = make_plan(rel, inst({ { "slots_loader", "9.9.9" }, { "native_core", "9.9.9" }, { "color_mod", "9.9.0" } }), false, "");
+    check(plan.items.empty() && has_note(plan, "color_mod 9.9.9: needs training_lab 9.9.9"), "in cascade: both left out: " + ids_of(plan));
+    // a cycle: both planned, the loop ends
+    with_need("training_lab", "color_mod", "9.9.9");
+    plan = make_plan(rel, inst({ { "slots_loader", "9.9.9" }, { "native_core", "9.9.9" }, { "color_mod", "9.9.0" } }), false, "");
+    check(ids_of(plan) == "color_mod,training_lab(new)", "two packages needing each other: both: " + ids_of(plan));
+    // a package's bad requires: left out alone
+    for (auto& p : rel.packages) {
+        if (p.id == "color_mod") p.needs.clear();
+        if (p.id == "training_lab") { p.needs.clear(); p.requires_bad = "\"requires\" is not an object"; }
+    }
+    plan = make_plan(rel, base, false, "");
+    check(plan.items.empty() && has_note(plan, "training_lab 9.9.9: new, not offered"), "a bad requires: not offered as new");
+
+    // the check through the files: seen_installed written, a package removed since not offered again, declined_new read
+    const std::wstring root = g_work + L"\\new_game";
+    remove_tree(root);
+    const Paths p(root);
+    put(join(root, "reframework/plugins/SF6_CostumeSlotsNative.dll"), "plugin");
+    put(join(root, "reframework/plugins/sf6core_native.dll"), "core");
+    std::map<std::string, std::string> reports = { { "slots_loader", "9.9.9" }, { "native_core", "9.9.9" } };
+    auto reader = [&](const KnownPackage& k) { auto it = reports.find(k.id); return it == reports.end() ? std::string() : it->second; };
+    // the release: training_lab's zip for real (its DLL a signed system DLL, so that Smart App Control lets the copy load)
+    wchar_t sys[MAX_PATH];
+    GetSystemDirectoryW(sys, MAX_PATH);
+    const std::string dll = get(std::wstring(sys) + L"\\version.dll");
+    check(!dll.empty(), "a system DLL to ship");
+    const std::wstring zips = g_work + L"\\new_zips";
+    remove_tree(zips);
+    const std::wstring zip = make_zip(zips + L"\\SF6_TrainingLab_1.0.0.zip", { { "modinfo.ini", "name=SF6 Training Lab\nversion=1.0.0\n" }, { "README.txt", "readme" },
+                                                                               { "reframework/plugins/SF6_TrainingLab.dll", dll },
+                                                                               { "reframework/data/SF6_TrainingLab_data/notes.txt", "tl data" } });
+    Manifest live = good_manifest();
+    for (auto& q : live.packages) {
+        if (q.id == "training_lab") {
+            q.version = "1.0.0"; q.asset = "SF6_TrainingLab_1.0.0.zip"; q.size = file_size(zip); q.sha256 = sha256_file(zip);
+            q.offer_new = true; q.needs = { { "native_core", "0.9.38" } };
+        }
+        if (q.id == "slots_loader" || q.id == "native_core") q.version = "9.9.9";
+    }
+    const std::string live_text = manifest_json(live);
+    CheckResult c = run_check(p, reader, live_text, "");
+    check(c.ok && ids_of(c.plan) == "training_lab(new)", "run_check: training_lab offered as new: " + ids_of(c.plan));
+    State st = load_state(p);
+    check(st.seen_installed.size() == 2 && st.declined_new.empty(), "run_check: the installed packages seen (2)");
+    // the install: a zip that is not the release's stops it, nothing changed
+    const Fetch local = [&](const PlanItem& it, const std::wstring& dest, const BytesFn&, std::string* w) {
+        if (!CopyFileW(join(zips, it.pkg.asset).c_str(), dest.c_str(), FALSE)) { *w = "no local copy"; return false; }
+        return true;
+    };
+    if (!c.plan.items.empty()) {
+        Plan spoiled = c.plan;
+        spoiled.items[0].pkg.sha256 = std::string(64, 'c');
+        const InstallResult bad = run_install(p, spoiled, local, nullptr);
+        check(!bad.ok && bad.fail == Fail::Check && !exists(join(root, "reframework/plugins/SF6_TrainingLab.dll")), "a fresh install, another zip's hash: refused, nothing added");
+        // a swap that fails half way: undone, the new package's files gone
+        const InstallResult half = run_install(p, c.plan, local, nullptr, 1);
+        check(!half.ok && half.fail == Fail::Files && !exists(join(root, "reframework/plugins/SF6_TrainingLab.dll")) &&
+                  !exists(join(root, "reframework/data/SF6_TrainingLab_data")), "a fresh install failing in its swap: undone, nothing of it left: " + half.why);
+    }
+    const InstallResult ok = run_install(p, c.plan, local, nullptr);
+    check(ok.ok && ok.swap.added == 2 && ok.swap.replaced == 0 && ok.swap.backups.empty(), "the fresh install: 2 files added, nothing replaced, no old copy: " + ok.why);
+    check(get(join(root, "reframework/plugins/SF6_TrainingLab.dll")) == dll && get(join(root, "reframework/data/SF6_TrainingLab_data/notes.txt")) == "tl data",
+          "its files in the game folder");
+    check(exists(join(p.downloads, "SF6_TrainingLab_1.0.0.zip")) && !exists(p.staging), "its zip kept in downloads/, no staging left");
+    // the next start: the new package reports its version, nothing offered; seen
+    reports["training_lab"] = "1.0.0";
+    c = run_check(p, reader, live_text, "");
+    check(c.ok && c.plan.items.empty(), "the next start: nothing offered: " + ids_of(c.plan));
+    st = load_state(p);
+    check(std::find(st.seen_installed.begin(), st.seen_installed.end(), "training_lab") != st.seen_installed.end(), "training_lab now seen installed");
+    // updated like any other from then on
+    for (auto& q : live.packages) if (q.id == "training_lab") q.version = "1.0.1";
+    c = run_check(p, reader, manifest_json(live), "");
+    check(has_item(c.plan, "training_lab", false) && c.plan.items[0].from == "1.0.0", "a later version: an update as for any package");
+    for (auto& q : live.packages) if (q.id == "training_lab") q.version = "1.0.0";
+    // the player removes it (Fluffy Mod Manager turned it off): never offered back as new
+    DeleteFileW(join(root, "reframework/plugins/SF6_TrainingLab.dll").c_str());
+    reports.erase("training_lab");
+    c = run_check(p, reader, live_text, "");
+    check(c.ok && c.plan.items.empty() && has_note(c.plan, "removed since"), "removed by the player: not offered again");
+    // a fresh game folder of the same player who answered Ignore: declined_new keeps it out
+    remove_tree(p.data);
+    update_state(p, [](State& s) { s.declined_new = { "training_lab" }; });
+    c = run_check(p, reader, live_text, "");
+    check(c.ok && c.plan.items.empty() && has_note(c.plan, "declined by the player"), "declined_new in state.json: not offered");
+    remove_tree(p.data);
+    c = run_check(p, reader, live_text, "");
+    check(c.ok && has_item(c.plan, "training_lab", true), "no state: offered again (the package was never seen in this folder)");
+
+    // the state's keys: read, written, garbage left out, an older state.json unchanged
+    State s = parse_state("{\"declined_new\": [\"training_lab\", 5, \"../x\", \"training_lab\"], \"seen_installed\": \"native_core\", \"my_note\": 1}");
+    check(s.declined_new.size() == 1 && s.declined_new[0] == "training_lab" && s.seen_installed.empty(), "declined_new read, its garbage left out");
+    s.seen_installed = { "native_core" };
+    const State t = parse_state(state_json(s));
+    check(t.declined_new == s.declined_new && t.seen_installed == s.seen_installed && state_json(s).find("my_note") != std::string::npos, "both written back");
+    const std::string plain = state_json(parse_state("{\"ignored_suite_version\": \"1.0\"}"));
+    check(plain.find("declined_new") == std::string::npos && plain.find("seen_installed") == std::string::npos, "nothing to say: neither key written");
+    remove_tree(root);
+    remove_tree(zips);
+}
+
 int main(int argc, char** argv) {
     for (int i = 1; i + 1 < argc; ++i)
         if (!std::strcmp(argv[i], "--work")) g_work = widen(argv[i + 1]);
@@ -843,6 +1139,7 @@ int main(int argc, char** argv) {
     test_state();
     test_texts();
     test_downloads();
+    test_new_packages();
     test_pe();
     test_waiter();
     printf("%d checks, %d failed\n", g_checks, g_failed);

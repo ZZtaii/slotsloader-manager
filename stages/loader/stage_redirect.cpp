@@ -42,8 +42,10 @@ ULONGLONG g_start_tick = 0;
 const ULONGLONG HOOK_DELAY_MS = 20000;
 const int MAX_PATH_CHARS = 1024;
 const long MAX_LOGGED = 5000;
+const long MAX_LOGGED_TRACING = 40000;              // while debug.txt asks for traces (a stage's files: hundreds per load)
 
 std::atomic<long> g_logged{0};                      // trace / serve lines written (slow path only)
+std::atomic<bool> g_marks_on{false};                // the plugin's marks are written: only while debug.txt asks for traces
 
 inline wchar_t lower(wchar_t c) { return (c >= L'A' && c <= L'Z') ? wchar_t(c + 32) : c; }
 
@@ -59,9 +61,9 @@ bool contains_ci(const wchar_t* s, size_t n, const std::wstring& lo) {
 
 // At most one line per slow-path call until MAX_LOGGED. A plain load first: once the cap is
 // reached, a file hashed every frame no longer costs a locked add on a line shared by all threads.
-bool may_log() {
-    return g_logged.load(std::memory_order_relaxed) < MAX_LOGGED &&
-           g_logged.fetch_add(1, std::memory_order_relaxed) < MAX_LOGGED;
+bool may_log(long cap = MAX_LOGGED) {
+    return g_logged.load(std::memory_order_relaxed) < cap &&
+           g_logged.fetch_add(1, std::memory_order_relaxed) < cap;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -199,7 +201,7 @@ __declspec(noinline) uint64_t detour_slow(const Active* a, const wchar_t* path, 
         size_t n = wcsnlen(path, MAX_PATH_CHARS);
         for (const auto& t : a->traces) {
             if (contains_ci(path, n, t)) {
-                if (may_log()) slog("trace %s", narrow(path).c_str());
+                if (may_log(MAX_LOGGED_TRACING)) slog("trace %s", narrow(path).c_str());
                 break;
             }
         }
@@ -208,7 +210,7 @@ __declspec(noinline) uint64_t detour_slow(const Active* a, const wchar_t* path, 
                                [](const std::pair<uint64_t, uint64_t>& e, uint64_t v) { return e.first < v; });
     if (it == a->map.end() || it->first != h) return h;
     if (perf && perf != &g_perf_shared) bump(perf->served, 1);
-    if (path && may_log()) slog("serve %s", narrow(path).c_str());
+    if (path && may_log(a->traces.empty() ? MAX_LOGGED : MAX_LOGGED_TRACING)) slog("serve %s", narrow(path).c_str());
     return it->second;
 }
 
@@ -548,13 +550,18 @@ void publish(const std::string& state, const std::vector<std::wstring>& traces) 
     g_ui_published = g_ui_served;
     auto a = std::make_unique<Active>();
     a->traces = traces;
+    g_marks_on.store(!traces.empty(), std::memory_order_relaxed);
+    size_t on_variant = 0;
     for (auto& [id, key] : parse_state(state)) {
         const StageVariant* v = nullptr;
         for (auto& x : *g_variants) if (x.key == key && x.stage_id == id) { v = &x; break; }
         if (!v) { slog("selection: stage %u -> %s (unknown variant, vanilla)", id, key.c_str()); continue; }
         a->map.insert(a->map.end(), v->redirects.begin(), v->redirects.end());
         slog("selection: stage %u -> %s \"%s\" (%zu files)", id, key.c_str(), v->name.c_str(), v->redirects.size());
+        ++on_variant;
     }
+    // this map replaces the last one whole: a stage it does not name is served plain
+    if (on_variant) slog("selection: every other stage plain");
     // The UI packs' after the stages' (a stage variant never has GUI files), the title's last: the later wins a shared hash
     a->map.insert(a->map.end(), g_ui_served.begin(), g_ui_served.end());
     if (title) a->map.insert(a->map.end(), title->begin(), title->end());
@@ -878,6 +885,10 @@ int title_slots_shown(char* buf, int cap) {
     memcpy(buf, k.data(), static_cast<size_t>(n));
     buf[n] = 0;
     return n;
+}
+
+void stage_slots_mark(const char* text) {
+    if (text && g_marks_on.load(std::memory_order_relaxed)) slog("mark %s", text);
 }
 
 int stage_slots_apply(const char* state_json) {

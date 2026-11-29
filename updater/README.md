@@ -26,7 +26,8 @@ then the core. A DLL of a release before the updater has no export and never run
 
 Its main DLL's `sf6suite_package_version()` export: `kVersion` (Color Mod `colormod/src/common.cpp`, Recording Manager
 `crsm/src/common.cpp`, Profile Mod `profile_mod/profile_mod.cpp`, Custom Combos `custom_combos/custom_combos.cpp`, a package since
-1.37.0: an updater before it skips that id), `CORE_VERSION` (core), `kPackageVersion` (`plugin/src/version.hpp`,
+1.37.0: an updater before it skips that id; Training Lab `traininglab/src/version.hpp`, a package since 1.52.0, updater 9),
+`CORE_VERSION` (core), `kPackageVersion` (`plugin/src/version.hpp`,
 the Slots Loader package's version, checked by `make_suite_packages.py` against `--version`). The host asks the DLL loaded in the game,
 from the game folder, never its bytes. A Native Core without the export answers through `sf6core_get_api()->get_version`. A DLL that
 reports nothing (built before the updater) is never offered an update: **the first release with the updater must rebuild every package's
@@ -34,6 +35,38 @@ DLL**, unchanged ones included, or those stay out of the updater until their nex
 
 "Newer" is a version compare (`1.26.1 > 1.26.0`, `0.9.10 > 0.9.9`, a `-suffix` before its release), never a hash: a developer's own
 build (an equal or higher version) is never offered anything.
+
+## Packages new to the player (updater 10)
+
+A package whose main DLL is not in the game folder is left out (`make_plan`), unless its manifest entry says `"offer_new": true`
+(`make_manifest.py` `OFFER_NEW`: Training Lab, since 1.52.0). Then it is offered in the same box as the updates, its line reading
+`SF6 Training Lab 1.0.0 (new)`, and installed exactly as an update is: the same download, size and sha256 checks, staging, Smart App
+Control, all-or-nothing swap (its files are "added"; an undone swap removes them), kept zip. It is not offered:
+
+- when no package of the suite is installed (the Mod Sorter's look at a folder without the suite);
+- in Manager mode (the Slotsloader Manager installed the Slots Loader): the updater never adds a package to the Manager's install,
+  even with `"check_in_manager_mode": true` (updates there follow the rules of The Slotsloader Manager's installs, unchanged);
+- once the player answered **Ignore** on a box that offered it: besides `ignored_suite_version`, its id goes to `declined_new` in
+  `state.json`, and no later release offers it as new again (**No** asks again at the next start, as for any offer);
+- once it was seen installed and is gone since (`seen_installed`, written by every check the first time a package is there): the
+  player removed it, or Fluffy Mod Manager turned it off. A package removed before updater 10 first ran is not known as removed.
+
+Players still get it from its own zip or the all-in-one too; once there, it is updated like any other package.
+
+**Needs** (`"requires": { "native_core": "0.9.38" }`, from the zip's `modinfo.ini` "Requires SF6 Native Core X or newer", the line
+`make_suite_packages.py` writes from its `*_MIN_CORE`): every planned package's needs are met by what is installed or planned;
+otherwise the needed package is planned too, when the release has it at that version and the rules above allow it (an update, or a
+fresh install outside Manager mode, even one the player declined on its own: it shows in the same box, `(new)`); otherwise the
+package that needs it is left out, with the reason in `update.log` (`color_mod 0.27.0: needs native_core 0.9.40 or newer
+(native_core: installed by the Slotsloader Manager...): not offered`). `make_manifest.py` stops on a need the release itself does
+not meet.
+
+**Which updater runs it.** The update TO a release is run by the updater the player already has. Updaters before 10 do not read
+`offer_new` or `requires`: version 8 (1.51.x) does not even know the `training_lab` id and skips it, version 9 knows it and leaves
+it out as not installed. So the update to 1.52.0 installs no new package; but the 1.52.0 core it installs carries updater 10, and
+at the next start (the restart the success box offers) that updater reads the same latest manifest and offers Training Lab as new.
+A player with no Native Core (the Slots Loader alone, whose 1.52.0 plugin is 1.51.2's, updater 8) is not offered it until a release
+ships a plugin with updater 10; that updater then offers Training Lab and the Native Core it needs, both `(new)`.
 
 ## The manifest
 
@@ -62,6 +95,12 @@ A tool's zip (the Mod Sorter) is listed apart, never among the packages:
 
 The game reads the key and installs nothing from it; an updater older than 1.34.0 does not know it and ignores it.
 
+Two optional keys of a package (updater 10), each read on its own: `"offer_new": true` (anything but a boolean counts as false) and
+`"requires": { "<id>": "<least version>" }` (at most 8; one that is not as expected leaves that package out of the plan, with a
+note). Updaters before 10 look up the keys they know by name and ignore these; the manifest stays under its 64 KiB and 8 levels
+(`requires` is level 4). Checked with the parsers of updaters 4 (1.37.0), 8 (1.51.2) and 9 on the 1.52.0 manifest: read, the Native
+Core offered, `training_lab` skipped (4, 8) or left out as not installed (9).
+
 ## What happens
 
 1. At start (a worker thread): a swap that stopped in the middle is undone (`swap_journal.json`), the manifest is fetched, the installed
@@ -69,8 +108,9 @@ The game reads the key and installs nothing from it; an updater older than 1.34.
    installed it (`common/manager_mode.hpp`: the Manager owns those files, and a plugin of another size or other bytes would end its Manager mode).
 2. Something newer, at the main menu (a screen held 5 s, no battle, replay or training loaded, no message box of the game's up): the box
    lists the release and each package `old -> new`, with three buttons (the game's Yes / No / Cancel box, the third button's word
-   replaced by ours). **Yes** installs; **No** (Back too) does nothing, the next launch asks again; **Ignore** never offers that
-   release again (`ignored_suite_version`); a later release asks again. A failed install says why in a box with one OK button and
+   replaced by ours); a package new to the player reads `name version (new)`. **Yes** installs; **No** (Back too) does nothing,
+   the next launch asks again; **Ignore** never offers that release again (`ignored_suite_version`); a later release asks again,
+   but never again for the packages the box offered as new (`declined_new`). A failed install says why in a box with one OK button and
    is offered again at the next launch.
 3. The install, off the game thread: each zip downloaded to `staging/zips`, its size and sha256 checked (a mismatch stops everything,
    nothing changed); extracted to `staging/tree`, every entry checked first (`classify_entry`: one refused entry and nothing is
@@ -106,7 +146,7 @@ a package does not ship are never touched, and files a new version no longer shi
 ## Files
 
 `reframework/data/SF6_Update_data/` of the game folder: `state.json` (`check_for_updates`, `ignored_suite_version`,
-`pending_cleanup`; other keys are kept), `update.log`, and only during an install `staging/` and `swap_journal.json`.
+`pending_cleanup`, and since updater 10 `declined_new` / `seen_installed`, package ids; other keys are kept), `update.log`, and only during an install `staging/` and `swap_journal.json`.
 **The Slotsloader Manager's installs**: when ZZtaii's Slotsloader Manager installed the Slots Loader (`common/manager_mode.hpp`), the
 game fetches nothing: its players update in the Manager. The Manager installed it when its `manager_installs.json` lists the
 plugin at the size it has on disk and, when the entry gives a `sha256` (the Manager writes one), with the plugin's SHA-256: a loader
@@ -136,10 +176,13 @@ Fluffy uninstalls the mod.
 
 - `build\update_tests\update_test.exe --work <folder>`: versions, the manifest as hostile input, the plan, zip slip, the swap failing
   at each step, a locked file, the journal of a crash, the clean-up, the ignored release, the off switch, the restart's waiter run on a
-  real short process.
+  real short process; packages new to the player (`offer_new`, `requires` met / pulled in / not met, declined, removed, Manager
+  mode, a fresh install for real: a bad hash, a swap failing half way, the next start).
 - `python updater\tests\run_e2e.py --old build\release_<a> --new build\release_<b> --work <folder> [--fetch]`: a fresh install of
   release a in a fake game folder, updated by the updater's own code from local copies of release b's zips, compared with a fresh
-  install of b; `--fetch`: one real download of a release asset, checked against the digest the GitHub API gives.
+  install of b (a package new in b is part of it when its entry says `offer_new`); `--fetch`: one real download of a release asset,
+  checked against the digest the GitHub API gives. 1.51.2 -> 1.52.0 (28/11): the Native Core updated and Training Lab added, the
+  tree identical to a fresh 1.52.0 install.
 
 To watch the strip on a fast line: an empty `slow_download.txt` in `reframework/data/SF6_Update_data/` holds the download at about
 250 KiB/s (a test knob; delete it afterwards).

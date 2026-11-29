@@ -25,6 +25,13 @@ use it to decode a stage mod's own menu pictures (tex_StageImage / tex_StageThum
 licensed public domain or MIT. The stage slots read a mod's screenshot (stb_image) and compress the stage
 preview to BC1 (stb_dxt); stb_image_write only serves the `textest` tool.
 
+## dr_wav, dr_mp3, dr_flac — `common/third_party/dr_*.h`; stb_vorbis — `common/third_party/stb_vorbis.c`
+
+[dr_libs](https://github.com/mackron/dr_libs) by David Reid (commit `35b5c39`, 2026-10-30), public domain or MIT-0;
+[stb_vorbis](https://github.com/nothings/stb) by Sean Barrett (commit `73c888a`, 2026-10-31), public domain or MIT.
+The stage slots decode the added music's files (MP3, FLAC, WAV, Ogg Vorbis) to convert them to the Wwise media the game
+plays (`stages/loader/music_wem.cpp`).
+
 ## LZMA SDK — `common/third_party/lzma/`
 
 The 7z decoder of the [LZMA SDK](https://www.7-zip.org/sdk.html) 23.01 by Igor Pavlov, **public domain**.

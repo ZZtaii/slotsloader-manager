@@ -21,12 +21,14 @@ def packages(release):
                   if n.lower().endswith(".zip") and not n.startswith(BUNDLE_PREFIX) and not n.startswith(TOOL_PREFIXES))
 
 
-def fresh_install(release, game):
+def fresh_install(release, game, skip=()):
     """Every package zip's payload over an empty folder, as Fluffy Mod Manager or a copy by hand installs it (its own modinfo.ini and
-    README.txt at the zip's root left out)."""
+    README.txt at the zip's root left out); the zips named in skip left out."""
     shutil.rmtree(game, ignore_errors=True)
     os.makedirs(game)
     for n in packages(release):
+        if n in skip:
+            continue
         with zipfile.ZipFile(os.path.join(release, n)) as z:
             for e in z.infolist():
                 if e.filename in ("modinfo.ini", "README.txt"):
@@ -77,16 +79,27 @@ def main():
     old_v = os.path.basename(a.old.rstrip("/\\")).split("_")[-1]
     new_v = os.path.basename(a.new.rstrip("/\\")).split("_")[-1]
     game, expected, assets = (os.path.join(a.work, x) for x in ("game", "expected", "assets"))
+    m_new = write_manifest(a.new, new_v, os.path.join(a.work, "manifest_%s.json" % new_v))
+    m_old = write_manifest(a.old, old_v, os.path.join(a.work, "manifest_%s.json" % old_v))
+    # A package new in the release (none of its id in the old one) is installed by the updater only when its entry says
+    # "offer_new" (update_logic.cpp make_plan, updater 10; make_manifest.py OFFER_NEW): the expected tree is a fresh install of the
+    # new release without the others.
+    old_ids = {p["id"] for p in json.load(open(m_old, encoding="utf-8"))["packages"]}
+    new_pkgs = json.load(open(m_new, encoding="utf-8"))["packages"]
+    added = sorted(p["asset"] for p in new_pkgs if p["id"] not in old_ids and not p.get("offer_new"))
+    offered_new = sorted(p["asset"] for p in new_pkgs if p["id"] not in old_ids and p.get("offer_new"))
     print("== a fresh %s install, and a fresh %s install to compare with" % (old_v, new_v))
+    for n in added:
+        print("  new in %s, not installed by the updater, left out of the comparison: %s" % (new_v, n))
+    for n in offered_new:
+        print("  new in %s, offered as new (offer_new): installed by the update, compared: %s" % (new_v, n))
     fresh_install(a.old, game)
-    fresh_install(a.new, expected)
+    fresh_install(a.new, expected, skip=added)
     before = tree(game)
     shutil.rmtree(assets, ignore_errors=True)
     os.makedirs(assets)
     for n in packages(a.new):
         shutil.copyfile(os.path.join(a.new, n), os.path.join(assets, n))     # the local copies the "download" takes
-    m_new = write_manifest(a.new, new_v, os.path.join(a.work, "manifest_%s.json" % new_v))
-    m_old = write_manifest(a.old, old_v, os.path.join(a.work, "manifest_%s.json" % old_v))
     print("== the update")
     rc = run([a.exe, "update", "--game", game, "--manifest", m_new, "--reports", m_old, "--assets", assets])
     after = tree(game)
@@ -108,7 +121,7 @@ def main():
     shutil.copytree(assets, assets2)
     # a zip the update downloads: one this release changes (an unchanged package is never fetched), the Color Mod's when it is one
     kept = set(packages(a.old))
-    victim = os.path.join(assets2, max(packages(a.new), key=lambda n: (n not in kept, "ColorMod" in n)))
+    victim = os.path.join(assets2, max((n for n in packages(a.new) if n not in added), key=lambda n: (n not in kept, "ColorMod" in n)))
     data = bytearray(open(victim, "rb").read())
     data[len(data) // 2] ^= 0xFF
     open(victim, "wb").write(bytes(data))

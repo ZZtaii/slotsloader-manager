@@ -70,7 +70,7 @@ static int cmd_update(std::map<std::string, std::string> a) {
     if (!c.ok) { out("check refused the manifest: " + c.why); return 1; }
     for (auto& n : c.plan.notes) out("  note: " + n);
     out("offered by " + c.plan.suite + ": " + std::to_string(c.plan.items.size()) + " package(s)");
-    for (auto& it : c.plan.items) out("  " + it.pkg.name + " " + it.from + " -> " + it.pkg.version + " (" + it.pkg.asset + ")");
+    for (auto& it : c.plan.items) out("  " + it.pkg.name + (it.fresh ? " " + it.pkg.version + " (new" + (it.needed_by.empty() ? "" : ", for " + it.needed_by) + ")" : " " + it.from + " -> " + it.pkg.version) + " (" + it.pkg.asset + ")");
     const std::wstring assets = widen(a["--assets"]);
     const Fetch local = [&](const PlanItem& it, const std::wstring& dest, const BytesFn& bytes, std::string* why) {
         const std::wstring src = join(assets, it.pkg.asset);

@@ -7,7 +7,8 @@
 // An older DLL without the export never runs it.
 //
 // Once per launch, off the game thread: a swap left half done is undone, the manifest of the latest release is read from GitHub, the
-// installed packages are compared with it. Something newer: at the main menu (a screen held 5 s, no battle loaded, no message box of
+// installed packages are compared with it (updater 10: and the packages new to the player the release offers, update_logic.hpp
+// make_plan). Something newer: at the main menu (a screen held 5 s, no battle loaded, no message box of
 // the game's up), the game's own Yes / No box offers it. Yes: download, checks, Smart App Control, swap, all off the game thread; then
 // a box offers the restart (the game closed as by its close button, started again through Steam by cmd.exe). No: that release is never
 // offered again. Once the game reaches the main menu, the old copies of the last update are deleted.
@@ -20,7 +21,7 @@
 
 namespace sf6up::host {
 
-constexpr uint32_t kUpdaterVersion = 8;         // raise when the updater's behaviour changes: the newest copy runs
+constexpr uint32_t kUpdaterVersion = 10;       // raise when the updater's behaviour changes: the newest copy runs
 constexpr uint32_t kRoleCore = 2, kRolePlugin = 1;
 
 struct HostInfo {
