@@ -10,7 +10,7 @@ the public repository and the source from the same tag in the private one.
 
 ## Copied from
 
-Synced to: `9057241fba74659fa2b3c11236ee7345c218f6aa` (release `v1.52.2`).
+Synced to: `fec42be681385ab1bd97db5035e0b9a8f09c09e5` (release `v1.56.0`).
 
 The paths in [.github/upstream-paths.txt](.github/upstream-paths.txt) are byte for byte that commit:
 

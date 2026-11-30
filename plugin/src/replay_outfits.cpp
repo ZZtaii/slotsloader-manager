@@ -42,6 +42,7 @@ std::map<int, int> g_random;                        // each character's Random o
 std::map<int, Forced> g_forced; uint64_t g_forced_stamp = 0;
 int g_stage = -1;                                   // the forced stage (StageDesc.StageId), -1: the replay's own
 BgmChoice g_bgm;                                    // the Replay Music row
+bool g_damage = false;                              // the Character Damage row (replay_damage.cpp applies it)
 std::map<std::string, Entry> g_journal; uint64_t g_journal_stamp = 0;
 std::string g_last_written;                         // the last journal key written (one line per match)
 std::mutex g_list_mx;                               // g_list_methods (read before g_mx is taken)
@@ -65,14 +66,16 @@ void refresh() {
         std::map<int, Forced> f;
         int stage = -1;
         BgmChoice bgm;
-        if (!s) { g_forced.clear(); g_stage = -1; g_bgm = {}; g_forced_stamp = 0; }
-        else if (parse_outfits(read_file(kOutfits), f, &stage, &bgm)) {
+        bool damage = false;
+        if (!s) { g_forced.clear(); g_stage = -1; g_bgm = {}; g_damage = false; g_forced_stamp = 0; }
+        else if (parse_outfits(read_file(kOutfits), f, &stage, &bgm, &damage)) {
             g_forced = std::move(f);
             g_stage = stage;
             g_bgm = bgm;
+            g_damage = damage;
             g_forced_stamp = s;
-            logf("replay outfits: replay_outfits.json read, %zu character%s forced, stage %s", g_forced.size(),
-                 g_forced.size() == 1 ? "" : "s", stage >= 0 ? std::to_string(stage).c_str() : "the replay's own");
+            logf("replay outfits: replay_outfits.json read, %zu character%s forced, stage %s, Character Damage %s", g_forced.size(),
+                 g_forced.size() == 1 ? "" : "s", stage >= 0 ? std::to_string(stage).c_str() : "the replay's own", damage_value_english(damage));
         } else logf("replay outfits: replay_outfits.json unreadable: the last choices kept");   // read again next time
     }
     if (uint64_t s = stamp(kJournal); s != g_journal_stamp) {
@@ -425,10 +428,26 @@ void dress_replay(Obj* map) {
         logf("replay outfits: replay %s not in the journal: %s; %s", key.c_str(), facts_text(rf).c_str(), closest_lines(rf, g_journal, 3).c_str());
 }
 
+// The Character Damage row (replay_damage.cpp): armed for an offline replay with the row On, disarmed otherwise. Before the
+// dressing, which leaves some replays alone (no ReplayInfo read): the row is not about the outfits.
+void arm_damage(Obj* map) {
+    Obj* desc = alive(map) ? get_obj(map, "m_desc") : nullptr;
+    bool net = false;
+    const bool offline = alive(desc) && !(get_bool(desc, "IsNetwork", net) && net);
+    bool on = false;
+    {
+        std::lock_guard lk(g_mx);
+        refresh();
+        on = g_damage;
+    }
+    damage_arm(reinterpret_cast<uintptr_t>(map), on && offline, offline ? game_mode(desc) : -1);
+}
+
 void post_setup_desc(void** /*ret_val*/, REFrameworkTypeDefinitionHandle, unsigned long long) {
     Obj* map = tl_replay_map;
     tl_replay_map = nullptr;
     if (!map || g_closing.load(std::memory_order_relaxed)) return;
+    try { arm_damage(map); } catch (...) { logf("replay damage: EXCEPTION at the replay's description"); }
     try { dress_replay(map); } catch (...) { logf("replay outfits: EXCEPTION at the replay's description"); }
 }
 
@@ -441,6 +460,7 @@ void install_hooks() {
     if (!m_get_replay) { logf("replay outfits: BattleReplayDataManager.GetReplayData missing (game update?): off"); return; }
     hook_all(brdm, "CreateSaveData", pre_create_save, post_create_save);
     hook_all(tdb->find_type("app.battle.ReplayFlowMap"), "setupDesc", pre_setup_desc, post_setup_desc);
+    damage_install_hooks();
 }
 
 } // namespace slots::replay

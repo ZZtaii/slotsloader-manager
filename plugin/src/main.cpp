@@ -11,6 +11,7 @@
 #include "wjournal.hpp"
 #include "replay_tab.hpp"
 #include "name_scroll.hpp"
+#include "music_titles.hpp"
 #include "ui_retexture.hpp"
 #include "version.hpp"
 #include "../../updater/src/update_host.hpp"
@@ -123,6 +124,7 @@ void on_late_update() {
     sf6up::host::frame();                   // the SF6 Mod Suite updater, when this copy runs it (updater/src/update_host.hpp)
     // (menus::shown: each of the plugin's additions to the game's menus can be left out in Manager mode)
     if (menus::shown(menus::OutfitNames)) namescroll::frame();     // long names scroll in the Costume rows: its own gate (registry reads every 15 frames)
+    musictitles::frame();                   // the music lists' titles never squeezed (the game's own lists, every player): its own gate
     if (menus::shown(menus::TitleScreen)) titleprev::frame();      // Options' Title Screen row: its value slides, Confirm shows the pack's picture: its own gate
     if (menus::shown(menus::InterfacePacks)) uipacks::frame();     // Options' Interface Packs section and its editor: its own gate (nothing before setup)
     oppsum::frame();                        // Opponent Outfit Settings: the summary's lines past the game's: its own gate
@@ -187,6 +189,7 @@ void on_late_update() {
             rto::tick(ev);                  // runtime costume options (after the costume work of the frame)
             perf::end(perf::RtoTick, pt);
         }
+        replay::damage_tick(ev);            // Replays > Settings' Character Damage: the replay's fighters built since (an event)
         {
             int64_t pt = perf::begin();
             if (menus::shown(menus::FighterName)) fsname::tick(ev);   // the outfit's name on Fighter Settings

@@ -2,6 +2,79 @@
   "format": "sf6suite-notes-1",
   "releases": [
     {
+      "version": "1.56.0",
+      "date": "2026-11-30",
+      "new": [
+        "[Training Lab] Two shortcuts in Training > Shortcut Settings, bound like the game's: Switch Distance Zone (P1 / P2 Red and Orange Zones in turn, shown in the game's shortcut message) and Place at Range (both fighters at the chosen zone's distance)."
+      ],
+      "fixed": [],
+      "modified": []
+    },
+    {
+      "version": "1.55.0",
+      "date": "2026-11-30",
+      "new": [
+        "[Training Lab] Distance Zones: X on a zone row (Red Zone, Orange Zone, Yellow Offset) places both fighters at that zone's distance, then the pause menu closes."
+      ],
+      "fixed": [],
+      "modified": [
+        "[Training Lab] The move list opened from Distance Zones opens on the zone's current move."
+      ]
+    },
+    {
+      "version": "1.54.0",
+      "date": "2026-11-30",
+      "new": [
+        "[Training Lab] Distance Zones: Special Moves, Super Arts and projectiles can now be chosen as zone moves, by strength. A projectile that crosses the whole screen gives a zone that covers every distance.",
+        "[Profile Mod] Battle Hub: MR, or LP for a player without MR, above each player's name, kept up to date while you are in the hub. Zen Mode's League Points / MR row hides it."
+      ],
+      "fixed": [
+        "[Training Lab] Distance Zones: no empty frame when the move list opens, and no frame in the game's own layout when the window comes back."
+      ],
+      "modified": [
+        "[Training Lab] The move list opened from Distance Zones only shows the tabs that hold a move with a known range."
+      ]
+    },
+    {
+      "version": "1.53.0",
+      "date": "2026-11-30",
+      "new": [
+        "[Training Lab] Display Distance, in Screen Display Settings: a line from the chosen side to the opponent's nearest hurtbox, with the distance, coloured by that side's red, orange and yellow zones.",
+        "[Training Lab] Distance Zones, with X on Display Distance: for each player, the move that ends the red zone and the one that ends the orange zone, chosen in the game's move list, and the extra distance of the yellow zone. Kept per character.",
+        "[Slots Loader] Replays > Settings: Character Damage, Show or Hide, for the fighters' battle damage in replays."
+      ],
+      "modified": [
+        "[Recording Manager] Compatible with the move choice of Training Lab's Distance Zones."
+      ]
+    },
+    {
+      "version": "1.52.4",
+      "date": "2026-11-29",
+      "new": [
+        "[Mod Sorter] Version 1.2.0: music files and music mods go to music_mods; series with a picture, with a crop tool for the series logo; a Crash report tab that makes the report and can send it.",
+        "[Recording Manager] An Edit Drill shortcut for an external drill editor, shown only when that editor is installed."
+      ],
+      "fixed": [
+        "[Custom Combos] Fixed a crash that could happen shortly after the example changed."
+      ],
+      "modified": [
+        "[Slots Loader] Added music: long titles are no longer shrunk in the music lists and the Character BGM screens; the focused title scrolls."
+      ]
+    },
+    {
+      "version": "1.52.3",
+      "date": "2026-11-29",
+      "new": [],
+      "fixed": [
+        "[Slots Loader] Renaming a file or a folder, or editing a tag, no longer changes a track's number: Character BGM choices are kept."
+      ],
+      "modified": [
+        "[Slots Loader] Added music shows the title stored in the file (MP3, OGG, FLAC and WAV tags); without a tag, the file name.",
+        "[Slots Loader] A number at the front of a file name only sets the order and is not shown (\"01 - My Track.mp3\", \"123.My Track.mp3\").",
+        "[Slots Loader] Tracks of a series follow the file name order."
+      ]
+    },
+    {
       "version": "1.52.2",
       "date": "2026-11-29",
       "new": [],

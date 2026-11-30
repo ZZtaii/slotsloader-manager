@@ -204,12 +204,25 @@ Player, Character BGM settings and battle BGM; nothing of the game's music is re
 
 - `Song.mp3` (`.mp3 .ogg .wav .flac`): a track of the series **Wael3rd** (the default logo, `packaging/art/music_default_logo.png`,
   embedded by `tools/music/make_default_logo.py`).
-- `My Series\*.mp3`: a series named after the folder, tracks in file name order; its logo is `cover.png` / `cover.jpg`, else
+- `My Series\*.mp3`: a series named after the folder, tracks in file name order (numbers as numbers: 2 before 10); its logo is `cover.png` / `cover.jpg`, else
   the folder's first picture, else the default. Every logo is cut to its centre square, resized to 512 and 256 and masked to
   a disc (anti-aliased edge, transparent corners: the game's logos are such discs), written BC3.
 - A replacement-style music mod (an archive or folder with the game's sound files, `snd_container\cnt_bgm\...`, as Fluffy
   installs them): its banks are renumbered and added as a new track named from its `modinfo.ini`; its own containers (the
   redirect of the game's track) are not used, the game's track stays.
+- A track's title (`common/music_title.hpp`, shared with the Mod Sorter): the file's title tag (ID3v2 / ID3v1, OGG and FLAC
+  Vorbis comments, WAV LIST/INFO INAM) when not blank, else the file name without its extension and its ordering prefix
+  (leading digits then `.`, `-`, `_` or `)`, spaces around allowed: `07 - Song`, `123.Song`; not `99 Luftballons`, not
+  `1.5 Remix` / `2-4-6-8 Motorway`, not a name that is only a number). The catalogue's SortId follows the file names.
+- Numbers (`stages/loader/music_numbers.hpp`): the registry keeps each track's path and its audio digest
+  (`music_title::audio_digest`: the audio bytes, tags left out). A track takes, in order: the entry of its path; else the
+  entry of a file gone this start with the same audio (same folder first, then the lowest number); else (an entry of
+  1.52.2, no digest) the same file name but its ordering prefix. A renamed folder keeps its series (the series most of its
+  tracks come from, when that folder is gone and they outnumber its own). Every game track's number encodes its series
+  (7 SSS NNN, 505 of 505), so a file moved to another folder gets a number of that series and its old number becomes an
+  alias (its container keys point at the new track's prefabs). A 1.52.2 registry whose renamed folder got new numbers is
+  healed once: the older entry takes the path back, the newer number becomes its alias. The cache is keyed on the digest
+  (1.52.2's whole-file names are taken over by a rename, not converted again).
 
 Per track and use (battle, Music Player, preview): the prefab, container, event list and package of the game's track
 70009018 renamed; its bank derived from that track's bank (the intro segment once, the main segment looped, the battle bank's
