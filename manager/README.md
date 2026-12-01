@@ -12,6 +12,11 @@ A Windows mod manager for Street Fighter 6. It installs mods from your ZIP, RAR,
 
 ## What changed
 
+- 1.0.27:
+  - Comes with Slotsloader 1.30.2: extra outfits keep their look under a Replace original mod and show borrowed parts (hair, head); music mods; faster outfit rebuilds.
+  - Mod library search lists the best matches first under every sort: the fighter's own mods, then names with the word, then partial matches. "ken" no longer finds "2K ENB".
+  - Installed page: a search from a scrolled list starts at the top, no rows hidden.
+
 - 1.0.26:
   - Comes with Slotsloader 1.29.1 (a fix in its updater; the Manager keeps updating it as before).
   - Ticking Settings > Slotsloader > "Settings tab in the Replays menu" sets every character to My Own: your replays show the outfit you really wore. Change any character in that tab in the game.
