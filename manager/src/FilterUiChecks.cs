@@ -641,11 +641,14 @@ namespace SlotsInstaller
                 List<string> relevance = Shown(form);
                 added.PerformClick();
                 rows = list.Items.Cast<ListViewItem>().Select(i => (LibraryEntry)i.Tag).ToList();
-                for (int i = 1; i < rows.Count; i++) Require(rows[i - 1].AddedUtc >= rows[i].AddedUtc, "Added with a search: not by Added at " + rows[i].Name);
-                Require(new HashSet<string>(Shown(form)).SetEquals(relevance) && !Shown(form).SequenceEqual(relevance), "Added with a search changed the results or kept the relevance order: " + String.Join(", ", Shown(form)));
+                // 1 Dec 2026: relevance stays first under Added too (the user's "ken" search); Added orders each rank, so
+                // the newest arrival, Cammy Shared Skin (shared parts, rank 1), follows the costume 1 mods.
+                for (int i = 1; i < rows.Count; i++) Require(ranks[rows[i - 1]] < ranks[rows[i]] || (ranks[rows[i - 1]] == ranks[rows[i]] && rows[i - 1].AddedUtc >= rows[i].AddedUtc), "Added with a search: not relevance, then Added at " + rows[i].Name);
+                Require(new HashSet<string>(Shown(form)).SetEquals(relevance) && rows.Last().Name == "Cammy Shared Skin", "Added with a search changed the results or put shared parts first: " + String.Join(", ", Shown(form)));
                 // Enter opens the top row of the current order.
+                string top = rows[0].Name;
                 form.OpenTopLibraryMatch(); Pump(() => !form.Working, 30, "opening the top match");
-                Require(list.Items.Count > 0 && list.Items[0].Selected && ((LibraryEntry)list.Items[0].Tag).Name == "Cammy Shared Skin", "Enter did not pick the top row of the Added order");
+                Require(list.Items.Count > 0 && list.Items[0].Selected && ((LibraryEntry)list.Items[0].Tag).Name == top, "Enter did not pick the top row of the Added order");
                 search.Clear(); F("library").SetValue(form, lib); F("package").SetValue(form, null); Apply(form);
                 // Filters, Clear and the selection survive a sort change.
                 LibraryEntry picked = lib.Single(e => e.Name == "Juri Jacket");
@@ -776,7 +779,7 @@ namespace SlotsInstaller
                     {
                         F("librarySort").SetValue(form, key); F("librarySortAscending").SetValue(form, asc);
                         var times = new List<double>();
-                        for (int n = 0; n < 5; n++) { var clock = System.Diagnostics.Stopwatch.StartNew(); sortRows.Invoke(form, new object[] { ranked }); times.Add(clock.Elapsed.TotalMilliseconds); }
+                        for (int n = 0; n < 5; n++) { var clock = System.Diagnostics.Stopwatch.StartNew(); sortRows.Invoke(form, new object[] { ranked, (Func<LibraryEntry, int>)(e => e.Name.Length % 5) }); times.Add(clock.Elapsed.TotalMilliseconds); }
                         times.Sort(); keys.Add(LibrarySorting.Label(key) + (asc ? " \u2191 " : " \u2193 ") + times[2].ToString("0.0", System.Globalization.CultureInfo.InvariantCulture));
                     }
                 form.SetLibrarySort(LibrarySortKey.Installed, false); Settle(w.Host);

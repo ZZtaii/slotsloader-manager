@@ -175,7 +175,7 @@ namespace SlotsInstaller
         // list shows file names.
         internal string ShownName(bool fileNames) { return fileNames ? Name : !String.IsNullOrWhiteSpace(CustomName) ? CustomName : String.IsNullOrWhiteSpace(DisplayName) ? Name : DisplayName; }
         // LibrarySearch's compact name/option texts, rebuilt when the strings they came from change.
-        internal sealed class SearchCache { internal string Name, DisplayName, CustomName, Source, Character; internal string[] Names, Options, NameTokens, OptionTokens; internal List<string> OptionIds, OptionNames; }
+        internal sealed class SearchCache { internal string Name, DisplayName, CustomName, Source, Character; internal string[] Names, Options, NameTokens, OptionTokens; internal bool[][] NameBounds, OptionBounds; internal List<string> OptionIds, OptionNames; }
         internal SearchCache Search;
     }
     public sealed class LibraryIdentityCache

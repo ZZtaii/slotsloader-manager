@@ -188,6 +188,34 @@ namespace SlotsInstaller
             }
             finally { fittingColumn = false; }
         }
+        [DllImport("user32.dll")] private static extern IntPtr SendMessage(IntPtr window, int message, IntPtr wParam, IntPtr lParam);
+        // 1 Dec 2026: show the first row at the top. Rows removed in place from a scrolled list can leave the native list
+        // with a top row past its end and row 0 drawn a row or more down under an empty band (the user's Installed "juri"
+        // search: "7 visible", 3 drawn), which neither EnsureVisible nor LVM_SCROLL repairs: the rows fit, so the native
+        // list sees nothing to scroll. Then the rows are added again once (selection and focus kept), which resets it.
+        internal void ScrollToFirstRow()
+        {
+            if (!IsHandleCreated || Items.Count == 0) return;
+            EnsureVisible(0);
+            int top = GetItemRect(0).Top;   // 0 when row 0 is the first row of the view (no header)
+            if (top < 0) { SendMessage(Handle, 0x1014 /* LVM_SCROLL */, IntPtr.Zero, (IntPtr)top); top = GetItemRect(0).Top; }
+            if (top != 0)
+            {
+                ListViewItem[] rows = Items.Cast<ListViewItem>().ToArray(); ListViewItem[] selected = rows.Where(r => r.Selected).ToArray(); ListViewItem focused = FocusedItem;
+                BeginUpdate();
+                try
+                {
+                    Items.Clear(); Items.AddRange(rows);
+                    foreach (ListViewItem r in selected) r.Selected = true;
+                    if (focused != null && focused.ListView == this) focused.Focused = true;
+                }
+                finally { EndUpdate(); }
+                FitSingleColumn(true);
+            }
+            Invalidate();
+        }
+        // The rows are drawn from the top of the view, with nothing above row 0 (see ScrollToFirstRow).
+        internal bool FirstRowMisplaced { get { return IsHandleCreated && Items.Count > 0 && GetItemRect(0).Top > 0; } }
         protected override void WndProc(ref Message message)
         {
             // Give inline editors a chance to commit before the native list changes selection/focus.
