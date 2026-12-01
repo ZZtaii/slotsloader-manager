@@ -1,8 +1,8 @@
 // SF6 Slots — "Settings": a 6th tab of the Replays menu (agent CFNReplayTop), after Search.
 //
-// Laid out and working like Battle Settings > Other (read 05/11): three option rows on the left, "Replay Outfit Settings",
-// "Stage Settings" and Replay Music (Up / Down, wrapping; Confirm goes into the focused row's page; Back (Esc, the tab-back key,
-// pad B / L1) goes back to Search), the divider line, and on the right the focused row's page:
+// Laid out and working like Battle Settings > Other (read 05/11): four option rows on the left, "Replay Outfit Settings",
+// "Stage Settings", Replay Music and Character Damage (Up / Down, wrapping; Confirm goes into the focused row's page; Back (Esc,
+// the tab-back key, pad B / L1) goes back to Search), the divider line, and on the right the focused row's page:
 //   - Replay Outfit Settings, as Opponent Outfit Settings:
 //     - the grid: the character portraits (4 columns, the game's order, "On" over a character whose replays get a chosen
 //       outfit, the name below), dimmed while the option rows have the focus; in it the row turns dark with its small
@@ -39,6 +39,11 @@
 //     runs: our copies, the tab bar and the description give way, no input here; Back on it comes back to the row. On the row's
 //     last value, Custom (ours), the entry reads "Custom Music List" and T opens the game's playlist dialog alone, on the list
 //     of ours, which Back saves. The words: words.hpp (the game's own by GUID, ours by language).
+//   - Character Damage (the game's own name of its option, Options' Character Damage), a value row as Replay Music: Left / Right
+//     Show / Hide (the option's own values, in its order), nothing on the right. Hide, the default, is what every replay does by
+//     itself (no battle damage:
+//     the game makes it in its offline battle modes only); Show, the replay's fighters get it as in those modes (replay_damage.hpp,
+//     replay_damage.cpp), whatever Options' Character Damage says (the row decides alone in replays, Wael 30/11).
 //   - The summary panel on the right of the pages, as Battle Settings' (the title pill, the fighters' outfit lines, the
 //     stage's picture and line, the music), drawn from the same choices.
 // The game picks the colours with a grid of colour boxes (several at once); a choice here is one colour, hence the
@@ -100,6 +105,7 @@
 #include "replay_tab.hpp"
 #include "words.hpp"
 #include "colormod_link.hpp"
+#include "capture_preview.hpp"
 #include "rto.hpp"
 #include "stages.hpp"
 #include "stages_logic.hpp"
@@ -139,9 +145,12 @@ constexpr float kLineX = 739, kLineY = 150, kLineLen = 703, kLineW = 5;
 // divider's line (the middle of its 5 units: the outfit page's began at 731, left of the squares), its top and bottom those of
 // the outfit page (the stage page's sat at 155 - 860), its right end 1691.
 constexpr float kBoxL = kLineX - kLineW / 2, kBoxT = 150, kBoxR = 1691, kBoxB = 852;
-constexpr int kListRows = 3;                                // the option rows: Replay Outfit Settings, Stage Settings, Replay Music
-constexpr int kBgmRow = 2;
-std::string list_label(int row) {                           // the option rows' names (the stage's: the game's own)
+constexpr int kListRows = 4;                                // the option rows: Replay Outfit Settings, Stage Settings, Replay Music,
+constexpr int kBgmRow = 2;                                  // Character Damage
+constexpr int kDamageRow = 3;
+inline bool value_row(int row) { return row == kBgmRow || row == kDamageRow; }   // a value and its arrows, nothing to enter
+std::string list_label(int row) {                           // the option rows' names (the stage's and the damage's: the game's own)
+    if (row == kDamageRow) return game(G::CharacterDamage);
     return row == 1 ? game(G::StageSettings) : tr(row == kBgmRow ? W::ReplayRowMusic : W::ReplayRowOutfits);
 }
 // the Replay Music row, in its 640 x 58 (the game's p_Spin_2, 05/11 on Wael's 59.png): the value's centre at (450, 29), the arrows'
@@ -217,7 +226,9 @@ constexpr float kSumTitleX = 20, kSumTitleY = 16, kSumNameX = 36, kSumLineX = 48
 constexpr float kSumTitleRegionW = 430, kSumTitleRegionH = 37, kSumRegionW = 320, kSumRegionH = 36;
 constexpr float kFontSumTitle = 24, kFontSumLine = 23;
 constexpr int64_t kSumFontSlot = 8;
-constexpr int kSumTexts = 25, kSumMaxFighters = 20;   // 3 names + 20 outfit lines + the stage's line + the music's, the page's 6
+// 4 names + 17 outfit lines + the stage's line + the music's + the damage's (17: the panel's height, 20 before the damage's two
+// lines), the page's 6
+constexpr int kSumTexts = 25, kSumMaxFighters = 17;
 constexpr float kSumOffScreen = -4000;             // a value while it is measured, before its place is known
 constexpr float kSumDrawRegionW = 1200;            // a line's region: wider than any line (never clips what is measured)
 constexpr uint32_t kColSumTitle = 0xFFD9D9D9, kColSumName = 0xFFFFBF65, kColSumLine = 0xFFEEEEEE;
@@ -272,6 +283,7 @@ std::vector<Fighter> g_cat;
 Choices g_choices;
 OptionStore g_options;                            // the costume options saved per fighter and outfit, for replays
 BgmChoice g_bgm;                                  // the Replay Music row
+bool g_damage = false;                            // the Character Damage row (Off: the game's own)
 std::string g_music_hint;                         // the game's own "Character Music" in that language
 std::map<int, Choice> g_last_on;                  // per character, the outfit it had before being turned Off
 int g_cursor = 0, g_top_row = 0;                  // the focused cell (catalog index), the first grid row shown
@@ -279,7 +291,7 @@ int g_cursor = 0, g_top_row = 0;                  // the focused cell (catalog i
 // (the stage grid, the second option row's, has the same place as the faces grid)
 enum Level { kLevelList = 0, kLevelGrid = 1, kLevelPage = 2, kLevelStage = 3 };
 std::atomic<int> g_level{ kLevelList };           // the hooks read it
-int g_list_row = 0;                               // the focused option row (0 outfits, 1 stage, 2 music)
+int g_list_row = 0;                               // the focused option row (0 outfits, 1 stage, 2 music, 3 damage)
 int g_row = 0;                                    // the character's page's focused row
 bool g_options_open = false;                      // the Costume Options menu was up (input waits for its keys' release)
 bool g_header_hidden = false;                     // the tab bar's pieces hidden for the character's page
@@ -347,6 +359,8 @@ const std::vector<Copy>& copies() {
     for (int r = 0; r < kRows; ++r) { v.push_back({ cname("arl", r), kLeftArrow }); v.push_back({ cname("arr", r), kRightArrow }); }
     v.push_back({ "e_ro_larl", kLeftArrow });      // the Replay Music option row's arrows
     v.push_back({ "e_ro_larr", kRightArrow });
+    v.push_back({ "e_ro_ldarl", kLeftArrow });     // the Character Damage option row's arrows
+    v.push_back({ "e_ro_ldarr", kRightArrow });
     for (int r = 0; r < kListRows; ++r) v.push_back({ cname("llbl", r), kLabel });
     for (int r = 0; r < kRows; ++r) v.push_back({ cname("rlbl", r), kLabel });
     v.push_back({ "e_ro_name", kText });
@@ -615,15 +629,17 @@ void load_choices() {
     StageChoice st;
     OptionStore op;
     BgmChoice bgm;
+    bool damage = false;
     const std::string text = read_file(kFile);
-    if (!text.empty() && !from_json(text, c, &st, &op, &bgm)) logf("replay tab: %s unreadable, starting from Default", kFile);
+    if (!text.empty() && !from_json(text, c, &st, &op, &bgm, &damage)) logf("replay tab: %s unreadable, starting from Default", kFile);
     g_choices = c;
     g_stage = st;
     g_options = op;
     g_bgm = bgm;
+    g_damage = damage;
 }
 void save_choices() {
-    if (!write_file(kFile, to_json(g_choices, g_stage, g_options, g_bgm))) logf("replay tab: could not write %s", kFile);
+    if (!write_file(kFile, to_json(g_choices, g_stage, g_options, g_bgm, g_damage))) logf("replay tab: could not write %s", kFile);
 }
 
 // ---- the stages ----
@@ -793,6 +809,8 @@ std::string bgm_value() {
 std::string bgm_summary_line() {
     return g_bgm.mode == BgmMode::Custom ? bgm_custom_line(bgm_value(), g_bgm.list.size()) : bgm_value();
 }
+// The Character Damage row's value: Options > Character Damage's own words, Show / Hide
+std::string damage_value() { return game(g_damage ? G::DamageShow : G::DamageHide); }
 // A cell's name, always as text: the banner's name has one writer mode (a message id there left its id behind under a
 // written text, and the core's compare then skipped the next stage's id: Wael 05/11, "moving keeps the old name")
 std::string cell_name(int cell) {
@@ -835,334 +853,15 @@ void load_faces() {
 }
 
 // ---- the 3D preview: Battle Settings' fighter capture room, borrowed while our page is up ----
-// The CFN scene's app.worldtour.CaptureRoomObserver has the capture room scenes of every kind registered, Battle Settings'
-// fighter room included (type 5, product/content/gui/CaptureRoom/CaptureRoom_BattleSettingFighter). The way the game's
-// UIPartsBattleSettingFighterCapture shows a fighter (its SetupCaptureRoom / ResetCapture, read 05/11):
-// DeactivateCaptureRoom(5, "") then RequestLoadCaptureRoom(5, [RequestFighterData(fighter, costume, colour, near)], null,
-// ""); once the room's controller is set up, controller.Activate("", false, false). The room's camera draws into
-// Product/GUI/menu/ui91000/ui91060/RTT_MatchingFighterSetting.rtex (Battle Settings' preview texture): a holder of that
-// render target shown on one of our texture copies shows the model. Never CaptureRoomParamBase.ChangeMainCamera: called
-// from the Replays menu it left the main menu's rendering broken (05/11).
-// A colour change only: the room's fighter is recoloured in place, CaptureRoomFighter.UpdateFighterColor(colour), the
-// way the game's own page previews a colour (moving over its colour boxes, the room's controller and fighter stay the same
-// objects, state 6, its ColorId field untouched; the call recolours that same fighter at once: read 05/11). A colour the
-// fighter has no data for (IsExistColorData false) falls back to a new room.
-// A change of fighter / outfit: the room given back, and asked again only once it is really gone (no
-// type-5 controller left, about 6 frames), after the choice held still for kSettle frames. Asked in the frame it was given
-// back (as the game's own SetupCaptureRoom does), the old room's controller was reused while its deactivation was still
-// under way: the new fighter loaded right (Luke VisualId 1, folder esf002v01, Outfit 2's meshes esf002_002_*) but the
-// page kept showing Outfit 1, the render target no longer refreshed by the room's camera (Wael 05/11; the same outfit
-// asked in a fresh room drew right). Shown only once the room's fighter is the one asked (fighter, VisualId = the costume
-// number, colour as loaded: true of every outfit seen, game and Slots Loader) and ready (CurrentState 6) for kShowAfter frames;
-// nothing meanwhile and whenever anything fails (kTries failures: no model for the rest of the session). Given
-// back when the character's page goes (back to the grid, tab back, another tab, the screen closed) and when the character
-// is Off: no room nor fighter left behind.
+// The room and its rules: capture_preview.cpp (shared with Training's pause menu popup: one owner at a time). This page is
+// the owner kReplays: it wants its fighter at each draw, drives the room each frame while it is ours, and gives it back when
+// the character's page goes (back to the grid, tab back, another tab, the screen closed) and when the character is Off.
 namespace preview {
-constexpr int kRoomType = 5;                      // app.worldtour.CaptureRoomObserver.CaptureRoomType.BattleSettingFighter
-constexpr int kStateReady = 6;                    // app.worldtour.CaptureRoomFighter.State when drawn in Battle Settings
-constexpr uint32_t kSettle = 15, kShowAfter = 8, kTimeout = 600, kPollEvery = 5;
-constexpr uint32_t kDrainMax = 300;               // frames a given-back room may take to go before we ask anyway (logged)
-constexpr int kTries = 3;
-const char* const kRtt = "Product/GUI/menu/ui91000/ui91060/RTT_MatchingFighterSetting.rtex";
-
-// cm: a Color Mod entry's id on colour 1 ("" = the game colour): asked of the Color Mod (scope 1), which dresses this room's
-// fighter with exactly it, not with its own Fighter Settings choice (colormod_link.hpp)
-struct Want {
-    int fid = 0, cos = 0, col = 0;
-    std::string cm;
-    bool operator==(const Want& o) const { return fid == o.fid && cos == o.cos && col == o.col && cm == o.cm; }
-};
-bool g_off = false;                               // given up for the session (types missing, or kTries failures)
-bool g_ready_types = false;
-Method *m_request = nullptr, *m_deactivate = nullptr, *m_activate = nullptr, *m_list_add = nullptr, *m_list_ctor = nullptr;
-Method *m_recolor = nullptr, *m_has_color = nullptr;   // CaptureRoomFighter.UpdateFighterColor / IsExistColorData
-TD *t_list = nullptr, *t_req = nullptr, *t_ctrl = nullptr, *t_obs = nullptr;
-int g_color_now = 0;                              // the colour the room's fighter shows (loaded, then recoloured)
-std::string g_cm_now;                             // the Color Mod entry it shows ("" = the game colour)
-// What the room's fighter wears, asked of the Color Mod before the game dresses it (its SetupColor): the entry, or the
-// game's own colours
-void ask_colormod(const Want& w) { colormod::request(SF6CM_SCOPE_PREVIEW, w.fid, w.cos, w.cm); }
-Obj* g_rtt = nullptr;                             // RenderTargetTextureResourceHolder, held for the session
-Want g_want, g_asked;                             // what the page shows; what the room was asked for
-uint32_t g_want_since = 0, g_asked_at = 0, g_ready_since = 0, g_poll_at = 0;
-bool g_room = false;                              // a room of ours is asked or up
-bool g_draining = false;                          // a room given back, not gone yet: no new request meanwhile
-uint32_t g_drain_since = 0;
-bool g_activated = false, g_ready = false;
-Obj* g_ctrl = nullptr;                            // the room's controller once found (checked alive before each use)
-Obj *g_list = nullptr, *g_req = nullptr;          // our request objects, held until the next request
-int g_fails = 0;
-uint32_t g_requests = 0;
-
-bool types() {
-    if (g_ready_types) return true;
-    auto* tdb = api().tdb();
-    t_obs = tdb->find_type("app.worldtour.CaptureRoomObserver");
-    t_ctrl = tdb->find_type("app.worldtour.CaptureRoomController");
-    t_req = tdb->find_type("app.worldtour.CaptureRoomObserver.RequestFighterData");
-    t_list = tdb->find_type("System.Collections.Generic.List`1<app.worldtour.CaptureRoomObserver.RequestObjDataBase>");
-    m_request = t_obs ? method_of(t_obs, "RequestLoadCaptureRoom", 4) : nullptr;
-    m_deactivate = t_obs ? method_of(t_obs, "DeactivateCaptureRoom", 2) : nullptr;
-    m_activate = t_ctrl ? t_ctrl->find_method("Activate(System.String, System.Boolean, System.Boolean)") : nullptr;
-    if (!m_activate && t_ctrl) m_activate = method_of(t_ctrl, "Activate", 3);
-    m_list_add = t_list ? method_of(t_list, "Add", 1) : nullptr;
-    m_list_ctor = t_list ? t_list->find_method(".ctor(System.Int32)") : nullptr;
-    if (TD* t_f = tdb->find_type("app.worldtour.CaptureRoomFighter")) {   // optional: without them, a colour change reloads
-        m_recolor = method_of(t_f, "UpdateFighterColor", 1);
-        m_has_color = method_of(t_f, "IsExistColorData", 1);
-    }
-    g_ready_types = t_obs && t_ctrl && t_req && t_list && m_request && m_deactivate && m_activate && m_list_add && m_list_ctor;
-    if (!g_ready_types) {
-        g_off = true;
-        logf("replay tab: 3D preview off (capture room types or methods missing: observer %d controller %d request %d list %d, "
-             "methods %d %d %d %d %d)", t_obs != nullptr, t_ctrl != nullptr, t_req != nullptr, t_list != nullptr, m_request != nullptr,
-             m_deactivate != nullptr, m_activate != nullptr, m_list_add != nullptr, m_list_ctor != nullptr);
-    }
-    return g_ready_types;
-}
-
-Obj* observer() {
-    Obj* list = find_components(t_obs);
-    return list_count(list) > 0 ? list_item(list, 0) : nullptr;
-}
-Obj* find_controller() {
-    Obj* list = find_components(t_ctrl);
-    for (int i = 0, n = list_count(list); i < n; ++i) {
-        Obj* c = list_item(list, i);
-        int32_t t = -1;
-        if (c && get_i32(c, "<RoomType>k__BackingField", t) && t == kRoomType) return c;
-    }
-    return nullptr;
-}
-Obj* rtt() {
-    if (g_rtt) return g_rtt;
-    auto* rm = api().resource_manager();
-    auto* res = rm ? rm->create_resource("via.render.RenderTargetTextureResource", kRtt) : nullptr;
-    if (!res) return nullptr;
-    res->add_ref();
-    auto fn = api().sdk()->resource->create_holder;
-    Obj* h = fn ? reinterpret_cast<Obj*>(fn(reinterpret_cast<REFrameworkResourceHandle>(res), "via.render.RenderTargetTextureResourceHolder")) : nullptr;
-    res->release();
-    if (h) h->add_ref();
-    g_rtt = h;
-    return g_rtt;
-}
-
-void drop_request_objects() {
-    if (g_req) { g_req->release(); g_req = nullptr; }
-    if (g_list) { g_list->release(); g_list = nullptr; }
-}
-// DeactivateCaptureRoom(5, ""): the room and its fighter go
-void give_back(const char* why) {
-    if (!g_room) return;
-    g_room = false;
-    g_ready = false;
-    g_activated = false;
-    g_ctrl = nullptr;
-    if (Obj* obs = observer()) {
-        Obj* empty = new_string("");
-        if (empty) empty->add_ref();
-        call(m_deactivate, obs, { arg_i32(kRoomType), arg_obj(empty) });
-        if (empty) empty->release();
-    }
-    drop_request_objects();
-    g_draining = true;
-    g_drain_since = g_frame;
-    logf("replay tab: 3D preview room given back (%s)", why);
-}
-// The room given back is gone (no type-5 controller left); polled every kPollEvery frames
-bool drained() {
-    if (!g_draining) return true;
-    if (g_frame - g_poll_at < kPollEvery) return false;
-    g_poll_at = g_frame;
-    if (!find_controller()) {
-        g_draining = false;
-        logf("replay tab: 3D preview room gone, %u frames after it was given back", g_frame - g_drain_since);
-        return true;
-    }
-    if (g_frame - g_drain_since > kDrainMax) {
-        g_draining = false;
-        logf("replay tab: 3D preview: the room given back is still there after %u frames: asked again anyway", kDrainMax);
-        return true;
-    }
-    return false;
-}
-// RequestLoadCaptureRoom(5, [RequestFighterData], null, "")
-bool ask(const Want& w) {
-    Obj* obs = observer();
-    if (!obs) return false;
-    Obj* list = t_list->create_instance(0);
-    if (!list) list = t_list->create_instance(1);
-    bool owned = false;                           // a copy from the core comes with our reference already
-    if (!list) {
-        // a copy of an existing list of that type (a capture controller's), given its own array by .ctor(Int32)
-        Obj* cl = find_components(t_ctrl);
-        for (int i = 0, n = list_count(cl); i < n && !list; ++i)
-            if (Obj* src = get_obj(list_item(cl, i), "RequestObjDatas")) { list = ui::clone(src); owned = list != nullptr; }
-    }
-    Obj* req = t_req->create_instance(1);
-    if (!list || !req) {
-        if (list && owned) list->release();
-        logf("replay tab: 3D preview: request objects not made (list %p, request %p)", (void*)list, (void*)req);
-        return false;
-    }
-    if (!owned) list->add_ref();
-    req->add_ref();
-    call(m_list_ctor, list, { arg_i32(4) });
-    set_i32(req, "FighterID", w.fid);
-    set_i32(req, "CostumeID", w.cos);
-    set_i32(req, "ColorId", w.col);
-    set_bool(req, "IsNear", false);
-    call(m_list_add, list, { arg_obj(req) });
-    if (list_count(list) != 1) { req->release(); list->release(); logf("replay tab: 3D preview: request list refused the fighter"); return false; }
-    Obj* empty = new_string("");
-    if (empty) empty->add_ref();
-    ask_colormod(w);                              // before the room dresses its fighter
-    const auto r = call(m_request, obs, { arg_i32(kRoomType), arg_obj(list), nullptr, arg_obj(empty) });
-    if (empty) empty->release();
-    if (r.exception_thrown) { req->release(); list->release(); logf("replay tab: 3D preview: the request threw"); return false; }
-    drop_request_objects();
-    g_list = list;
-    g_req = req;
-    g_room = true;
-    g_asked = w;
-    g_color_now = w.col;
-    g_cm_now = w.cm;
-    g_asked_at = g_frame;
-    g_activated = false;
-    g_ready = false;
-    g_ctrl = nullptr;
-    ++g_requests;
-    return true;
-}
-
-// The page shows this fighter in this outfit, colour and Color Mod entry (fid 0: nothing)
-void want(int fid, int cos, int col, const std::string& cm) {
-    Want w{ fid, cos, col, cm };
-    if (!(w == g_want)) { g_want = w; g_want_since = g_frame; }
-}
-
-// The room's fighter (app.worldtour.CaptureRoomFighter), nullptr while there is none
-Obj* room_fighter(Obj* ctrl) {
-    Obj* oc = ctrl ? get_obj(ctrl, "ObjectCtrl") : nullptr;
-    Obj* mo = oc ? get_obj(oc, "ManageObjects") : nullptr;
-    if (list_count(mo) < 1) return nullptr;
-    Obj* f = list_item(mo, 0);
-    return alive(f) ? f : nullptr;
-}
-// The fighter recoloured in place (the game's way); false: not possible (no method, no data for that colour)
-bool recolor(int col) {
-    Obj* f = (m_recolor && m_has_color && g_ctrl && alive(g_ctrl)) ? room_fighter(g_ctrl) : nullptr;
-    if (!f) return false;
-    auto has = call(m_has_color, f, { arg_i32(col) });
-    if (has.exception_thrown || !(has.byte & 1)) return false;
-    return !call(m_recolor, f, { arg_i32(col) }).exception_thrown;
-}
-
-// The room's fighter: the one asked, and how far it is; `model` = its model's first mesh (for the log)
-bool fighter_state(Obj* ctrl, int* fid, int* col, int* vis, int* state, std::string* model) {
-    Obj* f = room_fighter(ctrl);
-    if (!f) return false;
-    get_i32(f, "<FighterId>k__BackingField", *fid);
-    get_i32(f, "<ColorId>k__BackingField", *col);
-    get_i32(f, "<VisualId>k__BackingField", *vis);
-    get_i32(f, "CurrentState", *state);
-    model->clear();
-    if (Obj* fp = get_obj(f, "FighterFolderPaths"); fp && list_count(fp) > 0) *model = str(list_item(fp, 0));
-    return true;
-}
-
-// Every frame while the page is up: the room follows the wanted fighter
-void frame() {
-    if (g_off || !types()) return;
-    if (!g_want.fid) { give_back("no fighter"); drained(); return; }
-    // a colour change only, the room ready: the same fighter recoloured at once (no reload); otherwise (another fighter or
-    // outfit, or a colour that cannot be applied in place) ask again once the choice held still and the room given back
-    // is gone
-    // (a Color Mod entry: the Color Mod asked first, then the same recolouring makes the game dress the fighter again)
-    const bool same_outfit = g_room && g_asked.fid == g_want.fid && g_asked.cos == g_want.cos;
-    if (same_outfit && g_ready && (g_color_now != g_want.col || g_cm_now != g_want.cm)) {
-        ask_colormod(g_want);
-        // the same colour, another Color Mod entry (or the game's 02 again): through colour 01 and back in the same frame,
-        // so that the game dresses the fighter again (a fresh SetupColor) and the Color Mod applies the new request
-        if (g_color_now == g_want.col) recolor(g_want.col == 0 ? kColorModCarrier : 0);
-        if (recolor(g_want.col)) {
-            logf("replay tab: 3D preview recoloured in place: fighter %d costume %d colour %d -> %d%s", g_want.fid, g_want.cos, g_color_now,
-                 g_want.col, g_want.cm.empty() ? "" : (" (Color Mod " + g_want.cm + ")").c_str());
-            g_color_now = g_want.col;
-            g_cm_now = g_want.cm;
-        } else {
-            logf("replay tab: 3D preview: colour %d not applicable in place: a new room", g_want.col);
-            g_asked.col = -1;                     // makes the room be asked again below
-        }
-    }
-    const bool reload = !g_room || g_asked.fid != g_want.fid || g_asked.cos != g_want.cos || g_asked.col < 0;
-    if (reload && g_frame - g_want_since >= kSettle) {
-        if (g_room) give_back("another fighter / outfit");
-        if (!drained()) return;
-        if (!ask(g_want)) {
-            if (++g_fails >= kTries) { g_off = true; logf("replay tab: 3D preview off for the session (%d failed requests)", g_fails); }
-            g_want_since = g_frame;               // tried again after kSettle
-            return;
-        }
-        logf("replay tab: 3D preview asked: fighter %d costume %d colour %d (request %u)", g_want.fid, g_want.cos, g_want.col, g_requests);
-    }
-    if (!g_room) return;
-    if (g_ctrl && !alive(g_ctrl)) g_ctrl = nullptr;
-    if (!g_ctrl && (g_frame - g_poll_at >= kPollEvery)) { g_poll_at = g_frame; g_ctrl = find_controller(); }
-    if (!g_ctrl) {
-        if (g_frame - g_asked_at > kTimeout) {
-            logf("replay tab: 3D preview: no room %u frames after the request", kTimeout);
-            give_back("no room");
-            if (++g_fails >= kTries) { g_off = true; logf("replay tab: 3D preview off for the session (%d failures)", g_fails); }
-        }
-        return;
-    }
-    bool setup = false;
-    get_bool(g_ctrl, "<IsSetUpEnd>k__BackingField", setup);
-    if (setup && !g_activated) {
-        g_activated = true;
-        Obj* empty = new_string("");
-        if (empty) empty->add_ref();
-        call(m_activate, g_ctrl, { arg_obj(empty), arg_bool(false), arg_bool(false) });
-        if (empty) empty->release();
-    }
-    int fid = 0, col = -1, vis = -1, state = -1;
-    std::string model;
-    const bool has = fighter_state(g_ctrl, &fid, &col, &vis, &state, &model);
-    const bool now = has && fid == g_asked.fid && vis == g_asked.cos && (col == g_asked.col || g_asked.col < 0) && state == kStateReady &&
-                     g_activated;
-    if (now && !g_ready) {
-        if (!g_ready_since) g_ready_since = g_frame;
-        if (g_frame - g_ready_since >= kShowAfter) {
-            g_ready = true;
-            g_fails = 0;
-            logf("replay tab: 3D preview ready: fighter %d visual %d colour %d, model %s, %u frames after the request", fid, vis, col,
-                 model.c_str(), g_frame - g_asked_at);
-        }
-    } else if (!now) {
-        g_ready_since = 0;
-        if (g_ready) logf("replay tab: 3D preview lost its model (fighter %d state %d)", fid, state);
-        g_ready = false;
-        if (g_frame - g_asked_at > kTimeout && has) {
-            logf("replay tab: 3D preview: no right model %u frames after the request (fighter %d visual %d colour %d state %d, model "
-                 "%s)", kTimeout, fid, vis, col, state, model.c_str());
-            give_back("model not right");
-            if (++g_fails >= kTries) { g_off = true; logf("replay tab: 3D preview off for the session (%d failures)", g_fails); }
-        }
-    }
-}
-// The model shows exactly what the page wants
-bool showing() {
-    return !g_off && g_ready && g_asked.fid == g_want.fid && g_asked.cos == g_want.cos && g_asked.col >= 0 && g_color_now == g_want.col &&
-           g_cm_now == g_want.cm;
-}
-void stop(const char* why) {
-    give_back(why);
-    colormod::clear(SF6CM_SCOPE_PREVIEW);         // the room's fighter is the Color Mod's again (Battle Settings' preview)
-    g_want = Want{};
-    g_ready_since = 0;
-}
+void want(int fid, int cos, int col, const std::string& cm) { capture::want(capture::kReplays, fid, cos, col, cm); }
+void frame() { capture::frame(capture::kReplays); }
+bool showing() { return capture::showing(capture::kReplays); }
+void stop(const char* why) { capture::stop(capture::kReplays, why); }
+Obj* rtt() { return capture::rtt(); }
 }  // namespace preview
 
 // ---- input ----
@@ -1322,6 +1021,16 @@ void input() {
         if (k_up.step(k.up)) { g_list_row = (g_list_row + kListRows - 1) % kListRows; g_dirty = true; }
         if (k_down.step(k.down)) { g_list_row = (g_list_row + 1) % kListRows; g_dirty = true; }
         const bool music_press = k_music.press(k.music);
+        if (g_list_row == kDamageRow) {            // its value, Show / Hide (the option's own); nothing to enter
+            const bool l = k_left.step(k.left), r = k_right.step(k.right);
+            if (l || r) {
+                g_damage = damage_cycle(g_damage, r ? 1 : -1);
+                save_choices();
+                g_dirty = true;
+                logf("replay tab: Character Damage -> %s", damage_value_english(g_damage));
+            }
+            return;
+        }
         if (g_list_row == kBgmRow) {               // its value; T / pad Y: the game's Character Music screen, on Custom its dialog alone
             BgmChoice next = g_bgm;                // (the list stays whatever the value)
             if (k_left.step(k.left)) next.mode = bgm_cycle(next.mode, -1);
@@ -1733,7 +1442,7 @@ void render_list(void* title, bool on, int focus, bool entered, bool side) {
         const bool sel = r == focus && !entered, ent = r == focus && entered;
         if (row) {
             if (on) {
-                style_row(row, kListW, r == kBgmRow, kListValueX, kListValueW);
+                style_row(row, kListW, value_row(r), kListValueX, kListValueW);
                 row_state(row, sel || ent ? "SELECT" : "DEFAULT");
                 place(row, kListX, y);
                 auto el = [row](const char* n) { return A()->ui_find_cached(row, n); };
@@ -1745,9 +1454,9 @@ void render_list(void* title, bool on, int focus, bool entered, bool side) {
                     set_vis(d, !sel);
                 }
                 row_darken(row, sel || ent, false);
-                if (r == kBgmRow)
+                if (value_row(r))
                     if (void* t = el("e_text_detail")) {
-                        A()->ui_set_text(C(), t, bgm_value().c_str());
+                        A()->ui_set_text(C(), t, (r == kBgmRow ? bgm_value() : damage_value()).c_str());
                         A()->ui_set_color(C(), t, sel ? kColRowTextSel : kColRowText);
                     }
             }
@@ -1755,9 +1464,9 @@ void render_list(void* title, bool on, int focus, bool entered, bool side) {
         }
         const uint32_t label_col = ent ? kColListTextDecided : sel ? kColRowTextSel : kColRowTextDim;
         put_label(title, cname("llbl", r), list_label(r), kListX, y, label_col, on);
-        if (r == kBgmRow)
+        if (value_row(r))
             for (int s = 0; s < 2; ++s) {
-                void* a = copy_of(title, s ? "e_ro_larr" : "e_ro_larl");
+                void* a = copy_of(title, r == kBgmRow ? (s ? "e_ro_larr" : "e_ro_larl") : (s ? "e_ro_ldarr" : "e_ro_ldarl"));
                 if (!a) continue;
                 if (on) {
                     if (g_styled.insert(reinterpret_cast<uintptr_t>(a)).second) set_priority(a, kPrioImage);
@@ -2138,6 +1847,8 @@ std::vector<SumItem> grid_summary() {
     v.push_back({ SumKind::Line, name });
     v.push_back({ SumKind::Name, bgm_title() });
     v.push_back({ SumKind::Line, bgm_summary_line() });
+    v.push_back({ SumKind::Name, list_label(kDamageRow) });
+    v.push_back({ SumKind::Line, damage_value() });
     return v;
 }
 
@@ -2247,11 +1958,13 @@ void render(Obj* main) {
     // the right side: the stage page with the second option row focused or its grid up, the faces grid otherwise
     const bool stage = level == kLevelStage || (level == kLevelList && g_list_row == 1);
     const bool bgm = level == kLevelList && g_list_row == kBgmRow;   // nothing on the right, as the game's value rows
+    const bool damage = level == kLevelList && g_list_row == kDamageRow;
     const int row = level == kLevelStage ? 1 : level == kLevelGrid ? 0 : g_list_row;
     header(main, f != nullptr);
-    set_desc(tr(f ? W::ReplayDescPage : stage ? W::ReplayDescStage : bgm ? W::ReplayDescMusic : W::ReplayDescGrid));
-    render_list(title, f == nullptr, row, level == kLevelGrid || level == kLevelStage, !bgm);
-    render_grid(title, f == nullptr && !stage && !bgm, level == kLevelGrid);
+    set_desc(tr(f ? W::ReplayDescPage : stage ? W::ReplayDescStage : bgm ? W::ReplayDescMusic : damage ? W::ReplayDescDamage
+                                                                                                      : W::ReplayDescGrid));
+    render_list(title, f == nullptr, row, level == kLevelGrid || level == kLevelStage, !bgm && !damage);
+    render_grid(title, f == nullptr && !stage && !bgm && !damage, level == kLevelGrid);
     render_stage(title, f == nullptr && stage, level == kLevelStage);
     render_page(title, f);
     if (!f) render_summary(title, true, tr(W::ReplaySumGrid), grid_summary());   // the page draws its own

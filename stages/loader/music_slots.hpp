@@ -8,8 +8,9 @@
 //   music_mods\Some mod.7z / dir   a replacement-style music mod (natives\...\snd_container\cnt_bgm\..., the game's sound files,
 //                                  as Fluffy installs them): its banks renumbered and added as a new track; its own containers
 //                                  (the redirect of the game's track) are not used, the game's track stays
-// Track title = the file name without its extension; order = file name order. Numbers stay the same from one start to the next
-// (registry.json in reframework\data\SF6_MusicSlots_Data); the converted audio is cached there by the file's content.
+// Track title = the file's title tag, else its name with the ordering prefix cut (common/music_title.hpp); order = file name order.
+// Numbers stay the same from one start to the next, across renames, folder renames and tag edits (registry.json in
+// reframework\data\SF6_MusicSlots_Data, music_numbers.hpp); the converted audio is cached there by its audio (tags left out).
 //
 // What is written for each track, at the real paths of the stage pak (the stage loader's patch pak), all built from the game's
 // own files read from re_chunk_000.pak (none shipped): for each of its three uses (battle, Music Player, preview) the prefab,

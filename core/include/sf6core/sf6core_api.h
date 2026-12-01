@@ -424,7 +424,90 @@ typedef struct SF6CorePmCallbacks {
      * sends it again. The core does not know the client's own dialogs: the
      * client ignores it while one of them is over the menu. NULL = none. */
     void     (SF6CORE_CALL *on_confirm)(void* user, int64_t row);
+    /* Core 0.9.43 (increment 18, appended: an older core never calls them; read get_version). All three run on the
+     * GAME THREAD, from the core's frame, with no lock of the engine held. NULL = none.
+     * on_x: the game's X (pad X / Square; keyboard R on the default layout) was pressed on one of the client's rows (a
+     * row of a client page or of a game page): TrainingMenuFunc.OptionXFunction carried that row. The game does nothing
+     * with X on a client row; the key-guide hint for it is the client's (hints, button 92). */
+    void     (SF6CORE_CALL *on_x)(void* user, int64_t row);
+    /* on_child: one of the client's child rows (pm_child_row) in the game's in-place list: event SF6CORE_PM_CHILD_*;
+     * value: the number of a NUMBER row (CHANGED), 0 otherwise. For OPENED / CLOSED, child is the parent row. */
+    void     (SF6CORE_CALL *on_child)(void* user, int64_t child, int32_t event, int32_t value);
+    /* on_pick: a borrow of the game's reversal move picker (pm_pick_open) ended; the game's reversal data is as it was
+     * before the borrow (pick->restored says how many values had to be written back). */
+    void     (SF6CORE_CALL *on_pick)(void* user, int64_t ticket, const struct SF6CorePmPick* pick);
+    /* Core 0.9.46 (appended): one of the client's Training shortcuts (pm_shortcut) was pressed (SF6CORE_SHORTCUT_TRIGGER) or let go
+     * (SF6CORE_SHORTCUT_RELEASE), as the game's Shortcut Settings binds it. GAME THREAD, from the core's frame. NULL = none. */
+    void     (SF6CORE_CALL *on_shortcut)(void* user, int64_t shortcut, int32_t event);
 } SF6CorePmCallbacks;
+
+typedef enum SF6CoreShortcutEvent {
+    SF6CORE_SHORTCUT_TRIGGER = 1,   /* the binding went down (the game's onShortcutTrigger) */
+    SF6CORE_SHORTCUT_RELEASE = 2    /* it went up (onShortcutRelease) */
+} SF6CoreShortcutEvent;
+
+/* A Training shortcut of the client (pm_shortcut, core 0.9.46). */
+typedef struct SF6CoreShortcutDesc {
+    uint32_t    struct_size;
+    const char* key;            /* stable id of the binding in reframework/data/sf6core/shortcuts.json ("training_lab.place") */
+    const char* title;          /* the row's name in the game's Shortcut Settings */
+    const char* guide;          /* the guide line of that row */
+} SF6CoreShortcutDesc;
+
+/* ---- Increment 18 (core 0.9.43): child rows in the game's in-place list, X on a row, the move picker borrowed ----
+ *
+ * The game's in-place list (app.training.UIFlowTrainingMenu_SpinList, TrainingManager.MenuType.SPINLIST) is what Y opens
+ * under Dummy Settings > Drive Reversal = Random: its rows are the _ChildData of the focused spin row's current option,
+ * drawn in place under that row. A client gives one of its spin rows (pm_row / pm_game_row) child rows; the core makes
+ * every option of that row such an option (ItemType SPIN_ITEM_GUIDE, the X icon beside the value) and opens / closes
+ * the list on the client's word (pm_child_open, typically from on_x). See docs/PAUSE_MENU.md, "Child rows". */
+typedef enum SF6CorePmChildKind {
+    SF6CORE_PM_CHILD_NUMBER = 0,   /* a numeric spin: min..max by step, the unit text after the number (the game's way) */
+    SF6CORE_PM_CHILD_VALUE  = 1,   /* a value shown as text (a client text or a game message GUID); Confirm reaches the client */
+    SF6CORE_PM_CHILD_SLOT   = 2    /* core 0.9.49, the framed window only: the game's slot row of Reversal Settings (ItemType
+                                      REVERSAL_ITEM): its On / Off switch, the title ("Slot 1"), a centre text, a right and an east text
+                                      (pm_child_slot); Y on it sends on_child Y, Confirm as a VALUE row (CONFIRMED, pm_child_pick), X as
+                                      any child (pm_child_x). Spread over the window's full row width. */
+} SF6CorePmChildKind;
+
+typedef enum SF6CorePmChildEvent {
+    SF6CORE_PM_CHILD_CHANGED   = 1,   /* a NUMBER row's value moved (value = the new number) */
+    SF6CORE_PM_CHILD_CONFIRMED = 2,   /* Confirm (keyboard F, pad A / Cross) on a VALUE row of the open list */
+    SF6CORE_PM_CHILD_OPENED    = 3,   /* the list of the row's children opened (child = the parent row) */
+    SF6CORE_PM_CHILD_CLOSED    = 4,   /* it closed (child = the parent row) */
+    SF6CORE_PM_CHILD_X         = 5,   /* core 0.9.45: X (pad X / Square, keyboard R) on a child of the framed window that has an
+                                         X word (pm_child_x) */
+    SF6CORE_PM_CHILD_Y         = 6    /* core 0.9.49: Y (pad Y / Triangle, keyboard T) on a SLOT child of the framed window (its switch:
+                                         the client answers with pm_child_slot) */
+} SF6CorePmChildEvent;
+
+typedef struct SF6CorePmChildDesc {
+    uint32_t    struct_size;
+    int32_t     kind;           /* SF6CorePmChildKind */
+    const char* title;
+    const char* guide;          /* the game's guide line while the row has the focus */
+    int32_t     min, max, step; /* NUMBER: the range and the step (step >= 1) */
+    const char* unit;           /* NUMBER: the unit shown after the number ("cm"), NULL = none */
+    const char* confirm;        /* VALUE: the guide bar's word for Confirm on the row ("Choose"), NULL = none. A VALUE row
+                                   shows no arrows and left / right do nothing on it: Confirm is its only input */
+} SF6CorePmChildDesc;
+
+typedef enum SF6CorePmPickResult {
+    SF6CORE_PM_PICK_PICKED    = 0,  /* an entry was decided: fighter_id / type / skill / level say which */
+    SF6CORE_PM_PICK_CANCELLED = 1,  /* the picker was left without a pick */
+    SF6CORE_PM_PICK_FAILED    = 2   /* it could not be opened, or did not come up (logged) */
+} SF6CorePmPickResult;
+
+typedef struct SF6CorePmPick {
+    uint32_t struct_size;
+    int32_t  result;            /* SF6CorePmPickResult */
+    int32_t  fighter_id;        /* the fighter whose lists the picker showed, -1 unknown */
+    int32_t  type;              /* app.training.ReversalType of the entry: its tab (0 Normal Moves, 1 Unique Attacks,
+                                   2 Special Moves, 3 Super Arts, 4 Record, 5 Common Actions) */
+    int32_t  skill;             /* the entry's place in its tab (SetReversalData's skillIndex) */
+    int32_t  level;             /* its strength (Special Moves), 0 otherwise */
+    int32_t  restored;          /* values of the game's reversal rows written back after the borrow (0: nothing moved) */
+} SF6CorePmPick;
 
 /*
  * Check whether a function pointer is readable in the API struct.
@@ -953,6 +1036,109 @@ typedef struct SF6CoreAPI {
      * included; a page found full at the pass leaves the last rows out, logged). A page_func found nowhere, or naming
      * a primary tab with sub-pages, leaves the row waiting (logged). Any thread. */
     int64_t       (SF6CORE_CALL *pm_game_row)(SF6CoreClient* client, const SF6CorePmGameRowDesc* desc);
+
+    /* -- Increment 18: child rows in the game's in-place list, X on a row, the move picker borrowed (append-only) --
+     *
+     * Probe with SF6CORE_HAS(api, pm_pick_borrowed) (core >= 0.9.43). The callbacks are on_x / on_child / on_pick of
+     * SF6CorePmCallbacks (appended). See docs/PAUSE_MENU.md, "Child rows" and "The move picker borrowed". */
+
+    /* A child row of the client's spin row `parent`, after its other children (20 at most since core 0.9.48, 8 before; the in-place list shows 14). Built by the core on the game
+     * thread; shown in the game's in-place list under the parent when pm_child_open opens it. pm_set_texts takes its id.
+     * Returns the child id, -1 on failure (logged). Any thread. */
+    int64_t       (SF6CORE_CALL *pm_child_row)(SF6CoreClient* client, int64_t parent, const SF6CorePmChildDesc* desc);
+    /* A child's value: NUMBER: `number` (clamped to its range, put on its step); VALUE: the text `text`, or, when
+     * `guid16` is not NULL, a game message GUID (the game shows that message in the player's language). Shown at once
+     * when the list is open. Any thread. */
+    SF6CoreStatus (SF6CORE_CALL *pm_child_set)(SF6CoreClient* client, int64_t child, int32_t number, const char* text,
+                                               const uint8_t* guid16);
+    /* Opens the in-place list of `parent`'s children, at the next core frames (game thread), when the menu shows the
+     * parent row focused and no other list, dialog or picker is up; on_child(parent, OPENED) then. ERR_NOT_FOUND: not a
+     * row of the client with children; ERR_NOT_READY: the menu is not up. pm_child_close closes it (on_child CLOSED). */
+    SF6CoreStatus (SF6CORE_CALL *pm_child_open)(SF6CoreClient* client, int64_t parent);
+    SF6CoreStatus (SF6CORE_CALL *pm_child_close)(SF6CoreClient* client);
+    /* The game's reversal move picker (Reversal Settings' action list: Normal Moves, Unique Attacks, Special Moves...),
+     * borrowed: opened at the next core frames over the pause menu (an open in-place list is closed first and opened
+     * again after), the picked entry reported through on_pick instead of being written into the dummy's reversal row;
+     * every reversal row of every fighter is read before and put back after (on_pick's `restored`). The picker lists the
+     * moves of `fighter_id` when it is one of the two fighters on screen (core 0.9.43: the game's own lookup of the dummy's
+     * lists is made again for the other player), the dummy's otherwise; on_pick's fighter_id says whose. Returns a ticket (> 0), -1 when a borrow is already up or the
+     * menu is not (logged). Any thread. */
+    int64_t       (SF6CORE_CALL *pm_pick_open)(SF6CoreClient* client, int32_t fighter_id);
+    /* 1 while a borrow is up (from the open to the put-back), 0 otherwise: other clients that react to the game's
+     * reversal picker or to SetReversalData (the Recording Manager) leave it alone meanwhile. Any thread. */
+    int32_t       (SF6CORE_CALL *pm_pick_borrowed)(void);
+    /* Core 0.9.43, second part (appended: probe with SF6CORE_HAS(api, pm_child_window)): `parent`'s children are shown in
+     * the game's own framed window (the one Environment Settings > Character-Specific Settings opens, TrainingManager
+     * MenuType ALL) titled `title`, instead of the in-place list: pm_child_open then opens that window, Back closes it
+     * (on_child OPENED / CLOSED as for the list). In the window a NUMBER child is the game's slider row (min..max by step,
+     * the unit after the number) and a VALUE child the game's bracket row (CHARACTER_CHANGE, one field; Confirm reaches the
+     * client as CONFIRMED, left / right do nothing). The window is the game's shared one, drawn as the game draws it (its
+     * frame, title place and value column unchanged); every position, region, visibility and Param field the core changed in
+     * it is noted and put back once it closes. Call it before the first pm_child_open (any thread). ERR_NOT_FOUND: not a
+     * spin row of the client. */
+    SF6CoreStatus (SF6CORE_CALL *pm_child_window)(SF6CoreClient* client, int64_t parent, const char* title);
+    /* In the framed window (pm_child_window), Confirm on the VALUE child `child` opens the game's reversal move picker (borrowed,
+     * as pm_pick_open: nothing of the game's reversal data changes) for `fighter_id`, at once and from the row's own decide (the
+     * game refuses the picker over its window: the window is closed in that decide and opened again on the same row once the
+     * picker is gone); on_pick then reports it with ticket = `child`. fighter_id <= 0: Confirm
+     * only sends CONFIRMED. Call it again when the fighter changes. pm_pick_open is refused while the window is up (the core
+     * never closes the game's window itself). Any thread. ERR_NOT_FOUND: not a VALUE child of the client. */
+    SF6CoreStatus (SF6CORE_CALL *pm_child_pick)(SF6CoreClient* client, int64_t child, int32_t fighter_id);
+
+    /* -- Core 0.9.44 (appended: probe with SF6CORE_HAS(api, pm_pick_tabs)) --
+     * The tabs a borrowed move picker offers: `type_mask` bit n = app.training.ReversalType n (0 Normal Moves, 1 Unique Attacks,
+     * 2 Special Moves, 3 Super Arts, 4 Record, 5 Common Actions), in the game's order. The borrowed picker then shows those tabs
+     * only: its strip, page dots and LB / RB as the game's own strip for that count (3 or 4 tabs: the Avatar Room's 3-label
+     * strip; 5: the game's 5-label strip). The game's own picker is never changed: its tab list is given back when the borrow
+     * ends. `child` = a VALUE child of the client (its pm_child_pick borrows), or 0 for the client's pm_pick_open borrows.
+     * 0 or 0x3F = the game's six tabs (the default). ERR_INVALID_ARG: Normal Moves missing, Record in, fewer than 3 tabs, or a
+     * bit past 5; ERR_NOT_FOUND: not a VALUE child of the client. When the dummy's reversal row the picker opens for holds a
+     * move of a tab left out, the picker opens on Normal Moves. Call it again when the list changes (a fighter change). Any
+     * thread. */
+    SF6CoreStatus (SF6CORE_CALL *pm_pick_tabs)(SF6CoreClient* client, int64_t child, uint32_t type_mask);
+
+    /* -- Core 0.9.45 (appended: probe with SF6CORE_HAS(api, pm_child_x)) --
+     * X on the child `child` in the framed window (pm_child_window), any kind of child: the game's guide bar shows X with `word`,
+     * and X (or Select: the game's window runs one code for both) on that row sends on_child(child, SF6CORE_PM_CHILD_X, 0) (game
+     * thread, the core's frame). word NULL or "" = X does nothing on that row (the default). close_menu 1: the window then the
+     * game's pause menu close on that X, as Back then Start close them (TrainingManager.CloseMenu(ALL), CloseMenu(MAIN), inside
+     * the game's own X handling of its window; the on_child arrives while they close); the menu reopens on its page. Call it again
+     * whenever the row's X changes. Any thread. ERR_NOT_FOUND: not a child of the client. See docs/PAUSE_MENU.md, "X on a row of
+     * the framed window". */
+    SF6CoreStatus (SF6CORE_CALL *pm_child_x)(SF6CoreClient* client, int64_t child, const char* word, int32_t close_menu);
+    /* The entry the move picker borrowed from the VALUE child `child` (pm_child_pick) opens on: `type` its tab
+     * (app.training.ReversalType), `skill` the entry's index in that tab, `level` its level (a special's strength place, 0
+     * otherwise), as the picker opens on the dummy's own reversal move: that tab, the cursor on that entry. The dummy's row the
+     * picker reads is given that entry right after the picker's Created and put back with the other reversal rows when the borrow
+     * ends. type -1 = the game's own (the dummy's row, the default); a tab the borrow does not offer (pm_pick_tabs) = the game's
+     * own, logged. Call it again whenever the row's move changes. Any thread. ERR_NOT_FOUND: not a VALUE child of the client;
+     * ERR_INVALID_ARG: type past 5, or a negative skill / level with a type. */
+    SF6CoreStatus (SF6CORE_CALL *pm_pick_focus)(SF6CoreClient* client, int64_t child, int32_t type, int32_t skill, int32_t level);
+
+    /* -- Core 0.9.46 (appended: probe with SF6CORE_HAS(api, pm_shortcut)) --
+     * A Training shortcut of the client in the game's own Training > Shortcut Settings: the game lists it after its own, the
+     * player binds it there as the game's (a pad button, a key, Function held, on / off), and the game's input check sends
+     * on_shortcut(id, SF6CORE_SHORTCUT_TRIGGER / RELEASE) for it (pm_set_callbacks' on_shortcut). Nothing is bound at first
+     * (off). The game's save never holds it: it is taken out of the game's shortcut data before each save or rebuild of that
+     * data and put back after; the player's binding is kept by `key` in reframework/data/sf6core/shortcuts.json. Needs the
+     * pause-menu engine (pm_set_callbacks). Returns the id (> 0), -1 refused (logged: no key / title, a key taken, 16 at most).
+     * Any thread. See docs/PAUSE_MENU.md, "Training shortcuts". */
+    int64_t       (SF6CORE_CALL *pm_shortcut)(SF6CoreClient* client, const SF6CoreShortcutDesc* desc);
+    /* The game's shortcut notice: `text` in the message the game shows at the bottom right when one of its own shortcuts
+     * changes a setting (the guard setting's, the counter setting's), queued after the game's own. Shown by the core's frame,
+     * Training only (ERR_NOT_READY past 8 queued). Any thread. */
+    SF6CoreStatus (SF6CORE_CALL *pm_notice)(SF6CoreClient* client, const char* text);
+    /* -- Core 0.9.49 (appended: probe with SF6CORE_HAS(api, pm_child_slot)) --
+     * A SLOT child's row (SF6CORE_PM_CHILD_SLOT): its switch On (on != 0) or Off, the centre text (a move's name, "Empty"), the right
+     * text ("Random Selection Rate 1") and the east text ("Delay: 5F"); NULL leaves a text as it is. Its title is the row's name
+     * ("Slot 1": pm_child_row's desc.title, pm_set_texts). Shown at once when the window is up. ERR_NOT_FOUND: not a SLOT child of
+     * the client. Any thread. */
+    SF6CoreStatus (SF6CORE_CALL *pm_child_slot)(SF6CoreClient* client, int64_t child, int32_t on, const char* center, const char* right,
+                                                const char* east);
+    /* A NUMBER child's labels (core 0.9.49): n texts, one per value from its min (n = max - min + 1); in the framed window the row is
+     * then a choice between arrows (left / right, wrapping), its label centred between them, no gauge. on_child(CHANGED) gives the
+     * number as before. ERR_NOT_FOUND: not a NUMBER child of the client; ERR_INVALID_ARG: n does not match its range. */
+    SF6CoreStatus (SF6CORE_CALL *pm_child_labels)(SF6CoreClient* client, int64_t child, const char* const* labels, int32_t n);
 
 } SF6CoreAPI;
 

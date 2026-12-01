@@ -17,6 +17,7 @@
 
 #include "json.hpp"
 #include "replay_bgm.hpp"
+#include "replay_damage.hpp"
 #include "replay_options.hpp"
 #include "words.hpp"
 
@@ -294,7 +295,8 @@ inline std::vector<float> summary_layout(const std::vector<SumKind>& kinds) {
 }
 
 // ---- the file ------------------------------------------------------------------------------------------------------------
-inline std::string to_json(const Choices& cs, const StageChoice& stage = {}, const OptionStore& options = {}, const BgmChoice& bgm = {}) {
+inline std::string to_json(const Choices& cs, const StageChoice& stage = {}, const OptionStore& options = {}, const BgmChoice& bgm = {},
+                           bool damage = false) {
     std::string o = "{\n    \"version\": 1,\n    \"fighters\": {";
     bool first = true;
     std::set<int> fids;
@@ -330,18 +332,22 @@ inline std::string to_json(const Choices& cs, const StageChoice& stage = {}, con
         o += "}";
     }
     if (const std::string b = bgm_json(bgm); !b.empty()) o += ",\n    " + b;
+    if (const std::string d = damage_json(damage); !d.empty()) o += ",\n    " + d;
     o += "\n}\n";
     return o;
 }
 
 // false: not a file of this format (out left empty). Entries that are not "forced" (with a costume) or "own" are skipped.
 // `stage` (when given): the forced stage, Default when absent or not "forced". `options` (when given): every fighter's
-// costume options, whatever its mode. `bgm` (when given): the Battle BGM row, Random when absent.
-inline bool from_json(const std::string& text, Choices& out, StageChoice* stage = nullptr, OptionStore* options = nullptr, BgmChoice* bgm = nullptr) {
+// costume options, whatever its mode. `bgm` (when given): the Battle BGM row, Random when absent. `damage` (when given): the
+// Character Damage row, Off when absent.
+inline bool from_json(const std::string& text, Choices& out, StageChoice* stage = nullptr, OptionStore* options = nullptr, BgmChoice* bgm = nullptr,
+                      bool* damage = nullptr) {
     out.clear();
     if (stage) *stage = StageChoice{};
     if (options) options->clear();
     if (bgm) *bgm = BgmChoice{};
+    if (damage) *damage = false;
     Json j;
     if (!json_parse(text, j) || j.kind != Json::Object) return false;
     const Json* v = j.get("version");
@@ -349,6 +355,7 @@ inline bool from_json(const std::string& text, Choices& out, StageChoice* stage 
     const Json* fs = j.get("fighters");
     if (!fs || fs->kind != Json::Object) return false;
     if (bgm) *bgm = parse_bgm(j);
+    if (damage) *damage = parse_damage(j);
     if (const Json* st = j.get("stage"); stage && st && st->kind == Json::Object) {
         const Json* mode = st->get("mode");
         const Json* id = st->get("id");

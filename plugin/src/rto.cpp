@@ -847,6 +847,10 @@ bool scan_bindings(const Model& md, MeshComp& mc, const std::string& pt, uint32_
 bool g_rp_on = false, g_rp_saved = false;   // the character page's preview: its outfit, what is saved for it
 const Slot* g_rp_slot = nullptr;
 std::vector<std::string> g_rp_ids;
+// Training's popup preview (rto.hpp): followed, its side (0 P1, 1 P2), the model that wore its options once (popup_preview_dressed)
+bool g_pp_on = false;
+int g_pp_side = 0;
+Obj* g_pp_dressed = nullptr;
 std::mutex g_rw_mx;                         // the replay's forced fighters: set from the setupDesc hook (any thread)
 ReplayWear g_rw;
 std::atomic<bool> g_rw_live{ false };       // g_rw holds some
@@ -881,6 +885,11 @@ void rw_update() {
 std::vector<std::string> worn_by(const Model* md, const Slot& s, int side) {
     if (md == &g_models[0]) {
         if (g_rp_on) return forced_options(g_m, s, g_rp_saved && &s == g_rp_slot ? &g_rp_ids : nullptr);
+        if (g_pp_on) {                              // the Training popup: its pending changes of this outfit, else the side's own
+            std::vector<std::string> ids;
+            if (select::popup_pending(s, g_pp_side, &ids)) return ids;
+            return chosen_of(g_m, s, g_c, g_pp_side);
+        }
         return chosen_of(g_m, s, g_c, side);
     }
     const bool fighter = !md || md == &g_models[1] || md == &g_models[2] || vs_model(*md);
@@ -1430,8 +1439,14 @@ void preview_tick() {
         }
     }
     if (!root) return;
-    process(md, menu::active() ? menu::side() : 0, true);
+    process(md, g_pp_on ? g_pp_side : menu::active() ? menu::side() : 0, true);
     if (!md.units.empty()) g_prev_next = g_frame + 1;     // a part unit in flight: its chain stays stopped one frame only
+    // the Training popup's preview: this model wore its options once (or has none of ours): its picture may show
+    if (g_pp_on && md.root && md.walked && (!md.slot || md.settled) && g_pp_dressed != md.root) {
+        g_pp_dressed = md.root;
+        logf("rto: preview: the Training popup's model %s (%s)", md.slot ? "wears its options" : "has no outfit with options",
+             md.slot ? (md.slot->fighter_dir + "/" + md.slot->folder).c_str() : "nothing to wear");
+    }
 }
 
 uint32_t g_fighters_at = 0;         // both fighters seen built since the VS screen's models were looked for (vs_tick)
@@ -1906,6 +1921,50 @@ void replay_wear_clear() {
     ++g_ver;
     logf("rto: the replay's forced options dropped: the player's own choices again");
 }
+void popup_preview(int side) {
+    if (!on() || (side != 0 && side != 1)) return;
+    if (g_pp_on && g_pp_side == side) return;
+    if (!g_pp_on) {
+        reset(g_models[0]);
+        g_crf = nullptr;
+        g_pp_dressed = nullptr;
+    }
+    g_pp_on = true;
+    g_pp_side = side;
+    ++g_ver;
+    g_prev_next = 0;
+    logf("rto: the Training popup's preview is followed: it wears P%d's options (this visit's pending ones first)", side + 1);
+}
+void popup_preview_end() {
+    if (!g_pp_on) return;
+    g_pp_on = false;
+    g_pp_dressed = nullptr;
+    logf("rto: the Training popup's preview is no longer followed");
+    reset(g_models[0]);
+    g_crf = nullptr;
+    ++g_ver;
+    warm_preview(nullptr);                        // its batch given back at once (warm_preview's res_gc)
+    res_gc(kGcQuick, "the Training popup's preview closed");
+}
+void popup_preview_changed() {
+    if (!g_pp_on) return;
+    ++g_ver;                                      // the preview passes again (process: its choices' version)
+    g_prev_next = 0;                              // this frame (rto::tick runs preview_tick after the popup's tick)
+}
+bool popup_preview_dressed(Obj* crf, const char** why) {
+    if (!on() || !T.ok) return true;              // no options to wear
+    const char* w = nullptr;
+    const Model& md = g_models[0];
+    Obj* root = alive_as(crf, T.crf) ? call_obj(T.crf_obj, crf) : nullptr;
+    if (!g_pp_on) w = "the preview is not followed";
+    else if (!root) w = "the room's fighter has no model";
+    else if (g_crf != crf || md.root != root) w = "its model not found yet";
+    else if (g_pp_dressed != root) w = md.walked ? "its options not on it yet (their files loading)" : "its model not looked at yet";
+    if (!w) return true;
+    if (why) *why = w;
+    if (g_pp_on) g_prev_next = 0;                 // looked at again on the next frame (every 10 frames otherwise)
+    return false;
+}
 int training_menu_state() { return menu_state_now(); }
 uint32_t fighter_built_at(int side) { return side == 0 || side == 1 ? g_fighter_at[side] : 0; }
 uint32_t model_builds() { return g_model_noisy ? 0 : g_builds.load(std::memory_order_relaxed); }
@@ -2051,7 +2110,7 @@ void install_hooks() {
 
 bool busy() {
     if (!on()) return false;
-    if (g_bs || g_select || g_watch_until || g_vs_until || menu::busy() || select::popup_busy() || g_rp_on || g_rw_wait.load()) return true;
+    if (g_bs || g_select || g_watch_until || g_vs_until || menu::busy() || select::popup_busy() || g_rp_on || g_pp_on || g_rw_wait.load()) return true;
     return !g_mem.empty() || !g_warm_load.empty();      // a "5 s later" memory line to write, a load's files to let go
 }
 
@@ -2145,7 +2204,7 @@ void tick(uint32_t ev) {
         {
             perf::Scope ps(perf::RtoPreview);
             menu::tick(fs);
-            if (g_bs || menu::active() || g_rp_on) preview_tick();
+            if (g_bs || menu::active() || g_rp_on || g_pp_on) preview_tick();
         }
         if (g_watch_until) { perf::Scope ps(perf::RtoWatch); watch_tick(); }
         if (g_vs_until) { perf::Scope ps(perf::RtoVs); vs_tick(); }

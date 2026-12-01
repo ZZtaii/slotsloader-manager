@@ -264,6 +264,29 @@ side. An older Color Mod has one request per fighter / outfit (said once in the 
   leaves it alone. Opponent Outfit Settings are not applied in replays (seen 05/11).
 - Log: `replay outfits: replay <key>: P1 F1 c0/1 -> c7/3 (worn (journal)), P2 F1 c2/6 (recorded)`.
 
+## Training popup preview (`popup_preview.cpp`; the room: `capture_preview.cpp`)
+
+Training's pause menu > Environment Settings > P1 / P2 Character Select (agent `GenericCharacterDetailSetting_FG`): the
+fighter its Costume and Color rows show, in 3D, right of the popup's window. Offline Training only (the battle's game mode 2,
+not online). The model is Battle Settings' fighter capture room, borrowed the way Replays > Settings borrows it: the room has
+one owner at a time (`capture::claim`: Replays' character page or this popup; an owner silent for 120 frames loses it), the
+same wait before a new fighter / outfit, a colour recoloured in place, shown only once ready. The rows are read every 3
+frames (`FighterId`, `GetCostumeId()`, `GetColorId()`, the Color row's text: a Color Mod entry's label is that entry on
+colour 02, asked by the preview scope; Random outfit / colour: Outfit 1 / colour 01). The room's fighter is rto's preview
+model meanwhile (`rto::popup_preview`): it wears the costume options of the popup's side, this visit's pending ones first (the
+R1 options mode's rows), a stepped row at once; a model first shows once it wore them (or a second after it was ready,
+logged). The picture is a copy of the Costume row's right arrow panel (`c_slots_preview` under `c_main`, its `e_tex_arrow`)
+showing the room's render target, with Fighter Settings' preview camera on it (`rto_camera.cpp`, `camera::open_popup`: the
+FighterSpinCtrl above the room's model; right stick turn, L3 + right stick pan, R2 / L2 zoom, mouse over the picture, PageUp /
+PageDown; a new outfit is a new room, so a fresh view), its hints in one line above the outfit's name while it is on (the
+Move / Zoom words and glyphs of Fighter Settings' blocks, the turn word ours: `camera.rotate`). The outfit's full name (`fsname::outfit_name`, Fighter Settings' source, uncut) shows at
+the screen's bottom right on the guide bar's line, right-aligned: a copy of the Costume row's value panel (`p_TextList_*`,
+`c_slots_outfit_name`). Copies are made in a post-hook of `app.UIPartsMatchingFighterSetting.OnUpdate` (the flow's
+`Wait.OnUpdate` hands back unfinished duplicates); places and sizes are the constants of `popup_preview_logic.hpp`
+(unit-tested: `tests/build_popup_preview_test.bat`). Closed popup: the room given back, the copies hidden (they live with the
+popup's GUI). Off with `"training_preview": false` in `SF6_CostumeSlots_data\settings.json` (read
+when the game starts). Log: `training popup: ...` in `native_log.txt`.
+
 ## Known limits
 
 - The alias follows the game's requests for a fighter's files (`requestNotManagedFighterAssetLoad`, online

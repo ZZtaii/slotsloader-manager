@@ -168,6 +168,27 @@
    "english": "Random",
    "msg": "CommonMessage756",
    "where": "The Random outfit's one value in the Color row (Battle Settings, the character select, the Training popup); the loader names the Random outfit itself with copies of the same message"
+  },
+  {
+   "key": "character.damage",
+   "guid": "6845008d-9d4d-4f4f-9cf8-e84190f47683",
+   "english": "Character Damage",
+   "msg": "UIOptionMenuMessage1362",
+   "where": "Replays > Settings: the fourth option row's name (the game's own option of that name: app.Option.ValueType.DamageExpression), and a heading of the summary panel"
+  },
+  {
+   "key": "damage.show",
+   "guid": "89a7d6b0-27c8-448a-8b0b-488701fac8db",
+   "english": "Show",
+   "msg": "CommonMessage394",
+   "where": "Replays > Settings: the Character Damage row's first value and its summary line, as Options > Character Damage writes its value 0 (the option's own value list)"
+  },
+  {
+   "key": "damage.hide",
+   "guid": "2a3399f4-9925-412a-a51a-bb3870bf4696",
+   "english": "Hide",
+   "msg": "CommonMessage395",
+   "where": "Replays > Settings: the Character Damage row's second value (its default) and its summary line, as Options > Character Damage writes its value 1"
   }
  ],
  "fighters": [

@@ -3,7 +3,7 @@
 //   SF6_ModSorter.exe                        the window
 //   SF6_ModSorter.exe --classify <path>...   no window: one JSON line per path (category, character, reason, destination...)
 //   SF6_ModSorter.exe --shot <out.png> [--items <path>...] [--lang <code>] [--select N | --select-sub N] [--install]
-//                     [--nsfw N] [--replace N] [--size WxH] [--page installed|options] [--lang-step N] [--category N] [--running 0|1|2]
+//                     [--nsfw N] [--replace N] [--size WxH] [--page installed|options|crash] [--lang-step N] [--category N] [--running 0|1|2]
 //                     [--move] [--maximized] [--update check|checking|installing|install|downloading|self-downloading]
 //                     [--manifest <file>]
 //                                            renders the window offscreen at 100 % into a PNG and exits: no window, no focus
@@ -42,6 +42,16 @@
 //   --classify ... --verbose                 tests: each line also has the costume loader's own log lines
 //   --move-nsfw <mod> --game <folder>        tests: the Installed page's N without the window: <mod> (a mod of the game
 //                                            folder's costume_mods or costume_mods_nsfw) moved into the other one; one line
+//   --crash-report [--game <folder>] [--out <folder>] [--dump 0|1]
+//                                            no window: the Options tab's Crash report (crash_report.hpp), the zip into
+//                                            --out (else the Desktop), one JSON line; nothing is written in the game folder
+//   --cover <picture> <x> <y> <side> <series folder>
+//                                            tests: the crop tool's save without the window (cover.png and the original kept)
+//   --crop <series>, --edit <name>, --series N <series>
+//                                            tests, with --shot or the window (--page installed --category 6 for the music):
+//                                            the crop tool open on a series of music_mods, a new series' name being typed,
+//                                            music track N of --items put in that series; --select N on the Installed tab's
+//                                            music is its row N, on the Options tab its row N (3: the crash report)
 //
 // See classify.cpp for what goes where, probes.hpp for the loaders' code it runs.
 
@@ -56,6 +66,8 @@
 #include <vector>
 
 #include "archive.hpp"
+#include "crash_report.hpp"
+#include "music.hpp"
 #include "sorter.hpp"
 #include "suite_update.hpp"
 #include "ui.hpp"
@@ -156,6 +168,9 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     UiOptions o;
     std::wstring game, lang;
     bool classify_mode = false, game_given = false, verbose = false, move_mode = false;
+    bool crash_mode = false, crash_dump = true, cover_mode = false, crash_send_too = false, list_music = false;
+    std::wstring crash_out;
+    std::vector<std::wstring> cover_args;
     int update_mode = 0;   // 1: --check-updates, 2: --install-update, 3: --install-self
     std::wstring move_path;
     std::vector<std::wstring> classify_paths;
@@ -192,13 +207,27 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         else if (a == L"--nsfw") o.nsfw_yes.push_back(_wtoi(next().c_str()));
         else if (a == L"--replace") o.replace.push_back(_wtoi(next().c_str()));
         else if (a == L"--game") { game = full_path(next()); game_given = true; }
-        else if (a == L"--page") { const std::wstring p = next(); o.page = p == L"installed" ? 1 : p == L"options" ? 2 : 0; }
+        else if (a == L"--page") { const std::wstring p = next(); o.page = p == L"installed" ? 1 : p == L"options" ? 2 : p == L"crash" ? 3 : 0; }
         else if (a == L"--category") o.category = _wtoi(next().c_str());
         else if (a == L"--lang-step") o.lang_step = _wtoi(next().c_str());
         else if (a == L"--check-updates") update_mode = 1;
         else if (a == L"--install-update") update_mode = 2;
         else if (a == L"--install-self") update_mode = 3;
         else if (a == L"--assets") o.assets = full_path(next());
+        else if (a == L"--crop") o.crop = next();
+        else if (a == L"--make-report") o.report_out = full_path(next());
+        else if (a == L"--send") { o.send_after = true; crash_send_too = true; }
+        else if (a == L"--marquee") o.marquee = _wtof(next().c_str());
+        else if (a == L"--edit") o.edit = next();
+        else if (a == L"--series") { o.series.push_back(next()); o.series.push_back(next()); }
+        else if (a == L"--crash-report") crash_mode = true;
+        else if (a == L"--list-music") list_music = true;
+        else if (a == L"--out") crash_out = full_path(next());
+        else if (a == L"--dump") crash_dump = next() != L"0";
+        else if (a == L"--cover") {   // tests: <picture> <x> <y> <side> <series folder>: the crop tool's save, without the window
+            cover_mode = true;
+            for (int k = 0; k < 5; ++k) cover_args.push_back(next());
+        }
         else if (a == L"--version") { open_output(); out_line(kSorterVersion); return 0; }
         else if (a == L"--manifest") o.manifest = full_path(next());
         else if (a == L"--update") {
@@ -233,7 +262,54 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     o.work_dir = make_work_dir();
 
     int rc = 0;
-    if (move_mode) {
+    if (list_music) {
+        // the Installed tab's Music without the window, read only: one JSON line per series, its tracks in the game's order
+        auto js = [](const std::string& s) {
+            std::string o = "\"";
+            for (unsigned char ch : s) {
+                if (ch == '"' || ch == '\\') { o += '\\'; o += (char)ch; }
+                else if (ch < 0x20) { char b[8]; snprintf(b, sizeof b, "\\u%04x", ch); o += b; }
+                else o += (char)ch;
+            }
+            return o + "\"";
+        };
+        static const char* const kFrom[4] = { "name", "name_number_cut", "tag", "modinfo" };
+        for (auto& s : music_scan(o.game_dir)) {
+            std::string l = "{\"series\": " + js(s.folder.empty() ? std::string(kDefaultSeries) : to_utf8(s.folder)) +
+                            ", \"folder\": " + js(to_utf8(s.folder)) + ", \"logo\": " +
+                            js(s.logo.empty() ? std::string("(default)") : to_utf8(s.logo.substr(s.logo.find_last_of(L'\\') + 1))) + ", \"tracks\": [";
+            for (size_t i = 0; i < s.tracks.size(); ++i) {
+                const MusicTrack& t = s.tracks[i];
+                l += std::string(i ? ", " : "") + "{\"file\": " + js(to_utf8(t.file)) + ", \"title\": " + js(t.title.title) +
+                     ", \"from\": \"" + kFrom[(int)t.title.from & 3] + "\"" + (t.mod ? ", \"mod\": true" : "") + "}";
+            }
+            out_line(l + "]}");
+        }
+    } else if (crash_mode) {
+        // the Options tab's Crash report without the window: the zip into --out (the Desktop without it), one JSON line
+        const CrashReport r = crash_make(o.game_dir, crash_dump, crash_out);
+        std::string files;
+        for (auto& f : r.files) files += (files.empty() ? "\"" : ", \"") + f + "\"";
+        std::string zip = to_utf8(r.zip);
+        std::string esc;
+        for (char ch : zip) { if (ch == '\\' || ch == '"') esc += '\\'; esc += ch; }
+        out_line(std::string("{\"ok\": ") + (r.ok ? "true" : "false") + ", \"zip\": \"" + esc + "\", \"size\": " + std::to_string(r.zip_size) +
+                 ", \"files\": [" + files + "], \"log_has_crash\": " + (r.log_has_crash ? "true" : "false") +
+                 ", \"error\": \"" + (r.ok ? std::string() : tr_en(r.error)) + "\"}");
+        rc = r.ok ? 0 : 1;
+        if (r.ok && crash_send_too) {   // --send: then sent, as the tab's Send the report (tests: SF6CR_API / SF6CR_TOKEN)
+            const CrashSent s = crash_send(r, crash_signin(o.game_dir));
+            out_line(std::string("{\"sent\": ") + (s.ok ? "true" : "false") + ", \"replaced\": " + (s.replaced ? "true" : "false") +
+                     ", \"dump_left_out\": " + (s.dump_left_out ? "true" : "false") + ", \"bytes\": " + std::to_string(s.bytes) +
+                     ", \"why\": \"" + (s.ok ? std::string() : tr_en(s.why)) + "\"}");
+            rc = s.ok ? 0 : 2;
+        }
+    } else if (cover_mode) {
+        const CoverSaved r = music_cover_save(full_path(cover_args[0]), _wtoi(cover_args[1].c_str()), _wtoi(cover_args[2].c_str()),
+                                              _wtoi(cover_args[3].c_str()), full_path(cover_args[4]));
+        out_line(r.ok ? "saved cover.png " + std::to_string(r.side) : "error: " + r.error);
+        rc = r.ok ? 0 : 1;
+    } else if (move_mode) {
         rc = move_nsfw(o.game_dir, move_path);
     } else if (update_mode) {
         // what the Options tab's updates row would say; --install-update: then what F does there
