@@ -779,7 +779,7 @@ namespace SlotsInstaller
                     {
                         F("librarySort").SetValue(form, key); F("librarySortAscending").SetValue(form, asc);
                         var times = new List<double>();
-                        for (int n = 0; n < 5; n++) { var clock = System.Diagnostics.Stopwatch.StartNew(); sortRows.Invoke(form, new object[] { ranked }); times.Add(clock.Elapsed.TotalMilliseconds); }
+                        for (int n = 0; n < 5; n++) { var clock = System.Diagnostics.Stopwatch.StartNew(); sortRows.Invoke(form, new object[] { ranked, (Func<LibraryEntry, int>)(e => e.Name.Length % 5) }); times.Add(clock.Elapsed.TotalMilliseconds); }
                         times.Sort(); keys.Add(LibrarySorting.Label(key) + (asc ? " \u2191 " : " \u2193 ") + times[2].ToString("0.0", System.Globalization.CultureInfo.InvariantCulture));
                     }
                 form.SetLibrarySort(LibrarySortKey.Installed, false); Settle(w.Host);
