@@ -158,6 +158,7 @@ namespace SlotsInstaller
             if (next.SetEquals(installedCharacters)) return;
             installedCharacters.Clear(); installedCharacters.UnionWith(next);
             UpdateCharacterButton();
+            installedToTop = true;
             if (!fillingInstalledFilters) FillInstalled();
             QueueViewSave();
         }

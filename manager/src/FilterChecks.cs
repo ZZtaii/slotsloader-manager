@@ -60,6 +60,62 @@ namespace SlotsInstaller
             }
         }
 
+        // 1 Dec 2026, the user's "ken" search: the library's rows, newest first under Added.
+        private static void CheckSearchRelevance()
+        {
+            DateTime day = new DateTime(2026, 11, 1, 0, 0, 0, DateTimeKind.Utc); int n = 0;
+            Func<string, string, string[], LibraryEntry> mod = delegate(string file, string codeList, string[] options)
+            {
+                var e = new LibraryEntry { Name = file, SourcePath = @"F:\Mods\" + file + ".zip", Kind = "Normal", AddedUtc = day.AddDays(-n++) };
+                if (codeList != null)
+                {
+                    string[] codes = codeList.Split(',');
+                    foreach (string code in codes) { e.CharacterCodes.Add(code); e.CostumeKeys.Add(code + "/001"); }
+                    e.Character = codes.Length == 1 ? Characters.ByCode[codes[0]] : ""; e.Detection = codes.Length == 1 ? "Native" : "Ambiguous";
+                }
+                if (options != null) { e.OptionIds = options.ToList(); e.OptionNames = options.ToList(); e.OptionCount = options.Length; }
+                return e;
+            };
+            Func<string, string> codeOf = name => Characters.ByCode.First(kv => kv.Value == name).Key;
+            string ken = codeOf("Ken"), mai = codeOf("Mai"), ed = codeOf("Ed"), ryu = codeOf("Ryu"), juri = codeOf("Juri");
+            var library = new List<LibraryEntry>
+            {
+                mod("FFF - 2K ENB Cold Breath fix (RASS Wet Cold) V1 DIMBLU-77020-1-0V1-1667848909", null, null),   // newest
+                mod("Character Front Spotlight Adjuster - Yasmine Patch 2484", ken + "," + ryu + "," + juri, null),
+                mod("regular ken hairstyle-1558-1-0-1709155993", ed, null),
+                mod("MANBO REPLACES HADOKEN OR STH-2949-1-1-0-1759745516", null, new[] { "CHUNLI", "KEN", "RYU" }),
+                mod("Mai Summer Psylocke", mai, new[] { "Mai Summer Psylocke", "Mai Summer Psylocke No Jacket" }),
+                mod("Mai Curvy Bikini (by timetravel80) swap to Ken C1-2424", ken, null),
+                mod("Ken Gi Retexture", ken, null),
+                mod("Hadoken Effects Pack", null, null),
+                mod("Cammy Sakura (by polar) swap to Ryu-Ken C1-C2-2424", ryu + "," + ken, null),   // oldest
+            };
+            Func<string, bool, LibrarySortKey, string> list = delegate(string text, bool deep, LibrarySortKey key)
+            {
+                LibrarySearch.Query q = LibrarySearch.Parse(text, MainForm.SearchCharacterTerm, deep); var codes = LibrarySearch.CodesFor(q.Characters);
+                var ranked = library.Where(e => LibrarySearch.MatchesText(e, q, MainForm.EntryMatchesCharacter, MainForm.EntryMatchesName))
+                    .Select(e => new KeyValuePair<LibraryEntry, int>(e, LibrarySearch.CostumeRank(e, q, codes, MainForm.EntryMatchesCharacter))).ToList();
+                return String.Join(" | ", LibrarySorting.Order(ranked, key, false, e => e.Name.StartsWith("Hadoken"), e => 0, null, e => LibrarySearch.TextRank(e, q, MainForm.EntryMatchesCharacter)).Select(e => e.Name.Split(' ')[0] + " " + e.Name.Split(' ')[1]));
+            };
+            // Ken's own mods, then names with the word Ken, then mods of several fighters that include Ken (the user's
+            // second screenshot: spotlight adjusters and colour packs for every fighter came before them), then hadoken.
+            const string kenOrder = "Mai Curvy | Ken Gi | regular ken | Cammy Sakura | Character Front | MANBO REPLACES | Hadoken Effects";
+            string added = list("ken", true, LibrarySortKey.Added);
+            Require(added == kenOrder, "ken, deep, Added: " + added);
+            // Installed keeps installed mods first (2.4.1), then the text relevance, then the name.
+            string installed = list("ken", true, LibrarySortKey.Installed);
+            Require(installed == "Hadoken Effects | Ken Gi | Mai Curvy | Cammy Sakura | regular ken | Character Front | MANBO REPLACES", "ken, deep, Installed: " + installed);
+            string shallow = list("ken", false, LibrarySortKey.Added);
+            Require(shallow == kenOrder, "ken, no deep search: " + shallow);
+            // Squeezed names still match over whole words, and inside one word.
+            string cold = list("cold breath", false, LibrarySortKey.Added), inside = list("doke", false, LibrarySortKey.Added), psy = list("psylocke", true, LibrarySortKey.Added);
+            Require(cold == "FFF -" && inside == "MANBO REPLACES | Hadoken Effects" && psy == "Mai Summer", "other searches: " + cold + " / " + inside + " / " + psy);
+            Require(LibrarySearch.KeyRank("cviperbarefoot", LibrarySearch.Bounds("C-Viper Barefoot", "cviperbarefoot"), "cviper") == 1
+                && LibrarySearch.KeyRank("2kenbcold", LibrarySearch.Bounds("2K ENB Cold", "2kenbcold"), "ken") == 0
+                && LibrarySearch.KeyRank("hadoken", LibrarySearch.Bounds("Hadoken", "hadoken"), "ken") == 3
+                && LibrarySearch.KeyRank("juribarefoot", LibrarySearch.Bounds("Juri Barefoot", "juribarefoot"), "jur") == 2, "key ranks");
+        }
+
         private static void CheckBundleName(string root)
         {
             Func<string, bool, string> make = delegate(string name, bool bundle)
@@ -121,6 +177,7 @@ namespace SlotsInstaller
             check("fighter identity agrees between fresh/cached library scans and opened packages: native paths, colour data, single/multi-fighter art and mixed sources; opening preserves the character filter and category", delegate { CheckIdentityAgreement(root); });
             check("category search terms (stage, misc, is:stage, is:misc, is:character) and row labels", CheckSearchTerms);
             check("name band gradient (2.3.1): no dark seam at its top row (the line across every portrait); luminance falls monotonically", CheckBandGradient);
+            check("search relevance (1 Dec 2026): \"ken\" never matches across a word edge (2K ENB, Psylocke No), lists Ken's mods, then a whole word, then hadoken and option-only matches, under every sort chip", CheckSearchRelevance);
             check("no file-name fighter for Misc / Code tools mods (2.3.1): row reads No character detected, no fighter card count, plain name search still finds them, the fighter term does not; mods with fighter files and other mods keep their fighter; also after the mod is opened", delegate { CheckNameGuess(root); });
             check("package name (2.3.1): sibling options that name their bundle (NameAsBundle) are that bundle, not their first option; without it the first option still names the package", delegate { CheckBundleName(root); });
             check("REFramework & code kinds (1.0.16): scripts and plugins (wrapper folders, \\ paths), REFramework itself (dinput8.dll with its revision file, a reframework/ folder or the name), loaders and ReShade at the game-root level, Slotsloader's package; Skyrim SKSE plugins, Engine Fixes, ENB with dxgi.dll, Mod Engine, F4SE and 7-Zip patches have none, nor outfits, costume REFramework data or fighter colour data; another game's marker beside reframework/ files keeps them; the ToolKinds guess for old records; 'injector' search", CheckCodeKinds);

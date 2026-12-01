@@ -322,8 +322,8 @@ namespace SlotsInstaller
             LibraryEntry.SearchCache c = e.Search;
             if (c == null || !ReferenceEquals(c.Name, e.Name) || !ReferenceEquals(c.DisplayName, e.DisplayName) || !ReferenceEquals(c.CustomName, e.CustomName) || !ReferenceEquals(c.Source, e.SourcePath) || !ReferenceEquals(c.Character, e.Character))
             {
-                c = new LibraryEntry.SearchCache { Name = e.Name, DisplayName = e.DisplayName, CustomName = e.CustomName, Source = e.SourcePath, Character = e.Character, Options = c == null ? null : c.Options, OptionTokens = c == null ? null : c.OptionTokens, OptionIds = c == null ? null : c.OptionIds, OptionNames = c == null ? null : c.OptionNames };
-                c.Names = new[] { Compact(e.Name), Compact(e.DisplayName), Compact(e.CustomName), Compact(file) }.Where(s => s.Length > 0).Distinct().ToArray();
+                c = new LibraryEntry.SearchCache { Name = e.Name, DisplayName = e.DisplayName, CustomName = e.CustomName, Source = e.SourcePath, Character = e.Character, Options = c == null ? null : c.Options, OptionBounds = c == null ? null : c.OptionBounds, OptionTokens = c == null ? null : c.OptionTokens, OptionIds = c == null ? null : c.OptionIds, OptionNames = c == null ? null : c.OptionNames };
+                KeysWithBounds(new[] { e.Name, e.DisplayName, e.CustomName, file }, out c.Names, out c.NameBounds);
                 c.NameTokens = new[] { e.Name, e.DisplayName, e.CustomName, file, e.Character }.SelectMany(TokensAndPairs).Distinct().ToArray();
                 e.Search = c;
             }
@@ -359,18 +359,72 @@ namespace SlotsInstaller
             LibraryEntry.SearchCache c = e.Search;
             if (c.Options == null || !ReferenceEquals(c.OptionIds, e.OptionIds) || !ReferenceEquals(c.OptionNames, e.OptionNames))
             {
-                var keys = new List<string>();
+                var texts = new List<string>();
                 foreach (string id in e.OptionIds ?? new List<string>())
                 {
-                    foreach (string segment in id.Split('/')) keys.Add(Compact(segment));
-                    keys.Add(Compact(id));
+                    texts.AddRange(id.Split('/'));
+                    texts.Add(id);
                 }
-                foreach (string name in e.OptionNames ?? new List<string>()) keys.Add(Compact(name));
-                c.Options = keys.Where(k => k.Length > 0).Distinct().ToArray(); c.OptionIds = e.OptionIds; c.OptionNames = e.OptionNames;
+                texts.AddRange(e.OptionNames ?? new List<string>());
+                KeysWithBounds(texts, out c.Options, out c.OptionBounds); c.OptionIds = e.OptionIds; c.OptionNames = e.OptionNames;
                 c.OptionTokens = (e.OptionIds ?? new List<string>()).SelectMany(id => id.Split('/')).Concat(e.OptionNames ?? new List<string>()).SelectMany(TokensAndPairs).Distinct().ToArray();
             }
             return c.Options;
         }
+        // 1 Dec 2026 (the user searched "ken" and got "2K ENB" and "Psylocke No Jacket" before any Ken mod): a key is
+        // the name with spaces and dashes squeezed out, so "cviper" finds "C-Viper". A match may now run across words
+        // only from the start of one word to the end of another ("cviper", "chunli"); otherwise it must sit inside one
+        // word ("hadoken" still holds "ken"). Bounds[i] is true where a word starts or ends in the key.
+        private static void KeysWithBounds(IEnumerable<string> texts, out string[] keys, out bool[][] bounds)
+        {
+            var map = new Dictionary<string, bool[]>(StringComparer.Ordinal); var order = new List<string>();
+            foreach (string text in texts)
+            {
+                string key = Compact(text);
+                if (key.Length == 0) continue;
+                bool[] b = Bounds(text, key), old;
+                if (map.TryGetValue(key, out old)) { for (int i = 0; i < old.Length; i++) old[i] |= b[i]; continue; }
+                map[key] = b; order.Add(key);
+            }
+            keys = order.ToArray(); bounds = order.Select(k => map[k]).ToArray();
+        }
+        internal static bool[] Bounds(string text, string key)
+        {
+            var b = new bool[key.Length + 1];
+            int at = 0; b[0] = true;
+            foreach (string token in WordTokens(text)) { at += token.Length; if (at > key.Length) break; b[at] = true; }
+            // The words should add up to the key; if a rare character makes them differ, every place counts as a
+            // word edge (the old, looser match) rather than hiding the mod.
+            if (at != key.Length) for (int i = 0; i < b.Length; i++) b[i] = true;
+            return b;
+        }
+        // How `term` (compact) sits in `key`: 1 = whole word(s) ("ken" in "Ken Barefoot", "cviper" in "C-Viper"),
+        // 2 = the start of a word ("jur" in "Juri"), 3 = inside a word ("ken" in "Hadoken"), 0 = not there, or only
+        // across a word edge ("ken" in "2K ENB").
+        internal static int KeyRank(string key, bool[] bounds, string term)
+        {
+            int best = 0;
+            if (String.IsNullOrEmpty(term)) return 0;
+            for (int i = key.IndexOf(term, StringComparison.Ordinal); i >= 0; i = key.IndexOf(term, i + 1, StringComparison.Ordinal))
+            {
+                int j = i + term.Length; bool inside = true;
+                for (int k = i + 1; k < j && inside; k++) if (bounds[k]) inside = false;
+                int rank = bounds[i] && bounds[j] ? 1 : !inside ? 0 : bounds[i] ? 2 : 3;
+                if (rank == 1) return 1;
+                if (rank > 0 && (best == 0 || rank < best)) best = rank;
+            }
+            return best;
+        }
+        private static int KeysRank(string[] keys, bool[][] bounds, string term)
+        {
+            int best = 0;
+            for (int i = 0; i < keys.Length && best != 1; i++) { int r = KeyRank(keys[i], bounds[i], term); if (r > 0 && (best == 0 || r < best)) best = r; }
+            return best;
+        }
+        private static bool KeysHave(string[] keys, bool[][] bounds, string term) { return KeysRank(keys, bounds, term) > 0; }
+        private static bool[][] NameBounds(LibraryEntry e) { NameKeys(e); return e.Search.NameBounds; }
+        private static bool[][] OptionBounds(LibraryEntry e) { OptionKeys(e); return e.Search.OptionBounds; }
+
         private static string FileName(string path)
         {
             try { return String.IsNullOrEmpty(path) ? "" : Path.GetFileName(path.TrimEnd('\\', '/')); }
@@ -383,13 +437,13 @@ namespace SlotsInstaller
         {
             if (e == null || String.IsNullOrEmpty(term)) return e != null;
             if (Has(e.Name, term) || Has(e.DisplayName, term) || Has(e.CustomName, term) || Has(FileName(e.SourcePath), term)) return true;
-            return WordsIn(NameKeys(e), NameTokens(e), term, false);
+            return WordsIn(NameKeys(e), NameBounds(e), NameTokens(e), term, false);
         }
         // Deep search: an option folder or option name holds `term` (all its words in the same option).
         internal static bool OptionMatches(LibraryEntry e, string term)
         {
             if (e == null || String.IsNullOrEmpty(term)) return false;
-            return WordsIn(OptionKeys(e), OptionTokens(e), term, true);
+            return WordsIn(OptionKeys(e), OptionBounds(e), OptionTokens(e), term, true);
         }
         // 1.0.8 MY FILTERS keyword (LibraryFilters): `compact` (Compact of the keyword) inside a name or an option folder/name,
         // as one run ("see through" = "See-Through" = "seethrough", never "see … through" or "Normal panties" for "no panties");
@@ -404,18 +458,96 @@ namespace SlotsInstaller
         }
         // Every word of `term` is in one of `keys` (sameKey: all in the same one); the whole term without spaces also counts.
         // One- and two-character words go by `tokens` (ShortWordIn): inside a longer word they match almost anything.
-        private static bool WordsIn(string[] keys, string[] tokens, string term, bool sameKey)
+        // 1 Dec 2026: a key holds a word only inside one word or over whole words (KeyRank).
+        private static bool WordsIn(string[] keys, bool[][] bounds, string[] tokens, string term, bool sameKey)
         {
             if (keys.Length == 0) return false;
             string whole = Compact(term);
             if (whole.Length == 0) return false;
             List<string> words = CompactWords(term);
-            if (words.Count < 2) return whole.Length <= 2 ? ShortWordIn(tokens, whole) : keys.Any(k => k.IndexOf(whole, StringComparison.Ordinal) >= 0);
-            if (whole.Length > 2 && keys.Any(k => k.IndexOf(whole, StringComparison.Ordinal) >= 0)) return true;
+            if (words.Count < 2) return whole.Length <= 2 ? ShortWordIn(tokens, whole) : KeysHave(keys, bounds, whole);
+            if (whole.Length > 2 && KeysHave(keys, bounds, whole)) return true;
             List<string> shortWords = words.Where(w => w.Length <= 2).ToList(), longWords = words.Where(w => w.Length > 2).ToList();
             if (!shortWords.All(w => ShortWordIn(tokens, w))) return false;
-            return sameKey ? longWords.Count == 0 || keys.Any(k => longWords.All(w => k.IndexOf(w, StringComparison.Ordinal) >= 0))
-                           : longWords.All(w => keys.Any(k => k.IndexOf(w, StringComparison.Ordinal) >= 0));
+            if (sameKey)
+            {
+                if (longWords.Count == 0) return true;
+                for (int i = 0; i < keys.Length; i++) if (longWords.All(w => KeyRank(keys[i], bounds[i], w) > 0)) return true;
+                return false;
+            }
+            return longWords.All(w => KeysHave(keys, bounds, w));
+        }
+
+        // ---- 1 Dec 2026 relevance ---------------------------------------------------------------------------------
+        // The user: searching "ken" listed hadoken and swap mods first and "had to scroll so below to find first mention
+        // of actual mod". Every match now gets a relevance tier, and the list shows the best tier first under every
+        // sort chip (the chip orders mods inside a tier):
+        //   0  mods of the searched fighter alone ("MNB KEN", "Mai ... swap to Ken"), or a tool / stage / colour / pak
+        //      word that matched
+        //   1  a whole word of the name ("Ed regular Ken hairstyle", "Cammy Sakura swap to Ryu-Ken")
+        //   2  other mods of several fighters, the searched one among them (the user: "I would want character specific
+        //      ones to be more prioritized" over spotlight adjusters and colour packs for every fighter)
+        //   3  the start of a word of the name ("jur" -> "Juri ...")
+        //   4  inside a word of the name ("Hadoken")
+        //   5  anything else that matched: author, option folders (deep search), folder path, esf code
+        // A query of several words takes its weakest word; a comma query its weakest name term. No text: 0.
+        internal static int TextRank(LibraryEntry e, Query q, Func<LibraryEntry, string, bool> matchesCharacter)
+        {
+            if (e == null || q == null) return 0;
+            if (q.Comma)
+            {
+                int worst = 0;
+                foreach (string term in q.Names)
+                {
+                    string tool, category, colour;
+                    q.NameTools.TryGetValue(term, out tool); q.NameCategories.TryGetValue(term, out category); q.NameColours.TryGetValue(term, out colour);
+                    List<Word> words;
+                    int r = q.NameWords.TryGetValue(term, out words) ? PhraseRank(e, term, words, matchesCharacter) : WordRank(e, term, null, tool, category, colour, matchesCharacter);
+                    worst = Math.Max(worst, r);
+                }
+                return worst;
+            }
+            if (q.Plain.Length == 0) return 0;
+            if (q.PlainWords.Count > 1) return PhraseRank(e, q.Plain, q.PlainWords, matchesCharacter);
+            return WordRank(e, q.Plain, q.PlainCharacter, q.PlainTool, q.PlainCategory, q.PlainColour, matchesCharacter);
+        }
+        // Several words: the weakest word, or the whole phrase as one run in the name when that is better.
+        private static int PhraseRank(LibraryEntry e, string text, List<Word> words, Func<LibraryEntry, string, bool> matchesCharacter)
+        {
+            int worst = 0;
+            foreach (Word w in words) worst = Math.Max(worst, WordRank(e, w.Text, w.Character, w.Tool, w.Category, w.Colour, matchesCharacter));
+            string whole = Compact(text);
+            if (whole.Length > 2) { int r = KeysRank(NameKeys(e), NameBounds(e), whole); if (r > 0) worst = Math.Min(worst, r == 1 ? 1 : r + 1); }   // NameRank's tiers
+            return worst;
+        }
+        private static int WordRank(LibraryEntry e, string text, string character, string tool, string category, string colour, Func<LibraryEntry, string, bool> matchesCharacter)
+        {
+            if (MatchesPak(e, text) || (colour != null && MatchesColour(e, colour)) || (tool != null && MatchesTool(e, tool)) || (category != null && ModCategories.InCategory(e, category))) return 0;
+            bool fighter = character != null && matchesCharacter(e, character);
+            if (fighter && !SeveralFighters(e)) return 0;
+            int name = NameRank(e, text);
+            // Several fighters: a whole-word name ("swap to Ryu-Ken") keeps tier 1, otherwise tier 2.
+            return fighter ? Math.Min(name, 2) : name;
+        }
+        // Name tiers of WordRank: 1 whole word, 3 word start, 4 inside a word, 5 not in the name.
+        private static int NameRank(LibraryEntry e, string text)
+        {
+            string compact = Compact(text);
+            if (compact.Length == 0) return 0;
+            if (compact.Length <= 2)
+            {
+                string[] tokens = NameTokens(e);
+                return tokens.Any(t => t == compact) ? 1 : tokens.Any(t => t.StartsWith(compact, StringComparison.Ordinal)) ? 3 : 5;
+            }
+            int rank = KeysRank(NameKeys(e), NameBounds(e), compact);
+            if (rank > 0) return rank == 1 ? 1 : rank + 1;
+            // The name as typed ("Mai - Luna") also counts when its spaces and dashes match exactly.
+            return Has(e.Name, text) || Has(e.DisplayName, text) || Has(e.CustomName, text) || Has(FileName(e.SourcePath), text) ? 4 : 5;
+        }
+        // The row reads "Multiple characters": an ambiguous detection, or files of more than one fighter.
+        internal static bool SeveralFighters(LibraryEntry e)
+        {
+            return e.Detection == "Ambiguous" || (e.CharacterCodes ?? new List<string>()).Distinct(StringComparer.OrdinalIgnoreCase).Count() > 1;
         }
 
         // One word of a plain query: what a one-word search would match (fighter, tool or category word, author,

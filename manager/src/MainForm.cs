@@ -921,7 +921,8 @@ namespace SlotsInstaller
             installedKind = new SegmentedChoice(InstalledKinds) { Width = 240, Height = 30, Margin = new Padding(8, 0, 0, 0), Name = "installedKind", AccessibleName = "Installed type filter" };   // 1.0.1: was a type dropdown
             filters.Controls.Add(installedSearch); filters.Controls.Add(BuildInstalledCharacterPicker()); dpiLayouts.Add(delegate { installedCharacterButton.Height = installedState.Height; }); filters.Controls.Add(installedState); filters.Controls.Add(installedKind);
             heading.Controls.Add(filters); heading.Controls.Add(presetAction); filters.BringToFront(); AttachHistoryButton(heading); page.Controls.Add(heading); page.Controls.Add(BuildGameBanner()); page.Controls.Add(BuildInstalledManagerBanner());   // 2.4.1: History (MainFormHistory.cs); 26 Nov 2026: the other mod manager's banner (MainFormManagerNotice.cs)
-            installedSearch.TextChanged += delegate { FillInstalled(); }; installedState.SelectedIndexChanged += delegate { if (!fillingInstalledFilters) FillInstalled(); }; installedKind.SelectionChanged += delegate { if (!fillingInstalledFilters) FillInstalled(); };
+            // 1 Dec 2026: a new search or filter shows the first match, like the Mod library (installedToTop, FillInstalled).
+            installedSearch.TextChanged += delegate { installedToTop = true; FillInstalled(); }; installedState.SelectedIndexChanged += delegate { installedToTop = true; if (!fillingInstalledFilters) FillInstalled(); }; installedKind.SelectionChanged += delegate { installedToTop = true; if (!fillingInstalledFilters) FillInstalled(); };
             SplitContainer split = new SplitContainer { Size = new Size(1180, 680), Dock = DockStyle.Fill, SplitterDistance = 650, SplitterWidth = 18, Panel1MinSize = 460, Panel2MinSize = 290 };
             installedSplit=split;
             installedList = CreateList(62); installedList.MultiSelect=true; installedList.Columns.Add("Outfit", 620); installedList.DrawSubItem += DrawInstalledItem;
@@ -1725,6 +1726,8 @@ namespace SlotsInstaller
             var customHit = new bool[customCount]; var customTotals = new int[customCount];
             libraryRanks.Clear();
             var ranked = new List<KeyValuePair<LibraryEntry, int>>();
+            var textRanks = new Dictionary<LibraryEntry, int>();
+            Func<LibraryEntry, int> textRank = delegate(LibraryEntry x) { int t; return textRanks.TryGetValue(x, out t) ? t : LibrarySearch.TextRank(x, query, EntryMatchesCharacter); };
             // 26 Nov 2026: Settings > Hide add-ons leaves add-on files out (their options show inside the main mod).
             HashSet<LibraryEntry> hiddenAddons = hideAddonRows ? LibraryAddons.AddonRows(library) : new HashSet<LibraryEntry>();
             hiddenAddonCount = hiddenAddons.Count;
@@ -1757,6 +1760,7 @@ namespace SlotsInstaller
                 if (fighterOk && kindOk && installedOk && customOk) count(libraryCounts, from);
                 if (!fighterOk || !kindOk || !installedOk || !libraryOk || !customOk) continue;
                 ranked.Add(new KeyValuePair<LibraryEntry, int>(e, rank));
+                textRanks[e] = LibrarySearch.TextRank(e, query, EntryMatchesCharacter);   // 1 Dec 2026: how well the text matched
                 if (query.HasCostume) libraryRanks[e] = rank;
             }
             UpdateFacetCounts(fighterCounts, miscCounts, codeCounts, toolCount, miscCount, installedCount, libraryCounts);
@@ -1766,8 +1770,8 @@ namespace SlotsInstaller
             // Costume searches list mods that change that costume first, then shared parts, then title-only matches.
             // 2.4.1: installed mods (the Installed tile's definition, from the cached state) come first within the same
             // rank, so they lead with no filter, with any filter and among equally relevant search results.
-            // 2.4.1 sort chips (LibrarySort.cs): Installed (default ↓) keeps that relevance first; Added and Last used
-            // replace it. Ties fall back to the name.
+            // 2.4.1 sort chips (LibrarySort.cs): 1 Dec 2026, every chip keeps the relevance first (costume, then text;
+            // Installed puts installed mods before the text relevance). Ties fall back to the name.
             // 1.0.18: the recipes that pass the search and the fighter filter are rows of the list (RecipesForm.cs).
             // 1.0.19 (the user: recipes "are always on top, and don't get superseded by more recent mods ... they should
             // act like normal mods/slots that go down as they get older and superseded by newer mods or recipes"): they
@@ -1783,12 +1787,12 @@ namespace SlotsInstaller
                 if (installedOn) recipeRows = recipeRows.Where(x => InstalledRecipe(x.Recipe).Any).ToList();   // "installed only" keeps the installed recipes
                 bool recipesFirst = recipeRows.Count > 0 && HasRecipeWord(search.Text);
                 if (!recipesFirst) foreach (LibraryEntry recipeRow in recipeRows) ranked.Add(new KeyValuePair<LibraryEntry, int>(recipeRow, LibrarySearch.Direct));
-                rows = SortLibraryRows(ranked);
+                rows = SortLibraryRows(ranked, textRank);
                 // 1.0.19: a colour word in the search ("color pack", "cmd") lists the colour packs first, then the other mods
                 // with colour files, then the rest, each group in the order above (LibrarySearch.ColourRank). Before the
                 // recipes are put in front, so a recipe word still lists them first.
                 if (query.Colour != null) rows = rows.OrderBy(x => LibrarySearch.ColourRank(x, query.Colour)).ToList();
-                if (recipesFirst) rows = SortLibraryRows(recipeRows.Select(x => new KeyValuePair<LibraryEntry, int>(x, LibrarySearch.Direct)).ToList()).Concat(rows).ToList();
+                if (recipesFirst) rows = SortLibraryRows(recipeRows.Select(x => new KeyValuePair<LibraryEntry, int>(x, LibrarySearch.Direct)).ToList(), textRank).Concat(rows).ToList();
             }
             finally { recipeInstallPass = null; }
             bool sameRows = modList.Items.Count == rows.Count;
@@ -3062,6 +3066,10 @@ namespace SlotsInstaller
             // rows that leave are removed and new ones inserted, so typing never clears and repaints the whole list.
             var wantedKeys = wanted.Select(InstalledRowKey).ToList();
             var keep = new HashSet<string>(wantedKeys, StringComparer.OrdinalIgnoreCase);
+            // 1 Dec 2026: a new search or filter goes to the top BEFORE rows are removed, so the native list never keeps a
+            // scroll offset past its new end (the "juri" search that drew 3 of 7 rows; see the end of this method).
+            bool toTop = installedToTop; installedToTop = false;
+            if (toTop && installedList.Items.Count > 0) installedList.EnsureVisible(0);
             fillingInstalled = true; bool changed = false;
             try
             {
@@ -3116,8 +3124,22 @@ namespace SlotsInstaller
             }
             finally { fillingInstalled = false; }
             if (changed) ((BufferedModList)installedList).FitSingleColumn(true);
+            // 1 Dec 2026 (the user: Installed search "sometimes not working at all and sometimes showing less results and
+            // not drawing correctly"; a "juri" search said 7 visible, drew 3 under an empty band): rows are removed and
+            // inserted in place, and the native list kept the old scroll offset, so a shorter result could sit above the
+            // view with no scrollbar to reach it. A new search or filter now starts at the first row, and a list that got
+            // shorter than the view is put back at the top and repainted.
+            var rowsList = (BufferedModList)installedList;
+            if (installedList.Items.Count > 0 && (toTop || rowsList.FirstRowMisplaced))
+            {
+                fillingInstalled = true;   // re-adding rows must not count as a selection change
+                try { rowsList.ScrollToFirstRow(); }
+                finally { fillingInstalled = false; }
+            }
+            else if (changed) installedList.Invalidate();
             ShowInstalledSelection();
         }
+        private bool installedToTop;
         private static string InstalledRowKey(object tag)
         {
             OutfitGroup group = tag as OutfitGroup; if (group != null) return "group:" + group.Key;

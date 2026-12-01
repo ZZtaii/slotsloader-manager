@@ -85,7 +85,21 @@ namespace SlotsInstaller
                         Require((GetWindowLong(list.Handle,-16)&0x100000)==0,"Installed list retains an unnecessary horizontal scrollbar after resize.");
                         report.Add("PASS: installed selection controls fit "+width+" logical client at "+form.DeviceDpi+" DPI.");
                     }
-                    Save(form,output,"installed-minimum");form.Close();
+                    Save(form,output,"installed-minimum");
+                    // 1 Dec 2026 (the user: a "juri" search said 7 visible and drew 3 under an empty band): scrolled down, a
+                    // search that leaves fewer rows must show them from the top, not keep the old scroll offset.
+                    {
+                        form.ClientSize=new Size(DpiMetrics.Px(form,1110),DpiMetrics.Px(form,430));Application.DoEvents();
+                        int rowHeight=list.GetItemRect(0).Height;                        Require(rowHeight>0 && list.Items.Count*rowHeight>list.ClientSize.Height,"Scroll fixture: the installed rows fit without scrolling ("+list.Items.Count+" x "+rowHeight+" in "+list.ClientSize.Height+").");
+                        list.EnsureVisible(list.Items.Count-1);Application.DoEvents();                        Require(list.TopItem!=null && list.TopItem.Index>0,"Scroll fixture: the list did not scroll down.");
+                        search.Text="A Manual";Application.DoEvents();
+                        Require(list.Items.Count==1 && list.TopItem!=null && list.TopItem.Index==0 && list.GetItemRect(0).Top>=0 && list.GetItemRect(0).Bottom<=list.ClientSize.Height,"A search from a scrolled list left its match out of view: top "+(list.TopItem==null?-1:list.TopItem.Index)+", row at "+list.GetItemRect(0).Top);
+                        search.Clear();Application.DoEvents();
+                        Require(list.Items.Count==5 && list.TopItem!=null && list.TopItem.Index==0,"Clearing the search did not start at the first row.");
+                        Save(form,output,"installed-search-scrolled");
+                        report.Add("PASS: a search from a scrolled Installed list shows its matches from the top; clearing it starts at the first row (1 Dec 2026).");
+                    }
+                    form.Close();
                 }
                 OutfitSetInfo preset=OutfitSetStore.CreatePreset(config.CostumeRoot,"Weekend & favourites");
                 Require(preset.OutfitCount==4,"Preset unexpectedly included disabled outfit.");
