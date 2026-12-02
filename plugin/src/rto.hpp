@@ -43,6 +43,18 @@ void replay_preview_end();
 void replay_wear_set(std::map<int, ForcedFighter> fighters, uintptr_t battle);
 void replay_wear_clear();
 
+// ---- Training's popup preview (popup_preview.cpp): the capture room's fighter it borrowed is the preview model ----
+// Followed from popup_preview(side) to popup_preview_end(), the way Battle Settings' preview is (the same model, passes and
+// files asked for ahead): it wears the options of the popup's side (0 P1, 1 P2): this visit's pending changes of its outfit
+// (select::popup_pending, the costume options mode's rows), else that side's saved choices. Over the player's choices, which are
+// only read. popup_preview_changed: a pending option changed (a row stepped): worn at the next pass, this frame's.
+void popup_preview(int side);
+void popup_preview_end();
+void popup_preview_changed();
+// The preview model of that CaptureRoomFighter wore its options once since it was found (or its outfit has none, or the options
+// are off): true. Otherwise false with why, and the preview looked at again on the next frame.
+bool popup_preview_dressed(Obj* crf, const char** why);
+
 // ---- shared with rto_menu.cpp ----
 bool on();                            // a valid manifest is loaded
 bool nsfw_options();                  // the manifest has NSFW options (costumes.cpp then reads display_nsfw)
@@ -107,6 +119,8 @@ void replay_close(const char* why);   // open_replay's menu, if it is up
 // The game's keyboard key of its UI tab action (next: UITabR, the keyboard twin of R1; else UITabL): its virtual key,
 // and its glyph ("<ICON KeyE>" on an AZERTY keyboard)
 int tab_key(bool next, std::string* sym);
+// The glyphs the game's guide shows now (InputGuideManager.GetMode): 1 a pad's, 0 keyboard / mouse, -1 unknown
+int guide_pad();
 }
 
 // rto_select.cpp: the costume options on the character select (R1 / C in a side's panel: its four rows show the
@@ -121,6 +135,8 @@ void install_popup_hooks();           // first frame: what tells the popup is up
 bool popup_busy();                    // the popup is up (or was just announced): popup_tick each frame
 void popup_tick(bool announced);      // each frame while popup_busy() or EV_POPUP (rto::tick, not on the select)
 bool popup_guard();                   // SF6Slots_PopupGuard
+// The Training popup's pending options of that outfit for that side (0 P1, 1 P2): changed this visit, not confirmed yet
+bool popup_pending(const Slot& slot, int side, std::vector<std::string>* ids);
 bool active(int side);                // side 1 / 2 shows the options
 int claim(int side, int who, int op); // SF6Slots_SelectPanelClaim
 int guide_entry(int side, int pad, char* buf, int cap);   // SF6Slots_SelectGuideEntry
@@ -132,6 +148,12 @@ namespace camera {
 void open(Obj* fs_agent, bool pad);   // idempotent: every 5 frames while the menu is open on Fighter Settings
 void close();                         // camera position restored (if zoomed / panned), hints hidden; safe when off
 bool active();
+// Training's popup preview: the same camera on the capture room's model (CaptureRoomFighter.FighterObj), each frame while its
+// picture shows (then tick()); the mouse acts right of mouse_min_x (1920-wide units); no hint blocks. false (why): no camera
+bool open_popup(Obj* model, float mouse_min_x, const char** why);
+void close_popup();                   // the popup's camera off (its position restored); the menu's left alone
+bool popup();                         // the camera on is the popup's
+bool pad_last();                      // the camera's last input came from a pad (false: mouse / keyboard, or none yet)
 void tick();                          // input and transforms, each frame while open (LateUpdateBehavior)
 void post_frame();                    // hint paint, after every LateUpdateBehavior pre callback (main.cpp)
 }

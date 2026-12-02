@@ -383,6 +383,15 @@ bool PictureLoader::load(const std::wstring& mod_path, int max_side, ModPicture&
     const DWORD at = GetFileAttributesW(long_path_w(mod_path).c_str());
     if (at == INVALID_FILE_ATTRIBUTES) return false;
     if (at & FILE_ATTRIBUTE_DIRECTORY) return from_folder(mod_path, max_side, out);
+    if (picture_name(lower_w(mod_path))) {   // a picture itself (a music series' logo)
+        const std::wstring key = stamp_key(mod_path);
+        bool none = false;
+        if (cached(key, max_side, out, none)) return true;
+        if (none) return false;
+        const bool ok = decode(wic_, mod_path, max_side, out);
+        keep(key, max_side, ok ? &out : nullptr);
+        return ok;
+    }
     if (archive_sniff(mod_path) == ArchiveKind::None) return false;   // a lone .pak, a colour file: no picture
     return from_archive(mod_path, max_side, out);
 }

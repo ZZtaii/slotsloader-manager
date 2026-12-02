@@ -41,6 +41,9 @@
     "replay.desc_music": {
       "where": "Replays > Settings: the bottom description line on the Replay Music row."
     },
+    "replay.desc_damage": {
+      "where": "Replays > Settings: the bottom description line on the Character Damage row (in replays the row decides alone, whatever Options' Character Damage says)."
+    },
     "replay.stage_default": {
       "where": "Replays > Settings: caption of the first stage cell, in capitals (cell 252 px wide, font 24). The replay keeps its own stage.",
       "max": 20
@@ -301,6 +304,10 @@
     "ui.more_options": {
       "where": "Options > Interface: the section of a portraits pack's other options (its name: \"<pack>: Other Options\").",
       "max": 30
+    },
+    "camera.rotate": {
+      "where": "Training's pause menu > Character Select: the 3D preview's control hints (bottom right), the turn entry beside the game's Move and Zoom (its right stick / left mouse drag).",
+      "max": 14
     }
   },
   "en": {
@@ -315,6 +322,7 @@
     "replay.desc_page": "Set which outfit and color this character will appear in during replays.",
     "replay.desc_stage": "Set which stage is shown during replays.",
     "replay.desc_music": "Set which music plays during replays.",
+    "replay.desc_damage": "Set whether the fighters show battle damage during replays.",
     "replay.stage_default": "DEFAULT",
     "replay.stage_n": "Stage %d",
     "replay.fighter_n": "Fighter %d",
@@ -383,7 +391,8 @@
     "ui.key_portrait": "Portrait Variation",
     "ui.key_all": "Every Character",
     "ui.confirm_all": "Give every character this portrait (%s)?",
-    "ui.more_options": "Other Options"
+    "ui.more_options": "Other Options",
+    "camera.rotate": "Rotate"
   },
   "fr": {
     "replay.tab": "Paramètres",
@@ -397,6 +406,7 @@
     "replay.desc_page": "Paramétrer la tenue et la couleur de ce personnage pendant les replays.",
     "replay.desc_stage": "Sélectionner le stage affiché pendant les replays.",
     "replay.desc_music": "Sélectionner la musique jouée pendant les replays.",
+    "replay.desc_damage": "Afficher ou non les dégâts sur les personnages pendant les replays.",
     "replay.stage_default": "PAR DÉFAUT",
     "replay.stage_n": "Stage %d",
     "replay.fighter_n": "Combattant %d",
@@ -465,7 +475,8 @@
     "ui.key_portrait": "Variante du portrait",
     "ui.key_all": "Tous les personnages",
     "ui.confirm_all": "Donner ce portrait (%s) à tous les personnages ?",
-    "ui.more_options": "Autres options"
+    "ui.more_options": "Autres options",
+    "camera.rotate": "Tourner"
   },
   "ja": {
     "replay.tab": "設定",
@@ -479,6 +490,7 @@
     "replay.desc_page": "リプレイでこのキャラクターが着用するコスチュームとカラーを設定できます。",
     "replay.desc_stage": "リプレイで使用するステージを設定できます。",
     "replay.desc_music": "リプレイで再生するBGMを設定できます。",
+    "replay.desc_damage": "リプレイでキャラクターのダメージ表現を表示するか設定できます。",
     "replay.stage_default": "デフォルト",
     "replay.stage_n": "ステージ%d",
     "replay.fighter_n": "キャラクター%d",
@@ -547,7 +559,8 @@
     "ui.key_portrait": "ポートレートバリエーション",
     "ui.key_all": "全キャラクター",
     "ui.confirm_all": "すべてのキャラクターにこのポートレート（%s）を設定しますか？",
-    "ui.more_options": "その他のオプション"
+    "ui.more_options": "その他のオプション",
+    "camera.rotate": "回転"
   },
   "zh-Hans": {
     "replay.tab": "设置",
@@ -561,6 +574,7 @@
     "replay.desc_page": "设置回放中该角色所穿的服装和颜色。",
     "replay.desc_stage": "设置回放中显示的场景。",
     "replay.desc_music": "设置回放中播放的音乐。",
+    "replay.desc_damage": "设置回放中是否显示角色的伤害效果。",
     "replay.stage_default": "默认",
     "replay.stage_n": "场景%d",
     "replay.fighter_n": "角色%d",
@@ -629,7 +643,8 @@
     "ui.key_portrait": "头像变体",
     "ui.key_all": "所有角色",
     "ui.confirm_all": "将此头像（%s）应用到所有角色？",
-    "ui.more_options": "其他选项"
+    "ui.more_options": "其他选项",
+    "camera.rotate": "旋转"
   },
   "it": {
     "replay.tab": "Impostazioni",
@@ -643,6 +658,7 @@
     "replay.desc_page": "Imposta il costume e il colore di questo personaggio durante i replay.",
     "replay.desc_stage": "Scegli l'arena mostrata durante i replay.",
     "replay.desc_music": "Scegli la musica dei replay.",
+    "replay.desc_damage": "Scegli se mostrare le ferite ai personaggi durante i replay.",
     "replay.stage_default": "PREDEFINITO",
     "replay.stage_n": "Arena %d",
     "replay.fighter_n": "Personaggio %d",
@@ -711,7 +727,8 @@
     "ui.key_portrait": "Variante ritratto",
     "ui.key_all": "Tutti i personaggi",
     "ui.confirm_all": "Dare questo ritratto (%s) a tutti i personaggi?",
-    "ui.more_options": "Altre opzioni"
+    "ui.more_options": "Altre opzioni",
+    "camera.rotate": "Ruota"
   },
   "de": {
     "replay.tab": "Einstellungen",
@@ -725,6 +742,7 @@
     "replay.desc_page": "Lege fest, welches Outfit und welche Farbe dieser Charakter in Replays trägt.",
     "replay.desc_stage": "Lege fest, welche Stage in Replays gezeigt wird.",
     "replay.desc_music": "Lege fest, welche Musik in Replays gespielt wird.",
+    "replay.desc_damage": "Lege fest, ob in Replays Schadens- und Verletzungseffekte bei Charakteren angezeigt werden.",
     "replay.stage_default": "STANDARD",
     "replay.stage_n": "Stage %d",
     "replay.fighter_n": "Charakter %d",
@@ -793,7 +811,8 @@
     "ui.key_portrait": "Porträt-Variante",
     "ui.key_all": "Alle Charaktere",
     "ui.confirm_all": "Allen Charakteren dieses Porträt (%s) geben?",
-    "ui.more_options": "Weitere Optionen"
+    "ui.more_options": "Weitere Optionen",
+    "camera.rotate": "Drehen"
   },
   "es": {
     "replay.tab": "Ajustes",
@@ -807,6 +826,7 @@
     "replay.desc_page": "Elige el atuendo y el color con los que se muestra a este personaje en las repeticiones.",
     "replay.desc_stage": "Elige el escenario que se muestra en las repeticiones.",
     "replay.desc_music": "Establece la música que sonará durante las repeticiones.",
+    "replay.desc_damage": "Elige si ver el daño en los personajes durante las repeticiones.",
     "replay.stage_default": "POR DEFECTO",
     "replay.stage_n": "Escenario %d",
     "replay.fighter_n": "Personaje %d",
@@ -875,7 +895,8 @@
     "ui.key_portrait": "Variante de retrato",
     "ui.key_all": "Todos los personajes",
     "ui.confirm_all": "¿Dar este retrato (%s) a todos los personajes?",
-    "ui.more_options": "Otras opciones"
+    "ui.more_options": "Otras opciones",
+    "camera.rotate": "Girar"
   },
   "es-419": {
     "replay.tab": "Ajustes",
@@ -889,6 +910,7 @@
     "replay.desc_page": "Configura con qué atuendo y color aparecerá este personaje en las repeticiones.",
     "replay.desc_stage": "Elige el escenario que se muestra en las repeticiones.",
     "replay.desc_music": "Establece la música que sonará durante las repeticiones.",
+    "replay.desc_damage": "Elige si ver el daño en los personajes durante las repeticiones.",
     "replay.stage_default": "PREDETERMINADO",
     "replay.stage_n": "Escenario %d",
     "replay.fighter_n": "Personaje %d",
@@ -957,7 +979,8 @@
     "ui.key_portrait": "Variante de retrato",
     "ui.key_all": "Todos los personajes",
     "ui.confirm_all": "¿Dar este retrato (%s) a todos los personajes?",
-    "ui.more_options": "Otras opciones"
+    "ui.more_options": "Otras opciones",
+    "camera.rotate": "Girar"
   },
   "ru": {
     "replay.tab": "Настройки",
@@ -971,6 +994,7 @@
     "replay.desc_page": "Задайте, в каком костюме и цвете будет выступать этот персонаж в повторах.",
     "replay.desc_stage": "Выберите арену для повторов.",
     "replay.desc_music": "Выберите музыку для повторов.",
+    "replay.desc_damage": "Включите или отключите повреждения персонажей в повторах.",
     "replay.stage_default": "ПО УМОЛЧАНИЮ",
     "replay.stage_n": "Арена %d",
     "replay.fighter_n": "Персонаж %d",
@@ -1039,7 +1063,8 @@
     "ui.key_portrait": "Вариант портрета",
     "ui.key_all": "Все персонажи",
     "ui.confirm_all": "Назначить этот портрет (%s) всем персонажам?",
-    "ui.more_options": "Другие параметры"
+    "ui.more_options": "Другие параметры",
+    "camera.rotate": "Вращать"
   },
   "pl": {
     "replay.tab": "Ustawienia",
@@ -1053,6 +1078,7 @@
     "replay.desc_page": "Zdecyduj, w jakim stroju i kolorze ta postać będzie występować w powtórkach.",
     "replay.desc_stage": "Wybierz arenę pokazywaną w powtórkach.",
     "replay.desc_music": "Zdecyduj, jaka muzyka będzie odtwarzana w powtórkach.",
+    "replay.desc_damage": "Włącz lub wyłącz obrażenia postaci w powtórkach.",
     "replay.stage_default": "DOMYŚLNA",
     "replay.stage_n": "Arena %d",
     "replay.fighter_n": "Postać %d",
@@ -1121,7 +1147,8 @@
     "ui.key_portrait": "Wariant portretu",
     "ui.key_all": "Wszystkie postacie",
     "ui.confirm_all": "Ustawić ten portret (%s) wszystkim postaciom?",
-    "ui.more_options": "Inne opcje"
+    "ui.more_options": "Inne opcje",
+    "camera.rotate": "Obróć"
   },
   "pt": {
     "replay.tab": "Configurações",
@@ -1135,6 +1162,7 @@
     "replay.desc_page": "Define a roupa e a cor que este personagem usará nos replays.",
     "replay.desc_stage": "Defina o estágio exibido nos replays.",
     "replay.desc_music": "Defina que música toca durante os replays.",
+    "replay.desc_damage": "Defina se os personagens exibem dano de batalha nos replays.",
     "replay.stage_default": "PADRÃO",
     "replay.stage_n": "Estágio %d",
     "replay.fighter_n": "Personagem %d",
@@ -1203,7 +1231,8 @@
     "ui.key_portrait": "Variação de retrato",
     "ui.key_all": "Todos os personagens",
     "ui.confirm_all": "Dar este retrato (%s) a todos os personagens?",
-    "ui.more_options": "Outras opções"
+    "ui.more_options": "Outras opções",
+    "camera.rotate": "Rodar"
   },
   "ko": {
     "replay.tab": "설정",
@@ -1217,6 +1246,7 @@
     "replay.desc_page": "리플레이에서 이 캐릭터의 코스튬과 컬러를 설정할 수 있습니다.",
     "replay.desc_stage": "리플레이에 표시할 스테이지를 설정합니다.",
     "replay.desc_music": "리플레이에서 재생할 BGM을 설정할 수 있습니다.",
+    "replay.desc_damage": "리플레이에서 캐릭터의 대미지 표현을 표시할지 설정합니다.",
     "replay.stage_default": "디폴트",
     "replay.stage_n": "스테이지 %d",
     "replay.fighter_n": "캐릭터 %d",
@@ -1285,7 +1315,8 @@
     "ui.key_portrait": "초상화 베리에이션",
     "ui.key_all": "모든 캐릭터",
     "ui.confirm_all": "모든 캐릭터에 이 초상화(%s)를 적용할까요?",
-    "ui.more_options": "기타 옵션"
+    "ui.more_options": "기타 옵션",
+    "camera.rotate": "회전"
   },
   "zh-Hant": {
     "replay.tab": "設定",
@@ -1299,6 +1330,7 @@
     "replay.desc_page": "可設定重播中此角色的服裝和顏色。",
     "replay.desc_stage": "可設定重播中顯示的擂台。",
     "replay.desc_music": "可設定重播中播放的音樂。",
+    "replay.desc_damage": "可設定重播中是否顯示角色的傷害效果。",
     "replay.stage_default": "預設",
     "replay.stage_n": "擂台%d",
     "replay.fighter_n": "角色%d",
@@ -1367,7 +1399,8 @@
     "ui.key_portrait": "頭像變體",
     "ui.key_all": "所有角色",
     "ui.confirm_all": "將此頭像（%s）套用到所有角色？",
-    "ui.more_options": "其他選項"
+    "ui.more_options": "其他選項",
+    "camera.rotate": "旋轉"
   },
   "ar": {
     "replay.tab": "الإعدادات",
@@ -1381,6 +1414,7 @@
     "replay.desc_page": "حدد الزي واللون اللذين ستظهر بهما هذه الشخصية أثناء إعادة العرض.",
     "replay.desc_stage": "تحديد الساحة المعروضة أثناء إعادة العرض.",
     "replay.desc_music": "تحديد الموسيقى التي يتم تشغيلها أثناء إعادة العرض.",
+    "replay.desc_damage": "تحديد ما إذا كانت الشخصيات تُظهر ضرر القتال أثناء إعادة العرض.",
     "replay.stage_default": "افتراضي",
     "replay.stage_n": "الساحة %d",
     "replay.fighter_n": "الشخصية %d",
@@ -1449,6 +1483,7 @@
     "ui.key_portrait": "نوع الصورة",
     "ui.key_all": "كل الشخصيات",
     "ui.confirm_all": "هل تريد إعطاء هذه الصورة (%s) لكل الشخصيات؟",
-    "ui.more_options": "خيارات أخرى"
+    "ui.more_options": "خيارات أخرى",
+    "camera.rotate": "تدوير"
   }
 }

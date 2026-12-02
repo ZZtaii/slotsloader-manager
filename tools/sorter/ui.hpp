@@ -27,6 +27,12 @@ struct UiOptions {
     std::wstring manifest;             // --manifest <file> (tests): the release's manifest read from a file, never installed
     std::wstring assets;               // --assets <folder> (tests, with --manifest): the sorter's own zip read there, which
                                        // is the one thing a manifest from a file installs (the exe that runs replaces itself)
+    std::wstring crop;                 // --crop <series> (tests): the crop tool open on that series of music_mods
+    std::wstring edit;                 // --edit <name> (tests): a new series' name being typed in the footer
+    std::vector<std::wstring> series;  // --series N <name> (tests): music track N goes into that series
+    bool send_after = false;           // --send (tests, with --make-report): the report sent once made (SF6CR_API / SF6CR_TOKEN)
+    std::wstring report_out;           // --make-report <folder> (tests): the Crash report tab makes its zip there at start (no Explorer)
+    double marquee = 0;                // --marquee S (tests, --shot): drawn S seconds after the cursor came (long names scrolled)
 };
 
 int run_window(const UiOptions& o);

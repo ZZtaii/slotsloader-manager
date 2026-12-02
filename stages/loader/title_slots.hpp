@@ -17,6 +17,8 @@
 // Settings, in the plugin's reframework\data\SF6_CostumeSlots_data\settings.json (other keys ignored):
 //   "title_pack": "" or missing = the game's own title; a pack's key; "random" = one pack drawn at each launch
 //   "skip_intro": true / false, missing = false
+//   "title_sound_codec": "pcm" = a pack's title sounds in a plain audio format (WAV / Ogg / MP3 / FLAC media) converted to Wwise PCM;
+//                  missing or anything else = Wwise IMA ADPCM (title_audio.hpp)
 
 #include <algorithm>
 #include <cstdint>
@@ -33,6 +35,7 @@ struct Settings {
     bool skip_intro = false;
     bool has_pool = false;       // "title_random_pool" present: the backgrounds Random draws from (keys; "game" the game's own)
     std::vector<std::string> pool;
+    bool sound_pcm = false;      // "title_sound_codec": "pcm": a pack's plain audio converted to Wwise PCM, not ADPCM (title_audio.hpp)
 };
 
 struct Pack {
@@ -203,6 +206,9 @@ inline Settings parse_settings(std::string t) {
         } else if (key == "skip_intro" && t.compare(i, 5, "false") == 0) {
             s.skip_intro = false;
             i += 5;
+        } else if (key == "title_sound_codec" && i < t.size() && t[i] == '"') {
+            if (!detail::read_string(t, i, v)) break;
+            s.sound_pcm = detail::lower(v) == "pcm";
         } else if (key == "title_random_pool" && i < t.size() && t[i] == '[') {
             s.has_pool = true;
             ++i;
@@ -451,7 +457,7 @@ struct BankVerdict {
 // streaming was not the cause either. Kept, tested offline; a bank in another codec is refused (the game's own sounds play).
 // The pack was then converted to the game's own format (Wwise 2019.2.15 Vorbis, quality 5, 5.1: the same codebook hash and
 // decoder sizes as the game's media): only the sizes differ from the game's sounds.
-// Same codec, another size (kAdaptTitleSizes): ON. Only uInMemoryMediaSize of those sounds is patched, in this pack's copies of
+// Same codec, another size (kAdaptTitleSizes): OFF since 21/11 (below), kept. Only uInMemoryMediaSize of those sounds is patched, in this pack's copies of
 // the game's event banks; anything else that differs refuses the bank.
 constexpr bool kAdaptTitleCodec = false;
 constexpr bool kAdaptTitleSizes = false;   // (21/11 in game: Alpha 3 re-encoded to the game's Vorbis 5.1, sizes adapted, served, still silent: refused, the game's own sounds play)

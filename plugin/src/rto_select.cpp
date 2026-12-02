@@ -328,11 +328,18 @@ void post_flow_update(void**, REFrameworkTypeDefinitionHandle, unsigned long lon
     if (!g_copy_on.load(std::memory_order_acquire)) return;
     try { make_copies(1, 2); } catch (...) { ++g_ck[0].refused; g_ck[0].status.store(-2000, std::memory_order_release); }   // /EHa: SEH too
 }
-// The popup flow's own update: the popup is up (EV_POPUP keeps it followed), and the arrows' copies of the popup
+// The popup flow's own update: the popup is up (EV_POPUP keeps it followed)
 void post_popup_update(void**, REFrameworkTypeDefinitionHandle, unsigned long long) {
     if (g_closing.load(std::memory_order_relaxed)) return;
-    g_ck[1].updates.fetch_add(1, std::memory_order_relaxed);
     post(EV_POPUP);
+}
+// The popup PART's own update (app.UIPartsMatchingFighterSetting.OnUpdate): the arrows' copies of the popup. Not the flow's
+// Wait.OnUpdate: every duplicate asked there came out unfinished (01/12: status 9, step 2, the arrows then before the titles),
+// while the 3D preview's copy is made in this one (popup_preview.cpp, seen 01/12). Fighter Settings' part runs it too: only
+// the popup's request (g_copy_req[kPop]) is served.
+void post_popup_part_update(void**, REFrameworkTypeDefinitionHandle, unsigned long long) {
+    if (g_closing.load(std::memory_order_relaxed)) return;
+    g_ck[1].updates.fetch_add(1, std::memory_order_relaxed);
     if (!g_copy_on.load(std::memory_order_acquire)) return;
     try { make_copies(kPop, kPop); } catch (...) { ++g_ck[1].refused; g_ck[1].status.store(-2000, std::memory_order_release); }
 }
@@ -833,6 +840,7 @@ void pend(const Side& st) {
     Pending& p = g_pop.pending[st.slot->mod];
     if (!p.slot) { p.slot = st.slot; p.opt = st.opt; p.shown = st.shown; }
     p.chosen = st.chosen;
+    popup_preview_changed();                        // the popup's 3D preview wears it at once (popup_preview.cpp, rto.hpp)
 }
 
 CopyKind& ck_of(const Side& st) { return g_ck[st.kind->popup ? 1 : 0]; }
@@ -1691,10 +1699,13 @@ void install_popup_hooks() {
     TD* mfs = tdb->find_type("app.UIPartsMatchingFighterSetting");
     for (const char* nm : { "SetupSpin", "SetMessage" })
         if (Method* m = mfs ? mfs->find_method(nm) : nullptr; m && m->add_hook(pre_popup_event, hook_post_pass, false)) ++n;
-    // its flow's own update (R19: the arrows' copies are made there; the popup is up while it runs)
+    // its flow's own update (the popup is up while it runs) and its part's (R19: the arrows' copies are made there)
     Method* upd = own_method(tdb->find_type("app.UIFlowCharacterDetailSetting.Wait"), "OnUpdate");
     const bool flow = upd && upd->get_function_raw() && upd->add_hook(hook_pass, post_popup_update, false);
-    g_ck[1].hook = flow && SF6CORE_HAS(A(), ui_clone_control);
+    Method* part_upd = mfs ? own_method(mfs, "OnUpdate") : nullptr;
+    const bool part = SF6CORE_HAS(A(), ui_clone_control) && part_upd && part_upd->get_function_raw() &&
+                      part_upd->add_hook(hook_pass, post_popup_part_update, false);
+    g_ck[1].hook = part;
     // the game's reload of the fighters (a costume / colour changed in the popup): the restart of ours is not needed then
     Method* rs = own_method(tdb->find_type("app.battle.BattleFlowMap"), "SetupReloadBattleAsset");
     const bool reload1 = rs && rs->get_function_raw() && rs->add_hook(hook_pass, post_reload_setup, false);
@@ -1704,7 +1715,8 @@ void install_popup_hooks() {
          reload1 && reload2 ? " and " : "", reload2 ? "bFlowBase.requestTransition (scene 20)" : !reload1 ? "nothing (not found)" : "");
     logf("rto select: Training popup followed from %d of its part's methods%s; its arrows %s", n,
          flow ? " and app.UIFlowCharacterDetailSetting.Wait.OnUpdate" : " (its flow's update not hooked)",
-         g_ck[1].hook ? "in the rows' left margin" : "before the titles");
+         g_ck[1].hook ? "in the rows' left margin (copies made in app.UIPartsMatchingFighterSetting.OnUpdate)"
+                      : "before the titles (app.UIPartsMatchingFighterSetting.OnUpdate not hooked, or no ui_clone_control)");
 }
 
 bool popup_busy() { return g_pop.up || g_s[kPop].on || g_pw.on || (g_pop_event && g_frame - g_pop_event < 30); }
@@ -1816,6 +1828,13 @@ void popup_tick(bool announced) {
         drop(kPop, "exception");
         if (g_faults >= 5) { g_off = true; logf("rto select: 5 faults, the costume options mode is off for this session"); }
     }
+}
+
+bool popup_pending(const Slot& slot, int side, std::vector<std::string>* ids) {
+    const auto it = g_pop.pending.find(slot.mod);
+    if (it == g_pop.pending.end() || !it->second.slot || it->second.opt != side) return false;
+    if (ids) *ids = it->second.chosen;
+    return true;
 }
 
 bool popup_guard() {

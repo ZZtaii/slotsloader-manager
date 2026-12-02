@@ -122,12 +122,24 @@ download of the same file; names and authors come from `modinfo.ini`.
   A pack that lacks one of the three movies (`title_start`, `title_loop`, `title_end`; "Alpha 3 Startup" has only the
   start) shows the game's own copy of what it lacks, as when it is the launch's pack; a pack without sound banks plays
   the game's own music and narrator (their copies are read from `re_chunk_000.pak` once some pack has banks).
-  A pack's banks are checked against the game's sounds (the event banks `ui_title_es`, `narration_title_es`). Media in the
-  game's codec of another size get copies of the game's event banks with those sounds' in-memory size changed, served as
-  that pack's (`kAdaptTitleSizes`). Media in another codec are refused and the game's own music and narrator play: "Alpha 3"'s
-  PCM stayed silent in game even with the sounds and the channel field adapted (`kAdaptTitleCodec`, off); its music was
-  converted to the game's Wwise Vorbis instead. The log says which. `stagetest --check-title-banks <game dir> <bank>...` runs
-  the check offline. Such a pack is left out of Random's
+  A pack's banks are checked against the game's sounds (the event banks `ui_title_es`, `narration_title_es`). Media in
+  another codec are refused and the game's own music and narrator play: "Alpha 3"'s PCM stayed silent in game even with the
+  sounds and the channel field adapted (`kAdaptTitleCodec`, off, 20/11). Media in the game's codec of another size are
+  refused too (`kAdaptTitleSizes`, off): Alpha 3 re-encoded to the game's own Wwise Vorbis, the sounds' in-memory sizes
+  patched in copies of the event banks, stayed silent as well (21/11). A media that is a **plain audio file** (a WAV, an Ogg
+  Vorbis, an MP3 or a FLAC put in the bank, as the first "Alpha 3 Startup"'s 7.1 WAV) is converted instead of refused
+  (`title_audio.cpp`, titleslots-17): decoded and written by the added music's code (`music_wem.cpp`), mixed down to stereo
+  past two channels, a Wwise IMA ADPCM media (settings.json `"title_sound_codec": "pcm"` for Wwise PCM) under the same ids,
+  the bank rebuilt and the game's event banks given the sounds' new codec and size in this pack's copies. The two Wwise
+  layouts are the ones the game played in the added-tracks test of 28/11 (streamed, Music Player); in a title bank (in
+  memory) played in game on 01/12 (the WAV test pack). When a pack's **music bank cannot be used** as it is (a Wwise media of
+  another size or codec, as our Vorbis re-encode of "Alpha 3 Startup") and one of its title movies carries **PCM audio** in
+  its container (QuickTime lpcm, sowt, twos, in24, in32, fl32, fl64, raw; ISO ipcm, fpcm; `title_start` first, then loop,
+  end), that track becomes the music: the music bank's longest media that cannot be used, same id. Every other media of its
+  refused banks that cannot be used (the narrator's too) becomes silence of its own length; all are written as the plain
+  audio is, the event banks patched the same way (titleslots-18), all of them or none. A movie whose track is in another
+  codec is logged and the game's own sounds play. The log says which. `stagetest --check-title-banks <game dir> <bank>...` runs the check offline,
+  `stagetest --convert-title-banks <game dir> <out dir> [--pcm] <bank>...` the conversion. Such a pack is left out of Random's
   draws while you stay on the title screen (that playlist needs the three movies of one pack); it can still be drawn at a
   launch or a return to the title.
 - Random is drawn **without repeats**: a shuffled list, every background shows once before any comes again, never
@@ -204,12 +216,25 @@ Player, Character BGM settings and battle BGM; nothing of the game's music is re
 
 - `Song.mp3` (`.mp3 .ogg .wav .flac`): a track of the series **Wael3rd** (the default logo, `packaging/art/music_default_logo.png`,
   embedded by `tools/music/make_default_logo.py`).
-- `My Series\*.mp3`: a series named after the folder, tracks in file name order; its logo is `cover.png` / `cover.jpg`, else
+- `My Series\*.mp3`: a series named after the folder, tracks in file name order (numbers as numbers: 2 before 10); its logo is `cover.png` / `cover.jpg`, else
   the folder's first picture, else the default. Every logo is cut to its centre square, resized to 512 and 256 and masked to
   a disc (anti-aliased edge, transparent corners: the game's logos are such discs), written BC3.
 - A replacement-style music mod (an archive or folder with the game's sound files, `snd_container\cnt_bgm\...`, as Fluffy
   installs them): its banks are renumbered and added as a new track named from its `modinfo.ini`; its own containers (the
   redirect of the game's track) are not used, the game's track stays.
+- A track's title (`common/music_title.hpp`, shared with the Mod Sorter): the file's title tag (ID3v2 / ID3v1, OGG and FLAC
+  Vorbis comments, WAV LIST/INFO INAM) when not blank, else the file name without its extension and its ordering prefix
+  (leading digits then `.`, `-`, `_` or `)`, spaces around allowed: `07 - Song`, `123.Song`; not `99 Luftballons`, not
+  `1.5 Remix` / `2-4-6-8 Motorway`, not a name that is only a number). The catalogue's SortId follows the file names.
+- Numbers (`stages/loader/music_numbers.hpp`): the registry keeps each track's path and its audio digest
+  (`music_title::audio_digest`: the audio bytes, tags left out). A track takes, in order: the entry of its path; else the
+  entry of a file gone this start with the same audio (same folder first, then the lowest number); else (an entry of
+  1.52.2, no digest) the same file name but its ordering prefix. A renamed folder keeps its series (the series most of its
+  tracks come from, when that folder is gone and they outnumber its own). Every game track's number encodes its series
+  (7 SSS NNN, 505 of 505), so a file moved to another folder gets a number of that series and its old number becomes an
+  alias (its container keys point at the new track's prefabs). A 1.52.2 registry whose renamed folder got new numbers is
+  healed once: the older entry takes the path back, the newer number becomes its alias. The cache is keyed on the digest
+  (1.52.2's whole-file names are taken over by a rename, not converted again).
 
 Per track and use (battle, Music Player, preview): the prefab, container, event list and package of the game's track
 70009018 renamed; its bank derived from that track's bank (the intro segment once, the main segment looped, the battle bank's

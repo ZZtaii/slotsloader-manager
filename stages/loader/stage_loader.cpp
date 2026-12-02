@@ -26,6 +26,7 @@
 #include "stage_log.hpp"
 #include "title_slots.hpp"
 #include "music_slots.hpp"
+#include "title_audio.hpp"
 #include "ui_slots.hpp"
 #include "pic_cache.hpp"
 
@@ -702,7 +703,7 @@ bool retire_pak(const std::wstring& game_dir, const PatchPak& p, int max_mod, bo
 // ---------------------------------------------------------------------------------------------
 
 // Part of the title packs' fingerprint: bump it when what is written of a pack changes.
-const char* TITLE_FORMAT_VERSION = "titleslots-16";      // 2: the packs' pictures; 3: at 1920x1080, and the game's own; 4: Random's mosaic;
+const char* TITLE_FORMAT_VERSION = "titleslots-18";      // 2: the packs' pictures; 3: at 1920x1080, and the game's own; 4: Random's mosaic;
                                                         // 5: every background's title files at private paths (the live switch);
                                                         // 6: streamed copies under natives/stm/streaming/_titleslots (the core's playlist);
                                                         // 7: their resource files beside them; 11: packs shipped as a .pak;
@@ -710,7 +711,9 @@ const char* TITLE_FORMAT_VERSION = "titleslots-16";      // 2: the packs' pictur
                                                         // 13: a pack's banks checked against the game's sounds (adapted event banks, refused banks);
                                                         // 14: no adaptation (kAdaptTitleSounds): a differing bank is refused;
                                                         // 15: adaptation on again, with the PCM media's channel field rewritten;
-                                                        // 16: only a size of the game's codec adapted (kAdaptTitleSizes)
+                                                        // 16: only a size of the game's codec adapted (kAdaptTitleSizes);
+                                                        // 17: a pack's plain audio media (WAV / Ogg / MP3) converted (title_audio);
+                                                        // 18: a music bank that cannot be used: the pack's movie's PCM track instead
 
 struct TitlePack { title_slots::Pack info; Option opt; };   // opt: its natives files, listed, not read
 
@@ -833,7 +836,8 @@ TitleScan scan_titles(const std::wstring& game_dir) {
 
     // What the pak would hold: the resolved choice (after the draw) and the sources, by name, size and date
     t.fingerprint = std::string(TITLE_FORMAT_VERSION) + "\npack|" + title_key(t, t.choice.title) + "\nstartup|" +
-                    title_key(t, t.choice.startup) + "\nskip|" + (t.settings.skip_intro ? "1" : "0") + "\n";
+                    title_key(t, t.choice.startup) + "\nskip|" + (t.settings.skip_intro ? "1" : "0") + "\nsound|" +
+                    (t.settings.sound_pcm ? "pcm" : "adpcm") + "\n";
     for (auto& s : sources) {
         const std::string n = narrow(s.name);
         if (s.dir) fingerprint_dir(s.path, "title_mods/" + n, t.fingerprint);
@@ -938,6 +942,7 @@ void add_title_files(TitleScan& t, PakWriter& writer, const std::wstring& game_d
         std::set<size_t> refused;
         std::vector<std::pair<std::string, std::vector<uint8_t>>> adapted;   // event bank path -> its patched copy
         std::map<size_t, std::vector<std::pair<size_t, uint32_t>>> fields_of; // a media bank (index in sel.files) -> its channel fields rewritten
+        std::map<size_t, std::vector<uint8_t>> converted_of;  // a media bank whose plain audio media were converted (title_audio): its new bytes
         if (std::any_of(sel.files.begin(), sel.files.end(), [](const OptFile& f) { return title_slots::is_title_sound(f.path); })) {
             read_game_events();
             std::vector<title_slots::EventBank> events = game_events;          // the pack's own event banks replace the game's
@@ -953,19 +958,37 @@ void add_title_files(TitleScan& t, PakWriter& writer, const std::wstring& game_d
             std::vector<title_slots::SoundPatch> patches;
             std::string note;
             std::vector<std::string> refused_what, reasons;    // "music", "narrator"; why, each once
-            size_t media = 0, channel_fixed = 0;
+            size_t media = 0, channel_fixed = 0, converted = 0, from_movie = 0, silences = 0;
             uint32_t from = 0, to = 0;
+            const title_audio::Codec codec = t.settings.sound_pcm ? title_audio::Codec::Pcm : title_audio::Codec::Adpcm;
+            auto leaf_of = [&](size_t k) {
+                const std::string& fp = sel.files[k].path;
+                return fp.substr(fp.rfind('/') + 1, fp.find(".sbnk") - fp.rfind('/') - 1);
+            };
+            auto is_music = [&](size_t k) { return leaf_of(k).compare(0, 3, "ui_") == 0; };   // ui_title_m; narration_title_m: the narrator
+            std::map<size_t, std::string> why_of;              // a refused bank: why
             for (size_t k = 0; k < sel.files.size(); ++k) {
                 const OptFile& f = sel.files[k];
                 if (!title_slots::is_title_sound(f.path)) continue;
                 const title_slots::BankVerdict v = title_slots::check_title_bank(plain(f), events, game_media);
-                const std::string leaf = f.path.substr(f.path.rfind('/') + 1, f.path.find(".sbnk") - f.path.rfind('/') - 1);
+                const std::string leaf = leaf_of(k);
+                // A plain audio file (WAV / Ogg / MP3) as a media: converted to a Wwise media the game plays, same ids (title_audio)
+                if (v.refuse) {
+                    title_audio::Converted c = title_audio::convert_title_bank(plain(f), events, codec);
+                    for (auto& line : c.info) slog("    %s: %s", leaf.c_str(), line.c_str());
+                    if (c.ok) {
+                        converted_of[k] = std::move(c.bank);
+                        converted += c.media;
+                        if (!from) { from = title_slots::wwise::kVorbis; to = title_audio::plugin_of(codec); }
+                        media += c.media;
+                        patches.insert(patches.end(), c.patches.begin(), c.patches.end());
+                        continue;
+                    }
+                    if (!c.why.empty()) slog("    %s: not converted: %s", leaf.c_str(), c.why.c_str());
+                }
                 if (v.refuse) {
                     refused.insert(k);
-                    const std::string what = leaf.find("narration") != std::string::npos ? "narrator"
-                                             : leaf.compare(0, 3, "ui_") == 0 ? "music" : leaf;
-                    if (std::find(refused_what.begin(), refused_what.end(), what) == refused_what.end()) refused_what.push_back(what);
-                    if (std::find(reasons.begin(), reasons.end(), v.why) == reasons.end()) reasons.push_back(v.why);
+                    why_of[k] = v.why;
                     continue;
                 }
                 if (!v.fields.empty()) { fields_of[k] = v.fields; channel_fixed += v.fields.size(); }
@@ -974,6 +997,63 @@ void add_title_files(TitleScan& t, PakWriter& writer, const std::wstring& game_d
                 if (!from) { from = v.from; to = v.to; }
                 media += v.adapted;
                 patches.insert(patches.end(), v.patches.begin(), v.patches.end());
+            }
+            // Its music bank cannot be used: the pack's title movie's own audio track (PCM in the container) becomes the music,
+            // what else of its refused banks cannot be used (the narrator's too) silence of its own length; all of them or none
+            // (title_audio, titleslots-18). A movie whose track is not PCM: said, the game's own sounds are kept.
+            if (std::any_of(refused.begin(), refused.end(), is_music)) {
+                title_audio::Pcm track;
+                std::string movie, what;
+                title_audio::Track got = title_audio::Track::None;
+                for (const char* name : { "/title_start.", "/title_loop.", "/title_end." }) {
+                    for (const OptFile& f : sel.files) {
+                        if (!title_slots::is_title_movie(f.path) || title_slots::detail::lower(f.path).find(name) == std::string::npos) continue;
+                        const int comp = int(f.attrib & 0xFF);
+                        std::vector<uint8_t> unpacked;
+                        if (comp) unpacked = pak_decompress(f.data, comp, f.dsize);
+                        const std::vector<uint8_t>& d = comp ? unpacked : f.data;
+                        got = title_audio::movie_track(d.data(), d.size(), track, &what);
+                        movie = std::string(name).substr(1, strlen(name) - 2);
+                        break;
+                    }
+                    if (got != title_audio::Track::None) break;
+                }
+                if (got == title_audio::Track::Pcm) {
+                    title_audio::downmix_stereo(track);
+                    std::map<size_t, title_audio::Converted> done;
+                    std::string fail;
+                    for (size_t k : refused) {
+                        title_audio::Converted c = title_audio::convert_title_bank(plain(sel.files[k]), events, codec, &track, is_music(k));
+                        if (!c.ok) { fail = leaf_of(k) + ": " + (c.why.empty() ? "nothing to convert" : c.why); break; }
+                        if (is_music(k) && !c.movie_used) { fail = leaf_of(k) + ": the movie's track has no media to take"; break; }
+                        done[k] = std::move(c);
+                    }
+                    if (fail.empty()) {
+                        slog("  title sounds: %s: its music taken from %s's own audio track (%s), converted to %s", p.info.name.c_str(),
+                             movie.c_str(), what.c_str(), title_audio::codec_label(codec));
+                        for (auto& [k, c] : done) {
+                            for (auto& line : c.info) slog("    %s: %s", leaf_of(k).c_str(), line.c_str());
+                            converted_of[k] = std::move(c.bank);
+                            from_movie += c.movie_used ? 1 : 0;
+                            silences += c.silenced;
+                            media += c.media;
+                            if (!from) { from = title_slots::wwise::kVorbis; to = title_audio::plugin_of(codec); }
+                            patches.insert(patches.end(), c.patches.begin(), c.patches.end());
+                            refused.erase(k);
+                        }
+                    } else {
+                        slog("  title sounds: %s: %s's audio track (%s) not used: %s", p.info.name.c_str(), movie.c_str(), what.c_str(), fail.c_str());
+                    }
+                } else if (got == title_audio::Track::Other) {
+                    slog("  title sounds: %s: %s's audio track not read (%s): the game's own sounds are kept", p.info.name.c_str(),
+                         movie.c_str(), what.c_str());
+                }
+            }
+            for (size_t k : refused) {
+                const std::string leaf = leaf_of(k);
+                const std::string what = leaf.find("narration") != std::string::npos ? "narrator" : is_music(k) ? "music" : leaf;
+                if (std::find(refused_what.begin(), refused_what.end(), what) == refused_what.end()) refused_what.push_back(what);
+                if (std::find(reasons.begin(), reasons.end(), why_of[k]) == reasons.end()) reasons.push_back(why_of[k]);
             }
             std::string banks;
             for (size_t e = 0; e < events.size(); ++e) {
@@ -995,6 +1075,12 @@ void add_title_files(TitleScan& t, PakWriter& writer, const std::wstring& game_d
                     what = std::to_string(media) + " media in " + title_slots::wwise::codec_name(to) + " where the game plays " +
                            title_slots::wwise::codec_name(from) + " (or of another size)";
                 if (channel_fixed) what += (what.empty() ? "" : ", ") + std::string("channel field rewritten for ") + std::to_string(channel_fixed) + " media";
+                if (converted) what += (what.empty() ? "" : ", ") + std::to_string(converted) + " plain audio media converted to " +
+                                       title_audio::codec_label(codec);
+                if (from_movie || silences)
+                    what += (what.empty() ? "" : ", ") + std::string(from_movie ? "the movie's audio track" : "") +
+                            (from_movie && silences ? " and " : "") + (silences ? std::to_string(silences) + " silence(s)" : "") + " written in " +
+                            title_audio::codec_label(codec);
                 if (!adapted.empty()) what += "; the game's " + banks + " adapted for this pack";
                 slog("  title sounds: %s: adapted: %s", p.info.name.c_str(), what.c_str());
             }
@@ -1012,6 +1098,20 @@ void add_title_files(TitleScan& t, PakWriter& writer, const std::wstring& game_d
             OptFile& f = sel.files[k];
             title_paths[f.path] = f.hash;
             if (refused.count(k)) continue;
+            const auto cv = converted_of.find(k);
+            if (cv != converted_of.end()) {                // its media converted: the new bytes, the zip untouched
+                std::vector<uint8_t> copy = std::move(cv->second);
+                const std::string src = "title:" + p.info.key + ":" + f.path + (t.settings.sound_pcm ? ":converted-pcm" : ":converted-adpcm");
+                const uint64_t priv = pak_path_hash(std::string_view(title_slots::private_title_path(p.info.key, f.path)));
+                if (chosen) writer.add_uncompressed(priv, copy);
+                else writer.add_uncompressed(priv, std::move(copy));
+                writer.note_source(src);
+                ++n_private;
+                if (!chosen) continue;
+                writer.add_uncompressed(f.hash, std::move(copy));
+                ++n_title;
+                continue;
+            }
             const auto fx = fields_of.find(k);
             if (fx != fields_of.end()) {                   // its channel fields rewritten: a copy of its bytes, the zip untouched
                 std::vector<uint8_t> copy = plain(f);

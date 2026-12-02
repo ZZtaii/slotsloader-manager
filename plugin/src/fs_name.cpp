@@ -249,25 +249,13 @@ std::string read_name(Obj* agent) {
     std::string row = text ? str(call_obj(text, "get_Message")) : std::string();
     if (const size_t at = row.find("  <ICON"); at != std::string::npos) row.resize(at);   // a key icon of ours (rto_menu.cpp)
     const Sel sel = fs_selection(agent, row);
-    // the options menu's title: the manifest's label, else its name (rto_menu.cpp); else our outfits.json label
-    std::string label;
-    const char* what = "the costume row's text (the game's)";
-    if (sel.fid > 0 && sel.cos >= 0) {
-        if (rto::on())
-            if (const rto::Slot* k = rto::manifest().slot_of(sel.fid, sel.cos)) {
-                label = k->label.empty() ? k->name : k->label;
-                what = k->game ? "the options manifest (a game outfit)" : "the options manifest";
-            }
-        if (label.empty()) {
-            label = costumes::slot_label(sel.fid, sel.cos);
-            if (!label.empty()) what = "our outfit's label (outfits.json)";
-        }
-    }
+    const char* what = "";
+    const std::string name = outfit_name(sel.fid, sel.cos, row, &what);
     char src[256];
     if (sel.fid <= 0) std::snprintf(src, sizeof src, "fighter not found (no settings part, no preview model yet): %s", what);
     else std::snprintf(src, sizeof src, "F%d outfit %d from %s: %s", sel.fid, sel.cos, sel.how, what);
     if (g_src_log != src) { g_src_log = src; logf("fs name: %s", src); }
-    return rto::clip_name(label.empty() ? row : words::outfit_label(label), kNameChars);
+    return rto::clip_name(name, kNameChars);
 }
 
 // ---- placement (1080p GUI units; the bar's own space, every scale applied) ----
@@ -481,6 +469,28 @@ void update(Obj* agent) {
 }
 
 } // namespace
+
+// The options menu's title: the manifest's label, else its name (rto_menu.cpp); else our outfits.json label; else the costume
+// row's own text (the game's), a key icon of ours left out. Uncut (Training's popup shows it whole: popup_preview.cpp)
+std::string outfit_name(int fid, int cos, const std::string& row_text, const char** what) {
+    std::string row = row_text;
+    if (const size_t at = row.find("  <ICON"); at != std::string::npos) row.resize(at);   // a key icon of ours (rto_menu.cpp)
+    std::string label;
+    const char* w = "the costume row's text (the game's)";
+    if (fid > 0 && cos >= 0) {
+        if (rto::on())
+            if (const rto::Slot* k = rto::manifest().slot_of(fid, cos)) {
+                label = k->label.empty() ? k->name : k->label;
+                w = k->game ? "the options manifest (a game outfit)" : "the options manifest";
+            }
+        if (label.empty()) {
+            label = costumes::slot_label(fid, cos);
+            if (!label.empty()) w = "our outfit's label (outfits.json)";
+        }
+    }
+    if (what) *what = w;
+    return label.empty() ? row : words::outfit_label(label);
+}
 
 // The hook on the guide list's update runs every frame for every guide bar (battle too), so it is not put at startup:
 // the first Battle Settings opening installs it (tick). No unhook exists on plugin API 1.10: it stays after.
