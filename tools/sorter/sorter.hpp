@@ -8,10 +8,10 @@
 
 #include "texts.hpp"
 
-enum class Category { Unknown, Costume, Stage, UIPack, TitlePack, Colours };
-enum class ItemKind { Missing, Folder, Archive, Pak, ColourFile, Other };
+enum class Category { Unknown, Costume, Stage, UIPack, TitlePack, Colours, Music };
+enum class ItemKind { Missing, Folder, Archive, Pak, ColourFile, Audio, Other };
 
-const char* category_key(Category c);          // "costume", "stage", "ui_pack", "title_pack", "colours", "unknown"
+const char* category_key(Category c);          // "costume", "stage", "ui_pack", "title_pack", "colours", "music", "unknown"
 TextId category_text(Category c);
 
 struct Classification {
@@ -31,6 +31,16 @@ struct Classification {
     Msg nsfw_why;
     std::vector<std::string> nsfw_options;
     std::string loader_log;            // the costume loader's own lines (tests)
+    // Music (reframework\music_mods, music.hpp): what it is there, and how it is copied
+    enum Music { NoMusic, Track, Series, MusicMod } music = NoMusic;
+    int tracks = 0;                    // a series: its music files
+    std::wstring copy_root;            // a folder: the folder copied when it is not the one dropped (the one holding natives, or
+                                       // the only folder holding music files); "" the dropped one
+    bool unpack = false;               // an archive of music files: its files are unpacked into a series folder (not copied)
+    std::wstring unpack_dir;           // the archive's folder holding them ('/' separators, lower case, ending with '/'; "" its root)
+    std::string title;                 // a track or a music mod: its title in the game (UTF-8, common/music_title.hpp)
+    int title_from = 0;                // where it comes from: music.hpp's TitleFrom (0 the name, 1 the name with its number cut,
+                                       // 2 the file's tag, 3 modinfo.ini)
 };
 
 // What classification needs, loaded once per game folder (the worker does it before the first item)
@@ -84,6 +94,7 @@ void save_settings_language(const std::string& code);
 std::wstring pictures_cache_dir();             // the small pictures made of the mods' own (%LOCALAPPDATA%\SF6_ModSorter\thumbs)
 
 // ---- utilities ----
+std::string win_error(unsigned long e);        // a Windows error's text and number
 std::string to_utf8(const std::wstring& w);
 std::wstring from_utf8(const std::string& s);
 std::wstring lower_w(std::wstring s);

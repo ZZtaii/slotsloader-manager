@@ -468,6 +468,61 @@ int main() {
               "My Own: read with options kept beside it");
     }
 
+    // ---- Character Damage (replay_damage.hpp) ----
+    {
+        const Choices nd;
+        check(to_json(nd) == to_json(nd, StageChoice{}, OptionStore{}, BgmChoice{}, false), "damage: Off writes the file as before");
+        check(to_json(nd).find("battle_damage") == std::string::npos, "damage: Off, no key");
+        const std::string on = to_json(nd, StageChoice{}, OptionStore{}, BgmChoice{}, true);
+        check(on.find("\"battle_damage\": \"on\"") != std::string::npos, "damage: On written");
+        Choices dc; bool db = false;
+        check(from_json(on, dc, nullptr, nullptr, nullptr, &db) && db, "damage: On read back");
+        db = true;
+        check(from_json(to_json(nd), dc, nullptr, nullptr, nullptr, &db) && !db, "damage: no key, Off");
+        check(from_json("{\"version\":1,\"fighters\":{},\"battle_damage\":true}", dc, nullptr, nullptr, nullptr, &db) && !db,
+              "damage: anything but \"on\" is Off");
+        BgmChoice bs; bs.mode = BgmMode::Stage;
+        BgmChoice bb;
+        check(from_json(to_json(nd, StageChoice{}, OptionStore{}, bs, true), dc, nullptr, nullptr, &bb, &db) && db && bb == bs,
+              "damage: beside the music, both kept");
+        check(damage_cycle(false, 1) && damage_cycle(false, -1) && !damage_cycle(true, 1) && !damage_cycle(true, -1), "damage: either key turns it");
+    }
+    // the game's own modes (FBattleConfig.IsDamageExp, read 30/11) and the decision for a fighter built
+    {
+        bool in = true, out = true;
+        for (int gm : { 1, 3, 4, 8, 19, 20, 21, 22, 23 }) in = in && game_damage_mode(gm);
+        for (int gm : { -1, 0, 2, 5, 7, 14, 15, 16, 17, 18, 24, 25, 63, 64 }) out = out && !game_damage_mode(gm);
+        check(in, "damage: the game has it in its offline battle modes");
+        check(out, "damage: and in no other (Training, ranked, casual, the hub, Custom Room, REPLAY, spectate)");
+        check(damage_decide(true, true, false, kModeReplay, false, 0, true, 0) == DamageWhy::Make, "damage: a replay's P1: made");
+        check(damage_decide(true, true, false, kModeReplay, false, 1, true, 3) == DamageWhy::Make, "damage: a replay's P2: made");
+        check(damage_decide(false, true, false, kModeReplay, false, 0, true, 0) == DamageWhy::Off, "damage: the row Off: nothing");
+        check(damage_decide(true, false, false, kModeReplay, false, 0, true, 0) == DamageWhy::NotArmed, "damage: no replay armed: nothing");
+        check(damage_decide(true, true, true, kModeReplay, false, 0, true, 0) == DamageWhy::Has, "damage: one there already: never two");
+        check(damage_decide(true, true, false, 2, false, 0, true, 0) == DamageWhy::NotReplay, "damage: Training's mode: nothing");
+        check(damage_decide(true, true, false, 3, false, 0, true, 0) == DamageWhy::GameDoes, "damage: Versus: the game's own");
+        check(damage_decide(true, true, false, kModeReplay, true, 0, true, 0) == DamageWhy::Make, "damage: a replay of an online match's P1: made");
+        check(damage_decide(true, true, false, kModeReplay, true, 1, true, 1) == DamageWhy::Make, "damage: a replay of an online match's P2: made");
+        check(damage_decide(true, true, false, 14, true, 0, true, 0) == DamageWhy::NotReplay, "damage: a live ranked match: nothing");
+        check(static_cast<int>(DamageWhy::Count) * 3 <= 64, "damage: one log bit per reason and side");
+        check(damage_decide(true, true, false, kModeReplay, false, 2, true, 0) == DamageWhy::BadPlayer, "damage: a third fighter: nothing");
+        check(damage_decide(true, true, false, kModeReplay, false, -1, true, 0) == DamageWhy::BadPlayer, "damage: no player index: nothing");
+        check(damage_decide(true, true, false, kModeReplay, false, 0, false, 0) == DamageWhy::Fields, "damage: the fields moved: nothing");
+        check(damage_decide(true, true, false, kModeReplay, false, 0, true, kDamageMakesMax) == DamageWhy::Cap, "damage: the cap");
+        check(std::string(damage_why_text(DamageWhy::Make)) == "made", "damage: its words");
+        check(std::string(damage_value_english(true)) == "Show" && std::string(damage_value_english(false)) == "Hide",
+              "damage: the values as Options > Character Damage writes them (Show, Hide)");
+        check(to_json(Choices{}, StageChoice{}, OptionStore{}, BgmChoice{}, true).find("\"battle_damage\": \"on\"") != std::string::npos,
+              "damage: Show is still stored as \"on\" (the file's key and value stable)");
+        // Options' Character Damage read as On: our components, armed, in REPLAY only
+        check(damage_override(true, kModeReplay, true), "damage: row On, Options Off: our component's Update reads On");
+        check(!damage_override(false, kModeReplay, true), "damage: disarmed (row Off, the replay ended, a throw): the game's own value");
+        check(!damage_override(true, kModeReplay, false), "damage: a component the game made: the game's own value");
+        check(!damage_override(true, 3, true) && !damage_override(true, 2, true) && !damage_override(true, 14, true),
+              "damage: Versus, Training, ranked: the game's own value");
+        check(!damage_override(true, -1, true), "damage: no battle mode read: the game's own value");
+    }
+
     std::printf(fails ? "%d FAILED\n" : "all ok\n", fails);
     return fails ? 1 : 0;
 }

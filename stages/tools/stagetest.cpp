@@ -7,11 +7,15 @@
 //                               loaders' cache folders (common/cache_dirs.hpp, on a scratch folder under %TEMP%)
 //        stagetest --check-title-banks <game dir> <bank file>...   (read-only) the game's title event banks against these banks
 //        stagetest --music <game dir> <work dir> [<music mod>...]   the added music built on a scratch game folder and checked
+//        stagetest --music-dir <game dir> <scratch game dir>       one build of that folder's music_mods (registry, cache kept), listed
+//        stagetest --convert-title-banks <game dir> <out dir> [--pcm] <bank file>...   refused banks converted (title_audio)
 //        stagetest --make-base <out.pak> <natives path>...   a stand-in for the game's re_chunk_000.pak (each path holds
 //                               a few bytes of its own), for the copies of the game's own files
 #include <windows.h>
 #include <stdio.h>
 #include <algorithm>
+#include <cmath>
+#include <cstring>
 #include <string>
 #include <vector>
 #include "pak.hpp"
@@ -24,10 +28,13 @@
 #include "../loader/music_slots.hpp"
 #include "../loader/music_bank.hpp"
 #include "../loader/music_rsz.hpp"
+#include "music_title.hpp"
+#include "../loader/music_numbers.hpp"
 #include "archive.hpp"
 #include "structural_msg.hpp"
 #include <map>
 #include <set>
+#include "../loader/title_audio.hpp"
 #include "../loader/ui_slots.hpp"
 #include "../loader/pic_cache.hpp"
 
@@ -755,6 +762,289 @@ std::vector<uint8_t> event_bank(uint32_t version, const std::vector<SynthSound>&
     return b;
 }
 
+// A real plain WAV (16-bit, WAVE_FORMAT_EXTENSIBLE for more than 2 channels as a WAV editor writes it): `frames` of a sine per channel
+std::vector<uint8_t> real_wav(uint16_t channels, uint32_t frames) {
+    std::vector<uint8_t> d;
+    for (uint32_t i = 0; i < frames; ++i)
+        for (uint16_t c = 0; c < channels; ++c) {
+            const int16_t v = int16_t(8000.0 * sin(6.2831853 * (220.0 * (c + 1)) * i / 48000.0));
+            d.push_back(uint8_t(v)); d.push_back(uint8_t(uint16_t(v) >> 8));
+        }
+    std::vector<uint8_t> w = { 'R', 'I', 'F', 'F', 0, 0, 0, 0, 'W', 'A', 'V', 'E', 'f', 'm', 't', ' ' };
+    auto p16 = [&](uint32_t v) { w.push_back(uint8_t(v)); w.push_back(uint8_t(v >> 8)); };
+    const bool ext = channels > 2;
+    put32(w, ext ? 40 : 16);
+    p16(ext ? 0xFFFE : 1); p16(channels); put32(w, 48000); put32(w, 48000u * 2 * channels); p16(2 * channels); p16(16);
+    if (ext) {
+        p16(22); p16(16); put32(w, channels == 8 ? 0x63F : 0x3F);
+        const uint8_t guid[16] = { 1, 0, 0, 0, 0, 0, 0x10, 0, 0x80, 0, 0, 0xAA, 0, 0x38, 0x9B, 0x71 };
+        w.insert(w.end(), guid, guid + 16);
+        w.insert(w.end(), { 'J', 'U', 'N', 'K', 4, 0, 0, 0, 0, 0, 0, 0 });
+    }
+    w.insert(w.end(), { 'd', 'a', 't', 'a' });
+    put32(w, uint32_t(d.size()));
+    w.insert(w.end(), d.begin(), d.end());
+    const uint32_t body = uint32_t(w.size() - 8);
+    memcpy(w.data() + 4, &body, 4);
+    return w;
+}
+
+// Plain audio media converted to a Wwise media (title_audio, the "Alpha 3 Startup" case: a 7.1 WAV where the game plays Vorbis)
+void test_title_audio() {
+    printf("Title sounds: plain audio converted (title_audio)\n");
+    using namespace title_slots;
+    namespace ww = title_slots::wwise;
+    const std::vector<uint8_t> vorbis = wem(0xFFFF, 200), music = wem(0xFFFF, 300);
+    const std::vector<uint8_t> game_es = event_bank(135, { { 5, ww::kVorbis, 0, 100, 200 }, { 6, ww::kVorbis, 0, 200, 300 } });
+    const std::vector<EventBank> events = { { "natives/stm/product/sound/wwise/ui_title_es.sbnk.1.x64", game_es, false } };
+    const uint32_t frames = 4800;                                  // 0.1 s
+    const std::vector<uint8_t> wav8 = real_wav(8, frames), wav1 = real_wav(1, frames);
+    check(title_audio::plain_audio_kind(wav8.data(), wav8.size()) == "WAV" && title_audio::plain_audio_kind(wav1.data(), wav1.size()) == "WAV" &&
+          title_audio::plain_audio_kind(vorbis.data(), vorbis.size()).empty(), "a WAV (extensible or not) is plain audio, a Wwise Vorbis media is not");
+    title_audio::Pcm p;
+    check(title_audio::decode(wav8.data(), wav8.size(), p, nullptr) && p.channels == 8 && p.rate == 48000 && p.frames() == frames,
+          "an 8-channel WAV decoded: 8 channels, 48 kHz, every frame");
+    {
+        title_audio::Pcm d = p;
+        title_audio::downmix_stereo(d);
+        const int16_t* f = &p.s[100 * 8];
+        const double want_l = f[0] + 0.70710678 * (f[2] + f[4] + f[6]), want_r = f[1] + 0.70710678 * (f[2] + f[5] + f[7]);
+        check(d.channels == 2 && d.frames() == frames && std::abs(d.s[200] - want_l) <= 1 && std::abs(d.s[201] - want_r) <= 1,
+              "7.1 mixed down to stereo: front + centre and surrounds at -3 dB, LFE left out");
+    }
+    const std::vector<uint8_t> pack = media_bank(11, { { 100, wav8 }, { 200, music } });
+    check(check_title_bank(pack, events).refuse, "the pack's bank as it is: refused (PCM where the game plays Vorbis)");
+    title_audio::Converted c = title_audio::convert_title_bank(pack, events, title_audio::Codec::Adpcm);
+    std::vector<ww::Media> m;
+    const size_t blocks = (frames + 63) / 64;
+    check(c.ok && c.media == 1 && ww::media_of(c.bank, m) && m.size() == 2 && m[0].id == 100 && m[0].format == 0x0002 && m[0].channels == 2 &&
+          m[1].id == 200 && m[1].size == 300, "converted to ADPCM: same ids, the plain media now Wwise ADPCM stereo, the game's media kept");
+    check(m.size() == 2 && m[0].size == 8 + 4 + 8 + 24 + 8 + blocks * 0x24 * 2, "the ADPCM media: 0x24 bytes per channel per 64 frames");
+    check(c.patches.size() == 1 && c.patches[0].plugin == title_audio::kPluginAdpcm && m.size() == 2 && c.patches[0].size == m[0].size,
+          "the sound that plays it: codec ADPCM, its in-memory size");
+    {
+        std::vector<EventBank> patched = events;
+        apply_sound_patches(patched[0].data, 0, c.patches);
+        const BankVerdict again = check_title_bank(c.bank, patched);
+        check(!again.refuse && again.patches.empty(), "the converted bank against the patched event bank: plays as it is");
+    }
+    c = title_audio::convert_title_bank(pack, events, title_audio::Codec::Pcm);
+    check(c.ok && ww::media_of(c.bank, m) && m[0].format == 0xFFFE && m[0].fmt_len == 24 && m[0].size == 8 + 4 + 8 + 24 + 8 + frames * 4 &&
+          c.patches.size() == 1 && c.patches[0].plugin == title_audio::kPluginPcm, "PCM as the option: Wwise's 0x18-byte fmt, 16-bit stereo");
+    if (c.ok) {
+        std::vector<ww::Chunk> cs;
+        ww::chunks(c.bank, cs);
+        const ww::Chunk* data = ww::chunk(cs, "DATA");
+        check(data && title_audio::plain_audio_kind(c.bank.data() + data->data, m[0].size).empty(), "a Wwise PCM media is not plain audio (never converted twice)");
+    }
+    c = title_audio::convert_title_bank(media_bank(11, { { 100, wem(0xFFFF, 450) } }), events, title_audio::Codec::Adpcm);
+    check(!c.ok && c.why.empty(), "a Vorbis media of another size: nothing plain to convert (refused as before)");
+    c = title_audio::convert_title_bank(media_bank(11, { { 100, wav1 }, { 200, wem(0xFFFF, 333) } }), events, title_audio::Codec::Adpcm);
+    check(!c.ok && !c.why.empty(), "plain audio beside a Wwise media its sound cannot play: not converted, said why");
+    c = title_audio::convert_title_bank(media_bank(11, { { 300, wav1 } }), events, title_audio::Codec::Adpcm);
+    check(!c.ok, "plain audio no sound plays: not converted");
+}
+
+// ---- A title movie's own audio track as the music (title_audio::movie_track, convert_title_bank with the track) ----
+namespace tmv {
+using Bytes = std::vector<uint8_t>;
+void be16(Bytes& b, uint32_t v) { b.push_back(uint8_t(v >> 8)); b.push_back(uint8_t(v)); }
+void be32(Bytes& b, uint32_t v) { for (int k = 3; k >= 0; --k) b.push_back(uint8_t(v >> (8 * k))); }
+Bytes box(const char* type, const Bytes& body) {
+    Bytes b;
+    be32(b, uint32_t(body.size() + 8));
+    b.insert(b.end(), type, type + 4);
+    b.insert(b.end(), body.begin(), body.end());
+    return b;
+}
+Bytes cat(std::initializer_list<Bytes> parts) { Bytes b; for (auto& p : parts) b.insert(b.end(), p.begin(), p.end()); return b; }
+Bytes full(const Bytes& rest) { Bytes b = { 0, 0, 0, 0 }; b.insert(b.end(), rest.begin(), rest.end()); return b; }
+Bytes hdlr(const char* kind) { Bytes b = { 0, 0, 0, 0, 0, 0, 0, 0 }; b.insert(b.end(), kind, kind + 4); b.resize(b.size() + 13, 0); return box("hdlr", b); }
+// QuickTime SoundDescription v2 (lpcm): rate, channels, bits, flags (1 float, 2 big-endian, 4 signed, 8 packed)
+Bytes lpcm_entry(double rate, uint32_t ch, uint32_t bits, uint32_t flags) {
+    Bytes e = { 0, 0, 0, 0, 0, 0, 0, 1 };
+    be16(e, 2); be16(e, 0); be32(e, 0);
+    be16(e, 3); be16(e, 16); be16(e, 0xFFFE); be16(e, 0); be32(e, 0x10000); be32(e, 72);
+    uint64_t u; memcpy(&u, &rate, 8); be32(e, uint32_t(u >> 32)); be32(e, uint32_t(u));
+    be32(e, ch); be32(e, 0x7F000000); be32(e, bits); be32(e, flags); be32(e, ch * bits / 8); be32(e, 1);
+    return box("lpcm", e);
+}
+// QuickTime SoundDescription v0 / v1 (sowt, twos, in24, ...), children (an enda box) after it
+Bytes qt_entry(const char* fourcc, uint16_t version, uint16_t ch, uint16_t bits, uint32_t rate, uint32_t bytes_per_sample, const Bytes& children) {
+    Bytes e = { 0, 0, 0, 0, 0, 0, 0, 1 };
+    be16(e, version); be16(e, 0); be32(e, 0);
+    be16(e, ch); be16(e, bits); be16(e, 0); be16(e, 0); be32(e, rate << 16);
+    if (version == 1) { be32(e, 1); be32(e, bytes_per_sample * ch); be32(e, bytes_per_sample * ch); be32(e, bytes_per_sample); }
+    e.insert(e.end(), children.begin(), children.end());
+    return box(fourcc, e);
+}
+// A movie (ftyp, mdat, moov) whose sound track's chunks are `chunks` (frames per chunk) of `data` (frame bytes, interleaved);
+// a video track first when `video`; stsc in runs, stsz constant (frame size, or 1 as old QuickTime writes it)
+Bytes movie(const Bytes& entry, const Bytes& data, uint32_t frame, const std::vector<uint32_t>& chunks, bool video, bool legacy_size = false) {
+    const Bytes ftyp = box("ftyp", { 'q', 't', ' ', ' ', 0, 0, 2, 0, 'q', 't', ' ', ' ' });
+    const Bytes mdat = box("mdat", data);
+    const uint32_t data_at = uint32_t(ftyp.size() + 8);
+    Bytes stsc_b = full({}), stco_b = full({});
+    std::vector<std::pair<uint32_t, uint32_t>> runs;
+    for (size_t c = 0; c < chunks.size(); ++c)
+        if (runs.empty() || runs.back().second != chunks[c]) runs.push_back({ uint32_t(c + 1), chunks[c] });
+    be32(stsc_b, uint32_t(runs.size()));
+    for (auto& [first, n] : runs) { be32(stsc_b, first); be32(stsc_b, n); be32(stsc_b, 1); }
+    be32(stco_b, uint32_t(chunks.size()));
+    uint32_t at = data_at, total = 0;
+    for (uint32_t n : chunks) { be32(stco_b, at); at += n * frame; total += n; }
+    Bytes stsz_b = full({});
+    be32(stsz_b, legacy_size ? 1 : frame); be32(stsz_b, total);
+    Bytes stsd_b = full({});
+    be32(stsd_b, 1);
+    stsd_b.insert(stsd_b.end(), entry.begin(), entry.end());
+    const Bytes stbl = box("stbl", cat({ box("stsd", stsd_b), box("stsc", stsc_b), box("stsz", stsz_b), box("stco", stco_b) }));
+    const Bytes soun = box("trak", box("mdia", cat({ hdlr("soun"), box("minf", stbl) })));
+    const Bytes vide = box("trak", box("mdia", cat({ hdlr("vide"), box("minf", box("stbl", {})) })));
+    return cat({ ftyp, mdat, box("moov", video ? cat({ vide, soun }) : soun) });
+}
+// A Wwise Vorbis media of `size` bytes (the 0x42-byte fmt, its sample count at fmt +0x18), `frames` long at 48 kHz
+Bytes vorbis_wem(size_t size, uint32_t frames) {
+    Bytes w = { 'R', 'I', 'F', 'F', 0, 0, 0, 0, 'W', 'A', 'V', 'E', 'f', 'm', 't', ' ', 0x42, 0, 0, 0, 0xFF, 0xFF, 6, 0 };
+    put32(w, 48000); put32(w, 30000); w.insert(w.end(), { 0, 0, 0, 0, 0x30, 0, 0, 0 }); put32(w, 0x60F106); put32(w, frames);
+    w.resize(8 + 12 + 0x42, 0);
+    w.insert(w.end(), { 'd', 'a', 't', 'a' });
+    put32(w, uint32_t(std::max<size_t>(size, w.size() + 4) - w.size() - 4));
+    w.resize(std::max<size_t>(size, w.size()), 0x33);
+    return w;
+}
+}  // namespace tmv
+
+void test_title_movie() {
+    printf("Title sounds: the movie's own audio track as the music\n");
+    using namespace title_slots;
+    using namespace tmv;
+    namespace ww = title_slots::wwise;
+    // 8 channels, 24-bit little-endian (the "Alpha 3 Startup" movie's lpcm): frame f, channel c = (f * 8 + c) * 0x10101 - 0x400000
+    const uint32_t frames = 1000, ch = 8;
+    Bytes d24;
+    auto v24 = [&](uint32_t f, uint32_t c) { return int32_t((f * ch + c) * 2741u % 0xFFFFFF) - 0x800000; };
+    for (uint32_t f = 0; f < frames; ++f)
+        for (uint32_t c = 0; c < ch; ++c) { const uint32_t v = uint32_t(v24(f, c)); d24.insert(d24.end(), { uint8_t(v), uint8_t(v >> 8), uint8_t(v >> 16) }); }
+    const Bytes mov = movie(lpcm_entry(48000, ch, 24, 0xC), d24, ch * 3, { 300, 300, 300, 100 }, true);
+    title_audio::Pcm t;
+    std::string what;
+    bool same = title_audio::movie_track(mov.data(), mov.size(), t, &what) == title_audio::Track::Pcm && t.channels == ch && t.rate == 48000 &&
+                t.frames() == frames;
+    for (uint32_t f = 0; same && f < frames; ++f)
+        for (uint32_t c = 0; c < ch; ++c) same &= t.s[f * ch + c] == int16_t(v24(f, c) >> 8);
+    check(same && what == "PCM 24-bit 8 ch 48000 Hz 0.02 s", "lpcm 8 ch 24-bit LE behind a video track, chunks in runs: every frame, the high 16 bits");
+    // sowt (16-bit LE, v0), twos (16-bit BE), in24 v1 with enda = 1 (LE) and without (BE), old QuickTime's stsz of 1
+    Bytes d16le, d16be, d24be;
+    for (uint32_t i = 0; i < 200; ++i) {
+        const uint16_t v = uint16_t(i * 331 + 7);
+        d16le.insert(d16le.end(), { uint8_t(v), uint8_t(v >> 8) });
+        d16be.insert(d16be.end(), { uint8_t(v >> 8), uint8_t(v) });
+        d24be.insert(d24be.end(), { uint8_t(v >> 8), uint8_t(v), 0x77 });
+    }
+    auto all16 = [&](const title_audio::Pcm& p) {
+        bool ok = p.channels == 2 && p.frames() == 100;
+        for (uint32_t i = 0; ok && i < 200; ++i) ok = p.s[i] == int16_t(uint16_t(i * 331 + 7));
+        return ok;
+    };
+    check(title_audio::movie_track(movie(qt_entry("sowt", 0, 2, 16, 44100, 0, {}), d16le, 4, { 60, 40 }, false, true).data(), 0, t, &what) ==
+              title_audio::Track::None, "an empty buffer: no movie");
+    Bytes m = movie(qt_entry("sowt", 0, 2, 16, 44100, 0, {}), d16le, 4, { 60, 40 }, false, true);
+    check(title_audio::movie_track(m.data(), m.size(), t, &what) == title_audio::Track::Pcm && all16(t) && t.rate == 44100,
+          "sowt (16-bit LE, v0, stsz of 1): read");
+    m = movie(qt_entry("twos", 0, 2, 16, 48000, 0, {}), d16be, 4, { 100 }, false);
+    check(title_audio::movie_track(m.data(), m.size(), t, &what) == title_audio::Track::Pcm && all16(t), "twos (16-bit BE): read");
+    Bytes enda = box("enda", { 0, 1 });
+    Bytes d24le;
+    for (size_t i = 0; i < d24be.size(); i += 3) d24le.insert(d24le.end(), { d24be[i + 2], d24be[i + 1], d24be[i] });
+    m = movie(qt_entry("in24", 1, 2, 16, 48000, 3, box("wave", enda)), d24le, 6, { 100 }, false);
+    check(title_audio::movie_track(m.data(), m.size(), t, &what) == title_audio::Track::Pcm && all16(t), "in24 v1 with enda 1 in a wave box: little-endian");
+    m = movie(qt_entry("in24", 1, 2, 16, 48000, 3, {}), d24be, 6, { 100 }, false);
+    check(title_audio::movie_track(m.data(), m.size(), t, &what) == title_audio::Track::Pcm && all16(t), "in24 v1 without enda: big-endian");
+    m = movie(qt_entry("mp4a", 0, 2, 16, 48000, 0, {}), d16le, 4, { 100 }, true);
+    check(title_audio::movie_track(m.data(), m.size(), t, &what) == title_audio::Track::Other && what == "audio in mp4a, not PCM" && t.s.empty(),
+          "AAC (mp4a): an audio track not read, said");
+    {
+        const Bytes v = movie(qt_entry("sowt", 0, 2, 16, 48000, 0, {}), d16le, 4, { 100 }, true);
+        const Bytes soun = { 's', 'o', 'u', 'n' };
+        Bytes silent = v;                                         // its sound track's handler made a second video one
+        const auto at = std::search(silent.begin(), silent.end(), soun.begin(), soun.end());
+        if (at != silent.end()) { const char* vd = "vide"; std::copy(vd, vd + 4, at); }
+        check(title_audio::movie_track(silent.data(), silent.size(), t, &what) == title_audio::Track::None && what == "no audio track",
+              "a movie without a sound track (the game's own): none");
+        Bytes cut = v;
+        cut.resize(40);
+        check(title_audio::movie_track(cut.data(), cut.size(), t, &what) == title_audio::Track::None, "a cut file: no moov, none");
+        Bytes past = movie(qt_entry("sowt", 0, 2, 16, 48000, 0, {}), d16le, 4, { 100, 1000 }, false);
+        check(title_audio::movie_track(past.data(), past.size(), t, &what) == title_audio::Track::Other && t.s.empty(),
+              "a chunk past the file's end: not read");
+    }
+
+    // The bank: the game's sounds (music 100 and 200, an extra sound 300), the pack's Vorbis re-encode of other sizes
+    const Bytes game_es = event_bank(135, { { 5, ww::kVorbis, 0, 100, 200 }, { 6, ww::kVorbis, 0, 200, 300 }, { 7, ww::kVorbis, 0, 300, 50 } });
+    const Bytes nar_es = event_bank(135, { { 8, ww::kVorbis, 0, 400, 131 } });
+    const std::vector<EventBank> events = { { "natives/stm/product/sound/wwise/ui_title_es.sbnk.1.x64", game_es, false },
+                                            { "natives/stm/product/sound/wwise/narration_title_es.sbnk.1.x64", nar_es, false } };
+    const Bytes keep = vorbis_wem(300, 24000);                   // media 200 as the game has it: plays as it is
+    const Bytes pack = media_bank(11, { { 100, vorbis_wem(900, 96000) }, { 200, keep }, { 300, vorbis_wem(140, 24000) } });
+    const Bytes narr = media_bank(12, { { 400, vorbis_wem(120, 48000) } });
+    check(check_title_bank(pack, events).refuse && check_title_bank(narr, events).refuse, "the pack's Vorbis of other sizes: both banks refused");
+    title_audio::Converted c = title_audio::convert_title_bank(pack, events, title_audio::Codec::Adpcm);
+    check(!c.ok && c.why.empty() && c.info.empty(), "without the movie's track: not converted (no plain audio), as before");
+    title_audio::Pcm music;                                      // a stereo track of 0.2 s (as the loader passes it: mixed down)
+    music.rate = 48000;
+    music.channels = 2;
+    music.s.resize(2 * 9600);
+    for (size_t i = 0; i < music.s.size(); ++i) music.s[i] = int16_t(i * 13);
+    c = title_audio::convert_title_bank(pack, events, title_audio::Codec::Adpcm, &music, true);
+    std::vector<ww::Media> mm;
+    const Bytes music_wem = title_audio::wem(music, title_audio::Codec::Adpcm);
+    const Bytes quiet_wem = title_audio::wem(title_audio::silence(24000, 48000), title_audio::Codec::Adpcm);
+    bool kept = false, as_music = false, quiet = false;
+    if (c.ok && ww::media_of(c.bank, mm) && mm.size() == 3) {
+        std::vector<ww::Chunk> cs;
+        ww::chunks(c.bank, cs);
+        const ww::Chunk* data = ww::chunk(cs, "DATA");
+        const ww::Chunk* didx = ww::chunk(cs, "DIDX");
+        auto bytes = [&](size_t k) { const uint32_t off = ww::rd32(c.bank, didx->data + k * 12 + 4);
+                                     return Bytes(c.bank.begin() + data->data + off, c.bank.begin() + data->data + off + mm[k].size); };
+        as_music = mm[0].id == 100 && mm[0].format == 0x0002 && mm[0].channels == 2 && bytes(0) == music_wem;
+        kept = mm[1].id == 200 && bytes(1) == keep;
+        quiet = mm[2].id == 300 && bytes(2) == quiet_wem;
+    }
+    check(c.ok && c.movie_used && c.silenced == 1 && c.media == 2 && as_music && kept && quiet,
+          "music bank: its longest media the movie's track, the other one silence of its length (0.5 s), the playable one kept");
+    check(c.patches.size() == 2 && c.patches[0].plugin == title_audio::kPluginAdpcm && c.patches[0].size == music_wem.size() &&
+          c.patches[1].size == quiet_wem.size(), "the sounds that play them: ADPCM, their new sizes");
+    {
+        std::vector<EventBank> patched = events;
+        for (size_t e = 0; e < patched.size(); ++e) apply_sound_patches(patched[e].data, e, c.patches);
+        const BankVerdict again = check_title_bank(c.bank, patched);
+        check(!again.refuse && again.patches.empty(), "the converted bank against the patched event bank: plays as it is");
+    }
+    c = title_audio::convert_title_bank(narr, events, title_audio::Codec::Adpcm, &music, false);
+    check(c.ok && !c.movie_used && c.silenced == 1 && c.patches.size() == 1 && c.patches[0].bank == 1 &&
+          c.patches[0].size == title_audio::wem(title_audio::silence(48000, 48000), title_audio::Codec::Adpcm).size(),
+          "narrator's bank: its media silence of its own length (1 s), not the movie's track");
+    {
+        const Bytes streamed_es = event_bank(135, { { 5, ww::kVorbis, 1, 100, 200 } });
+        c = title_audio::convert_title_bank(pack, { { "natives/stm/product/sound/wwise/ui_title_es.sbnk.1.x64", streamed_es, false } },
+                                            title_audio::Codec::Adpcm, &music, true);
+        check(!c.ok && c.why.find("streamed") != std::string::npos, "a media played streamed: not converted");
+        c = title_audio::convert_title_bank(pack, { { "natives/stm/product/sound/wwise/ui_title_es.sbnk.1.x64", game_es, true } },
+                                            title_audio::Codec::Adpcm, &music, true);
+        check(!c.ok && c.why.find("pack's own event bank") != std::string::npos, "a media played by the pack's own event bank: not converted");
+        const Bytes unknown = media_bank(11, { { 100, vorbis_wem(900, 96000) }, { 300, wem(0xFFFF, 140) } });
+        c = title_audio::convert_title_bank(unknown, events, title_audio::Codec::Adpcm, &music, true);
+        check(!c.ok && c.why.find("not readable") != std::string::npos, "a media to silence whose length is not readable: not converted");
+    }
+    uint64_t n = 0;
+    uint32_t r = 0;
+    check(title_audio::media_length(music_wem.data(), music_wem.size(), n, r) && n == 9600 && r == 48000 &&
+          title_audio::media_length(keep.data(), keep.size(), n, r) && n == 24000,
+          "media_length: Wwise ADPCM (whole blocks), Wwise Vorbis (its sample count)");
+}
+
 void test_title_sounds() {
     printf("Title sound banks against the game's sounds\n");
     using namespace title_slots;
@@ -780,13 +1070,16 @@ void test_title_sounds() {
 
     // "Alpha 3": media 100 in PCM of another size, media 200 the game's, media 300 no sound plays
     const std::vector<uint8_t> alpha = media_bank(11, { { 100, pcm }, { 200, music }, { 300, pcm } });
-    // as shipped: another codec refused (kAdaptTitleCodec off: silent in game twice, 20/11), the game's codec of another size adapted
-    check(!kAdaptTitleCodec && kAdaptTitleSizes, "as shipped: another codec refused, a size of the game's codec adapted");
+    // as shipped: another codec refused (kAdaptTitleCodec off: silent in game twice, 20/11), the game's codec of another size
+    // refused too (kAdaptTitleSizes off: Alpha 3 re-encoded to the game's Vorbis, sizes adapted, still silent, 21/11)
+    check(!kAdaptTitleCodec && !kAdaptTitleSizes, "as shipped: another codec refused, another size of the game's codec refused");
     v = check_title_bank(alpha, events);
     check(v.refuse && v.patches.empty() && v.why == "PCM where the game plays Vorbis" && v.from == ww::kVorbis && v.to == ww::kPcm,
           "PCM where the sound says Vorbis: the bank refused, the game's own plays");
     const std::vector<uint8_t> vorbis450 = media_bank(11, { { 100, wem(0xFFFF, 450) } });
     v = check_title_bank(vorbis450, events);
+    check(v.refuse && v.patches.empty(), "as shipped: Vorbis of another size refused, the game's own plays");
+    v = check_title_bank(vorbis450, events, {}, false, true);     // the size adaptation, kept for a later try
     check(!v.refuse && v.adapted == 1 && v.patches.size() == 1 && v.patches[0].plugin == ww::kVorbis && v.patches[0].size == 450 &&
           v.fields.empty() && v.from == ww::kVorbis && v.to == ww::kVorbis, "Vorbis of another size: that sound's size adapted, its codec kept");
     {
@@ -965,6 +1258,85 @@ int check_title_banks(int argc, wchar_t** argv) {
     return bad ? 1 : 0;
 }
 
+// Offline, on the real game (read-only): each given media bank that check_title_bank refuses converted as the stage loader does
+// (title_audio::convert_title_bank, ADPCM, or PCM with --pcm); the converted bank and the patched copies of the game's event
+// banks written to <out dir> under their file names, then read back.
+//   stagetest --convert-title-banks <game dir> <out dir> [--pcm] <bank file>...
+int convert_title_banks(int argc, wchar_t** argv) {
+    using namespace title_slots;
+    PakReader base;
+    const std::wstring game = argv[2], out = argv[3];
+    int first = 4;
+    title_audio::Codec codec = title_audio::Codec::Adpcm;
+    if (argc > 4 && wcscmp(argv[4], L"--pcm") == 0) { codec = title_audio::Codec::Pcm; first = 5; }
+    if (!base.open(narrow(game + L"\\re_chunk_000.pak").c_str())) { printf("re_chunk_000.pak not readable\n"); return 1; }
+    std::vector<EventBank> events;
+    std::vector<wwise::Media> game_media;
+    for (auto& path : known_paths()) {
+        if (!is_title_sound(path)) continue;
+        const PakEntry* e = base.find(pak_path_hash(std::string_view(path)));
+        if (!e) continue;
+        std::vector<uint8_t> d = base.read(*e);
+        std::vector<wwise::Sound> s;
+        std::vector<wwise::Media> m;
+        if (wwise::sounds_of(d, s)) events.push_back({ path, std::move(d), false });
+        else if (wwise::media_of(d, m)) game_media.insert(game_media.end(), m.begin(), m.end());
+    }
+    auto save = [&](const std::string& name, const std::vector<uint8_t>& d) {
+        const std::wstring p = out + L"\\" + std::wstring(name.begin(), name.end());
+        FILE* f = nullptr;
+        if (_wfopen_s(&f, p.c_str(), L"wb") || !f) return false;
+        fwrite(d.data(), 1, d.size(), f);
+        fclose(f);
+        return true;
+    };
+    CreateDirectoryW(out.c_str(), nullptr);
+    std::vector<SoundPatch> patches;
+    int bad = 0;
+    for (int i = first; i < argc; ++i) {
+        FILE* f = nullptr;
+        if (_wfopen_s(&f, argv[i], L"rb") || !f) { printf("cannot read %s\n", narrow(argv[i]).c_str()); return 1; }
+        std::vector<uint8_t> d;
+        uint8_t buf[65536];
+        for (size_t n; (n = fread(buf, 1, sizeof(buf), f)) > 0;) d.insert(d.end(), buf, buf + n);
+        fclose(f);
+        const std::string name = narrow(argv[i]).substr(narrow(argv[i]).find_last_of("\\/") + 1);
+        const BankVerdict v = check_title_bank(d, events, game_media);
+        if (!v.refuse) { printf("%s: not refused (%s): nothing to convert\n", name.c_str(), v.media_bank ? "plays or is adapted" : "no media"); continue; }
+        const title_audio::Converted c = title_audio::convert_title_bank(d, events, codec);
+        printf("%s: refused (%s) -> %s\n", name.c_str(), v.why.c_str(), c.ok ? "CONVERTED" : ("not converted: " + c.why).c_str());
+        for (auto& line : c.info) printf("  %s\n", line.c_str());
+        if (!c.ok) { ++bad; continue; }
+        std::vector<wwise::Media> back;
+        const bool reads = wwise::media_of(c.bank, back);
+        printf("  rebuilt bank: %zu bytes, %zu media, reads back: %s\n", c.bank.size(), back.size(), reads ? "yes" : "NO");
+        if (!reads || !save(name, c.bank)) ++bad;
+        // the converted bank must now pass the check against the patched event banks
+        patches.insert(patches.end(), c.patches.begin(), c.patches.end());
+        std::vector<EventBank> patched = events;
+        for (size_t e = 0; e < patched.size(); ++e) apply_sound_patches(patched[e].data, e, c.patches);
+        const BankVerdict again = check_title_bank(c.bank, patched, game_media);
+        printf("  against the patched event banks: %s%s\n", again.refuse ? "REFUSED: " : "plays as it is", again.refuse ? again.why.c_str() : "");
+        if (again.refuse || !again.patches.empty()) ++bad;
+    }
+    for (size_t e = 0; e < events.size(); ++e) {
+        if (std::none_of(patches.begin(), patches.end(), [&](const SoundPatch& p) { return p.bank == e; })) continue;
+        std::vector<uint8_t> copy = events[e].data;
+        apply_sound_patches(copy, e, patches);
+        std::vector<wwise::Sound> before, after;
+        wwise::sounds_of(events[e].data, before);
+        const bool ok = wwise::sounds_of(copy, after) && after.size() == before.size() && copy.size() == events[e].data.size();
+        const std::string name = events[e].path.substr(events[e].path.rfind('/') + 1);
+        printf("event bank %s: %s\n", name.c_str(), ok ? "patched, reads back" : "BROKEN");
+        for (size_t k = 0; k < after.size(); ++k)
+            if (after[k].plugin != before[k].plugin || after[k].size != before[k].size)
+                printf("    sound %u (media %u): %s %u -> %s %u\n", after[k].object, after[k].media, wwise::codec_name(before[k].plugin).c_str(),
+                       before[k].size, wwise::codec_name(after[k].plugin).c_str(), after[k].size);
+        if (!ok || !save(name, copy)) ++bad;
+    }
+    return bad ? 1 : 0;
+}
+
 // The loaders' cache folders (common/cache_dirs.hpp), on a scratch folder under %TEMP%: what goes, what stays, links never followed
 void test_cache_dirs() {
     printf("Cache folders\n");
@@ -1110,6 +1482,365 @@ int make_base(int argc, wchar_t** argv) {
 
 }  // namespace
 
+// ---- Added music: a track's title (its tag, else its name with the ordering prefix cut) and its place (common/music_title.hpp) ----
+namespace mtt {
+using Bytes = std::vector<uint8_t>;
+void add(Bytes& b, const std::string& s) { b.insert(b.end(), s.begin(), s.end()); }
+void add(Bytes& b, std::initializer_list<int> v) { for (int x : v) b.push_back(uint8_t(x)); }
+void be32(Bytes& b, uint32_t v) { add(b, { int(v >> 24), int(v >> 16 & 255), int(v >> 8 & 255), int(v & 255) }); }
+void le32(Bytes& b, uint32_t v) { add(b, { int(v & 255), int(v >> 8 & 255), int(v >> 16 & 255), int(v >> 24) }); }
+void syncsafe(Bytes& b, uint32_t v) { add(b, { int(v >> 21 & 127), int(v >> 14 & 127), int(v >> 7 & 127), int(v & 127) }); }
+Bytes fake_mpeg() { Bytes b; for (int i = 0; i < 400; ++i) add(b, { 0xFF, 0xFB, 0x90, 0x00 }); return b; }
+// an ID3v2 tag: frames (id, content incl. the encoding byte) then fake audio
+Bytes id3v2(int ver, const std::vector<std::pair<std::string, Bytes>>& frames, uint8_t flags = 0, uint8_t fflags = 0) {
+    Bytes body;
+    for (auto& [id, c] : frames) {
+        add(body, id);
+        if (ver == 2) add(body, { int(c.size() >> 16), int(c.size() >> 8 & 255), int(c.size() & 255) });
+        else if (ver == 4) syncsafe(body, uint32_t(c.size()));
+        else be32(body, uint32_t(c.size()));
+        if (ver > 2) add(body, { 0, fflags });
+        body.insert(body.end(), c.begin(), c.end());
+    }
+    for (int i = 0; i < 32; ++i) body.push_back(0);   // padding
+    Bytes b;
+    add(b, "ID3");
+    add(b, { ver, 0, flags });
+    syncsafe(b, uint32_t(body.size()));
+    b.insert(b.end(), body.begin(), body.end());
+    Bytes a = fake_mpeg();
+    b.insert(b.end(), a.begin(), a.end());
+    return b;
+}
+Bytes text(int enc, const Bytes& t) { Bytes c{ uint8_t(enc) }; c.insert(c.end(), t.begin(), t.end()); return c; }
+Bytes s(const std::string& x) { return Bytes(x.begin(), x.end()); }
+Bytes id3v1(Bytes b, const std::string& title) {
+    Bytes t(128, 0);
+    memcpy(t.data(), "TAG", 3);
+    memcpy(t.data() + 3, title.data(), std::min<size_t>(30, title.size()));
+    for (size_t i = 3 + title.size(); i < 33; ++i) t[i] = ' ';
+    b.insert(b.end(), t.begin(), t.end());
+    return b;
+}
+// an Ogg stream: packets laid out in pages of at most `per_page` segments (no CRC: the reader does not check it)
+Bytes ogg(const std::vector<Bytes>& packets, int per_page, uint32_t serial = 7) {
+    std::vector<uint8_t> lacing;
+    Bytes data;
+    for (auto& p : packets) {
+        size_t n = p.size();
+        while (n >= 255) { lacing.push_back(255); n -= 255; }
+        lacing.push_back(uint8_t(n));
+        data.insert(data.end(), p.begin(), p.end());
+    }
+    Bytes b;
+    size_t li = 0, di = 0;
+    for (uint32_t page = 0; li < lacing.size(); ++page) {
+        const size_t k = std::min<size_t>(per_page, lacing.size() - li);
+        add(b, "OggS");
+        add(b, { 0, page == 0 ? 2 : 0 });
+        for (int i = 0; i < 8; ++i) b.push_back(0);
+        le32(b, serial); le32(b, page); le32(b, 0);
+        b.push_back(uint8_t(k));
+        size_t len = 0;
+        for (size_t i = 0; i < k; ++i) { b.push_back(lacing[li + i]); len += lacing[li + i]; }
+        b.insert(b.end(), data.begin() + di, data.begin() + di + len);
+        li += k; di += len;
+    }
+    return b;
+}
+Bytes vorbis_comments(const std::string& vendor, const std::vector<std::string>& cs) {
+    Bytes b;
+    le32(b, uint32_t(vendor.size())); add(b, vendor);
+    le32(b, uint32_t(cs.size()));
+    for (auto& c : cs) { le32(b, uint32_t(c.size())); add(b, c); }
+    return b;
+}
+std::string t(const Bytes& b) { return music_title::tag_title(b.data(), b.size()); }
+Bytes file(const std::wstring& p) {
+    Bytes b;
+    FILE* f = nullptr;
+    if (_wfopen_s(&f, p.c_str(), L"rb") || !f) return b;
+    uint8_t x[65536];
+    for (size_t n; (n = fread(x, 1, sizeof x, f)) > 0;) b.insert(b.end(), x, x + n);
+    fclose(f);
+    return b;
+}
+std::wstring exe_dir() {
+    wchar_t b[MAX_PATH];
+    GetModuleFileNameW(nullptr, b, MAX_PATH);
+    std::wstring p = b;
+    return p.substr(0, p.find_last_of(L'\\'));
+}
+}  // namespace mtt
+
+void test_music_titles() {
+    using namespace mtt;
+    printf("Added music: titles (tags, ordering prefix) and order\n");
+    char b[512];
+    auto eq = [&](const std::string& got, const std::string& want, const char* what) {
+        snprintf(b, sizeof b, "%s: \"%s\"%s%s%s", what, got.c_str(), got == want ? "" : " (expected \"", got == want ? "" : want.c_str(), got == want ? "" : "\")");
+        check(got == want, b);
+    };
+    // ID3v2
+    const std::string uni = "\xC3\x9C" "n\xC3\xAF" "code T\xC3\xAF" "tle \xE2\x9C\x93";          // "Ünïcode Tïtle ✓"
+    eq(t(id3v2(3, { { "TPE1", text(0, s("Artist")) }, { "TIT2", text(0, s("Caf\xE9 Latin-1")) } })), "Caf\xC3\xA9 Latin-1", "ID3v2.3 Latin-1 after another frame");
+    eq(t(id3v2(3, { { "TIT2", text(1, { 0xFF, 0xFE, 'A', 0, 0xE9, 0, 0x13, 0x27, 0, 0 }) } })), "A\xC3\xA9\xE2\x9C\x93", "ID3v2.3 UTF-16 LE BOM");
+    eq(t(id3v2(3, { { "TIT2", text(1, { 0xFE, 0xFF, 0, 'A', 0, 0xE9, 0x27, 0x13 }) } })), "A\xC3\xA9\xE2\x9C\x93", "ID3v2.3 UTF-16 BE BOM");
+    eq(t(id3v2(3, { { "TIT2", text(1, { 0xFF, 0xFE, 0x3D, 0xD8, 0x00, 0xDE }) } })), "\xF0\x9F\x98\x80", "ID3v2.3 UTF-16 surrogate pair");
+    eq(t(id3v2(4, { { "TIT2", text(2, { 0, 'B', 0, 'E' }) } })), "BE", "ID3v2.4 UTF-16BE without BOM");
+    eq(t(id3v2(4, { { "TIT2", text(3, s(uni)) } })), uni, "ID3v2.4 UTF-8");
+    eq(t(id3v2(4, { { "TIT2", text(3, s("\xEF\xBB\xBFWith BOM")) } })), "With BOM", "ID3v2.4 UTF-8 with its BOM");
+    eq(t(id3v2(4, { { "TIT2", text(3, s(std::string("First\0Second", 12))) } })), "First", "ID3v2.4 several values: the first");
+    eq(t(id3v2(2, { { "TT2", text(0, s("Version 2.2")) } })), "Version 2.2", "ID3v2.2 TT2");
+    {   // 2.4 frame flags: unsynchronised + data length indicator (an 0xFF 0x00 in the text)
+        Bytes c = { 0, 0, 0, 6, 0 };
+        add(c, { 0xFF, 0x00 });
+        add(c, "yA");
+        eq(t(id3v2(4, { { "TIT2", c } }, 0, 0x03)), "\xC3\xBFyA", "ID3v2.4 frame unsynchronised with a data length");
+    }
+    eq(t(id3v1(id3v2(3, { { "TIT2", text(0, s("   ")) } }), "From v1")), "From v1", "ID3v2 blank title: ID3v1's");
+    eq(t(id3v1(id3v2(3, { { "TPE1", text(0, s("Artist only")) } }), "V1 title")), "V1 title", "ID3v2 without a title: ID3v1's");
+    eq(t(id3v1(fake_mpeg(), "Only v1")), "Only v1", "ID3v1 alone");
+    eq(t(id3v1(fake_mpeg(), "")), "", "ID3v1 empty: no title");
+    eq(t(fake_mpeg()), "", "no tag");
+    // Ogg Vorbis: the comment packet across pages
+    {
+        Bytes ident = { 1 }; add(ident, "vorbis"); for (int i = 0; i < 23; ++i) ident.push_back(0);
+        Bytes com = { 3 }; add(com, "vorbis");
+        Bytes vc = vorbis_comments(std::string(70000, 'v'), { "ARTIST=x", "Title=  Long Vendor Ogg  ", "TITLE=second" });
+        com.insert(com.end(), vc.begin(), vc.end());
+        com.push_back(1);
+        Bytes setup = { 5 }; add(setup, "vorbis");
+        eq(t(ogg({ ident, com, setup }, 40)), "Long Vendor Ogg", "Ogg: comment packet over 7 pages, Title= any case, the first");
+        Bytes com2 = { 3 }; add(com2, "vorbis");
+        Bytes vc2 = vorbis_comments("v", { "TITLE=", "TITLE= ", "ALBUM=a" });
+        com2.insert(com2.end(), vc2.begin(), vc2.end());
+        eq(t(ogg({ ident, com2, setup }, 255)), "", "Ogg: blank titles: none");
+    }
+    // FLAC: VORBIS_COMMENT after STREAMINFO and PADDING
+    {
+        Bytes f; add(f, "fLaC");
+        add(f, { 0, 0, 0, 34 }); for (int i = 0; i < 34; ++i) f.push_back(0);
+        add(f, { 1, 0, 0, 8 }); for (int i = 0; i < 8; ++i) f.push_back(0);
+        Bytes vc = vorbis_comments("reference libFLAC", { "title=" + uni });
+        add(f, { 0x84, 0, int(vc.size() >> 8), int(vc.size() & 255) });
+        f.insert(f.end(), vc.begin(), vc.end());
+        eq(t(f), uni, "FLAC: VORBIS_COMMENT block, UTF-8");
+    }
+    // WAV: LIST/INFO after the data chunk, an odd-sized chunk before it
+    {
+        Bytes w; add(w, "RIFF"); le32(w, 0); add(w, "WAVE");
+        add(w, "fmt "); le32(w, 16); for (int i = 0; i < 16; ++i) w.push_back(0);
+        add(w, "data"); le32(w, 3); add(w, { 1, 2, 3, 0 });
+        Bytes info; add(info, "INFO"); add(info, "ISFT"); le32(info, 3); add(info, { 'x', 'y', 0, 0 }); add(info, "INAM"); le32(info, 9); add(info, "Wav name"); add(info, { 0, 0 });
+        add(w, "LIST"); le32(w, uint32_t(info.size())); w.insert(w.end(), info.begin(), info.end());
+        eq(t(w), "Wav name", "WAV: LIST/INFO/INAM after data, odd chunk padded");
+    }
+    // real files written by ffmpeg (stages\tools\testdata\music_tags)
+    const std::wstring td = exe_dir() + L"\\..\\stages\\tools\\testdata\\music_tags\\";
+    eq(t(file(td + L"t24.mp3")), uni + " (ID3v2.4)", "ffmpeg MP3, ID3v2.4");
+    eq(t(file(td + L"t23.mp3")), uni + " (ID3v2.3)", "ffmpeg MP3, ID3v2.3 (UTF-16)");
+    eq(t(file(td + L"blank.mp3")), "", "ffmpeg MP3, blank title");
+    eq(t(file(td + L"none.mp3")), "", "ffmpeg MP3, no tag");
+    eq(t(file(td + L"t.ogg")), "Ogg T\xC3\xAF" "tle", "ffmpeg Ogg Vorbis");
+    eq(t(file(td + L"t.flac")), "Flac T\xC3\xAF" "tle", "ffmpeg FLAC");
+    eq(t(file(td + L"t.wav")), "Wav Title", "ffmpeg WAV");
+    {   // every truncation of every file: no crash, no read past the end
+        size_t runs = 0;
+        for (auto n : { L"t24.mp3", L"t23.mp3", L"t.ogg", L"t.flac", L"t.wav" }) {
+            const Bytes f = file(td + n);
+            for (size_t k = 0; k <= f.size(); ++k) { Bytes c(f.begin(), f.begin() + k); t(c); ++runs; }
+        }
+        snprintf(b, sizeof b, "%zu truncated files read without a fault", runs);
+        check(runs > 20000, b);
+    }
+    // the ordering prefix
+    struct P { const char* in; const char* out; };
+    for (auto& p : { P{ "123.music name", "music name" }, P{ "01 - Ludwig van Beethoven - Symphony", "Ludwig van Beethoven - Symphony" },
+                     P{ "07-Song", "Song" }, P{ "07_Song", "Song" }, P{ "3) Song", "Song" }, P{ "3 ) Song", "Song" }, P{ "12 . Song", "Song" },
+                     P{ "007 -Song", "Song" }, P{ "99 Luftballons", "99 Luftballons" }, P{ "1999", "1999" }, P{ "01 - ", "01 - " }, P{ "01.", "01." },
+                     P{ "1.5 Remix", "1.5 Remix" }, P{ "Song 01", "Song 01" }, P{ "-01 Song", "-01 Song" }, P{ "2-4-6-8 Motorway", "2-4-6-8 Motorway" }, P{ "01 - 99 Luftballons", "99 Luftballons" },
+                     P{ "1.Song.v2", "Song.v2" }, P{ "", "" } })
+        eq(music_title::cut_order_prefix(p.in), p.out, (std::string("prefix: \"") + p.in + "\"").c_str());
+    bool ft = true;
+    eq(music_title::title_of(nullptr, 0, "05 - Name", &ft), "Name", "title_of without a tag: the name, prefix cut");
+    check(!ft, "title_of: from_tag false");
+    // the order
+    std::vector<std::string> v = { "10 - j.mp3", "2 - b.mp3", "Zed.mp3", "1 - a.mp3", "02 - c.mp3", "alpha.mp3", "b10.mp3", "B2.mp3", "100.x.mp3" };
+    std::sort(v.begin(), v.end(), music_title::natural_less);
+    std::string got;
+    for (auto& x : v) got += x + " | ";
+    eq(got, "1 - a.mp3 | 02 - c.mp3 | 2 - b.mp3 | 10 - j.mp3 | 100.x.mp3 | alpha.mp3 | B2.mp3 | b10.mp3 | Zed.mp3 | ", "natural order");
+    check(!music_title::natural_less("a", "a") && music_title::natural_less("01", "1") != music_title::natural_less("1", "01"), "natural order: strict and total");
+}
+
+// ---- Added music: the audio identity (tags left out) and the numbers kept across renames, moves and the 1.52.2 heal ----
+void test_music_numbers() {
+    using namespace mtt;
+    namespace mn = music_numbers;
+    printf("Added music: audio identity and numbers (renames, moves, heal)\n");
+    auto dg = [](const Bytes& b) { return music_title::audio_digest(b.data(), b.size()); };
+    {   // a tag edit keeps the digest, other audio changes it
+        Bytes a = fake_mpeg(), other = fake_mpeg();
+        other[100] ^= 1;
+        const std::string base = dg(a);
+        check(dg(id3v2(3, { { "TIT2", text(0, s("Title one")) } })) == dg(id3v2(4, { { "TIT2", text(3, s("A much longer other title")) }, { "TPE1", text(0, s("x")) } })) &&
+              dg(id3v2(3, { { "TIT2", text(0, s("T")) } })) == base && dg(id3v1(a, "v1")) == base && dg(id3v1(id3v2(3, { { "TIT2", text(0, s("T")) } }), "v1")) == base &&
+              dg(other) != base, "MP3: ID3v2 / ID3v1 edits keep the audio digest, an audio byte changes it");
+        Bytes ident = { 1 }; add(ident, "vorbis"); for (int i = 0; i < 23; ++i) ident.push_back(0);
+        Bytes setup = { 5 }; add(setup, "vorbis"); for (int i = 0; i < 300; ++i) setup.push_back(uint8_t(i));
+        auto com = [](const std::string& title) {
+            Bytes c = { 3 }; add(c, "vorbis");
+            Bytes v = vorbis_comments("enc", { "TITLE=" + title });
+            c.insert(c.end(), v.begin(), v.end()); c.push_back(1);
+            return c;
+        };
+        // the headers on their pages, the audio packets after (as Vorbis lays them out); the page numbers differ between the two
+        auto stream = [&](const std::string& title, int header_pages, bool flip) {
+            Bytes h = ogg({ ident, com(title), setup }, header_pages);
+            std::vector<Bytes> audio;
+            for (int k = 0; k < 20; ++k) { Bytes x(200 + k); for (size_t i = 0; i < x.size(); ++i) x[i] = uint8_t(i * 7 + k + (flip && k == 9)); audio.push_back(x); }
+            Bytes a2 = ogg(audio, 9);
+            h.insert(h.end(), a2.begin(), a2.end());
+            return h;
+        };
+        check(dg(stream("short", 255, false)) == dg(stream(std::string(2000, 'L'), 3, false)) && dg(stream("short", 255, false)) != dg(stream("short", 255, true)),
+              "Ogg: a comment edit (headers repaginated) keeps the digest, an audio byte changes it");
+        auto flac = [&](const std::string& title, int audio_byte) {
+            Bytes f; add(f, "fLaC");
+            add(f, { 0, 0, 0, 34 }); for (int i = 0; i < 34; ++i) f.push_back(0);
+            Bytes vc = vorbis_comments("libFLAC", { "TITLE=" + title });
+            add(f, { 0x84, 0, int(vc.size() >> 8), int(vc.size() & 255) });
+            f.insert(f.end(), vc.begin(), vc.end());
+            add(f, { 0xFF, 0xF8, audio_byte, 1, 2, 3 });
+            return f;
+        };
+        check(dg(flac("a", 9)) == dg(flac("another title", 9)) && dg(flac("a", 9)) != dg(flac("a", 10)), "FLAC: a comment edit keeps the digest, audio changes it");
+        auto wav = [&](const std::string& title, int sample) {
+            Bytes w; add(w, "RIFF"); le32(w, 0); add(w, "WAVE");
+            add(w, "fmt "); le32(w, 16); for (int i = 0; i < 16; ++i) w.push_back(0);
+            Bytes info; add(info, "INFO"); add(info, "INAM"); le32(info, uint32_t(title.size() + 1)); add(info, title); info.push_back(0);
+            if (info.size() & 1) info.push_back(0);
+            add(w, "LIST"); le32(w, uint32_t(info.size())); w.insert(w.end(), info.begin(), info.end());
+            add(w, "data"); le32(w, 4); add(w, { sample, 2, 3, 4 });
+            return w;
+        };
+        check(dg(wav("a", 1)) == dg(wav("other title", 1)) && dg(wav("a", 1)) != dg(wav("a", 5)), "WAV: an INFO edit keeps the digest, audio changes it");
+        size_t runs = 0;
+        const std::wstring td = exe_dir() + L"\\..\\stages\\tools\\testdata\\music_tags\\";
+        for (auto n : { L"t24.mp3", L"t23.mp3", L"t.ogg", L"t.flac", L"t.wav" }) {
+            const Bytes f = file(td + n);
+            for (size_t k = 0; k <= f.size(); ++k) { Bytes c(f.begin(), f.begin() + k); dg(c); ++runs; }
+        }
+        char b[128];
+        snprintf(b, sizeof b, "audio digest of %zu truncated files without a fault", runs);
+        check(runs > 20000, b);
+    }
+
+    // the numbering, on made-up libraries
+    struct Lib { std::vector<mn::Folder> folders; std::vector<mn::Track> tracks; };
+    auto lib = [](std::initializer_list<std::pair<const char*, const char*>> files) {   // (path, audio)
+        Lib l;
+        std::set<std::string> fk = { "" };
+        for (auto& [path, audio] : files) {
+            mn::Track t;
+            t.key = path; for (auto& ch : t.key) ch = char(tolower((unsigned char)ch)); t.folder = mn::folder_of(t.key); t.audio = audio; t.title = path;
+            t.mod = t.key.rfind("mod:", 0) == 0;
+            l.tracks.push_back(t);
+            fk.insert(t.folder);
+        }
+        for (auto& k : fk) l.folders.push_back({ k, k.empty() ? "Wael3rd" : k, 0 });
+        auto name = [](const mn::Track& t) { return t.mod ? t.key.substr(4) : mn::file_of(t.key); };   // the loader's order: the file / archive name
+        std::stable_sort(l.tracks.begin(), l.tracks.end(), [&](const mn::Track& a, const mn::Track& b) { return music_title::natural_less(name(a), name(b)); });
+        return l;
+    };
+    std::vector<std::string> log;
+    auto run = [&](mn::Registry& reg, Lib l) {
+        log.clear();
+        mn::assign(reg, l.folders, l.tracks, {}, {}, log);
+        std::map<std::string, uint32_t> out;
+        for (auto& t : l.tracks) out[t.key] = t.id;
+        for (auto& f : l.folders) out["#" + f.key] = f.id;
+        return out;
+    };
+    auto entry = [](const mn::Registry& r, uint32_t id) { for (auto& t : r.tracks) if (t.id == id) return t; return mn::RegTrack{}; };
+    char b[256];
+    {
+        mn::Registry reg;
+        auto a = run(reg, lib({ { "album/01 - one.mp3", "A1" }, { "album/02 - two.mp3", "A2" }, { "single.ogg", "S" }, { "mod:elena.7z", "" } }));
+        check(a["album/01 - one.mp3"] == 70901001 && a["album/02 - two.mp3"] == 70901002 && a["mod:elena.7z"] == 70900001 && a["single.ogg"] == 70900002 && a["#album"] == 901,
+              "first start: numbers in file name order, folder series 901");
+        // a file renamed (its ordering number changed), a top-level file renamed, the folder renamed, a title edited
+        auto c = run(reg, lib({ { "the album/1.one.mp3", "A1" }, { "the album/02 - two.mp3", "A2" }, { "Single (remaster).ogg", "S" }, { "mod:elena.7z", "" } }));
+        check(c["the album/1.one.mp3"] == 70901001 && c["the album/02 - two.mp3"] == 70901002 && c["single (remaster).ogg"] == 70900002 && c["mod:elena.7z"] == 70900001,
+              "renamed files and a renamed folder: every number kept");
+        check(c["#the album"] == 901 && reg.series.size() == 2 && mn::plays(reg, 70901001) == 70901001, "the renamed folder keeps its series number, no other series left");
+        snprintf(b, sizeof b, "one log line per moved track (%zu lines)", log.size());
+        check(log.size() == 4, b);
+        // a file moved to another folder: a new number in that series, the old number its alias
+        auto d = run(reg, lib({ { "the album/1.one.mp3", "A1" }, { "other/02 - two.mp3", "A2" }, { "Single (remaster).ogg", "S" }, { "mod:elena.7z", "" } }));
+        const uint32_t moved = d["other/02 - two.mp3"];
+        check(moved / 1000 % 10000 == d["#other"] && d["#other"] == 902 && entry(reg, 70901002).alias == moved && mn::plays(reg, 70901002) == moved,
+              "a file moved to another folder: a number of its new series, the old number plays it");
+        // two files with the same audio, one entry gone: the same folder first, then the lowest number; the other gets a new number
+        auto e = run(reg, lib({ { "the album/1.one.mp3", "A1" }, { "the album/2.two again.mp3", "A2" }, { "the album/3.two copy.mp3", "A2" },
+                                { "Single (remaster).ogg", "S" }, { "mod:elena.7z", "" } }));
+        check(e["the album/2.two again.mp3"] == 70901003 && e["the album/3.two copy.mp3"] == 70901004 && mn::plays(reg, moved) == 70901003 &&
+              mn::plays(reg, 70901002) == 70901003, "the same audio twice, moved back: the first in name order takes it (new number, the old ones play it), the copy a new number");
+    }
+    {   // a file replaced by another under the same name: the name keeps its number
+        mn::Registry reg;
+        run(reg, lib({ { "a/song.mp3", "X" } }));
+        auto r = run(reg, lib({ { "a/song.mp3", "Y" } }));
+        check(r["a/song.mp3"] == 70901001 && entry(reg, 70901001).audio == "Y" && log.size() == 1, "same name, other audio: the number kept (said in the log)");
+        // a renamed file AND another file now under its old name: the name wins, the renamed one takes nothing it does not own
+        auto q = run(reg, lib({ { "a/song.mp3", "Z" }, { "a/song (old).mp3", "Y" } }));
+        check(q["a/song.mp3"] == 70901001 && q["a/song (old).mp3"] == 70901002, "the old name taken by another file: the name keeps the number, the renamed file a new one");
+    }
+    {   // a series folder split in two: the folder that keeps its name keeps the series; the moved files: new numbers, old ones aliased
+        mn::Registry reg;
+        run(reg, lib({ { "box/1.a.mp3", "A" }, { "box/2.b.mp3", "B" }, { "box/3.c.mp3", "C" } }));
+        auto r = run(reg, lib({ { "box/1.a.mp3", "A" }, { "box 2/2.b.mp3", "B" }, { "box 2/3.c.mp3", "C" } }));
+        check(r["#box"] == 901 && r["#box 2"] == 902 && r["box 2/2.b.mp3"] == 70902001 && mn::plays(reg, 70901002) == 70902001 && mn::plays(reg, 70901003) == 70902002,
+              "a folder split in two: the original keeps 901, the new folder 902, the old numbers play the moved tracks");
+        // the whole folder renamed in two halves: the half with more tracks keeps the series
+        mn::Registry reg2;
+        run(reg2, lib({ { "box/1.a.mp3", "A" }, { "box/2.b.mp3", "B" }, { "box/3.c.mp3", "C" } }));
+        auto r2 = run(reg2, lib({ { "half one/1.a.mp3", "A" }, { "half two/2.b.mp3", "B" }, { "half two/3.c.mp3", "C" } }));
+        check(r2["#half two"] == 901 && r2["half two/2.b.mp3"] == 70901002 && r2["#half one"] == 902 && mn::plays(reg2, 70901001) == r2["half one/1.a.mp3"],
+              "a folder renamed into two: the bigger half keeps the series and its numbers");
+    }
+    {   // a file deleted: its number stays, plays the fallback (0)
+        mn::Registry reg;
+        run(reg, lib({ { "x.mp3", "X" }, { "y.mp3", "Y" } }));
+        run(reg, lib({ { "y.mp3", "Y" } }));
+        check(mn::plays(reg, 70900001) == 0 && mn::plays(reg, 70900002) == 70900002, "a deleted file: its number kept, playing the fallback");
+        auto back = run(reg, lib({ { "x again.mp3", "X" }, { "y.mp3", "Y" } }));
+        check(back["x again.mp3"] == 70900001, "the deleted file back under another name: its number again");
+    }
+    {   // the 1.52.2 heal: Wael's registry shape (no audio recorded; a renamed folder got 903 and new numbers)
+        mn::Registry reg;
+        reg.series = { { "", "Wael3rd", 900 }, { "classique", "Classique", 901 }, { "test folder", "Test Folder", 902 }, { "top 10", "Top 10", 903 } };
+        for (int i = 1; i <= 3; ++i) {
+            const std::string f = "0" + std::to_string(i) + " - piece " + std::to_string(i) + ".ogg";
+            reg.tracks.push_back({ "classique/" + f, "", "", 70901000u + i, 901 });
+            reg.tracks.push_back({ "top 10/" + f, "", "", 70903000u + i, 903 });
+        }
+        reg.tracks.push_back({ "test folder/mountain king (first minute).mp3", "", "", 70902001, 902 });
+        reg.tracks.push_back({ "test folder/mountain king.mp3", "", "", 70902002, 902 });
+        auto r = run(reg, lib({ { "top 10/01 - piece 1.ogg", "P1" }, { "top 10/02 - piece 2.ogg", "P2" }, { "top 10/03 - piece 3.ogg", "P3" },
+                                { "test folder/mountain king.mp3", "MK" } }));
+        check(r["top 10/01 - piece 1.ogg"] == 70901001 && r["top 10/03 - piece 3.ogg"] == 70901003 && r["#top 10"] == 901, "heal: the renamed folder's tracks take 901's numbers back");
+        check(mn::plays(reg, 70903001) == 70901001 && mn::plays(reg, 70903003) == 70901003 && std::none_of(reg.series.begin(), reg.series.end(), [](const mn::RegSeries& s) { return s.id == 903; }),
+              "heal: 70903xxx play the same tracks (aliases), series 903 gone");
+        check(r["test folder/mountain king.mp3"] == 70902002 && mn::plays(reg, 70902001) == 0,
+              "heal: a 1.52.2 rename to another name (no audio recorded) cannot be matched: 70902002 stays, 70902001 the fallback");
+        auto again = run(reg, lib({ { "top 10/01 - piece 1.ogg", "P1" }, { "top 10/02 - piece 2.ogg", "P2" }, { "top 10/03 - piece 3.ogg", "P3" },
+                                    { "test folder/mountain king.mp3", "MK" } }));
+        check(again["top 10/02 - piece 2.ogg"] == 70901002 && log.empty(), "heal: the next start changes nothing");
+    }
+}
+
 // ---- Added music (music_slots): the loader's build on a scratch game folder, read back and checked structure by structure ----
 //   stagetest --music <game dir> <work dir> [<extra source>...]
 // The game's files come from <game dir>\re_chunk_000.pak (read only). <work dir>\game gets reframework\music_mods with the test
@@ -1143,7 +1874,7 @@ bool read(PakReader& p, const std::string& path, std::vector<uint8_t>& out) {
     out = p.read(*e);
     return !out.empty();
 }
-struct Reg { uint32_t id, series; std::string title; };
+struct Reg { uint32_t id, series, alias; std::string title, key; };
 std::vector<Reg> registry(const std::wstring& data_dir) {
     std::vector<Reg> out;
     FILE* f = nullptr;
@@ -1157,8 +1888,17 @@ std::vector<Reg> registry(const std::wstring& data_dir) {
         r.id = uint32_t(strtoul(l.c_str() + i + 6, nullptr, 10));
         i = l.find("\"series\": ");
         r.series = uint32_t(strtoul(l.c_str() + i + 10, nullptr, 10));
-        i = l.find("\"title\": \"");
-        r.title = l.substr(i + 10, l.rfind('"') - i - 10);
+        i = l.find("\"alias\": ");
+        r.alias = i == std::string::npos ? 0 : uint32_t(strtoul(l.c_str() + i + 9, nullptr, 10));
+        auto str = [&](const char* field) {   // a string field, its JSON escapes \" and \\ undone (what save_registry writes for these)
+            std::string u;
+            size_t k = l.find(std::string("\"") + field + "\": \"");
+            if (k == std::string::npos) return u;
+            for (k += strlen(field) + 5; k < l.size() && l[k] != '"'; ++k) u += l[k] == '\\' && k + 1 < l.size() ? l[++k] : l[k];
+            return u;
+        };
+        r.title = str("title");
+        r.key = str("key");
         out.push_back(r);
     }
     fclose(f);
@@ -1236,9 +1976,17 @@ void verify(const std::wstring& pak, const std::wstring& data_dir, PakReader& ba
         char key[16];
         snprintf(key, sizeof key, "%09u", r.id);
         if (gone) {
+            uint32_t to = r.alias;   // an alias: the track it plays (followed), else the main theme
+            for (int depth = 0; depth < 16 && to && !rows.count(to); ++depth) {
+                uint32_t next = 0;
+                for (auto& x : reg) if (x.id == to) next = x.alias;
+                to = next;
+            }
+            if (to && !rows.count(to)) to = 0;
             bool fb = true;
-            for (int u = 0; u < 3; ++u) fb &= containers[music_slots::use_container(u)][key] == music_slots::paths_of(70012001, u).prefab_ref;
-            snprintf(b, sizeof b, "%u \"%s\" (removed): no catalogue row, its number plays the main theme in the 3 containers", r.id, r.title.c_str());
+            for (int u = 1; u < 3; ++u) fb &= containers[music_slots::use_container(u)][key] == music_slots::paths_of(to ? to : 70012001, u).prefab_ref;
+            if (to) snprintf(b, sizeof b, "%u \"%s\" (alias): no catalogue row, its number plays %u in the containers", r.id, r.title.c_str(), to);
+            else snprintf(b, sizeof b, "%u \"%s\" (removed): no catalogue row, its number plays the main theme in the 3 containers", r.id, r.title.c_str());
             check(!rows.count(r.id) && fb, b);
             continue;
         }
@@ -1308,6 +2056,21 @@ void verify(const std::wstring& pak, const std::wstring& data_dir, PakReader& ba
             snprintf(b, sizeof b, "%u %-18s: bank (%d tracks, %d segments) read exactly, ids new, package + prefetch, event list, prefab/container/package named",
                      r.id, music_slots::use_container(u), tracks, segs);
             check(ok && trig && tracks >= 2 && names(pfb) && names(cnt) && names(pac) && containers[music_slots::use_container(u)][key] == up.prefab_ref, b);
+        }
+    }
+    {   // each series' rows: SortId in the order of the file names (numbers as numbers), whatever the titles
+        std::map<uint32_t, std::vector<std::pair<std::string, uint32_t>>> by_series;   // series -> (file name, SortId)
+        for (auto& r : reg)
+            if (rows.count(r.id)) {
+                const std::string k = r.key.rfind("mod:", 0) == 0 ? r.key.substr(4) : r.key.substr(r.key.find('/') + 1);
+                by_series[r.series].push_back({ k, rows[r.id][6].u });
+            }
+        for (auto& [sid, v] : by_series) {
+            std::sort(v.begin(), v.end(), [](const auto& a, const auto& b) { return music_title::natural_less(a.first, b.first); });
+            bool ok = true;
+            for (size_t k = 0; k < v.size(); ++k) ok &= v[k].second == 1000000 + sid * 1000 + k + 1;
+            snprintf(b, sizeof b, "series %u: %zu rows, SortId in file name order (1, 2, ... after the game's)", sid, v.size());
+            check(ok, b);
         }
     }
     for (uint32_t sid : series_used) {
@@ -1381,6 +2144,36 @@ int run(int argc, wchar_t** argv) {
     return g_fails ? 1 : 0;
 }
 
+// stagetest --music-dir <game dir> <scratch game dir>: one build of <scratch>\reframework\music_mods with the registry and cache
+// found there, every structure checked, then the list: series, place (SortId), number, title, file
+int run_dir(int argc, wchar_t** argv) {
+    (void)argc;
+    const std::wstring game = argv[2], fake = argv[3];
+    PakReader base;
+    if (!base.open(narrow(game + L"\\re_chunk_000.pak").c_str())) { printf("re_chunk_000.pak not readable\n"); return 1; }
+    slog_open(fake.c_str());
+    const std::wstring data = fake + L"\\reframework\\data\\SF6_MusicSlots_Data";
+    Run a = build_once(fake, base, fake + L"\\music_check.pak");
+    printf("  build: %zu tracks, %zu series, %zu converted, %zu from the cache, %zu removed, %zu skipped\n", a.res.tracks, a.res.series,
+           a.res.converted, a.res.cached, a.res.removed, a.res.skipped);
+    check(a.built, "built");
+    std::vector<uint32_t> removed;
+    PakReader p;
+    std::vector<uint8_t> cb;
+    music_rsz::File cat;
+    std::map<uint32_t, uint32_t> sort;
+    if (p.open(narrow(a.pak).c_str()) && read(p, "natives/stm/product/sound/bgmuidatauserdata.user.2", cb) && cat.parse(cb, music_rsz::catalogue_schema(), false))
+        for (size_t k = 1; k < cat.inst.size(); ++k) if (cat.types[k] == music_rsz::kCatRecord) sort[cat.inst[k][0].u] = cat.inst[k][6].u;
+    std::vector<Reg> reg = registry(data);
+    for (auto& r : reg) if (!sort.count(r.id)) removed.push_back(r.id);
+    verify(a.pak, data, base, removed);
+    std::sort(reg.begin(), reg.end(), [&](const Reg& x, const Reg& y) { return sort[x.id] != sort[y.id] ? sort[x.id] < sort[y.id] : x.id < y.id; });
+    printf("LIST series | place | id | title | key\n");
+    for (auto& r : reg)
+        printf("LIST %u | %s | %u | %s | %s\n", r.series, sort.count(r.id) ? std::to_string(sort[r.id] % 1000).c_str() : "removed", r.id, r.title.c_str(), r.key.c_str());
+    return g_fails ? 1 : 0;
+}
+
 }  // namespace mt
 
 int wmain(int argc, wchar_t** argv) {
@@ -1393,13 +2186,19 @@ int wmain(int argc, wchar_t** argv) {
         test_pic_cache();
         test_title_fill();
         test_title_sounds();
+        test_title_audio();
+        test_title_movie();
         test_cache_dirs();
+        test_music_titles();
+        test_music_numbers();
         printf(g_fails ? "%d FAILED\n" : "all ok\n", g_fails);
         return g_fails ? 1 : 0;
     }
     if (argc >= 3 && wcscmp(argv[1], L"--make-base") == 0) return make_base(argc, argv);
     if (argc >= 3 && wcscmp(argv[1], L"--check-title-banks") == 0) return check_title_banks(argc, argv);
     if (argc >= 4 && wcscmp(argv[1], L"--music") == 0) return mt::run(argc, argv);
+    if (argc >= 4 && wcscmp(argv[1], L"--music-dir") == 0) return mt::run_dir(argc, argv);
+    if (argc >= 5 && wcscmp(argv[1], L"--convert-title-banks") == 0) return convert_title_banks(argc, argv);
     if (argc < 2) { fprintf(stderr, "usage: stagetest <fake game dir> | stagetest --selftest | stagetest --make-base <out.pak> <path>...\n"); return 2; }
     slog_open(argv[1]);
     std::vector<StageVariant> vars;

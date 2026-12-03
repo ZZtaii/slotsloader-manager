@@ -26,23 +26,23 @@ rem The root build's flags (build.bat CF), so the loaders' code compiled here be
 set CF=/nologo /MP /std:c++17 /O2 /MT /EHa /W3 /D_CRT_SECURE_NO_WARNINGS /I"%C%" /I"%C%\third_party" /I"%CO%" /I"%ST%" /I"proxy"
 
 echo === SF6_ModSorter.exe: the loaders' sources ===
-cl %CF% /c /Fo%O%\ %C%\third_party\zstddeclib.c %C%\third_party\miniz.c %C%\pak.cpp %C%\archive.cpp %C%\fighter_names.cpp %CO%\patch.cpp %CO%\swap_repairs.cpp %CO%\structural_scene.cpp %CO%\structural_msg.cpp %CO%\vanilla_inventory.cpp %CO%\colour_follow.cpp %ST%\stage_log.cpp %ST%\stage_classify.cpp %ST%\preview_tex.cpp
+cl %CF% /c /Fo%O%\ %C%\third_party\zstddeclib.c %C%\third_party\miniz.c %C%\pak.cpp %C%\archive.cpp %C%\fighter_names.cpp %CO%\patch.cpp %CO%\swap_repairs.cpp %CO%\structural_scene.cpp %CO%\structural_msg.cpp %CO%\vanilla_inventory.cpp %CO%\colour_follow.cpp %ST%\stage_log.cpp %ST%\stage_classify.cpp %ST%\preview_tex.cpp %ST%\music_wem.cpp %ST%\music_slots.cpp
 if errorlevel 1 exit /b 1
 echo === SF6_ModSorter.exe: the sorter ===
-cl %CF% /c /Fo%O%\ %S%\probe_costume.cpp %S%\probe_stage.cpp %S%\classify.cpp %S%\place.cpp %S%\gamedir.cpp %S%\pictures.cpp %S%\ui.cpp %S%\main.cpp
+cl %CF% /c /Fo%O%\ %S%\probe_costume.cpp %S%\probe_stage.cpp %S%\classify.cpp %S%\place.cpp %S%\gamedir.cpp %S%\pictures.cpp %S%\music.cpp %S%\crash_report.cpp %S%\ui.cpp %S%\main.cpp
 if errorlevel 1 exit /b 1
 echo === SF6_ModSorter.exe: the suite's updater ===
 set U=updater\src
 cl /nologo /MP /std:c++20 /O2 /MT /EHa /utf-8 /W3 /D_CRT_SECURE_NO_WARNINGS /DNOMINMAX /DWIN32_LEAN_AND_MEAN /external:I colormod\third_party /external:W0 /c /Fo%O%\ %U%\update_logic.cpp %U%\update_fs.cpp %U%\update_install.cpp %U%\update_net.cpp %U%\update_sys.cpp %U%\update_text.cpp %U%\update_pe.cpp %S%\suite_update.cpp
 if errorlevel 1 exit /b 1
 link /nologo /INCREMENTAL:NO /MACHINE:X64 /SUBSYSTEM:WINDOWS /OUT:%B%\SF6_ModSorter.exe ^
-  %O%\main.obj %O%\ui.obj %O%\classify.obj %O%\place.obj %O%\gamedir.obj %O%\pictures.obj %O%\probe_costume.obj %O%\probe_stage.obj ^
+  %O%\main.obj %O%\ui.obj %O%\classify.obj %O%\place.obj %O%\gamedir.obj %O%\pictures.obj %O%\music.obj %O%\crash_report.obj %O%\probe_costume.obj %O%\probe_stage.obj ^
   %O%\zstddeclib.obj %O%\miniz.obj %O%\pak.obj %O%\archive.obj %O%\fighter_names.obj %O%\patch.obj %O%\swap_repairs.obj ^
   %O%\structural_scene.obj %O%\structural_msg.obj %O%\vanilla_inventory.obj %O%\colour_follow.obj ^
-  %O%\stage_log.obj %O%\stage_classify.obj %O%\preview_tex.obj ^
+  %O%\stage_log.obj %O%\stage_classify.obj %O%\preview_tex.obj %O%\music_wem.obj %O%\music_slots.obj ^
   %O%\suite_update.obj %O%\update_logic.obj %O%\update_fs.obj %O%\update_install.obj %O%\update_net.obj %O%\update_sys.obj ^
   %O%\update_text.obj %O%\update_pe.obj ^
-  %B%\archive_deps.lib winhttp.lib bcrypt.lib advapi32.lib shell32.lib ole32.lib user32.lib gdi32.lib d2d1.lib dwrite.lib windowscodecs.lib dwmapi.lib
+  %B%\archive_deps.lib winhttp.lib bcrypt.lib advapi32.lib shell32.lib ole32.lib user32.lib gdi32.lib d2d1.lib dwrite.lib windowscodecs.lib dwmapi.lib version.lib dxgi.lib
 if errorlevel 1 exit /b 1
 echo OK: build\SF6_ModSorter.exe
 exit /b 0

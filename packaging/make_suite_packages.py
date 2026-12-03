@@ -11,7 +11,7 @@
   SF6_CustomCombos_<version>.zip       reframework/plugins/SF6_CustomCombos.dll and the tables it reads, under
                                        reframework/data/SF6_CustomTrials_data/ (needs the core 0.9.14: its GUID texts)
   SF6_TrainingLab_<version>.zip        reframework/plugins/SF6_TrainingLab.dll alone, no config (the DLL makes
-                                       reframework/data/SF6_TrainingLab/config.json; needs the core 0.9.38: pm_game_row)
+                                       reframework/data/SF6_TrainingLab/config.json; needs the core 0.9.47: pm_game_row, X on a row, the framed window's rows, the picker borrow, pm_pick_tabs, pm_child_x, pm_pick_focus, pm_shortcut, pm_notice)
 
 Custom Combos ships the fighters' tables the DLL reads to name and judge the moves, from the tracked
 custom_combos/data/SF6_CustomTrials_data/ (_labels/<Fighter>.json, _actions/<Fighter>.json, _end_delays.json), and the
@@ -59,7 +59,8 @@ CC_MIN_CORE = "0.9.14"       # text_new / text_set / obj_set_guid (GUID texts): 
 CC = os.path.join(REPO, "custom_combos")
 CC_DATA_REL = "custom_combos/data/SF6_CustomTrials_data"
 G_CC_DATA = "reframework/data/SF6_CustomTrials_data"
-TL_MIN_CORE = "0.9.38"       # pm_game_row (its Display Hitbox row); ui_clone_control and ui_set_* (0.8.2) for the boxes themselves
+TL_MIN_CORE = "0.9.52"       # 0.9.52: the section Footsies Settings (pm_tab, its button row, the in-place slot lists, pm_hud_play), the pair tested in game for 1.5.2 (an older core: Footsies falls back to a row of Screen Display Settings with its window, probed with SF6CORE_HAS, not run in game); 0.9.49: the game's slot rows (pm_child_slot), choices between arrows (pm_child_labels) and a slot's own window (the Footsies window); 0.9.48: 20 rows in the framed window and sliders below 0 (the Footsies window); 0.9.47: a row in the game's Shortcut Settings for every shortcut (four with 1.4.6; the game's menu has 20 rows); 0.9.46: pm_shortcut / pm_notice (the Distance Zone and Place at Range rows of the game's Shortcut Settings, their message); 0.9.45: pm_child_x (X on a zone row of the Distance Zones window: Place at Range, the pause menu closes); 0.9.44: pm_pick_tabs (the borrowed move picker shows only the tabs that hold a pickable move) and the picker's entry transition; 0.9.43: X on a client row (on_x), child rows in the game's framed window (pm_child_row / pm_child_open), the game's move picker borrowed (pm_pick_open / pm_pick_borrowed) for the Distance Zones menu;
+                             # 0.9.38: pm_game_row (the Display rows); 0.8.2: ui_clone_control and ui_set_* for the boxes themselves
 TL = os.path.join(REPO, "traininglab")
 G_TL_DLL = "reframework/plugins/SF6_TrainingLab.dll"
 CRSM_OWNERS = ("community", "files", "replay", "reversal", "record", "ui")
@@ -225,10 +226,29 @@ PROFILE_README = CRLF.join([
     "The list's SORT menu has a MR row (high to low or low to high), and the list opens on the sort you chose last, also",
     "after a restart (kept in reframework/data/profile_mod_hub.txt).",
     "",
+    "Battle Hub name plates (since 1.3.0): in the Battle Hub, each player's MR, or their LP when they have no MR, above",
+    "their name, kept up to date while you are in the hub; nothing for a player not ranked yet. The values come from the",
+    "Player List's answer. WHILE YOU ARE IN A BATTLE HUB, THE MOD ASKS THE GAME'S SERVER FOR THE HUB'S PLAYER LIST (the",
+    "game's own request, the same the Player List makes) about once when you enter the hub, then at most once every 45",
+    "seconds while a shown player's rating is not known yet; never during a match, never while the list is open. To turn",
+    "these requests off, put hub_plate_refresh=0 in profile_mod.ini: the plates then fill only when you open the Player",
+    "List yourself. Zen Mode's League Points / MR row hides the plates' line and the Player List column.",
+    "",
+    "Battle Hub connection icon (since 1.4.0): on each player's name plate in the Battle Hub, right of the name, the game's",
+    "own antenna icon, as on a cabinet's card: wired or wifi, and the bars the game itself gives that player's connection.",
+    "It only reads what the game already holds (nothing is sent) and shows nothing for a player the game has no measure for",
+    "yet. Zen Mode's player details row (its Platform icon part) hides it.",
+    "",
     "Switches (reframework/data/profile_mod.ini, read at start; the file is not shipped, create it to use them):",
     "  full_profile=0   keeps the game's limited profile",
     "  steam_name=0     no Steam name key, no request",
     "  hub_rating=0     no MR / LP in the Battle Hub Player List, no MR sort, the sort not kept",
+    "  hub_plate=0      no MR / LP above the name plates in the Battle Hub (1 by default)",
+    "  hub_plate_refresh=0   the plates send no Player List request, they wait for the list you open (1 by default)",
+    "  hub_plate_dx / hub_plate_dy   shift the plates' line (-200 to 200, 0 by default), read each time the plates appear",
+    "  hub_plate_conn=0 no connection icon on the name plates (1 by default)",
+    "  hub_plate_conn_dx / hub_plate_conn_dy   shift the connection icon (-200 to 200, 0 by default)",
+    "  hub_plate_conn_scale   the connection icon's size (0.25 to 4, 1.05 by default: the size of the plate's own icons)",
     "",
     "REQUIRES the SF6 Native Core package (%s or newer) from the same release. Without it the mod does nothing",
     "(REFramework's log says: profile_mod: off).",
@@ -289,14 +309,71 @@ TL_README = CRLF.join([
     "yellow. The boxes are drawn under the battle HUD and hidden while the game is paused.",
     "",
     "TURN IT ON: Training pause menu > Screen Display Settings > Display Hitbox, right under Virtual Controller:",
-    "Off / P1 / P2 / P1/P2 (Off by default). The choice is kept in reframework/data/SF6_TrainingLab/config.json and",
+    "Off / Player / Dummy / Both (Off by default). The choice is kept in reframework/data/SF6_TrainingLab/config.json and",
     "applies to every battle until set back to Off.",
     "",
-    "PERFECT PARRY: the Perfect Parry row under it (Off / P1 / P2 / P1/P2) judges each parry of the chosen side: PERFECT,",
-    "EARLY or LATE by frames, LOCKED when pressed again too soon, shown in the game's own side notice.",
+    "PLAYER AND DUMMY (1.5.1): the rows, shortcuts and messages name the player and the dummy (P1 and P2 before). On the",
+    "2P side, Player is the 2P side and Dummy the 1P side; a change of side takes effect at once.",
+    "",
+    "PERFECT PARRY: the Perfect Parry row under it (Off / Player / Dummy / Both) judges each parry of the chosen one:",
+    "PERFECT, EARLY or LATE by frames, LOCKED when pressed again too soon, shown in the game's own side notice.",
+    "",
+    "DISPLAY DISTANCE (1.4.0): the row under Perfect Parry (Off / Player / Dummy / Both, Off by default) draws, for the",
+    "chosen side, the distance to the opponent's nearest hurtbox, cut into that side's zones: red up to the range of its",
+    "2MK, orange up to its 5HK, yellow 50 cm past the longer one, green beyond, with \"Player Red Zone\" and the move by the",
+    "end of the line (the moves as the game's own input icons). The layout is the Lua Distance Viewer's. Ranges come from",
+    "the game's own files. The distance shows five decimals, its digits in fixed places. Training only.",
+    "",
+    "DISTANCE ZONES (1.4.0): X on the Display Distance row opens a window with, for the player and the dummy, Red Zone and",
+    "Orange Zone (Confirm opens the game's move list to choose the move whose reach ends the zone: Normal Moves, Unique",
+    "Attacks, Special Moves, Super Arts and the Normal Throw, by strength; a projectile that crosses the whole screen gives",
+    "a zone that covers every distance. The list shows only the tabs that hold a move with a known range. A move with no",
+    "range (a counter, a parry, a stance, a recording...) is refused, the guide line says why and the zone keeps its move)",
+    "and Yellow Offset (0 to 300 cm, how far past the longer of the two the yellow zone reaches). The choices are kept per",
+    "role and character in reframework/data/SF6_TrainingLab/distance_zones.json. The move list opens on the zone's",
+    "current move.",
+    "",
+    "PLACE AT RANGE (1.4.4): X on a zone row of that window (the key bar shows \"Place at Range\") moves both fighters so that",
+    "the distance shown for the row's player or dummy is the zone's: Red Zone the red move's reach, Orange Zone the orange",
+    "move's, Yellow Offset the end of the yellow zone. Both keep their sides and their midpoint, shifted together at a wall;",
+    "the pause menu then closes. A zone with no distance a stage can hold (no move, a projectile that crosses the whole",
+    "screen) has no X. A fighter still moving (a hit's pushback, a dash) moves on from the placed position.",
+    "",
+    "SHORTCUTS (1.4.6): four rows of the game's own Training > Shortcut Settings, after the game's, bound there like the",
+    "game's (a pad button or a key, with or without Function; off until you turn them on; the game allows one shortcut per",
+    "button). Display Hitbox and Display Distance step their Screen Display Settings row: Off, Player, Dummy, Both. Switch",
+    "Distance Zone chooses, in turn, Player Red Zone, Player Orange Zone, Dummy Red Zone, Dummy Orange Zone. Place at",
+    "Range places both fighters at the chosen zone's distance during the fight, as X on that zone's row does. Each shows",
+    "its result in the game's own shortcut message at the bottom right, the player or the dummy named by its fighter",
+    "(\"Switched to Zangief (Dummy) Red Zone: 2MK\").",
+    "The bindings are kept in reframework/data/sf6core/shortcuts.json; the game's own save never holds these rows (they",
+    "are taken out before each of its saves and put back after).",
+    "",
+    "FOOTSIES (1.5.0 as Auto Activate; 1.5.2 its own section): \"Footsies Settings\" in the pause menu, right after",
+    "Reversal Settings (Native Core 0.9.52 or newer). Start Footsies closes the menu and starts it: the dummy answers by",
+    "itself when the player walks into the reach of its Main Slot's move, and the game's PLAY icon shows top-left. Opening",
+    "the pause menu stops it (resuming does not start it again). Then the Main Slot and Slots 2-5, each a slot row as in",
+    "the game's Reversal Settings: Y turns a slot On or Off, Confirm picks its move in the game's move list of the dummy's",
+    "character (Slots 2-5 may also hold a Common Action: a walk, a dash, a jump, Drive Parry, Drive Impact), X opens the",
+    "slot's rows in the game's own in-place list: Delay Min and Delay Max (-60 to 120 frames, each answer draws its wait",
+    "between them; below 0 the reach grows 4%% per frame and the answer comes at once), Random Selection Rate (0 to 10, the",
+    "slot's chance in the draw; 0: never drawn) and Do Nothing (drawn, the dummy does nothing that time; the Main Slot",
+    "keeps its move for the reach). Moves are played the way the game's Reversal Settings plays them (no typed input).",
+    "Then Delay Cancel and Footwork (Off / Manual / Random) with its five lengths. With an older Native Core the same",
+    "settings are the Footsies row of Screen Display Settings (On starts it once the menu is closed), its X opening them in",
+    "a window. The dummy's distance display shows the Main Slot's reach only. The slots are kept per character in",
+    "reframework/data/SF6_TrainingLab/auto_activate.json; Footsies itself always starts Off. A fifth shortcut, Footsies,",
+    "turns it On or Off in the fight (\"Footsies: On\", with the PLAY icon); a sixth, Footwork, steps its Footwork row.",
+    "Every Footsies text follows the game's text language (its fourteen languages).",
     "",
     "SETTINGS (reframework/data/SF6_TrainingLab/config.json, read again a few seconds after it changes):",
-    "  \"display\": 0 Off (default), 1 P1, 2 P2, 3 P1/P2 (the menu row writes it)",
+    "  \"display\": 0 Off (default), 1 Player, 2 Dummy, 3 Both (the menu row writes it)",
+    "  \"distance\": 0 Off (default), 1 Player, 2 Dummy, 3 Both (the menu row writes it)",
+    "  \"auto_activate\": no longer used since 1.5.2 (Footsies always starts Off; the key is left as it is)",
+    "  \"distance_font\" (20), \"distance_label_font\" (40), \"distance_decimals\" (5),",
+    "  \"distance_font_slot\" (6: the game's font of the fighters' names),",
+    "  \"distance_title_lift\" (2), \"distance_title_letter_space\" (-3), \"distance_letter_space\" (-1)",
+    "  \"distance_text_shadow\" (false), \"distance_text_host\" (\"\": the attack data panel's GUI)",
     "  \"kinds\": {\"hitbox\": true, \"hurtbox\": true, \"pushbox\": true, \"throwbox\": true, \"throwhurtbox\": true,",
     "            \"proximity\": true, \"uniquebox\": true, \"clash\": true}: one switch per kind of box",
     "  \"fill\": false draws the outlines only; \"line_px\": the outline's thickness in screen pixels (1)",
@@ -304,9 +381,13 @@ TL_README = CRLF.join([
     "  \"enabled\": false turns the mod off",
     "A reframework/data/native_boxes.json of an earlier test build is copied there once, its settings kept.",
     "",
-    "REQUIRES the SF6 Native Core package (%s or newer) from the same release. With an older core the boxes work",
-    "but the Display Hitbox row is missing (REFramework's log says: [TrainingLab] (menu) the Native Core has no",
-    "pm_game_row); without the core the default renderer draws nothing.",
+    "REQUIRES the SF6 Native Core package (%s or newer) from the same release (the in-game updater installs both). With",
+    "a core older than 0.9.47 only two of the six shortcuts are listed, older than 0.9.46 none, older than 0.9.45 Place",
+    "at Range is missing and the move",
+    "list opens on the dummy's reversal move, older than",
+    "0.9.44 the move list of the Distance Zones menu shows every tab, older than 0.9.43 the menu is",
+    "missing, older than 0.9.38 the Display rows too (REFramework's",
+    "log says: [TrainingLab] (menu) the Native Core has no ...); without the core the default renderer draws nothing.",
     "",
     "UPDATES: once per launch the game asks GitHub (github.com) whether a newer SF6 Mod Suite release exists (nothing about",
     "you is sent) and, if so, offers it at the main menu. \"check_for_updates\": false in",
@@ -467,10 +548,10 @@ def cc_package(out_dir, version, core_v, data):
 def tl_package(out_dir, version, core_v):
     print("== SF6 Training Lab %s" % version)
     if vtuple(core_v) < vtuple(TL_MIN_CORE):
-        sys.exit("Training Lab: needs the SF6 Native Core %s (pm_game_row), the release's is %s" % (TL_MIN_CORE, core_v))
+        sys.exit("Training Lab: needs the SF6 Native Core %s (pm_game_row, the Distance Zones menu), the release's is %s" % (TL_MIN_CORE, core_v))
     out = os.path.join(out_dir, "SF6_TrainingLab_%s.zip" % version)
     write_zip(out,
-              "name=SF6 Training Lab\nversion=%s\ndescription=Hitbox display drawn by the game's own interface, turned on in Training > Screen Display Settings > Display Hitbox (Off / P1 / P2 / P1/P2), and a Perfect Parry timing verdict (Perfect Parry row). Requires SF6 Native Core %s or newer.\nauthor=Wael\nNameAsBundle=SF6 Training Lab\n" % (version, TL_MIN_CORE),
+              "name=SF6 Training Lab\nversion=%s\ndescription=Hitbox display drawn by the game's own interface, turned on in Training > Screen Display Settings > Display Hitbox (Off / Player / Dummy / Both), a Perfect Parry timing verdict (Perfect Parry row), and Display Distance (the distance to the opponent's nearest hurtbox, coloured by red / orange / yellow zones; X on its row sets each player's zone moves, normals, specials, super arts and projectiles, and yellow offset, per character; X on a zone row places both fighters at that zone's distance; Footsies (its own pause-menu section, Footsies Settings): the dummy answers by itself when the player walks into its move's reach, with footwork, reaction delay and a weighted draw of moves; six shortcuts in Training > Shortcut Settings: Display Hitbox, Display Distance, Switch Distance Zone, Place at Range, Footsies, Footwork). Requires SF6 Native Core %s or newer.\nauthor=Wael\nNameAsBundle=SF6 Training Lab\n" % (version, TL_MIN_CORE),
               TL_README % (version, TL_MIN_CORE),
               [(os.path.join(REPO, "build", "traininglab", "SF6_TrainingLab.dll"), G_TL_DLL)])
     print("  no config.json shipped (the DLL makes it: an update keeps the player's); needs SF6 Native Core %s" % TL_MIN_CORE)
@@ -663,7 +744,7 @@ def main():
     print("== SF6 Profile Mod %s" % pm_v)
     pm_zip = os.path.join(a.out, "SF6_ProfileMod_%s.zip" % pm_v)
     write_zip(pm_zip,
-              "name=SF6 Profile Mod\nversion=%s\ndescription=Opens the full Fighter Profile where the game opens the limited one (only what the server sent), swaps a shown Steam ID for the player's Steam name on a key press, shows each player's MR or LP in the Battle Hub Player List (with a MR sort, the chosen sort kept), and adds Zen Mode (a Battle Settings tab hiding ranks, points, win streaks and player details; needs a REFramework nightly build). Requires SF6 Native Core %s or newer.\nauthor=Wael\nNameAsBundle=SF6 Profile Mod\n" % (pm_v, PROFILE_MIN_CORE),
+              "name=SF6 Profile Mod\nversion=%s\ndescription=Opens the full Fighter Profile where the game opens the limited one (only what the server sent), swaps a shown Steam ID for the player's Steam name on a key press, shows each player's MR or LP in the Battle Hub Player List (with a MR sort, the chosen sort kept) and above the name plates in the Battle Hub (asks the game's server for the hub's Player List while you are in a hub; hub_plate_refresh=0 turns that off), and adds Zen Mode (a Battle Settings tab hiding ranks, points, win streaks and player details; needs a REFramework nightly build). Requires SF6 Native Core %s or newer.\nauthor=Wael\nNameAsBundle=SF6 Profile Mod\n" % (pm_v, PROFILE_MIN_CORE),
               PROFILE_README % (pm_v, PROFILE_MIN_CORE),
               [(os.path.join(REPO, "build", "profile_mod", "profile_mod.dll"), "reframework/plugins/profile_mod.dll")])
 

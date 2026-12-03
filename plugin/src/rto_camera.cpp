@@ -11,7 +11,11 @@
 // before the first zoom / pan (the turn stays, as in the editor) and the two blocks are hidden.
 //
 // Only while our menu is open (rto_menu.cpp drives it): the colour editor and this menu never open together
-// (both need the option window closed).
+// (both need the option window closed). Or, the same camera, on Training's popup preview (popup_preview.cpp drives it:
+// open_popup each frame while its picture shows, close_popup): the capture room's fighter there is the same room as
+// Fighter Settings' (type 5): its FighterSpinCtrl is the one above the room's model (looked for once per model), the mouse
+// acts right of the popup's window (over the picture), and there are no hint blocks (the popup has none). Never both: the
+// menu's open closes a popup camera first, and the popup's is refused while the menu's is on.
 //
 // Hint blocks: the Color Mod hides c_00 / c_02 every 30 of its frames while Fighter Settings is up and its own
 // editor is closed (so also while our menu is open), from the core's LateUpdateBehavior callback. Ours paint
@@ -99,6 +103,7 @@ struct Resolved {
     Method *spin_get_go = nullptr, *go_get_tr = nullptr, *go_get_name = nullptr;
     Method *tr_get_go = nullptr, *tr_get_child = nullptr, *tr_get_next = nullptr;
     Method *tr_get_euler = nullptr, *tr_set_euler = nullptr, *tr_get_pos = nullptr, *tr_set_pos = nullptr;
+    Method *tr_get_parent = nullptr;              // the Training popup's spin: the one above its model
     Method *mouse_merged = nullptr, *pad_merged = nullptr;
     Method *wheel = nullptr, *axis_r = nullptr, *button = nullptr;   // on the merged devices' types
 } R;
@@ -113,6 +118,9 @@ std::string g_title_move = "Move", g_title_zoom = "Zoom";
 
 Obj* g_spin = nullptr;
 Obj* g_cam = nullptr;
+bool g_popup = false;                     // driven by Training's popup preview (open_popup): its spin given, no hint blocks
+Obj* g_popup_model = nullptr;             // the popup's model the spin was looked for (once per model)
+float g_mouse_min_x = static_cast<float>(kRightOfDialogXRef);   // the mouse acts right of this (1920-wide reference units)
 bool g_has_orig = false;
 Obj* g_orig_cam = nullptr;
 float g_orig[3] = {};
@@ -127,6 +135,7 @@ bool g_have_mouse = false;
 float g_mouse_x = 0, g_mouse_y = 0;
 
 uint32_t g_pad_l3 = kPadL3Fallback, g_pad_r2 = kPadR2Fallback, g_pad_l2 = kPadL2Fallback;
+bool g_pad_last = false;                  // the last camera input came from a pad (pad_last)
 uint32_t g_turns = 0, g_zooms = 0, g_pans = 0, g_paints = 0;   // log at close
 
 void fault(const char* where) {
@@ -152,6 +161,7 @@ bool resolve() {
     R.tr_set_euler = tr ? tr->find_method("set_LocalEulerAngle(via.vec3)") : nullptr;
     R.tr_get_pos = method_of(tr, "get_LocalPosition", 0);
     R.tr_set_pos = tr ? tr->find_method("set_LocalPosition(via.vec3)") : nullptr;
+    R.tr_get_parent = method_of(tr, "get_Parent", 0);
     R.mouse_merged = method_of(tdb->find_type("via.hid.Mouse"), "get_MergedDevice", 0);
     R.pad_merged = method_of(tdb->find_type("via.hid.GamePad"), "get_MergedDevice", 0);
     TD* btn = tdb->find_type("via.hid.GamePadButton");
@@ -289,7 +299,42 @@ Obj* find_spin() {                                // every FighterSpinCtrl of th
     }
     return g_spin;
 }
-Obj* spin() { return alive(g_spin) ? g_spin : find_spin(); }
+Obj* spin() {
+    if (g_popup) return alive(g_spin) ? g_spin : nullptr;   // the popup's: given (open_popup), never another of the scene
+    return alive(g_spin) ? g_spin : find_spin();
+}
+// The FighterSpinCtrl (with its "Rot") whose transform is above this model (10 levels at most); `count`: how many the scene has
+Obj* spin_above(Obj* model, int* count) {
+    *count = 0;
+    Obj* tr = model && R.tr_get_parent ? call_obj(R.go_get_tr, model) : nullptr;
+    if (!tr) return nullptr;
+    std::vector<Obj*> up;
+    for (Obj* t = tr; t && up.size() < 10; t = call_obj(R.tr_get_parent, t)) up.push_back(t);
+    Obj* comps = find_components(R.spin_td);
+    *count = list_count(comps);
+    for (int i = 0; i < *count; ++i) {
+        Obj* c = list_item(comps, i);
+        Obj* st = c ? spin_tr(c) : nullptr;
+        if (st && std::find(up.begin(), up.end(), st) != up.end() && direct_child(st, "Rot")) return c;
+    }
+    // The capture room's own rig (read in game 01/12, Training's popup): the FighterSpinCtrl is on "arcadeEmoteCamera"
+    // (Rot > Pos > CustomPos), a child of FighterReady_BattleSetting (the CaptureRoomFighter's object) < Obj_Ctrl <
+    // capture_contrl: beside the model, not above it. So: a spin with a Rot whose own ancestors (4 at most) meet the model's;
+    // and when the model hangs elsewhere, the scene's only spin with a Rot.
+    Obj* only = nullptr;
+    int with_rot = 0;
+    for (int i = 0; i < *count; ++i) {
+        Obj* c = list_item(comps, i);
+        Obj* st = c ? spin_tr(c) : nullptr;
+        if (!st || !direct_child(st, "Rot")) continue;
+        ++with_rot;
+        only = c;
+        int n = 0;
+        for (Obj* t = call_obj(R.tr_get_parent, st); t && n < 4; t = call_obj(R.tr_get_parent, t), ++n)
+            if (std::find(up.begin(), up.end(), t) != up.end()) return c;
+    }
+    return with_rot == 1 ? only : nullptr;
+}
 Obj* cam() {
     if (alive(g_cam)) return g_cam;
     g_cam = nullptr;
@@ -359,11 +404,11 @@ void input_tick() {
     float mx = 0, my = 0, dw = 0, dh = 0;
     const bool have_mouse = mouse_state(mx, my, dw, dh);
     const float sx = have_mouse ? static_cast<float>(dw / kReferenceWidth) : 1.0f;
-    const bool right_of_dialog = have_mouse && (mx > static_cast<float>(kRightOfDialogXRef * sx));
+    const bool right_of_dialog = have_mouse && (mx > g_mouse_min_x * sx);
 
     // mouse: left drag = turn
     const bool down = have_mouse && right_of_dialog && key_down(kVkLButton);
-    if (down && !g_drag_turn) find_spin();       // drag start: fresh lookup (an outfit change rebuilds the model)
+    if (down && !g_drag_turn && !g_popup) find_spin();   // drag start: fresh lookup (an outfit change rebuilds the model)
     if (down && g_drag_turn) turn((mx - g_spin_last_x) * kMouseTurnSpeed / sx);
     g_drag_turn = down;
     if (down) g_spin_last_x = mx;
@@ -384,6 +429,7 @@ void input_tick() {
     const bool page_up = key_down(kVkPageUp), page_down = key_down(kVkPageDown);
     if (page_up) wheel += kPageKeyZoomStep; else if (page_down) wheel -= kPageKeyZoomStep;
     if (wheel != 0.0f && (right_of_dialog || page_up || page_down)) zoom(wheel);
+    if (down || (wheel != 0.0f && (right_of_dialog || page_up || page_down))) g_pad_last = false;
 
     // mouse: middle drag = pan
     const bool mid = have_mouse && right_of_dialog && key_down(kVkMButton);
@@ -404,6 +450,8 @@ void input_tick() {
         }
         if (mask & g_pad_r2) zoom(kZoomSpeedPad);
         else if (mask & g_pad_l2) zoom(-kZoomSpeedPad);
+        if ((mask & (g_pad_l3 | g_pad_r2 | g_pad_l2)) || (have_axis && (std::fabs(ax) > kPadStickDeadzone || std::fabs(ay) > kPadStickDeadzone)))
+            g_pad_last = true;
     }
 }
 
@@ -483,6 +531,7 @@ bool blocks_hidden() {
 
 void open(Obj* fs_agent, bool pad) {
     if (g_off) return;
+    if (g_active && g_popup) close();             // the menu's camera: never with the popup's
     try {
         if (!g_active) {
             if (!resolve()) { g_off = true; return; }
@@ -510,9 +559,60 @@ void close() {
         fault("close");
     }
     g_drag_turn = false;
+    g_drag_pan = false;
     g_active = false;
     g_agent = nullptr;
+    g_popup = false;
+    g_popup_model = nullptr;
+    g_spin = nullptr;
+    g_mouse_min_x = static_cast<float>(kRightOfDialogXRef);
 }
+
+bool open_popup(Obj* model, float mouse_min_x, const char** why) {
+    const char* w = nullptr;
+    if (g_off) w = "off for the session (faults, or a game method missing)";
+    else if (g_active && !g_popup) w = "the options menu's camera is on";
+    else if (!alive(model)) w = "the room's fighter has no model";
+    if (w) { if (why) *why = w; return false; }
+    try {
+        if (!resolve()) { g_off = true; if (why) *why = "a game method or a core display function is missing"; return false; }
+        if (model != g_popup_model) {             // another model (another outfit: a new room): its own spin, a fresh view
+            if (g_active) close();
+            g_popup_model = model;
+            int count = 0;
+            g_spin = spin_above(model, &count);
+            g_cam = nullptr;
+            if (!g_spin) {
+                logf("rto: camera: no FighterSpinCtrl with a Rot above the Training popup's model (%d in the scene)", count);
+                if (why) *why = "no FighterSpinCtrl above the room's model";
+                return false;
+            }
+            g_turns = g_zooms = g_pans = g_paints = 0;
+            g_drag_turn = g_drag_pan = false;
+            g_wheel_init = false;
+            logf("rto: camera on (the Training popup's model; %s)", cam() ? "turn, zoom and pan" : "turn only: no ess_DefaultCamera under its spin");
+        }
+        if (!alive(g_spin)) { if (why) *why = g_spin ? "its FighterSpinCtrl is gone" : "no FighterSpinCtrl above the room's model"; return false; }
+        g_popup = true;
+        g_active = true;
+        g_agent = nullptr;                        // no hint blocks
+        g_pad = false;
+        g_mouse_min_x = mouse_min_x;
+        return true;
+    } catch (...) {
+        fault("open_popup");
+        if (why) *why = "exception";
+        return false;
+    }
+}
+
+void close_popup() {
+    if (g_active && g_popup) close();
+    g_popup_model = nullptr;                      // the next model is looked at afresh
+}
+
+bool popup() { return g_active && g_popup; }
+bool pad_last() { return g_pad_last; }
 
 bool active() { return g_active; }
 

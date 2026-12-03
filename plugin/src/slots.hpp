@@ -77,6 +77,7 @@ enum Event : uint32_t {
     EV_OPP_SUMMARY   = 1u << 14,  // Opponent Outfit Settings' summary drawn with a shorter outfit list (opp_summary.cpp)
     EV_RTO_REPLAY    = 1u << 16,  // Replays > Settings: a replay's forced options set, or its preview on (rto.cpp)
     EV_STAGE_GRID    = 1u << 15,  // a stage grid built, refreshed, focused, decided or a cycle key pressed (stages.cpp)
+    EV_REPLAY_DAMAGE = 1u << 17,  // a fighter built in a replay set up with Character Damage On (replay_damage.cpp)
     EV_DIAG          = 1u << 31,  // a method watched for the log was called
 };
 // Methods watched for the log only: which of them the game calls, and when
@@ -221,7 +222,11 @@ namespace costumes {
 }
 // replay_outfits.cpp: Replay Outfits, what each fighter wears in a replay (rules: replay_outfits.hpp)
 namespace replay {
-    void install_hooks();             // first frame
+    void install_hooks();             // first frame (the damage's hooks too)
+    // replay_damage.cpp: the Character Damage row in the replay (rules: replay_damage.hpp)
+    void damage_install_hooks();
+    void damage_arm(uintptr_t map, bool on, int mode);   // setupDesc's post (any thread): on = the row On, the replay offline
+    void damage_tick(uint32_t ev);    // game thread, EV_REPLAY_DAMAGE: the fighters built since
 }
 // nsfw_option.cpp: the rows "Display NSFW Outfits" and "Outfit Others See" in Options > Interface > Other Settings
 // (core option service)
@@ -268,6 +273,9 @@ namespace fsname {
     void install_hooks();             // first frame (needs the core's ui_clone_control)
     bool busy();
     void tick(uint32_t events);
+    // The full name of a fighter's outfit (costume number), as Fighter Settings' name shows it uncut: the options manifest's
+    // label (else its name), else our outfits.json label, else `row_text` (what its Costume row shows). what: which, for the log
+    std::string outfit_name(int fid, int cos, const std::string& row_text, const char** what = nullptr);
 }
 // opp_summary.cpp: Battle Settings > Other > Opponent Outfit Settings, a fighter with more outfits than the summary's labels
 namespace oppsum {

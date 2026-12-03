@@ -30,7 +30,8 @@ preview to BC1 (stb_dxt); stb_image_write only serves the `textest` tool.
 [dr_libs](https://github.com/mackron/dr_libs) by David Reid (commit `35b5c39`, 2026-10-30), public domain or MIT-0;
 [stb_vorbis](https://github.com/nothings/stb) by Sean Barrett (commit `73c888a`, 2026-10-31), public domain or MIT.
 The stage slots decode the added music's files (MP3, FLAC, WAV, Ogg Vorbis) to convert them to the Wwise media the game
-plays (`stages/loader/music_wem.cpp`).
+plays (`stages/loader/music_wem.cpp`), and a title pack's plain audio (WAV / MP3 / Ogg Vorbis put in a title sound
+bank) the same way (`stages/loader/title_audio.cpp`).
 
 ## LZMA SDK — `common/third_party/lzma/`
 

@@ -81,9 +81,11 @@ struct State {
     int last = kNotYet;
     bool centred = false;                   // by its centre as found: one that fits sits in the middle of its place
     bool logged = false;
+    bool move = true;                       // a list row without the focus: held at its start (drive_list)
 };
 std::unordered_map<uintptr_t, State> g_states;
 uint32_t g_frame = 0;
+bool g_ticked = false;                      // frame() ran this LateUpdateBehavior
 bool g_any = false;
 bool g_row_sliding = false;                 // a Costume row's name is sliding: post_frame has something to look at
 
@@ -238,6 +240,7 @@ void slide_step(Obj* t, State& s) {
         }
     }
     const bool moved = s.last != kNotYet && floats_of(t, "get_Position", p, 3) && std::fabs(p[0] - s.last_x) > 0.25f;
+    if (!s.move) s.t0 = now;                    // held at its start: it starts from its rest when it gets the focus
     const double secs = static_cast<double>(now - s.t0) / 1000.0;
     // a name that fits only in the smaller font of a row without the focus: in the middle of its place, as any name that fits
     const int off = s.centred && s.natural < s.width ? -static_cast<int>(std::lround((s.width - s.natural) * 0.5f))
@@ -263,16 +266,18 @@ void sweep() {
         it = g_frame - it->second.seen > kForgetFrames ? g_states.erase(it) : std::next(it);
 }
 
-void step(void* text, float width, void* row, uint32_t poll, bool allowed) {
+void step(void* text, float width, void* row, uint32_t poll, bool allowed, bool move = true, bool check_visible = true) {
     if (!text || !A() || !C()) return;
     Obj* t = static_cast<Obj*>(text);
     State& s = g_states[reinterpret_cast<uintptr_t>(text)];
     if (s.seen && g_frame - s.seen > kGapFrames && s.sliding && !still_ours(t)) s = State{};
     s.seen = g_frame;
-    if (s.looked && !s.sliding && !s.measuring && poll > 1 && g_frame - s.checked < poll) return;
+    const bool at_rest = !s.sliding || (!move && !s.move && s.last == 0);
+    s.move = move;
+    if (s.looked && at_rest && !s.measuring && poll > 1 && g_frame - s.checked < poll) return;
     s.checked = g_frame;
-    bool ok = false;
-    const bool visible = call_bool(t, "get_ActualVisible", {}, &ok);
+    bool ok = !check_visible;
+    const bool visible = !check_visible || call_bool(t, "get_ActualVisible", {}, &ok);
     if (!allowed || !ok || !visible) {
         if (s.found.have) put_back(t, s);
         s.looked = false;
@@ -387,6 +392,39 @@ void drive(void* text, float width, uint32_t poll, bool allowed) { step(text, wi
 
 void drive_row(void* text, void* row, bool allowed) { step(text, 0, row, 1, allowed); }
 
+void drive_list(void* text, bool move, uint32_t poll, bool check_visible) { step(text, 0, nullptr, poll, true, move, check_visible); }
+
+int state_of(void* text) {
+    auto it = g_states.find(reinterpret_cast<uintptr_t>(text));
+    if (it == g_states.end()) return 0;
+    const State& s = it->second;
+    if (s.measuring) return 1;
+    if (s.sliding) return s.move ? 4 : 3;
+    return s.fit_off ? 2 : 0;
+}
+
+void forget(void* text) { g_states.erase(reinterpret_cast<uintptr_t>(text)); }
+
+std::string describe(void* text) {
+    auto it = g_states.find(reinterpret_cast<uintptr_t>(text));
+    if (it == g_states.end()) return "scroller: never looked at";
+    const State& s = it->second;
+    char b[320];
+    auto w = s.widths.find(s.msg);
+    snprintf(b, sizeof b, "scroller: looked %d, captured %d (point %lld, align %lld, fit %lld, region %.0f x %.0f), width %s%.0f, settled %d, measuring %d, "
+             "sliding %d (place %.0f, natural %.0f), fit off %d, clipped %d",
+             s.looked ? 1 : 0, s.found.have ? 1 : 0, static_cast<long long>(s.found.cp), static_cast<long long>(s.found.align),
+             static_cast<long long>(s.found.fit), s.found.region_w, s.found.region_h, w == s.widths.end() ? "not measured " : "",
+             w == s.widths.end() ? -1.0f : w->second, s.settled ? 1 : 0, s.measuring ? 1 : 0, s.sliding ? 1 : 0, s.width, s.natural,
+             s.fit_off ? 1 : 0, s.clipped ? 1 : 0);
+    return b;
+}
+
+void tick() {
+    if (!g_ticked) ++g_frame;
+    g_ticked = false;
+}
+
 void release(void* text) {
     if (!text || !A() || !C()) return;
     auto it = g_states.find(reinterpret_cast<uintptr_t>(text));
@@ -426,6 +464,7 @@ float known_width(void* text, const std::string& message) {
 
 void frame() {
     ++g_frame;
+    g_ticked = true;
     if (!g_any && (g_frame % kPollEvery) != 0) return;
     const SF6CoreAPI* a = A();
     if (!a || !C() || !SF6CORE_HAS(a, ui_agents) || !SF6CORE_HAS(a, ui_find_cached) || !SF6CORE_HAS(a, ui_find_child)) return;

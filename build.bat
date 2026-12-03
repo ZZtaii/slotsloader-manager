@@ -78,7 +78,7 @@ echo === common + costume loader ===
 cl %CF% /c /Fo%O%\core\ %C%\third_party\zstddeclib.c %C%\third_party\miniz.c %C%\pak.cpp %C%\archive.cpp %C%\fighter_names.cpp %CO%\patch.cpp %CO%\swap_repairs.cpp %CO%\structural_scene.cpp %CO%\structural_msg.cpp %CO%\vanilla_inventory.cpp %CO%\colour_follow.cpp %CO%\loader_core.cpp
 if errorlevel 1 goto :failed
 echo === stage slots ===
-cl %CF% /c /Fo%O%\stage\ %ST%\stage_log.cpp %ST%\stage_loader.cpp %ST%\stage_classify.cpp %ST%\preview_tex.cpp %ST%\stage_redirect.cpp %ST%\music_wem.cpp %ST%\music_slots.cpp
+cl %CF% /c /Fo%O%\stage\ %ST%\stage_log.cpp %ST%\stage_loader.cpp %ST%\stage_classify.cpp %ST%\preview_tex.cpp %ST%\stage_redirect.cpp %ST%\music_wem.cpp %ST%\music_slots.cpp %ST%\title_audio.cpp
 if errorlevel 1 goto :failed
 set PAK=%O%\core\zstddeclib.obj %O%\core\miniz.obj %O%\core\pak.obj
 set CORE=%PAK% %O%\core\archive.obj %O%\core\fighter_names.obj %O%\core\patch.obj %O%\core\swap_repairs.obj %O%\core\structural_scene.obj %O%\core\structural_msg.obj %O%\core\vanilla_inventory.obj %O%\core\colour_follow.obj %O%\core\loader_core.obj
@@ -86,7 +86,7 @@ set CORE=%PAK% %O%\core\archive.obj %O%\core\fighter_names.obj %O%\core\patch.ob
 echo === amd_ags_x64.dll (costume slots + stage slots) ===
 cl %CF% /c /Fo%O%\proxy\ proxy\slots_proxy.cpp
 if errorlevel 1 goto :failed
-link /nologo /DLL /INCREMENTAL:NO /MACHINE:X64 /OUT:%B%\amd_ags_x64.dll %O%\proxy\slots_proxy.obj %CORE% %O%\stage\stage_log.obj %O%\stage\stage_loader.obj %O%\stage\stage_classify.obj %O%\stage\preview_tex.obj %O%\stage\stage_redirect.obj %O%\stage\music_wem.obj %O%\stage\music_slots.obj %B%\archive_deps.lib %SYSLIBS%
+link /nologo /DLL /INCREMENTAL:NO /MACHINE:X64 /OUT:%B%\amd_ags_x64.dll %O%\proxy\slots_proxy.obj %CORE% %O%\stage\stage_log.obj %O%\stage\stage_loader.obj %O%\stage\stage_classify.obj %O%\stage\preview_tex.obj %O%\stage\stage_redirect.obj %O%\stage\music_wem.obj %O%\stage\music_slots.obj %O%\stage\title_audio.obj %B%\archive_deps.lib %SYSLIBS%
 if errorlevel 1 goto :failed
 
 echo === costumes_only\amd_ags_x64.dll ===
@@ -112,7 +112,7 @@ cl %CF% /Fo%O%\tools\ stages\tools\stagepak.cpp %PAK% /Fe%B%\stagepak.exe %LK%
 if errorlevel 1 goto :failed
 cl %CF% /Fo%O%\tools\ stages\tools\textest.cpp %O%\stage\preview_tex.obj /Fe%B%\textest.exe %LK%
 if errorlevel 1 goto :failed
-cl %CF% /Fo%O%\tools\ stages\tools\stagetest.cpp %PAK% %O%\core\archive.obj %O%\core\patch.obj %O%\stage\stage_log.obj %O%\stage\stage_loader.obj %O%\stage\stage_classify.obj %O%\stage\preview_tex.obj %O%\stage\music_wem.obj %O%\stage\music_slots.obj %O%\core\structural_msg.obj /Fe%B%\stagetest.exe %LK% %B%\archive_deps.lib %SYSLIBS%
+cl %CF% /Fo%O%\tools\ stages\tools\stagetest.cpp %PAK% %O%\core\archive.obj %O%\core\patch.obj %O%\stage\stage_log.obj %O%\stage\stage_loader.obj %O%\stage\stage_classify.obj %O%\stage\preview_tex.obj %O%\stage\music_wem.obj %O%\stage\music_slots.obj %O%\stage\title_audio.obj %O%\core\structural_msg.obj /Fe%B%\stagetest.exe %LK% %B%\archive_deps.lib %SYSLIBS%
 if errorlevel 1 goto :failed
 
 if /i "%1"=="loader" goto :done_one
@@ -125,7 +125,7 @@ rem updater\src: the SF6 Mod Suite updater, also in the core (updater\src\update
 cl /nologo /c /O2 /MT /W0 /TC %C%\third_party\miniz.c /Fo%O%\plugin\miniz.obj >nul
 if errorlevel 1 goto :failed
 set UPD=updater\src\update_host.cpp updater\src\update_game.cpp updater\src\update_install.cpp updater\src\update_logic.cpp updater\src\update_fs.cpp updater\src\update_net.cpp updater\src\update_sys.cpp updater\src\update_text.cpp
-cl /nologo /MP /std:c++20 /EHa /O2 /W4 /LD /DSLOTS_LEGACY_UI_FALLBACK /I plugin\include /I core\include /external:I colormod\third_party /external:W0 /Fo%O%\plugin\ %UPD% plugin\src\common.cpp plugin\src\json.cpp plugin\src\costumes.cpp plugin\src\rto_data.cpp plugin\src\rto.cpp plugin\src\rto_menu.cpp plugin\src\rto_select.cpp plugin\src\rto_camera.cpp plugin\src\nsfw_option.cpp plugin\src\title_preview.cpp plugin\src\options_page.cpp plugin\src\ui_packs.cpp plugin\src\ui_packs_grid.cpp plugin\src\game_cell.cpp plugin\src\true_owner.cpp plugin\src\fs_name.cpp plugin\src\opp_summary.cpp plugin\src\stages.cpp plugin\src\codecheck.cpp plugin\src\main.cpp plugin\src\slots_ui.cpp plugin\src\slots_ui_legacy.cpp plugin\src\perf.cpp plugin\src\wjournal.cpp plugin\src\replay_outfits.cpp plugin\src\replay_tab.cpp plugin\src\replay_music.cpp plugin\src\music_guard.cpp plugin\src\name_scroll.cpp plugin\src\ui_retexture.cpp /Fe%B%\SF6_CostumeSlotsNative.dll /link /opt:ref %O%\plugin\miniz.obj winhttp.lib bcrypt.lib user32.lib
+cl /nologo /MP /std:c++20 /EHa /O2 /W4 /LD /DSLOTS_LEGACY_UI_FALLBACK /I plugin\include /I core\include /external:I colormod\third_party /external:W0 /Fo%O%\plugin\ %UPD% plugin\src\common.cpp plugin\src\json.cpp plugin\src\costumes.cpp plugin\src\rto_data.cpp plugin\src\rto.cpp plugin\src\rto_menu.cpp plugin\src\rto_select.cpp plugin\src\rto_camera.cpp plugin\src\nsfw_option.cpp plugin\src\title_preview.cpp plugin\src\options_page.cpp plugin\src\ui_packs.cpp plugin\src\ui_packs_grid.cpp plugin\src\game_cell.cpp plugin\src\true_owner.cpp plugin\src\fs_name.cpp plugin\src\opp_summary.cpp plugin\src\stages.cpp plugin\src\codecheck.cpp plugin\src\main.cpp plugin\src\slots_ui.cpp plugin\src\slots_ui_legacy.cpp plugin\src\perf.cpp plugin\src\wjournal.cpp plugin\src\replay_outfits.cpp plugin\src\replay_damage.cpp plugin\src\replay_tab.cpp plugin\src\capture_preview.cpp plugin\src\popup_preview.cpp plugin\src\replay_music.cpp plugin\src\music_guard.cpp plugin\src\name_scroll.cpp plugin\src\music_titles.cpp plugin\src\ui_retexture.cpp /Fe%B%\SF6_CostumeSlotsNative.dll /link /opt:ref %O%\plugin\miniz.obj winhttp.lib bcrypt.lib user32.lib
 if errorlevel 1 goto :failed
 
 if /i "%1"=="plugin" goto :done_one

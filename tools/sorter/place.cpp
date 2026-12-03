@@ -7,8 +7,11 @@
 #include <windows.h>
 
 #include <cstdio>
+#include <mutex>
 #include <vector>
 
+#include "archive.hpp"
+#include "pictures.hpp"
 #include "sorter.hpp"
 
 std::wstring destination_rel(const Classification& c, bool nsfw) {
@@ -93,7 +96,9 @@ bool make_dirs(const std::wstring& dir) {
     return dir_exists_w(dir);
 }
 
-std::string win_error(DWORD e) {
+}  // namespace
+
+std::string win_error(unsigned long e) {
     wchar_t* buf = nullptr;
     FormatMessageW(FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS, nullptr, e, 0,
                    (LPWSTR)&buf, 0, nullptr);
@@ -103,6 +108,23 @@ std::string win_error(DWORD e) {
     char code[24];
     snprintf(code, sizeof code, "%lu", (unsigned long)e);
     return w.empty() ? std::string(code) : to_utf8(w) + " (" + code + ")";
+}
+
+namespace {
+
+// An archive of music files, unpacked: the entries of its folder that holds them (the music files and the pictures), nothing
+// else, not its sub-folders (the loader reads a series' top only)
+thread_local const std::wstring* t_album_dir = nullptr;
+bool keep_album(const std::wstring& entry) {
+    std::wstring l = lower_w(entry);
+    for (auto& ch : l) if (ch == L'\\') ch = L'/';
+    const std::wstring& d = *t_album_dir;
+    if (l.size() <= d.size() || l.compare(0, d.size(), d) != 0) return false;
+    const std::wstring rest = l.substr(d.size());
+    if (rest.find(L'/') != std::wstring::npos) return false;
+    const size_t dot = rest.rfind(L'.');
+    const std::wstring ext = dot == std::wstring::npos ? std::wstring() : rest.substr(dot);
+    return ext == L".mp3" || ext == L".ogg" || ext == L".wav" || ext == L".flac" || ext == L".png" || ext == L".jpg" || ext == L".jpeg";
 }
 
 void remove_any(const std::wstring& p) {
@@ -133,15 +155,55 @@ PlaceResult place_item(const std::wstring& game_dir, const Classification& c, bo
     Copier cp;
     cp.progress = progress;
     cp.ctx = progress_ctx;
-    cp.total = size_of_tree(c.path);
+    const std::wstring from = c.copy_root.empty() ? c.path : c.copy_root;   // a folder: the one the loader must find
+    cp.total = c.unpack ? 0 : size_of_tree(from);
     // names starting with a dot: every loader skips them, so a copy cut short is never read as a mod
     const std::wstring tmp = dir + L"\\.sf6sorter_tmp_" + c.dest_name, old = dir + L"\\.sf6sorter_old_" + c.dest_name;
     remove_any(tmp);
     bool ok;
-    if (sa & FILE_ATTRIBUTE_DIRECTORY) {
-        ok = copy_tree(c.path, tmp, cp);
+    if (c.unpack) {
+        // an archive of music files: its music folder's files unpacked into the series folder (the archive's code, nothing run)
+        const std::wstring raw = dir + L"\\.sf6sorter_raw_" + c.dest_name;
+        remove_any(raw);
+        ArchiveResult ar;
+        {
+            std::lock_guard<std::mutex> lock(archive_mutex());   // not while the picture thread reads an archive
+            t_album_dir = &c.unpack_dir;
+            ar = archive_extract(long_path_w(c.path), raw, keep_album);
+            t_album_dir = nullptr;
+        }
+        std::wstring inner = raw;
+        if (!c.unpack_dir.empty()) {
+            std::wstring d = c.unpack_dir.substr(0, c.unpack_dir.size() - 1);
+            for (auto& ch : d) if (ch == L'/') ch = L'\\';
+            inner = raw + L"\\" + d;
+            // the names as the archive has them (the filter compared them in lower case)
+            WIN32_FIND_DATAW fd;
+            std::wstring cur = raw;
+            size_t at = 0;
+            while (at <= d.size()) {
+                const size_t e = d.find(L'\\', at);
+                const std::wstring part = d.substr(at, e == std::wstring::npos ? std::wstring::npos : e - at);
+                HANDLE h = FindFirstFileW(long_path_w(cur + L"\\" + part).c_str(), &fd);
+                cur += L"\\" + (h != INVALID_HANDLE_VALUE ? std::wstring(fd.cFileName) : part);
+                if (h != INVALID_HANDLE_VALUE) FindClose(h);
+                if (e == std::wstring::npos) break;
+                at = e + 1;
+            }
+            inner = cur;
+        }
+        ok = ar.ok && ar.files_written > 0 && dir_exists_w(inner);
+        if (ok && !MoveFileExW(long_path_w(inner).c_str(), long_path_w(tmp).c_str(), 0)) { cp.error = GetLastError(); ok = false; }
+        if (!ok && !cp.error) {
+            remove_any(raw);
+            r.error = {E_COPY, {ar.error.empty() ? std::string("nothing unpacked") : ar.error}};
+            return r;
+        }
+        remove_any(raw);
+    } else if (GetFileAttributesW(long_path_w(from).c_str()) & FILE_ATTRIBUTE_DIRECTORY) {
+        ok = copy_tree(from, tmp, cp);
     } else {
-        ok = copy_file(c.path, tmp, cp);
+        ok = copy_file(from, tmp, cp);
     }
     if (!ok) {
         r.error = {E_COPY, {win_error(cp.error)}};

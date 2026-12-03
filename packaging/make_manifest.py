@@ -13,6 +13,8 @@
                   "requires": {"native_core": "<version>"} from the zip's modinfo.ini ("Requires SF6 Native Core X or newer",
                   the line make_suite_packages.py writes from its *_MIN_CORE): the updater plans the core with it, or leaves
                   the package out. A requirement the release's own core does not meet stops the script.
+                  REFramework's own zip (REFRAMEWORK_PREFIX, make_bundle.py --reframework) is no package either: left out,
+                  the in-game updater never installs REFramework.
 
 make_bundle.py calls it at its end, so every release folder gets one. Checked, the script stops: a zip that is no known package or two
 zips of one package; a package's modinfo.ini without a version; an entry the updater would refuse (the same rules as
@@ -28,6 +30,8 @@ BUNDLE_PREFIX = "SF6_ModSuite_AllInOne_"
 # id in the manifest (the tool looks itself up by it), its program at the zip's root
 TOOLS = [("SF6_ModSorter_", "mod_sorter", "SF6_ModSorter.exe")]
 TOOL_PREFIXES = tuple(t[0] for t in TOOLS)
+# REFramework_SF6_<tag>.zip, the official REFramework build as its own asset (make_bundle.py --reframework): no package, not listed
+REFRAMEWORK_PREFIX = "REFramework_"
 FORMAT = "sf6suite-manifest-1"
 # The players' release notes (packaging/release_notes.json): the manifest carries them under "notes" (the updater gives them to
 # the Native Core's News tab and the update box's Details page; older updaters ignore the key). This release must have its own.
@@ -126,7 +130,7 @@ def build_manifest(release, version):
     if not VERSION.match(version):
         sys.exit("make_manifest: %s is not a version" % version)
     names = sorted(n for n in os.listdir(release)
-                   if n.lower().endswith(".zip") and not n.startswith(BUNDLE_PREFIX) and not n.startswith(TOOL_PREFIXES))
+                   if n.lower().endswith(".zip") and not n.startswith((BUNDLE_PREFIX, REFRAMEWORK_PREFIX) + TOOL_PREFIXES))
     if not names:
         sys.exit("make_manifest: no package zip in " + release)
     packages, seen = [], {}

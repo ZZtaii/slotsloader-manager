@@ -107,6 +107,10 @@ int main() {
         check(parse_outfits("{\"version\":1}", none, nullptr, &bg) && bg.mode == BgmMode::Random, "music: no key, Random");
         check(parse_outfits("{\"version\":1,\"bgm\":{\"mode\":\"opponent\"}}", none, nullptr, &bg) && bg.mode == BgmMode::Opponent && bgm_set(bg) == 2,
               "music: read for the replay, with no fighters too");
+        bool dmg = true;
+        check(parse_outfits("{\"version\":1}", none, nullptr, nullptr, &dmg) && !dmg, "damage: no key, Off");
+        check(parse_outfits("{\"version\":1,\"battle_damage\":\"on\"}", none, nullptr, &bg, &dmg) && dmg && bg.mode == BgmMode::Random,
+              "damage: On read for the replay, with no fighters too");
     }
     std::map<int, Forced> cmf;
     check(parse_outfits("{\"version\":1,\"fighters\":{\"1\":{\"mode\":\"forced\",\"costume\":8,\"mod_id\":\"8cd9\",\"color\":4,"
