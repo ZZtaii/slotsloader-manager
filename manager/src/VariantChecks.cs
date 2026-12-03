@@ -241,9 +241,23 @@ namespace SlotsInstaller
                         };
                         Func<string> status = delegate { return StatusText(form); };
                         select("Luke Pack.zip");
-                        Require(panel.Visible && caption("variantsCaption").Text == "VARIANTS · 2 OF 3 ON" && rows.Rows.Count == 3, "panel: " + caption("variantsCaption").Text);
+                        FlatButton variantsTab = Get<FlatButton>(form, "variantsTabButton"), runTab = Get<FlatButton>(form, "runTabButton"), sourceTab = Get<FlatButton>(form, "sourceTabButton");
+                        Require(panel.Visible && caption("variantsCaption").Text == "VARIANTS · 2 OF 3 ON" && variantsTab.Text == "Variants 2/3" && variantsTab.Active && rows.Rows.Count == 3, "panel: " + caption("variantsCaption").Text + " / tab " + variantsTab.Text);
                         Require(rows.Rows[0].Note == "Outfit V" && rows.Rows[1].Note == "Outfit VI" && rows.Rows[2].Note == "" && !rows.Rows[2].On, "rows: " + String.Join("|", rows.Rows.Select(r => r.Label + ":" + r.Note)));
-                        Require(panel.Height == DpiMetrics.Px(form, 34) + 3 * rows.RowHeight, "panel height " + panel.Height);
+                        // 3 Dec 2026 (layout A): the list fills its tab, the run card and About are tabs of their own
+                        Require(panel.Dock == DockStyle.Fill && rows.Height >= 3 * rows.RowHeight && !Get<Label>(form, "installedSectionCaption").Visible && !Get<Panel>(form, "detailHelpCard").Visible, "variants tab: list " + rows.Height);
+                        form.PickDetailTabForTest(MainForm.DetailTab.Run); Application.DoEvents();
+                        TextBox help = Get<TextBox>(form, "installedHelp");
+                        var lukePack = (InstalledOutfit)list.SelectedItems[0].Tag;
+                        Require(!panel.Visible && runTab.Active && runTab.Text == "Last run" && Get<Panel>(form, "detailHelpCard").Visible
+                            && help.Text == MainForm.LastRunText(lukePack.LoaderGenerated, lukePack.LoaderOutfitDetails).Replace("\r\n", "\n").Replace("\n", Environment.NewLine), "Last run tab: " + help.Text);
+                        Require(MainForm.LastRunText("2026-12-03 23:17", "esf032 · Outfit VI · Pack/Red").StartsWith("Slotsloader ran 2026-12-03 23:17.\r\n\r\nOutfit VI  ·  esf032\r\nPack/Red"), "Last run text: " + MainForm.LastRunText("2026-12-03 23:17", "esf032 · Outfit VI · Pack/Red"));
+                        form.PickDetailTabForTest(MainForm.DetailTab.Source); Application.DoEvents();
+                        Require(sourceTab.Active && sourceTab.Text == "Source" && help.Text.Contains("Uninstall") && !help.Text.Contains("Outfit VI  ·  "), "Source tab: " + help.Text);
+                        form.PickDetailTabForTest(MainForm.DetailTab.Variants); Application.DoEvents();
+                        Require(panel.Visible && variantsTab.Active, "back on Variants");
+                        Require(MainForm.ShortSlots("Outfit VI, Outfit VII, Outfit VIII") == "Outfits VI–VIII" && MainForm.ShortSlots("Outfit IX, Outfit XI, Outfit XII") == "Outfit IX + 2 more"
+                            && MainForm.ShortSlots("Outfit I, Outfit II") == "Outfit I, Outfit II" && MainForm.ShortSlots("Swimsuit, Outfit II, Outfit III") == "Swimsuit + 2 more" && MainForm.ShortSlots("Outfit XVII, Outfit XV, Outfit XVI") == "Outfits XV–XVII", "ShortSlots");
                         Require(UiAudit.ToolTipFindings(form).Count == 0, "a tooltip");
                         Render(form, Path.Combine(root, "installed-variants-" + form.DeviceDpi + ".png"));
                         // A click: written at once, inline status, Undo.

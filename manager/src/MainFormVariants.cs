@@ -124,35 +124,20 @@ namespace SlotsInstaller
         private VariantList variantList;
         private InstalledOutfit variantsOutfit;
         private List<VariantState> variantStates = new List<VariantState>();
-        internal const int VariantRowsShown = 9;   // more rows scroll inside the list
         internal const string VariantsTooOld = "Variant on/off needs a newer Slotsloader.";
 
-        // Installed page inspector, between the actions and the ABOUT card.
+        // Installed page inspector: the Variants tab (MainFormDetailTabs.cs). 3 Dec 2026: the list fills the tab, so every
+        // row the window has room for shows (it used to be fitted between the actions and the run card, three rows at
+        // 300 % scale); the rows that don't fit scroll inside it. The caption stays hidden: the tab names the count.
         private Panel BuildVariantsPanel()
         {
-            variantsPanel = new Panel { Dock = DockStyle.Top, Height = 34 + 30, Visible = false, Padding = Padding.Empty };
-            variantsCaption = Caption("VARIANTS"); variantsCaption.Dock = DockStyle.Top; variantsCaption.Height = 34; variantsCaption.Padding = new Padding(0, 10, 0, 0); variantsCaption.AutoEllipsis = true;
+            variantsPanel = new Panel { Dock = DockStyle.Fill, Visible = false, Padding = new Padding(0, 4, 0, 0), Name = "variantsPanel" };
+            variantsCaption = Caption("VARIANTS"); variantsCaption.Dock = DockStyle.Top; variantsCaption.Height = 34; variantsCaption.Padding = new Padding(0, 10, 0, 0); variantsCaption.AutoEllipsis = true; variantsCaption.Visible = false;
             variantList = new VariantList { Dock = DockStyle.Fill };
             variantList.Toggled += ToggleVariant;
-            variantsNote = new Label { UseMnemonic = false, Dock = DockStyle.Fill, ForeColor = Palette.Muted, Font = Palette.Small, AutoEllipsis = true, Text = VariantsTooOld, Visible = false };
+            variantsNote = new Label { UseMnemonic = false, Dock = DockStyle.Fill, ForeColor = Palette.Muted, Font = Palette.Small, AutoEllipsis = true, Text = VariantsTooOld, Visible = false, TextAlign = ContentAlignment.TopLeft };
             variantsPanel.Controls.Add(variantList); variantsPanel.Controls.Add(variantsNote); variantsPanel.Controls.Add(variantsCaption);
-            // The list follows the room it has: when the panel moves (the actions above it grow) or the window changes.
-            variantsPanel.LocationChanged += delegate { FitVariantsPanel(); };
-            variantsPanel.ParentChanged += delegate { if (variantsPanel.Parent != null) variantsPanel.Parent.Resize += delegate { FitVariantsPanel(); }; };
             return variantsPanel;
-        }
-        // 1.0.18 (the user: "can we allow scrolling through the variants?", nine variants in a window that showed six
-        // and a half): the list is as tall as its rows, up to VariantRowsShown, but never taller than the room left in
-        // the inspector, so the rows that don't fit scroll inside it instead of running off the bottom of the window.
-        // Room is kept under it for the section caption and a few lines of the card below.
-        private void FitVariantsPanel()
-        {
-            if (variantsPanel == null || variantList == null || variantsPanel.Parent == null || variantsOutfit == null || variantsOutfit.Variants == null) return;
-            int rows = Math.Min(variantStates.Count, VariantRowsShown), row = Math.Max(1, variantList.RowHeight);
-            int room = variantsPanel.Parent.ClientSize.Height - variantsPanel.Parent.Padding.Bottom - variantsPanel.Top - Px(34) - Px(34) - Px(72);
-            int shown = Math.Max(Math.Min(3, rows), Math.Min(rows, room / row));
-            int height = Px(34) + shown * row;
-            if (variantsPanel.Height != height) variantsPanel.Height = height;
         }
         internal int VariantRowsVisibleForTest { get { return variantList == null ? 0 : variantList.ClientSize.Height / Math.Max(1, variantList.RowHeight); } }
 
@@ -161,12 +146,13 @@ namespace SlotsInstaller
         {
             if (variantsPanel == null) return;
             variantsOutfit = outfit != null && (outfit.Variants != null || outfit.VariantsUnsupported) ? outfit : null;
-            variantsPanel.Visible = variantsOutfit != null;
-            if (variantsOutfit == null) { variantStates = new List<VariantState>(); variantList.SetRows(new VariantList.Row[0]); return; }
+            // Shown by its tab (ApplyDetailTab); the counts here name the tab.
+            if (variantsOutfit == null) { variantStates = new List<VariantState>(); variantList.SetRows(new VariantList.Row[0]); UpdateDetailTabLabels(); return; }
             if (outfit.Variants == null)
             {
+                variantStates = new List<VariantState>();
                 variantsCaption.Text = "VARIANTS"; variantList.Visible = false; variantsNote.Visible = true;
-                variantsPanel.Height = Px(34) + Px(24);
+                UpdateDetailTabLabels();
                 return;
             }
             variantStates = VariantChoices.States(outfit.Variants, VariantChoices.ReadChoices(config.CostumeRoot));
@@ -178,7 +164,7 @@ namespace SlotsInstaller
                 .Select((s, i) => s.Length > 0 ? s : variantStates[i].Label).ToList();
             variantList.SetRows(variantStates.Select((v, i) => new VariantList.Row { Label = v.Label, Display = shortNames[i], On = v.On, Note = VariantChoices.Note(v), NoteAccent = v.Pending }));
             variantList.Visible = true; variantsNote.Visible = false; variantList.Enabled = !busy;
-            FitVariantsPanel();
+            UpdateDetailTabLabels();
         }
 
         // On click: written at once (also while SF6 runs; SlotsLoader reads it at the next launch), reported inline with Undo.

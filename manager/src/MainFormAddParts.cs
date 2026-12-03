@@ -107,11 +107,11 @@ namespace SlotsInstaller
         private InstalledOutfit addedPartsOutfit;
         private List<KeyValuePair<PartGraft, bool>> addedPartRows = new List<KeyValuePair<PartGraft, bool>>();
         internal VariantList AddedPartListForTest { get { return addedPartList; } }
-        internal const int AddedPartRowsShown = 5;
         private Panel BuildAddedPartsPanel()
         {
-            addedPartsPanel = new Panel { Dock = DockStyle.Top, Height = 34 + 30, Visible = false, Padding = Padding.Empty, Name = "addedPartsPanel" };
-            addedPartsCaption = Caption("ADDED PARTS"); addedPartsCaption.Dock = DockStyle.Top; addedPartsCaption.Height = 34; addedPartsCaption.Padding = new Padding(0, 10, 0, 0); addedPartsCaption.AutoEllipsis = true;
+            // 3 Dec 2026: the Added parts tab (MainFormDetailTabs.cs); the list fills it, the tab names the count.
+            addedPartsPanel = new Panel { Dock = DockStyle.Fill, Visible = false, Padding = new Padding(0, 4, 0, 0), Name = "addedPartsPanel" };
+            addedPartsCaption = Caption("ADDED PARTS"); addedPartsCaption.Dock = DockStyle.Top; addedPartsCaption.Height = 34; addedPartsCaption.Padding = new Padding(0, 10, 0, 0); addedPartsCaption.AutoEllipsis = true; addedPartsCaption.Visible = false;
             addedPartList = new VariantList { Dock = DockStyle.Fill, Removable = true, AccessibleName = "Added parts: tick to turn one off or on, Delete to remove it" };
             addedPartList.Toggled += ToggleAddedPart; addedPartList.Removed += RemoveAddedPart;
             addedPartsPanel.Controls.Add(addedPartList); addedPartsPanel.Controls.Add(addedPartsCaption);
@@ -123,9 +123,9 @@ namespace SlotsInstaller
             List<PartGraft> on = outfit == null || !outfit.Managed || outfit.Parts == null ? new List<PartGraft>() : outfit.Parts.Where(g => g != null).ToList();
             List<PartGraft> off = outfit == null || !outfit.Managed || outfit.OffParts == null ? new List<PartGraft>() : outfit.OffParts.Where(g => g != null).ToList();
             addedPartsOutfit = on.Count + off.Count > 0 ? outfit : null;
-            addedPartsPanel.Visible = addedPartsOutfit != null;
             // The winner first (the part added last), then the ones that are off.
             addedPartRows = Enumerable.Reverse(on).Select(g => new KeyValuePair<PartGraft, bool>(g, true)).Concat(off.Select(g => new KeyValuePair<PartGraft, bool>(g, false))).ToList();
+            UpdateDetailTabLabels();
             if (addedPartsOutfit == null) { addedPartList.SetRows(new VariantList.Row[0]); return; }
             addedPartsCaption.Text = "ADDED PARTS · " + on.Count + " OF " + (on.Count + off.Count) + " ON";
             // "Hair B from Hair Bundle"; a part that is its whole mod is named once ("Manon Victorias Secret C1 - barefoot").
@@ -134,7 +134,6 @@ namespace SlotsInstaller
             addedPartList.SetRows(addedPartRows.Select(r => new VariantList.Row { Label = Installer.GraftText(r.Key), Display = shownPart(r.Key), On = r.Value,
                 Note = PartSourceGone(r.Key) ? "its mod is gone" : r.Value ? ReplacePlanner.N((r.Key.Files ?? new List<string>()).Count, "file") : "off", NoteAccent = PartSourceGone(r.Key) }));
             addedPartList.Enabled = !busy;
-            addedPartsPanel.Height = Px(34) + Math.Min(addedPartRows.Count, AddedPartRowsShown) * addedPartList.RowHeight;
         }
         private bool AddedPartLists(int index, out InstalledOutfit outfit, out PartGraft part, out bool isOn, out List<PartGraft> on, out List<PartGraft> off)
         {

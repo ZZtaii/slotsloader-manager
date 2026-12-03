@@ -972,14 +972,15 @@ namespace SlotsInstaller
             foreach (FlatButton button in new[] { reinstallButton, removePartButton, loadOrderButton, gameNameButton, recipesButton, openInstalledButton, editInstalledButton, toggleInstalledButton, disableInstalledButton, removeInstalledButton, moveUpButton, moveDownButton }) { button.Margin = Padding.Empty; installedActions.Controls.Add(button); }
             installedActions.Resize += delegate { LayoutInstalledActions(); }; dpiLayouts.Add(LayoutInstalledActions);
             installedSectionCaption = Caption("ABOUT"); installedSectionCaption.Dock = DockStyle.Top; installedSectionCaption.Height = 34; installedSectionCaption.Padding = new Padding(0, 10, 0, 0); installedSectionCaption.AutoEllipsis = true;
-            Panel helpCard = new Panel { Dock = DockStyle.Fill, BackColor = Palette.Background, Padding = new Padding(12, 10, 6, 10) };
+            Panel helpCard = new Panel { Dock = DockStyle.Fill, BackColor = Palette.Background, Padding = new Padding(12, 10, 6, 10) }; detailHelpCard = helpCard;
             installedHelp = new TextBox { Dock = DockStyle.Fill, AutoSize = false, Multiline = true, ReadOnly = true, BorderStyle = BorderStyle.None, BackColor = Palette.Background, ForeColor = Palette.Muted, ScrollBars = ScrollBars.Vertical, Font = Palette.Small, Text = "Select an outfit to see its details and available actions." };
             NativeDpiFont.Attach(installedHelp); WireHelpSelection();
             helpCard.Controls.Add(installedHelp);
             refreshHint = new Label { UseMnemonic=false, Text = "Restart SF6 to see changes.", ForeColor = Palette.Accent, Dock = DockStyle.Bottom, Height = 30, Font = Palette.Small, TextAlign = ContentAlignment.BottomLeft };
-            // Docking runs from the highest index: the title is added last of the top group.
-            info.Controls.Add(helpCard); info.Controls.Add(installedSectionCaption); info.Controls.Add(BuildVariantsPanel()); info.Controls.Add(BuildAddedPartsPanel()); info.Controls.Add(installedActions); info.Controls.Add(installedPathRow); info.Controls.Add(installedChips); info.Controls.Add(installedTitle); info.Controls.Add(refreshHint);
-            helpCard.BringToFront();
+            // Docking runs from the highest index: the title is added last of the top group. 3 Dec 2026: the variants list,
+            // the added parts list and the card fill what is left, one at a time, under the tabs (MainFormDetailTabs.cs);
+            // the filling ones come first so every top-docked control is placed before them.
+            info.Controls.Add(helpCard); info.Controls.Add(BuildVariantsPanel()); info.Controls.Add(BuildAddedPartsPanel()); info.Controls.Add(installedSectionCaption); info.Controls.Add(BuildDetailTabs()); info.Controls.Add(installedActions); info.Controls.Add(installedPathRow); info.Controls.Add(installedChips); info.Controls.Add(installedTitle); info.Controls.Add(refreshHint);
             split.Panel2.Controls.Add(info); page.Controls.Add(split); split.BringToFront();
             return page;
         }
@@ -3202,6 +3203,7 @@ namespace SlotsInstaller
             GameModRow gameRow = GetGameRowSelection();
             ShowVariants(outfit);   // 2.5.0: a manual archive/folder with several variants (MainFormVariants.cs)
             ShowAddedPartList(installedList != null && installedList.SelectedItems.Count == 1 ? outfit : null);   // 1.0.18: the outfit's added parts, with ticks (MainFormAddParts.cs)
+            EndDetailTabs();   // 3 Dec 2026: one outfit's details turn the tabs on again below (MainFormDetailTabs.cs)
             List<GameModRow> movable = MovableSelection();   // 1.0.18: one row or several (multi-select)
             moveUpButton.Visible = moveDownButton.Visible = movable.Count > 0;
             removePartButton.Visible = false;   // only one selected outfit with added parts shows it (set below)
@@ -3288,7 +3290,7 @@ namespace SlotsInstaller
             installedTitle.Text = outfit.Name;
             var chips = new List<ChipStrip.Chip> { ChipStrip.Neutral(outfit.Character) };
             AddAuthorChip(chips, outfit.SourcePath);   // 2.5.9
-            if (!String.IsNullOrEmpty(outfit.LoaderOutfitName)) chips.Add(outfit.LoaderStatus == "Loaded" ? ChipStrip.Neutral(outfit.LoaderOutfitName) : ChipStrip.Quiet("Last: " + outfit.LoaderOutfitName));
+            if (!String.IsNullOrEmpty(outfit.LoaderOutfitName)) chips.Add(outfit.LoaderStatus == "Loaded" ? ChipStrip.Neutral(ShortSlots(outfit.LoaderOutfitName)) : ChipStrip.Quiet("Last: " + ShortSlots(outfit.LoaderOutfitName)));   // 3 Dec 2026: "Outfits VI–XVII"
             if (!String.IsNullOrWhiteSpace(outfit.GameName)) chips.Add(ChipStrip.Neutral("In game: " + outfit.GameName));   // 3 Dec 2026 (InGameNames.cs)
             string state = String.IsNullOrEmpty(outfit.LoaderStatus) ? (outfit.Enabled ? "Enabled" : "Disabled") : outfit.LoaderStatus;
             chips.Add(state == "Loaded" || state == "Enabled" ? ChipStrip.Good(state) : state == "Pending restart" ? ChipStrip.Warn(state) : ChipStrip.Quiet(state));
@@ -3302,14 +3304,11 @@ namespace SlotsInstaller
             installedChips.SetChips(chips);
             installedDetail.Text = outfit.Folder; installedPathRow.Visible = true;
             string help = (outfit.Managed ? (outfit.Enabled ? "Health checks the outfit files against the install record. " : "Enable outfit makes it available to Slotsloader again. ") : outfit.WholeArchive ? "Every variant, copied by the Manager from " + Path.GetFileName(outfit.SourcePath) + ". " : "Not installed by Manager. ") + RemovedCopyHelp(new List<InstalledOutfit> { outfit });
-            if(!String.IsNullOrEmpty(outfit.LoaderStatus))
-            {
-                installedSectionCaption.Text = "LAST SLOTSLOADER RUN · " + (String.IsNullOrEmpty(outfit.LoaderGenerated) ? "NO RESULT" : outfit.LoaderGenerated.ToUpperInvariant());
-                installedHelp.Text = addedDetails + FormatLoaderDetails(outfit.LoaderOutfitDetails) + help;
-            }
-            else { installedSectionCaption.Text = "ABOUT"; installedHelp.Text = addedDetails + help; }
-            installedHelp.Text=installedHelp.Text.Replace("\r\n","\n").Replace("\n",Environment.NewLine);
-            installedHelp.Select(0,0);
+            // 3 Dec 2026 (the user: "rename slotsloader run to Last run"): the loader's result and this text are tabs of their
+            // own (MainFormDetailTabs.cs); the added parts are listed in theirs, so Source names them only without it.
+            string source = (addedPartsOutfit != null ? "" : addedDetails) + help;
+            installedSectionCaption.Text = "SOURCE"; installedHelp.Text = source.Replace("\r\n", "\n").Replace("\n", Environment.NewLine); installedHelp.Select(0, 0);
+            ShowDetailTabs(String.IsNullOrEmpty(outfit.LoaderStatus) ? null : LastRunText(outfit.LoaderGenerated, outfit.LoaderOutfitDetails), source);
         }
 
         // "esf013 · Outfit I · A.K.I/Archive.zip/01 Main files" becomes a short
@@ -3326,9 +3325,9 @@ namespace SlotsInstaller
             return String.Join("\r\n\r\n", blocks) + "\r\n\r\n";
         }
 
-        // Visible actions in fixed rows of two equal columns (1.0.18, the user's order): Move up · Move down, Open folder ·
+        // Visible actions in fixed rows of equal columns (1.0.18, the user's order): Move up · Move down, Open folder ·
         // Edit options, Health/Enable · Disable, Reinstall, Uninstall last. Hidden actions never leave a gap: the shown
-        // ones close up, and only the last of an odd number takes the full width.
+        // ones close up, and the buttons of the last row share its width.
         private void LayoutInstalledActions()
         {
             if (installedActions == null) return;
@@ -3338,13 +3337,18 @@ namespace SlotsInstaller
             // Control.Visible reads false while the page is hidden; use the requested state.
             // 1.0.18 (user request): the shown actions fill the two columns in order, so an even number leaves no wide
             // button; with an odd number the last one (Uninstall when it is shown) takes the full row.
+            // 3 Dec 2026 (the user, layout A: "with another row of buttons"): three columns when each is at least 130 wide,
+            // so five actions take two rows and the tabs below get the height; the last row's buttons share its width.
             var shown = groups.SelectMany(g => g).Where(b => InstalledActionShown(b)).ToList();
-            var rows = Enumerable.Range(0, (shown.Count + 1) / 2).Select(k => shown.Skip(k * 2).Take(2).ToList()).ToList();
-            int gap = Px(8), height = Px(38), top = installedActions.Padding.Top;
-            int width = Math.Max(Px(60), (installedActions.ClientSize.Width - gap) / 2);
+            int gap = Px(8), height = Px(38), top = installedActions.Padding.Top, full = Math.Max(Px(120), installedActions.ClientSize.Width);
+            int columns = (full - 2 * gap) / 3 >= Px(130) ? 3 : 2;
+            var rows = Enumerable.Range(0, (shown.Count + columns - 1) / columns).Select(k => shown.Skip(k * columns).Take(columns).ToList()).ToList();
             for (int r = 0; r < rows.Count; r++)
-                for (int i = 0; i < rows[r].Count; i++)
-                    rows[r][i].Bounds = new Rectangle(i * (width + gap), top + r * (height + gap), rows[r].Count == 1 ? width * 2 + gap : width, height);
+                for (int i = 0, n = rows[r].Count; i < n; i++)
+                {
+                    int left = i * (full + gap) / n, right = (i + 1) * (full + gap) / n - gap;
+                    rows[r][i].Bounds = new Rectangle(left, top + r * (height + gap), Math.Max(Px(40), right - left), height);
+                }
             int count = Math.Max(1, rows.Count);
             int wanted = top + count * height + (count - 1) * gap;
             if (installedActions.Height != wanted) installedActions.Height = wanted;
