@@ -224,7 +224,17 @@ namespace SlotsInstaller
                 // 2026-11-23 (the user: "when we are guessing things, we shouldn't refuse installs"): only a choose-one set in
                 // the bundle layout blocks. One guessed from description wording or shared files is a warning.
                 string strict="Choose one option in '"+group.Name+"'.";
-                if (group.ExplicitChoice) { p.Errors.Add(strict); continue; }
+                // 3 Dec 2026 (the user's Add-on mode: several picks of a choose-one group "to add them into the menu that
+                // appears in matchmaking"): an Extra outfit takes them, the ones that share files as one choice in the game
+                // (InGameChoices.cs). The Assistant still refuses (GuessedChoices), and Replace original still blocks.
+                if (group.ExplicitChoice && replaceMode) { p.Errors.Add(strict); continue; }
+                if (group.ExplicitChoice)
+                {
+                    string several="'"+group.Name+"' is choose one and more than one of its options is ticked. Options that share files are switched in the game's costume options; the last one ticked is worn.";
+                    if (!p.Warnings.Contains(several)) p.Warnings.Add(several);
+                    p.GuessedChoices[several]=strict;
+                    continue;
+                }
                 string guessed="'"+group.Name+"' looks like a choose-one group and more than one of its options is ticked. Where they share files, the last one wins.";
                 if (!p.Warnings.Contains(guessed)) p.Warnings.Add(guessed);
                 p.GuessedChoices[guessed]=strict;

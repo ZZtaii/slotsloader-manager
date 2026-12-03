@@ -159,7 +159,7 @@ namespace SlotsInstaller
             if (IsDisposed || busy) return;
             string now = ToolStampNow();
             if (now != toolStamp) { toolStamp = now; UpdateModeUi(); }
-            if (SettingsReplaceShown && now != settingsToolStamp) LoadReplaceSettingsFields();
+            if (SettingsReplaceShown && now != settingsToolStamp) LoadReplaceSettingsFieldsSoon();
         }
 
         private void LaunchGame()
@@ -1197,7 +1197,7 @@ namespace SlotsInstaller
             settingsReplacePanel.Visible = replace;
             HideAboutTab();   // 2.5.9
             HideLoaderTab();
-            if (replace) { settingsReplacePanel.BringToFront(); LoadReplaceSettingsFields(); installSlotsLoaderButton.Text = "Install Slotsloader " + CurrentInstallPin().Version; }
+            if (replace) { settingsReplacePanel.BringToFront(); LoadReplaceSettingsFieldsSoon(); installSlotsLoaderButton.Text = "Install Slotsloader " + CurrentInstallPin().Version; }
             settingsGeneralTab.SetActive(!replace); settingsReplaceTab.SetActive(replace);
         }
 
@@ -1286,38 +1286,116 @@ namespace SlotsInstaller
             return panel;
         }
 
+        // 3 Dec 2026 (the user: "on first start, as i tab between menus its not smooth and theres delay ... we should fix it
+        // for all tabs"): what the tab shows is read in two steps. ReadReplaceView only reads the disk (the install record
+        // and the removed copies took about 60 ms each on the user's game, more on a cold start), ApplyReplaceView fills the
+        // controls. A page or tab switch reads on a worker thread and fills the tab when done (LoadReplaceSettingsFieldsSoon);
+        // every other caller, and the checks, still do both at once here.
         private void LoadReplaceSettingsFields()
         {
             if (settingsMethod == null) return;
-            settingsToolStamp = ToolStampNow();   // 1.0.16 (CheckToolStamp)
+            ++replaceViewTurn;   // a background read still running is out of date now
+            ApplyReplaceView(ReadReplaceView());
+        }
+        private int replaceViewTurn;
+        private void LoadReplaceSettingsFieldsSoon()
+        {
+            if (settingsMethod == null) return;
+            if (!BackgroundTabLoads) { LoadReplaceSettingsFields(); return; }
+            int turn = ++replaceViewTurn;
+            System.Threading.ThreadPool.QueueUserWorkItem(delegate
+            {
+                ReplaceView view;
+                try { view = ReadReplaceView(); }
+                catch (Exception ex) { view = new ReplaceView { Error = ex }; }   // never out of the worker thread
+                try { BeginInvoke((MethodInvoker)delegate { if (turn == replaceViewTurn && !IsDisposed && SettingsReplaceShown) ApplyReplaceView(view); }); }
+                catch (InvalidOperationException) { }   // the window closed meanwhile
+            });
+        }
+        // Off the UI thread on a switch: reads only (the disk, config and fields that are not controls)
+        internal static bool BackgroundTabLoads = !Program.Headless;
+
+        private sealed class ReplaceView
+        {
+            internal Exception Error;
+            internal string ToolStamp, StateError, LoaderDetail, Current = "", GameFiles, StoreStatus;
+            internal ReplaceSettings Settings;
+            internal ReplaceState State;
+            internal bool Reclaim, Converts, Parked, TakeOver, PendingMigration;
+            internal LooseLoaderState Loader;
+            internal FluffyInstalls Fluffy;
+            internal ToolStatus Tools;
+            internal SetupNeeds Needs;
+            internal int Presets;
+        }
+        private ReplaceView ReadReplaceView()
+        {
+            var v = new ReplaceView();
+            v.ToolStamp = ToolStampNow();   // 1.0.16 (CheckToolStamp)
+            try
+            {
+                v.Settings = ReplaceSettings.Load();
+                AppConfig cfg = config; ReplaceSettings rs = v.Settings;
+                var engine = new ReplaceEngine(cfg.GameRoot, AppConfig.DataDir, rs) { SourceConfig = cfg };
+                engine.FluffyProvider = delegate { return FluffyInstalls.Load(FluffyInstalls.DetectRoots(cfg.Libraries, rs.FluffyRoots)); };
+                ReplaceState state = null;
+                try { state = engine.LoadState(); } catch (Exception ex) { v.StateError = ex.Message; }
+                v.State = state;
+                v.Reclaim = engine.CanReclaimArchiveStore(state);
+                string detail; v.Loader = LooseLoader.State(cfg.GameRoot, out detail); v.LoaderDetail = detail;
+                v.Current = state == null ? "" : ReplaceMethods.Label(engine.CurrentMethod(state));
+                v.Converts = state != null && state.Mods.Count > 0 && engine.DesiredMethod() != engine.CurrentMethod(state);
+                v.Fluffy = engine.Fluffy();
+                v.Tools = ToolStatus.Detect(cfg.GameRoot, v.Fluffy);
+                // 1.0.18: while outfit mods are off, the Manager's own Slotsloader is only switched off: no second install.
+                v.Parked = state != null && state.ModsOff != null && state.ModsOff.LoaderId.Length > 0;
+                // 1.0.19: a Slotsloader installed outside the Manager can be taken over (installed again through it).
+                v.TakeOver = (!v.Tools.SlotsLoader || (state != null && InstalledLoader.Record(state) == null)) && !v.Parked;
+                v.Needs = GameSetup.Needs(v.Tools, state, v.Fluffy, UpdateCheck.CoreInstallPin(UpdateSettings.Load()));
+                if (state != null)
+                {
+                    string pak = "Base PAK: not found";
+                    string basePath = Path.Combine(cfg.GameRoot, "re_chunk_000.pak");
+                    if (File.Exists(basePath)) { PakIndex p = GamePaks.Cached(basePath); pak = "Base PAK: " + ReplacePlanner.N(p.Count, "entry") + ", " + p.CountZeroed() + " invalidated"; }
+                    int backups = Directory.Exists(engine.PakBackupDir) ? Directory.GetFiles(engine.PakBackupDir, "*.toc").Length : 0;
+                    v.GameFiles = ReplacePlanner.N(state.Mods.Count, "replacement or tool mod").Replace("replacement or tool mods", "replacements and tool mods") + " (" + state.Mods.Count(m => m.Enabled) + " enabled) · " + ReplacePlanner.N(state.Deployed.Count, "file") + " deployed · " + ReplacePlanner.N(state.Deployed.Sum(d => d.Zeroed.Count), "PAK entry") + " held" + Environment.NewLine + pak + " · " + ReplacePlanner.N(backups, "TOC backup") + " kept" + Environment.NewLine + v.Tools.CrashReporterState;
+                    // 2.4.2: installed copies and the removed copies (Undo, Recovery) with their keep rule; "(freed on
+                    // uninstall)" was wrong since 2.0.1 (an uninstall keeps a copy in .removed).
+                    string store = engine.StoreRoot(state);
+                    v.StoreStatus = StoreStatusText(InstalledStoreBytes(store), state.Mods.Count, engine.ListRemoved(), store);
+                }
+                v.PendingMigration = File.Exists(ModMigration.Pending(engine));
+                v.Presets = FluffyPresets.PresetFiles(v.Fluffy.Roots).Count;
+            }
+            catch (Exception ex) { if (ex is OutOfMemoryException) throw; v.Error = ex; }
+            return v;
+        }
+        private void ApplyReplaceView(ReplaceView v)
+        {
+            settingsToolStamp = v.ToolStamp;
             loadingReplaceSettings = true;
             try
             {
+                if (v.Error != null) throw v.Error;
+                // read again here, not the worker's copy: a Method or Store change made while it read is kept (review)
                 replaceSettings = ReplaceSettings.Load();
                 settingsMethod.SelectedIndex = replaceSettings.Method == ReplaceMethods.Loose ? 1 : replaceSettings.Method == ReplaceMethods.Pak ? 2 : 0;
                 settingsStore.Text = replaceSettings.StoreLocation ?? "";
-                ReplaceEngine engine = Engine(); ReplaceState state = null;
-                try { state = engine.LoadState(); } catch (Exception ex) { settingsGameFiles.Text = ex.Message; }
-                reclaimShown = engine.CanReclaimArchiveStore(state); reclaimSpaceRow.Visible = reclaimShown;
-                string detail; LooseLoaderState loader = LooseLoader.State(config.GameRoot, out detail);
-                string current = state == null ? "" : ReplaceMethods.Label(engine.CurrentMethod(state));
-                settingsMethodStatus.Text = "In use: " + current + (state != null && state.Mods.Count > 0 && engine.DesiredMethod() != engine.CurrentMethod(state) ? " · changing it converts installed replacements" : "") + Environment.NewLine + detail;
-                settingsMethodStatus.ForeColor = loader == LooseLoaderState.Unreadable ? Palette.Red : Palette.Muted;
-                loaderOnButton.Enabled = loader == LooseLoaderState.Disabled; loaderOffButton.Enabled = loader == LooseLoaderState.Enabled;
-                FluffyInstalls fluffy = engine.Fluffy();
-                ToolStatus tools = ToolStatus.Detect(config.GameRoot, fluffy);
+                if (v.StateError != null) settingsGameFiles.Text = v.StateError;
+                reclaimShown = v.Reclaim; reclaimSpaceRow.Visible = reclaimShown;
+                settingsMethodStatus.Text = "In use: " + v.Current + (v.Converts ? " · changing it converts installed replacements" : "") + Environment.NewLine + v.LoaderDetail;
+                settingsMethodStatus.ForeColor = v.Loader == LooseLoaderState.Unreadable ? Palette.Red : Palette.Muted;
+                loaderOnButton.Enabled = v.Loader == LooseLoaderState.Disabled; loaderOffButton.Enabled = v.Loader == LooseLoaderState.Enabled;
+                ToolStatus tools = v.Tools;
                 settingsToolStatus.Text = tools.ReFrameworkDetail + Environment.NewLine + tools.SlotsLoaderDetail + " · " + tools.NativeCoreDetail;
                 settingsToolStatus.ForeColor = tools.SlotsLoader && !tools.ReFrameworkOffer && tools.ReFramework && tools.NativeCore ? Palette.Muted : Palette.Accent;
-                // 1.0.18: while outfit mods are off, the Manager's own Slotsloader is only switched off: no second install.
-                bool loaderParked = state != null && state.ModsOff != null && state.ModsOff.LoaderId.Length > 0;
-                // 1.0.19: a Slotsloader installed outside the Manager can be taken over (installed again through it).
-                installSlotsLoaderButton.Enabled = (!tools.SlotsLoader || (state != null && InstalledLoader.Record(state) == null)) && !loaderParked;
-                if (loaderParked) settingsToolStatus.Text = tools.ReFrameworkDetail + Environment.NewLine + "Slotsloader is switched off with the outfit mods.";
+                installSlotsLoaderButton.Enabled = v.TakeOver;
+                if (v.Parked) settingsToolStatus.Text = tools.ReFrameworkDetail + Environment.NewLine + "Slotsloader is switched off with the outfit mods.";
                 installReFrameworkButton.Visible = tools.ReFrameworkOffer;
                 installReFrameworkButton.Text = (tools.ReFrameworkFile ? "Update to " : "Install ") + ReFrameworkRelease.Pin.Label;
                 // 26 Nov 2026: anything missing: the one button for it all, in place of the single ones it covers (those
                 // stay for what it doesn't do: taking over a Slotsloader installed by hand).
-                SetupNeeds needs = GameSetup.Needs(tools, state, fluffy, UpdateCheck.CoreInstallPin(UpdateSettings.Load()));
+                SetupNeeds needs = v.Needs;
                 bool all = needs.Any;
                 installAllToolsButton.Visible = all;
                 if (all)
@@ -1327,27 +1405,14 @@ namespace SlotsInstaller
                     if (needs.ReFramework) installReFrameworkButton.Visible = false;
                 }
                 installSlotsLoaderButton.Visible = !(all && needs.Loader);
-                if (state != null)
-                {
-                    string pak = "Base PAK: not found";
-                    string basePath = Path.Combine(config.GameRoot, "re_chunk_000.pak");
-                    if (File.Exists(basePath)) { PakIndex p = GamePaks.Cached(basePath); pak = "Base PAK: " + ReplacePlanner.N(p.Count, "entry") + ", " + p.CountZeroed() + " invalidated"; }
-                    int backups = Directory.Exists(engine.PakBackupDir) ? Directory.GetFiles(engine.PakBackupDir, "*.toc").Length : 0;
-                    settingsGameFiles.Text = ReplacePlanner.N(state.Mods.Count, "replacement or tool mod").Replace("replacement or tool mods", "replacements and tool mods") + " (" + state.Mods.Count(m => m.Enabled) + " enabled) · " + ReplacePlanner.N(state.Deployed.Count, "file") + " deployed · " + ReplacePlanner.N(state.Deployed.Sum(d => d.Zeroed.Count), "PAK entry") + " held" + Environment.NewLine + pak + " · " + ReplacePlanner.N(backups, "TOC backup") + " kept" + Environment.NewLine + tools.CrashReporterState;
-                    // 2.4.2: installed copies and the removed copies (Undo, Recovery) with their keep rule; "(freed on
-                    // uninstall)" was wrong since 2.0.1 (an uninstall keeps a copy in .removed).
-                    string store = engine.StoreRoot(state);
-                    settingsStoreStatus.Text = StoreStatusText(InstalledStoreBytes(store), state.Mods.Count, engine.ListRemoved(), store);
-                }
-                bool pendingMigration = File.Exists(ModMigration.Pending(engine));
-                migrateModsButton.Text = pendingMigration ? "Resume migration" : "Migrate installed mods";
-                migrateModsButton.Enabled = pendingMigration || fluffy.Mods.Count > 0;
-                settingsFluffyStatus.Text = ReplacePlanner.N(fluffy.Mods.Count, "mod") + " installed by an external mod manager (protected) · " + (fluffyRunning ? "it is running" : "it is closed") + " · " + ReplacePlanner.N(FluffyPresets.PresetFiles(fluffy.Roots).Count, "preset") + (fluffy.Roots.Count == 0 ? Environment.NewLine + "No external mod manager found next to your libraries." : String.Concat(fluffy.Roots.Select(r => Environment.NewLine + r)));
+                if (v.State != null) { settingsGameFiles.Text = v.GameFiles; settingsStoreStatus.Text = v.StoreStatus; }
+                migrateModsButton.Text = v.PendingMigration ? "Resume migration" : "Migrate installed mods";
+                migrateModsButton.Enabled = v.PendingMigration || v.Fluffy.Mods.Count > 0;
+                settingsFluffyStatus.Text = ReplacePlanner.N(v.Fluffy.Mods.Count, "mod") + " installed by an external mod manager (protected) · " + (fluffyRunning ? "it is running" : "it is closed") + " · " + ReplacePlanner.N(v.Presets, "preset") + (v.Fluffy.Roots.Count == 0 ? Environment.NewLine + "No external mod manager found next to your libraries." : String.Concat(v.Fluffy.Roots.Select(r => Environment.NewLine + r)));
             }
             catch (Exception ex) { Program.Log(ex); settingsGameFiles.Text = ex.Message; }
             finally { loadingReplaceSettings = false; }
         }
-
         // Reclaim space deletes stored copies the mod archives still hold: after it, repairing those files needs the
         // archives, so the user decides (no Undo).
         private void ConfirmReclaimSpace()

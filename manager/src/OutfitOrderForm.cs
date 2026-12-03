@@ -38,8 +38,18 @@ namespace SlotsInstaller
                 return (installed ?? new List<InstalledOutfit>()).Where(o => o.Enabled && String.Equals(o.Character, fighter, StringComparison.OrdinalIgnoreCase)
                     && !LoaderResults.Reported(sources, o.Character + "/" + System.IO.Path.GetFileName((o.Folder ?? "").TrimEnd('\\', '/')))).Select(o => o.Name).ToList();
             };
+            // 3 Dec 2026: Name in game (or F2) on a row renames its outfit for the game (MainFormGameNames.cs), when the Manager installed it
+            Func<OutfitSlot, string> renameBlocked = delegate(OutfitSlot slot)
+            {
+                InstalledOutfit o = InstalledOfSlot(slot); if (o == null) return "This outfit is not on the Installed page.";
+                string why; GameNameRows(o, out why); return why;
+            };
+            Func<OutfitSlot, string> rename = delegate(OutfitSlot slot) { return renameBlocked(slot) != null || !RenameInGame(InstalledOfSlot(slot), Form.ActiveForm, false) ? null : ShownForSlot(slot); };
             string fighterDir; List<int> order;
-            if (!OutfitOrderForm.Choose(this, game, start, GridFighters(), filterPanel.Grid.Cards, counts, waiting, running, out fighterDir, out order)) return;
+            namesChangedStatus = null;
+            bool chosen = OutfitOrderForm.Choose(this, game, start, GridFighters(), filterPanel.Grid.Cards, counts, waiting, running, out fighterDir, out order, rename, renameBlocked);
+            string named = namesChangedStatus; namesChangedStatus = null;
+            if (!chosen) { if (named != null) RefreshInstalled(named); return; }   // a saved order refreshes below
             string name; if (!Characters.ByCode.TryGetValue(fighterDir.Substring(3), out name)) name = fighterDir;
             string backups = System.IO.Path.Combine(AppConfig.DataDir, "outfit-order-undo");
             Work("Changing " + name + "'s load order…", delegate { return OutfitOrder.Apply(game, fighterDir, order, backups) ?? ""; }, delegate(string backup)
@@ -68,20 +78,43 @@ namespace SlotsInstaller
         private readonly FighterGrid grid;
         private readonly Func<string, List<OutfitSlot>, List<string>> waiting;
         private readonly bool gameRunning;
+        private readonly Label hint;
+        private readonly FlatButton nameButton;
         private string fighterDir = "", fighterName = "";
         private List<int> original = new List<int>();
         internal string FighterDir { get { return fighterDir; } }
         internal List<int> Order { get { return rows.Order; } }
         internal bool Changed { get { return !rows.Order.SequenceEqual(original); } }
         internal OrderRows RowsForTest { get { return rows; } }
+        // 3 Dec 2026 (the user: change the name "via reorder outfit ... hope that applies ingame too"): renames a row's
+        // outfit for the game at once (not with Save order); returns the new name, or null when nothing changed.
+        internal Func<OutfitSlot, string> Rename
+        {
+            get { return rows.Rename; }
+            set { rows.Rename = value; hint.Text = HintText; nameButton.Visible = value != null; }
+        }
+        // Why a row's outfit can't be renamed (not installed by the Manager, an Install all variants copy), or null
+        internal Func<OutfitSlot, string> RenameBlocked;
+        private string HintText { get { return "Drag a row by its grip to its place."; } }
+        // F2 / Name in game: renames the selected row's outfit, or says in the footer why it can't
+        private void RenameRow()
+        {
+            OutfitSlot slot = rows.SelectedSlot;
+            if (slot == null || rows.Rename == null || rows.Dragging) return;
+            string why = RenameBlocked == null ? null : RenameBlocked(slot);
+            if (why != null) { hint.Text = why; hint.ForeColor = Palette.Accent; return; }
+            hint.Text = HintText; hint.ForeColor = Palette.Muted;
+            rows.RenameSelected();
+        }
 
         internal static bool Choose(IWin32Window owner, string gameRoot, string fighter, IEnumerable<KeyValuePair<string, string>> fighters, IEnumerable<FighterCard> portraits, Dictionary<string, int> counts,
-            Func<string, List<OutfitSlot>, List<string>> waiting, bool gameRunning, out string fighterDir, out List<int> order)
+            Func<string, List<OutfitSlot>, List<string>> waiting, bool gameRunning, out string fighterDir, out List<int> order, Func<OutfitSlot, string> rename = null, Func<OutfitSlot, string> renameBlocked = null)
         {
             fighterDir = null; order = null;
             if (Program.Headless) return false;
             using (var form = new OutfitOrderForm(gameRoot, fighter, fighters, portraits, counts, waiting, gameRunning))
             {
+                form.Rename = rename; form.RenameBlocked = renameBlocked;   // 3 Dec 2026: Name in game (or F2) for the selected row (MainFormGameNames.cs)
                 if (form.ShowDialog(owner) != DialogResult.OK || !form.Changed) return false;
                 fighterDir = form.FighterDir; order = form.Order;
                 return true;
@@ -113,8 +146,12 @@ namespace SlotsInstaller
             save = new FlatButton("Save order", true) { Width = 130, Dock = DockStyle.Right, Font = Palette.Small, Name = "outfitOrderSave" }; save.Click += delegate { Accept(); };
             var cancel = new FlatButton("Cancel", false) { Width = 100, Dock = DockStyle.Right, Font = Palette.Small }; cancel.Click += delegate { DialogResult = DialogResult.Cancel; Close(); };
             // 1.0.24 (the user): dragging is the way; Move up / Move down are gone (Alt+Up / Alt+Down still move a row)
-            var hint = new Label { UseMnemonic = false, Dock = DockStyle.Fill, ForeColor = Palette.Muted, Font = Palette.Small, TextAlign = ContentAlignment.MiddleLeft, Text = "Drag a row by its grip to its place." };
+            hint = new Label { UseMnemonic = false, Dock = DockStyle.Fill, ForeColor = Palette.Muted, Font = Palette.Small, TextAlign = ContentAlignment.MiddleLeft, Text = "Drag a row by its grip to its place." };
             footer.Controls.Add(hint);
+            // 3 Dec 2026 (the user: a button, not a right-click action): Name in game for the selected row
+            nameButton = new FlatButton("Name in game", false) { Width = 140, Dock = DockStyle.Left, Font = Palette.Small, Name = "outfitOrderName", Visible = false, AccessibleName = "Set the names the selected outfit shows in the game" };
+            nameButton.Click += delegate { RenameRow(); };
+            footer.Controls.Add(new Panel { Dock = DockStyle.Left, Width = 12 }); footer.Controls.Add(nameButton);
             footer.Controls.Add(cancel); footer.Controls.Add(new Panel { Dock = DockStyle.Right, Width = 8 }); footer.Controls.Add(save);
             Controls.Add(footer); Controls.Add(waitingNote); Controls.Add(listHost); Controls.Add(note); Controls.Add(pickRow); Controls.Add(title);
             ClientSize = new Size(760, Padding.Vertical + title.Height + pickRow.Height + note.Height + listHost.Height + waitingNote.Height + footer.Height);
@@ -153,6 +190,7 @@ namespace SlotsInstaller
             {
                 if (e.KeyCode == Keys.Escape && !popup.Visible && !rows.Dragging) { DialogResult = DialogResult.Cancel; Close(); }   // during a drag Escape cancels the drag
                 else if (e.KeyCode == Keys.Enter && save.Enabled && !popup.Visible) { e.Handled = true; Accept(); }
+                else if (e.KeyCode == Keys.F2 && e.Modifiers == Keys.None && !popup.Visible && rows.Rename != null) { e.Handled = true; RenameRow(); }
             };
             DarkTheme.Apply(this); ResumeLayout(true); PerformAutoScale();
             string dir = null, shown = fighter ?? "";
@@ -169,7 +207,7 @@ namespace SlotsInstaller
             List<OutfitSlot> slots = fighterDir.Length == 0 ? new List<OutfitSlot>() : OutfitOrder.Slots(game, fighterDir);
             original = slots.Select(s => s.CostumeNo).ToList();
             rows.Empty = fighterDir.Length == 0 ? "Choose a fighter." : fighterName + " has no extra outfit with a slot yet. Install one, then start SF6 once.";
-            rows.SetSlots(slots, fighterName);
+            rows.SetSlots(slots, fighterName, game);
             rows.Height = DpiMetrics.Px(this, 60) * Math.Max(1, slots.Count);
             List<string> later = waiting == null || fighterName.Length == 0 ? new List<string>() : waiting(fighterName, slots);
             waitingNote.Text = later.Count == 0 ? "" : ReplacePlanner.N(later.Count, "more outfit") + " get" + (later.Count == 1 ? "s" : "") + " a slot when SF6 has started once: " + String.Join(", ", later);
@@ -180,6 +218,7 @@ namespace SlotsInstaller
         {
             bool changed = Changed;
             save.Enabled = changed && !gameRunning;
+            nameButton.Enabled = rows.SelectedSlot != null && !rows.Dragging;
 
             note.Text = gameRunning ? "Close SF6 to change the order: it reads the slots when it starts."
                 : changed ? "Applies when SF6 starts next. Replays and the outfit the game itself remembers keep pointing at the slot, so they show the outfit that sits there now."

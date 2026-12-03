@@ -277,9 +277,14 @@ namespace SlotsInstaller
             Require(picked.CanInstall && picked.Errors.Count==0 && !picked.Warnings.Any(w=>w.Contains("choose-one")),"Main files + one variant: "+Errors(picked)+" / "+String.Join(" / ",picked.Warnings));
             CompositionPlan both=Plan(package,main,wings,bare);
             Require(both.CanInstall && both.Warnings.Any(w=>w.StartsWith("'02 Variants - Viper' looks like a choose-one group")),"Two variants of a guessed group: "+Errors(both));
-            // A choose-one set in the bundle layout still blocks two picks.
+            // A choose-one set in the bundle layout blocks two picks in Replace original and for the Assistant. An Extra outfit
+            // takes them since 3 Dec 2026 (Add-on mode): the ones that share files are one choice in the game (InGameChoices.cs).
             variants.BundleRule="Choose one"; package.PrepareChoices();
-            Require(!Plan(package,main,wings,bare).CanInstall,"An explicit Choose one accepted two picks.");
+            CompositionPlan explicitBoth=Plan(package,main,wings,bare);
+            Require(explicitBoth.CanInstall && explicitBoth.Warnings.Any(w=>w.StartsWith("'02 Variants - Viper' is choose one")) && explicitBoth.StrictErrors().Contains("Choose one option in '02 Variants - Viper'."),"An explicit Choose one: two picks of an Extra outfit: "+Errors(explicitBoth));
+            Require(!Composer.Plan(package,new[]{main,wings,bare},true).CanInstall,"An explicit Choose one accepted two picks in Replace original.");
+            InGameChoices.Menu twoVariants=InGameChoices.Of(explicitBoth);
+            Require(twoVariants.Choices.Count==1 && twoVariants.Choices[0].Count==2 && twoVariants.KeptOwn==null,"Two variants sharing a mesh are not one in-game choice.");
             InstallAndCheck(Plan(package,main,bare),root,"main material");
         }
         private static void IndependentBranches(string root)

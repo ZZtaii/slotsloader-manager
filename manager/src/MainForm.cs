@@ -40,6 +40,8 @@ namespace SlotsInstaller
         // 26 Nov 2026: Settings > Hide add-ons (LibraryAddons.AddonRows). On by default (the user), also when missing in
         // older files: the serializer keeps this value for a key the file doesn't have.
         public bool HideAddons = true;
+        public bool AddonMode;   // 3 Dec 2026: the Options tab's Add-on mode (MainFormAddonMode.cs); off by default
+        public string InstallWay;   // 3 Dec 2026: what the split Install all variants button does, "one" = Install as one outfit; else all variants
         // 1.0.8: MY FILTERS chips showing only their matches / hiding them, by filter id (LibraryFilters.cs).
         public List<string> FiltersOnly = new List<string>(), FiltersHidden = new List<string>();
         // 1.0.11: the welcome (WelcomeForm) was shown; missing in older files, so updating users see it once too.
@@ -385,7 +387,7 @@ namespace SlotsInstaller
                 Fighters=filterPanel.Grid.Selected.OrderBy(c=>c,StringComparer.Ordinal).ToList(),
                 Kinds=new[]{FilterPanel.ToolsKind,FilterPanel.MiscKind}.Where(k=>filterPanel.Kinds.Selected.Contains(k)).ToList(),SelectedLibraries=filterPanel.LibrariesSelected.OrderBy(k=>k,StringComparer.OrdinalIgnoreCase).ToList(),MiscAreas=MiscKindsSelectedOrPending().ToList(),
                 CodeKinds=LibraryCode.Order.Where(CodeKindsSelectedOrPending().Contains).ToList(),
-                LibrarySort=LibrarySorting.Code(librarySort),LibrarySortOrder=librarySortAscending ? "asc" : "desc",InstalledSort=InstalledSortCode(installedSort),InstalledSortOrder=installedSortAscending ? "asc" : "desc",LibraryNames=libraryFileNames ? "file" : "name",DeepSearch=DeepSearchOn,HideAddons=hideAddonRows,
+                LibrarySort=LibrarySorting.Code(librarySort),LibrarySortOrder=librarySortAscending ? "asc" : "desc",InstalledSort=InstalledSortCode(installedSort),InstalledSortOrder=installedSortAscending ? "asc" : "desc",LibraryNames=libraryFileNames ? "file" : "name",DeepSearch=DeepSearchOn,HideAddons=hideAddonRows,AddonMode=addonMode,InstallWay=oneOutfitWay ? "one" : null,
                 FiltersOnly=CustomIds(CustomFilterState.Only),FiltersHidden=CustomIds(CustomFilterState.Hide),
                 WelcomeSeen=viewPreferences!=null && viewPreferences.WelcomeSeen,
                 ToursSeen=viewPreferences!=null && viewPreferences.ToursSeen!=null ? viewPreferences.ToursSeen : new List<string>(),
@@ -790,6 +792,7 @@ namespace SlotsInstaller
             selectedLabel = new Label { UseMnemonic=false, Dock = DockStyle.Fill, Text = "0 selected", TextAlign = ContentAlignment.MiddleRight, ForeColor = Palette.Muted, Font = Palette.Small, Padding = new Padding(0, 0, 9, 0) };
             choiceTabs.Controls.Add(selectedLabel);
             choiceTabs.Controls.Add(BuildResetOptions());
+            choiceTabs.Controls.Add(BuildAddonModeButton());   // 3 Dec 2026 (MainFormAddonMode.cs)
             choiceTabs.Controls.Add(filesTab);
             choiceTabs.Controls.Add(new Panel { Dock = DockStyle.Left, Width = Rhythm.Related });
             choiceTabs.Controls.Add(componentTab);
@@ -930,7 +933,7 @@ namespace SlotsInstaller
             installedList.Resize += delegate { sizeInstalled(); }; dpiLayouts.Add(sizeInstalled);
             installedList.SelectedIndexChanged += delegate {if(!fillingInstalled)ShowInstalledSelection();};
             installedList.KeyDown+=delegate(object sender,KeyEventArgs e) {if(e.Control && e.KeyCode==Keys.A && !busy) {SelectInstalledRows(true);e.Handled=true;e.SuppressKeyPress=true;}};
-            split.Panel1.Controls.Add(installedList); WireGroupRows(); WireInstalledDrag();   // 2.5.0 (MainFormSlots.cs); 1.0.24 drag (MainFormInstalledDrag.cs)
+            split.Panel1.Controls.Add(installedList); WireGroupRows(); WireInstalledDrag(); WireGameNames();   // 3 Dec 2026: F2 / Name in game (MainFormGameNames.cs)   // 2.5.0 (MainFormSlots.cs); 1.0.24 drag (MainFormInstalledDrag.cs)
             Panel selectionRow=new Panel {Dock=DockStyle.Top,Height=34};
             installedSelectionCount=new Label {UseMnemonic=false,Dock=DockStyle.Fill,Text="0 selected",TextAlign=ContentAlignment.MiddleLeft,Font=Palette.Small,ForeColor=Palette.Muted,AutoEllipsis=true};
             FlowLayoutPanel selectionActions=new FlowLayoutPanel {Dock=DockStyle.Right,Width=211,WrapContents=false,Padding=Padding.Empty,Margin=Padding.Empty};
@@ -961,10 +964,12 @@ namespace SlotsInstaller
             reinstallButton = Button("Reinstall", false, 200, delegate { ReinstallSelected(); }); reinstallButton.AccessibleName = "Reinstall from the changed source"; reinstallButton.Visible = false;   // 2.4.1
             removePartButton = Button("Added parts", false, 200, delegate { ShowAddedParts(); }); removePartButton.Name = "removePartButton"; removePartButton.AccessibleName = "Reorder or remove the parts added to this outfit"; removePartButton.Visible = false;   // 1.0.18
             loadOrderButton = Button("Load order", false, 200, delegate { ShowOutfitOrder(); }); loadOrderButton.Name = "loadOrderButton"; loadOrderButton.AccessibleName = "Change the order of this fighter's extra outfits"; loadOrderButton.Visible = false;   // 1.0.18 (OutfitOrderForm.cs)
+            // 3 Dec 2026 (the user: "i dont want it to be a right click action but a button instead"): Name in game (MainFormGameNames.cs)
+            gameNameButton = Button("Name in game", false, 200, delegate { RenameInGame(GetInstalledSelection()); }); gameNameButton.Name = "gameNameButton"; gameNameButton.AccessibleName = "Set the names this outfit shows in the game"; gameNameButton.Visible = false;
             recipesButton = Button("Recipes", false, 200, delegate { ShowRecipes(); }); recipesButton.Name = "recipesButton"; recipesButton.AccessibleName = "Saved outfit recipes: install one, or save the selected outfit as one"; recipesButton.Visible = false;   // 1.0.18 (RecipesForm.cs)
 
             openInstalledButton.Enabled = false; editInstalledButton.Enabled = false; toggleInstalledButton.Enabled = false; disableInstalledButton.Enabled = false; removeInstalledButton.Enabled = false;
-            foreach (FlatButton button in new[] { reinstallButton, removePartButton, loadOrderButton, recipesButton, openInstalledButton, editInstalledButton, toggleInstalledButton, disableInstalledButton, removeInstalledButton, moveUpButton, moveDownButton }) { button.Margin = Padding.Empty; installedActions.Controls.Add(button); }
+            foreach (FlatButton button in new[] { reinstallButton, removePartButton, loadOrderButton, gameNameButton, recipesButton, openInstalledButton, editInstalledButton, toggleInstalledButton, disableInstalledButton, removeInstalledButton, moveUpButton, moveDownButton }) { button.Margin = Padding.Empty; installedActions.Controls.Add(button); }
             installedActions.Resize += delegate { LayoutInstalledActions(); }; dpiLayouts.Add(LayoutInstalledActions);
             installedSectionCaption = Caption("ABOUT"); installedSectionCaption.Dock = DockStyle.Top; installedSectionCaption.Height = 34; installedSectionCaption.Padding = new Padding(0, 10, 0, 0); installedSectionCaption.AutoEllipsis = true;
             Panel helpCard = new Panel { Dock = DockStyle.Fill, BackColor = Palette.Background, Padding = new Padding(12, 10, 6, 10) };
@@ -1434,7 +1439,7 @@ namespace SlotsInstaller
             {
                 ModComponent parent = e.Node.Parent == null ? null : e.Node.Parent.Tag as ModComponent;
                 ModPackage current = package;   // 2.4.2: null while the tree still shows the previous mod (was a NullReferenceException in paint)
-                bool radio = parent != null && current != null && current.IsChoiceBranch(parent,component);
+                bool radio = !addonMode && parent != null && current != null && current.IsChoiceBranch(parent,component);   // 3 Dec 2026: Add-on mode ticks several
                 Rectangle mark = new Rectangle(x - Px(17), row.Y + Px(9), Px(13), Px(13));
                 e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
                 Color markColor = e.Node.Checked ? Palette.Accent : hovered ? Palette.Text : Palette.Muted;
@@ -1507,19 +1512,12 @@ namespace SlotsInstaller
             };
             swap();
             if (changed) UpdateGameFilesToast();   // 1.0.10: hidden on Installed, where the banner says it
-            if (changed && SettingsReplaceShown) LoadReplaceSettingsFields();   // 1.0.16: installs and uninstalls happen on other pages
+            if (changed && SettingsReplaceShown) LoadReplaceSettingsFieldsSoon();   // 1.0.16: installs and uninstalls happen on other pages
             if(page==libraryPage || page==installedPage || page==assistantPage) {lastMainPage=page==installedPage ? "Installed" : page==assistantPage ? "Assistant" : "Library"; QueueViewSave();}
             // A page needs DPI metrics once per DPI after it first has a real
             // size; repeating the full pass on every tab switch only re-laid
             // out unchanged controls.
-            if(dpiLayoutReady && (pagesLaidOutDpi != DeviceDpi || !pagesLaidOut.Contains(page)))
-            {
-                if (pagesLaidOutDpi != DeviceDpi) { pagesLaidOut.Clear(); pagesLaidOutDpi = DeviceDpi; }
-                page.PerformLayout(); ApplyDpiMetrics();
-                // Splitter minimums need a real extent; retry until the page has one.
-                bool complete = page == libraryPage ? librarySplit.Width >= Px(952) : page == installedPage ? installedSplit.Width >= Px(768) : page == assistantPage ? assistantPage.Split.Width >= Px(732) : true;
-                if (complete) pagesLaidOut.Add(page);
-            }
+            LayOutPageOnce(page);
             ShowPageStatus();
             // 1.0.15: the first visit of Installed or Settings runs its tour (MainFormTours.cs; not while restoring the view).
             if (changed && AutoToursAllowed && (page == installedPage || page == settingsPage))
@@ -1529,6 +1527,18 @@ namespace SlotsInstaller
             }
         }
 
+        // The DPI pass a page needs once per DPI after it first has a real size
+        private void LayOutPageOnce(Panel page)
+        {
+            if(dpiLayoutReady && (pagesLaidOutDpi != DeviceDpi || !pagesLaidOut.Contains(page)))
+            {
+                if (pagesLaidOutDpi != DeviceDpi) { pagesLaidOut.Clear(); pagesLaidOutDpi = DeviceDpi; }
+                page.PerformLayout(); ApplyDpiMetrics();
+                // Splitter minimums need a real extent; retry until the page has one.
+                bool complete = page == libraryPage ? librarySplit.Width >= Px(952) : page == installedPage ? installedSplit.Width >= Px(768) : page == assistantPage ? assistantPage.Split.Width >= Px(732) : true;
+                if (complete) pagesLaidOut.Add(page);
+            }
+        }
         // ---- Page-aware status -------------------------------------------------
         // Each page keeps its own last message. Switching pages shows that page's
         // message (or a contextual default) instead of whatever was last set.
@@ -2373,7 +2383,7 @@ namespace SlotsInstaller
                 string savedNote = "";
                 if (savedSelection != null)
                 {
-                    try { savedSelection = Composer.RestoreSelection(package, savedSelection, out savedNote); }
+                    try { savedSelection = Composer.RestoreSelection(package, savedSelection, out savedNote, restoreReplace == null && !IsReplaceMode); }   // 3 Dec 2026: an Extra outfit keeps several picks
                     catch (IOException ex) { savedNote = ex.Message; } // retain original IDs: missing/multi-pick validation blocks installation
                 }
                 FillComponents(savedSelection ?? result.Defaults); ResetPlan(); ShowDetailTab(false); UpdateDestination(); UpdateModeUi();
@@ -2464,7 +2474,7 @@ namespace SlotsInstaller
 
         private void EnforceBranchChoice(OptionNode node)
         {
-            if (node.Parent==null || StageMode) return;   // 25 Nov 2026: in Extra stage every ticked option is a variant of its own
+            if (node.Parent==null || StageMode || addonMode) return;   // 25 Nov 2026: in Extra stage every ticked option is a variant of its own; 3 Dec 2026: Add-on mode keeps every pick
             var parent=node.Parent.Tag as ModComponent;
             if (parent==null || !package.IsChoiceBranch(parent,node.Tag as ModComponent)) return;
             foreach (OptionNode sibling in node.Parent.Nodes) if (sibling!=node && package.IsChoiceBranch(parent,sibling.Tag as ModComponent)) UncheckBranch(sibling);
@@ -2885,12 +2895,13 @@ namespace SlotsInstaller
             else
             {
                 planSummary.Text = "Ready to install · " + ReplacePlanner.N(plan.Files.Count, "file"); planSummary.ForeColor = Palette.Green;
+                string inGameTip; string inGameText = InGameMenuFooter(out inGameTip);   // 3 Dec 2026: "1 choice of 5 in the game menu" (MainFormAddonMode.cs)
                 bool named = targetCharacter.SelectedIndex >= 0 && !String.IsNullOrWhiteSpace(outfitName.Text);
                 InstalledOutfit duplicate = DuplicateExtraOutfit();
-                planDetails.Text = !named ? "Choose a character and outfit name to install." : duplicate != null ? DuplicateText(duplicate) + (String.Equals(duplicate.Name, outfitName.Text.Trim(), StringComparison.OrdinalIgnoreCase) ? " · Install updates it" : " · installing again adds another extra outfit") : (needs.Count > 0 ? NeedsText() + " · " : Utilities.FriendlyBytes(plan.TotalBytes) + " · " + plan.Overrides.Count + " overrides · ") + (plan.Warnings.Count > 0 ? "View notes" : "Selection reviewed");
+                planDetails.Text = !named ? "Choose a character and outfit name to install." : duplicate != null ? DuplicateText(duplicate) + (String.Equals(duplicate.Name, outfitName.Text.Trim(), StringComparison.OrdinalIgnoreCase) ? " · Install updates it" : " · installing again adds another extra outfit") : (needs.Count > 0 ? NeedsText() + " · " : Utilities.FriendlyBytes(plan.TotalBytes) + " · " + (inGameText ?? plan.Overrides.Count + " overrides") + " · ") + (plan.Warnings.Count > 0 ? "View notes" : "Selection reviewed");
                 // What the ticks leave out no longer blocks Install (1.0.19), so it is said where it is seen.
                 if (named && (duplicate != null || needs.Count > 0)) detailColor = Palette.Accent;
-                tip = String.Join(Environment.NewLine, (duplicate == null ? new string[0] : new[] { DuplicateText(duplicate) + "." }).Concat(plan.Warnings).Concat(plan.Overrides.Select(o => o.Path + ": " + o.Previous + " → " + o.Winner)));
+                tip = String.Join(Environment.NewLine, (duplicate == null ? new string[0] : new[] { DuplicateText(duplicate) + "." }).Concat(inGameTip == null ? new string[0] : new[] { inGameTip }).Concat(plan.Warnings).Concat(plan.Overrides.Select(o => o.Path + ": " + o.Previous + " → " + o.Winner)));
             }
             planDetails.ForeColor = detailColor;
             
@@ -2979,7 +2990,7 @@ namespace SlotsInstaller
             });
         }
 
-        private void InstallSlot()
+        private void InstallSlot(bool everyOptionInGame = false)   // 3 Dec 2026: true = Install as one outfit (MainFormAddonMode.cs)
         {
             if (busy || ReviewPending || missingRestoredOptions.Count>0 || plan == null || !plan.CanInstall) return;
             string character = Convert.ToString(targetCharacter.SelectedItem); string name = outfitName.Text.Trim();
@@ -3006,20 +3017,24 @@ namespace SlotsInstaller
             FlashNeedsAtInstall();   // 13 Nov 2026: what the ticks leave out lights up now, and only now (MainFormNeeds.cs)
             Work("Installing extra outfit…", delegate
             {
-                InstallResult installedOutfit = Installer.Install(current, root, character, name, sevenZip, replace, addonSources, addParts);
+                InstallResult installedOutfit;
+                InGameChoices.EveryOption = everyOptionInGame;
+                try { installedOutfit = Installer.Install(current, root, character, name, sevenZip, replace, addonSources, addParts); }
+                finally { InGameChoices.EveryOption = false; }
                 if (split != null) installedOutfit.PartsNote += added + removed;
                 return installedOutfit;
             }, delegate(InstallResult result)
             {
-                RefreshInstalled("✓ Installed " + name + " · " + ReplacePlanner.N(result.FileCount, "file") + result.PartsNote + ". Restart SF6 to see changes.");   // 1.0.6: added parts kept/removed
+                string inGame = InGameChoices.Summary(InGameChoices.Of(current, everyOptionInGame));   // 3 Dec 2026
+                RefreshInstalled("✓ Installed " + name + " · " + ReplacePlanner.N(result.FileCount, "file") + (inGame == null ? "" : " · " + inGame) + result.PartsNote + ". Restart SF6 to see changes.");   // 1.0.6: added parts kept/removed
             });
         }
 
         private void RefreshInstalled(string completionStatus = null)
         {
-            string root = config.CostumeRoot;
+            string root = config.CostumeRoot, gameRoot = config.GameRoot;
             keepUndo = true;   // the refresh reports a result; it is not a new change
-            try { Work("Reading installed outfits…", delegate { using (InstallMetrics.Measure("installed refresh")) return WithChangedSources(new ScanResult { Installed = Installer.ListInstalled(root), Game = LoadGameRows(true), Removed = ReadRemovedUsage(root) }); }, RefreshInstalledDone(completionStatus)); }
+            try { Work("Reading installed outfits…", delegate { SyncGameNameDefaults(gameRoot, root); using (InstallMetrics.Measure("installed refresh")) return WithChangedSources(new ScanResult { Installed = Installer.ListInstalled(root), Game = LoadGameRows(true), Removed = ReadRemovedUsage(root) }); }, RefreshInstalledDone(completionStatus)); }
             finally { keepUndo = false; }
         }
         private Action<ScanResult> RefreshInstalledDone(string completionStatus)
@@ -3190,7 +3205,7 @@ namespace SlotsInstaller
             List<GameModRow> movable = MovableSelection();   // 1.0.18: one row or several (multi-select)
             moveUpButton.Visible = moveDownButton.Visible = movable.Count > 0;
             removePartButton.Visible = false;   // only one selected outfit with added parts shows it (set below)
-            loadOrderButton.Visible = false;
+            loadOrderButton.Visible = false; gameNameButton.Visible = false;
             recipesButton.Visible = InstalledActionShown(recipesButton); recipesButton.Enabled = !busy;
             bool canMoveNow = movable.Count > 0 && (RowChangesAllowed || (busy && MovePending));   // Move up/down keep working while the order is saved (MainFormMove.cs)
             moveUpButton.Enabled = canMoveNow && CanMoveSelection(-1); moveDownButton.Enabled = canMoveNow && CanMoveSelection(1);
@@ -3241,6 +3256,7 @@ namespace SlotsInstaller
             reinstallButton.Visible = outfit != null && outfit.Managed && SourceChanged(outfit.SourcePath); reinstallButton.Enabled = !busy;
             removePartButton.Visible = InstalledActionShown(removePartButton); removePartButton.Enabled = !busy;   // 1.0.18
             loadOrderButton.Visible = InstalledActionShown(loadOrderButton); loadOrderButton.Enabled = !busy;   // 1.0.18; on suite-line loaders again since 1.0.24 (OutfitOrder.cs)
+            gameNameButton.Visible = InstalledActionShown(gameNameButton); gameNameButton.Enabled = !busy;   // 3 Dec 2026
             removeInstalledButton.Text=selected.Count>1 ? "Uninstall selection" : "Uninstall outfit";
             if (outfit != null) toggleInstalledButton.Text = outfit.Enabled ? "Health" : "Enable outfit";
             disableInstalledButton.Visible = outfit != null && outfit.Managed && outfit.Enabled && selected.Count == 1; disableInstalledButton.Enabled = !busy; disableInstalledButton.Text = "Disable outfit";
@@ -3273,6 +3289,7 @@ namespace SlotsInstaller
             var chips = new List<ChipStrip.Chip> { ChipStrip.Neutral(outfit.Character) };
             AddAuthorChip(chips, outfit.SourcePath);   // 2.5.9
             if (!String.IsNullOrEmpty(outfit.LoaderOutfitName)) chips.Add(outfit.LoaderStatus == "Loaded" ? ChipStrip.Neutral(outfit.LoaderOutfitName) : ChipStrip.Quiet("Last: " + outfit.LoaderOutfitName));
+            if (!String.IsNullOrWhiteSpace(outfit.GameName)) chips.Add(ChipStrip.Neutral("In game: " + outfit.GameName));   // 3 Dec 2026 (InGameNames.cs)
             string state = String.IsNullOrEmpty(outfit.LoaderStatus) ? (outfit.Enabled ? "Enabled" : "Disabled") : outfit.LoaderStatus;
             chips.Add(state == "Loaded" || state == "Enabled" ? ChipStrip.Good(state) : state == "Pending restart" ? ChipStrip.Warn(state) : ChipStrip.Quiet(state));
             if (!outfit.Enabled && state != "Disabled") chips.Add(ChipStrip.Quiet("Disabled"));
@@ -3317,7 +3334,7 @@ namespace SlotsInstaller
             if (installedActions == null) return;
             var groups = new[] {
                 new[] { moveUpButton, moveDownButton }, new[] { openInstalledButton, editInstalledButton },
-                new[] { toggleInstalledButton, disableInstalledButton }, new[] { removePartButton, loadOrderButton, recipesButton }, new[] { reinstallButton }, new[] { removeInstalledButton } };
+                new[] { toggleInstalledButton, disableInstalledButton }, new[] { removePartButton, loadOrderButton, gameNameButton, recipesButton }, new[] { reinstallButton }, new[] { removeInstalledButton } };
             // Control.Visible reads false while the page is hidden; use the requested state.
             // 1.0.18 (user request): the shown actions fill the two columns in order, so an even number leaves no wide
             // button; with an odd number the last one (Uninstall when it is shown) takes the full row.
@@ -3349,6 +3366,7 @@ namespace SlotsInstaller
             if (button == recipesButton) return gameRow == null && count <= 1;   // extra outfits, or nothing selected: the way in to the recipes
             if (button == removePartButton) return count == 1 && gameRow == null && AddedPartsShort(outfit) != null && outfit.Managed;
             if (button == loadOrderButton) return count == 1 && gameRow == null && (outfit != null || GetGroupSelection() != null);   // any extra outfit, or a group of slots
+            if (button == gameNameButton) return count == 1 && gameRow == null && outfit != null;   // one extra outfit (one it can't name says why)
             if (button == reinstallButton) return count == 1 && (gameRow != null ? gameRow.Mod != null && SourceChanged(gameRow.Mod.SourcePath) : outfit != null && outfit.Managed && SourceChanged(outfit.SourcePath));
             if (button == disableInstalledButton) return count == 1 && (gameRow != null ? gameRow.Mod != null && gameRow.Mod.Enabled : outfit != null && outfit.Managed && outfit.Enabled);
             if (gameRow != null) return gameRow.Mod != null || (button == removeInstalledButton && (gameRow.Fluffy != null || gameRow.Leftover != null || gameRow.Stage != null));

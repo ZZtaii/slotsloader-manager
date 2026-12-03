@@ -9,12 +9,16 @@ namespace SlotsInstaller
     {
         // Only persisted selections use this path. New multi-picks still fail Plan.
         // Never rewrite records on read, or guess an absent/reordered saved choice.
-        internal static List<string> RestoreSelection(ModPackage package, IEnumerable<string> saved, out string note)
+        // keepPicks (3 Dec 2026): an Extra outfit's record. Several picks of a choose-one group are kept as saved, in their
+        // order: the outfit offers them in the game (InGameChoices.cs), and its plan only warns about them. A replacement's
+        // record is trimmed to the last pick as before (the files it got are the same).
+        internal static List<string> RestoreSelection(ModPackage package, IEnumerable<string> saved, out string note, bool keepPicks = false)
         {
             note = "";
             var original = (saved ?? new string[0]).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             if (original.Any(id => package.Find(id) == null))
                 throw new IOException("Saved options changed. Review the selection before installing.");
+            if (keepPicks) return original;
             var normalized = original.ToList();
             var winners = new List<string>();
             foreach (var group in package.Components.Where(c => c.InferredChoice))
@@ -44,13 +48,13 @@ namespace SlotsInstaller
         internal static CompositionPlan SavedPlan(ModPackage package, IEnumerable<string> saved, bool replaceMode)
         {
             string note;
-            var plan = Plan(package, RestoreSelection(package, saved, out note), replaceMode);
+            var plan = Plan(package, RestoreSelection(package, saved, out note, !replaceMode), replaceMode);
             if (note.Length > 0) plan.Warnings.Add(note);
             return plan;
         }
-        internal static bool MatchesSavedSelection(ModPackage package, IEnumerable<string> current, IEnumerable<string> saved)
+        internal static bool MatchesSavedSelection(ModPackage package, IEnumerable<string> current, IEnumerable<string> saved, bool keepPicks = false)
         {
-            try { string note; return new HashSet<string>(current, StringComparer.OrdinalIgnoreCase).SetEquals(RestoreSelection(package, saved, out note)); }
+            try { string note; return new HashSet<string>(current, StringComparer.OrdinalIgnoreCase).SetEquals(RestoreSelection(package, saved, out note, keepPicks)); }
             catch (IOException) { return false; }
         }
     }

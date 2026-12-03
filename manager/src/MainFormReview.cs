@@ -354,6 +354,7 @@ namespace SlotsInstaller
             if (openReportWhenReady) { openReportWhenReady = false; ShowCurrentReport(); }
 
             if (pendingLoaderUpdate != null) BeginInvoke((Action)ContinueLoaderUpdate);   // 2.4.0
+            if (pendingOneOutfit != null) BeginInvoke((Action)ContinueOneOutfit);   // 3 Dec 2026: Install as one outfit (MainFormAddonMode.cs)
         }
 
         private static string Seconds(long ms) { return ms < 1000 ? "checked in " + ms + " ms" : "checked in " + (ms / 1000.0).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " s"; }
@@ -493,7 +494,7 @@ namespace SlotsInstaller
             if (package == null || IsReplaceMode || installed == null) return null;
             // 1.0.16: the main mod's own ids; PR #22 review (F3): and the addons' ticks against the outfit's added parts
             AddonSplit split = CurrentSplit(); var selection = new HashSet<string>(split.MainIds, StringComparer.OrdinalIgnoreCase);
-            return installed.FirstOrDefault(o => o.Managed && String.Equals(o.SourcePath, package.SourcePath, StringComparison.OrdinalIgnoreCase) && o.SelectedIds != null && Composer.MatchesSavedSelection(SourcePackage, selection, o.SelectedIds) && AddonPartsMatch(split, o));
+            return installed.FirstOrDefault(o => o.Managed && String.Equals(o.SourcePath, package.SourcePath, StringComparison.OrdinalIgnoreCase) && o.SelectedIds != null && Composer.MatchesSavedSelection(SourcePackage, selection, o.SelectedIds, true) && AddonPartsMatch(split, o));
         }
         internal static string DuplicateText(InstalledOutfit o)
         {

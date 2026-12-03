@@ -152,7 +152,7 @@ namespace SlotsInstaller
                 File.WriteAllText(Path.Combine(f.Game, "amd_ags_x64_real.dll"), genuine);
                 string costume = Path.Combine(f.Game, @"reframework\costume_mods\Cammy\my outfit.zip"), settings = Path.Combine(f.Game, LoaderFlags.PluginSettingsRelative);
                 Directory.CreateDirectory(Path.GetDirectoryName(costume)); File.WriteAllText(costume, "the user's costume mod");
-                Directory.CreateDirectory(Path.GetDirectoryName(settings)); File.WriteAllText(settings, "{\"menu_outfit_options\": true}");
+                Directory.CreateDirectory(Path.GetDirectoryName(settings)); File.WriteAllText(settings, "{\"menu_outfit_options\": true, \"select_options_key\": \"C\"}");   // 3 Dec 2026: the costume options key is the Manager's (always on); the plugin's own key is the user's data
                 // 1.0.19: what a hand-installed Slotsloader Fork leaves that the new loader does not ship: a file with a known
                 // fork file's exact bytes goes (a copy is kept); the same path edited by the user, and other files, stay.
                 const string forkLua = "reframework/autorun/SlotsloaderOpponentOutfitSummary.lua", forkDoc = "reframework/costume_mods/README.txt", userLua = "reframework/autorun/my_script.lua";
@@ -175,7 +175,7 @@ namespace SlotsInstaller
                 Require(GameText(f.Game, forkDoc) == editedDoc && GameText(f.Game, userLua) == "the user's script" && !st.Originals.Any(o => o.Path == forkLua), "an edited fork file and the user's own files must stay");
                 engine.Uninstall(record.Id, false, out ignored);
                 Require(GameText(f.Game, "amd_ags_x64.dll") == genuine && GameText(f.Game, LoaderCostumePak.PluginPath) == null && GameText(f.Game, "amd_ags_x64_real.dll") == null && engine.LoadState().Originals.Count == 0, "uninstall: the game's own library, no loader file of the hand install back");
-                Require(File.ReadAllText(costume) == "the user's costume mod" && LoaderFlags.Read(settings, "menu_outfit_options") == true, "the user's data must stay after the uninstall");
+                Require(File.ReadAllText(costume) == "the user's costume mod" && LoaderFlags.ReadText(settings, "select_options_key") == "C", "the user's data must stay after the uninstall");
                 Require(GameText(f.Game, forkLua) == null && GameText(f.Game, forkDoc) == editedDoc, "the fork's leftover must not come back at the uninstall");
             }
             finally { ReplaceEngine.ForkLeftovers.Extra.Clear(); CleanState(config); GameProcesses.Probe = previousProbe; }
@@ -811,11 +811,12 @@ namespace SlotsInstaller
                         "the update check inside the game must not be an option");
                     Require(gameMenus.Length == LoaderMenu.All.Length && gameMenus.Select((b, i) => b.Text == LoaderMenu.All[i].Label).All(same => same)
                         && !AllControls(loaderPanel).OfType<CheckBox>().Any(c => c.Text.IndexOf("Show the menus", StringComparison.OrdinalIgnoreCase) >= 0), "one box per addition, no single switch for all of them");
-                    Require(gameMenus.All(b => b.Visible && !b.Checked && !b.AutoCheck) && gameNote.Text == "The installed Slotsloader adds no menus.", "in-game switches with a Slotsloader that adds no menus: " + gameNote.Text);
+                    Require(gameMenus.Select((b, i) => b.Visible && b.Checked == LoaderMenu.All[i].Always && !b.AutoCheck).All(ok => ok) && gameNote.Text == "The installed Slotsloader adds no menus.", "in-game switches with a Slotsloader that adds no menus: " + gameNote.Text);
                     // Not offered is muted text that stays readable, never a disabled control (Windows' own dark grey on this background).
                     Require(gameMenus.All(b => b.Enabled && b.ForeColor == Palette.Muted && !b.TabStop), "a switch not offered must be muted, not disabled");
                     typeof(CheckBox).GetMethod("OnClick", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(gameMenus[0], new object[] { EventArgs.Empty }); Application.DoEvents();   // a click, without touching the keyboard or the mouse
-                    Require(!gameMenus[0].Checked && chosen() == "0000000", "a box that is not offered must not tick");
+                    typeof(CheckBox).GetMethod("OnClick", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(gameMenus[2], new object[] { EventArgs.Empty }); Application.DoEvents();
+                    Require(gameMenus[0].Checked && !gameMenus[2].Checked && chosen() == "1000000", "a box that is not offered must not change (the always-on costume options stay ticked)");
                     int noteTop = gameNote.PointToScreen(Point.Empty).Y;
                     Require(gameMenus.All(b => b.PointToScreen(new Point(0, b.Height)).Y <= noteTop && b.Height >= b.PreferredSize.Height - DpiMetrics.Px(form, 2) && b.Width >= b.PreferredSize.Width)
                         && gameNote.PointToScreen(new Point(0, gameNote.Height)).Y <= loaderPanel.PointToScreen(new Point(0, loaderPanel.Height)).Y,
@@ -842,6 +843,9 @@ namespace SlotsInstaller
                     // first option when the tab opens, then the one the pointer or the keyboard is on.
                     LoaderPreviewPanel preview = (LoaderPreviewPanel)typeof(MainForm).GetField("settingsLoaderPreview", Any).GetValue(form);
                     Rectangle picture = preview.PictureBounds;
+                    // 3 Dec 2026: the pictures are JPEG; every option has its own (the user: one was shown twice), the others-see choice uses the Outfit Others See row's (LoaderPreviewPanel.SameAs)
+                    Require(new[] { "names", "fighter-settings", "options", "online-outfit", "replays", LoaderMenu.OthersSeeId }.All(id => preview.Count(id) > 0) && preview.Count("names") == 1 && preview.Count("fighter-settings") == 1 && LoaderPreviewPanel.ResourceName("names", ".jpg") != LoaderPreviewPanel.ResourceName("fighter-settings", ".jpg") && preview.Count("others-see") == 1 && preview.Count("title-screen") == 0,
+                        "every picture there loads, shared ones once: names " + preview.Count("names") + ", fighter-settings " + preview.Count("fighter-settings"));
                     Require(preview.Visible && preview.OptionId == LoaderMenu.All[0].Id && preview.Title == LoaderMenu.All[0].Label && preview.About == LoaderMenu.All[0].About, "the first option is shown when the tab opens: " + preview.OptionId);
                     Require(preview.PointToScreen(Point.Empty).X >= gameMenus[1].PointToScreen(new Point(gameMenus[1].Width, 0)).X && picture.Width >= DpiMetrics.Px(form, 120) && picture.Height == picture.Width * 9 / 16
                         && picture.Right <= preview.ClientSize.Width && picture.Bottom + DpiMetrics.Px(form, 60) <= preview.ClientSize.Height && preview.BackColor != Palette.Background,
@@ -862,38 +866,20 @@ namespace SlotsInstaller
                     Require(LoaderMenu.All.All(m => m.About.Length > 20 && m.About.EndsWith(".") && m.About.IndexOf('—') < 0) && LoaderMenu.All.Select(m => m.About).Distinct().Count() == LoaderMenu.All.Length
                         && gameMenus.Select((b, i) => b.AccessibleDescription == LoaderMenu.All[i].About).All(same => same), "every addition says what it is, to a screen reader too");
                     gameMenus[2].Checked = true; Application.DoEvents();
-                    Require(chosen() == "0010000" && gameMenus[2].Checked && gameMenus.Count(b => b.Checked) == 1 && LoaderFlags.Load(AppConfig.DataDir).OutfitOptions == null, "ticking one box saves that choice alone, and does not choose the costume options: " + chosen());
+                    Require(chosen() == "1010000" && gameMenus[2].Checked && gameMenus.Count(b => b.Checked) == 2 && LoaderFlags.Load(AppConfig.DataDir).OutfitOptions == null, "ticking one box saves that choice alone, and does not choose the costume options: " + chosen());
                     gameMenus[5].Checked = true; gameMenus[2].Checked = false; Application.DoEvents();
-                    Require(chosen() == "0000010" && gameMenus.Count(b => b.Checked) == 1, "each box is its own choice: " + chosen());
+                    Require(chosen() == "1000010" && gameMenus.Count(b => b.Checked) == 2, "each box is its own choice: " + chosen());
                     gameMenus[5].Checked = false; Application.DoEvents();
-                    Require(chosen() == "0000000" && !File.Exists(Path.Combine(engine.GameRoot, LoaderFlags.UpdateStateRelative)) && !File.Exists(Path.Combine(engine.GameRoot, LoaderFlags.PluginSettingsRelative)),
+                    Require(chosen() == "1000000" && !File.Exists(Path.Combine(engine.GameRoot, LoaderFlags.UpdateStateRelative)) && !File.Exists(Path.Combine(engine.GameRoot, LoaderFlags.PluginSettingsRelative)),
                         "unticked again, and with a Slotsloader that reads none of this nothing is written to the game folder");
-                    // 13 Nov 2026: the seventh switch, the in-game costume options, second in the list. Never chosen here, its box
-                    // shows what the game folder holds (the user's game had "menu_outfit_options": true set by hand): ticked for
-                    // true, and ticking another box does not make it a choice. Its own box does.
-                    CheckBox optionsBox = gameMenus[1];
-                    string pluginSettings = Path.Combine(engine.GameRoot, LoaderFlags.PluginSettingsRelative);
-                    Require(LoaderMenu.All[1].Id == "options" && optionsBox.Text == "Costume options in the game" && !optionsBox.Checked && LoaderFlags.Load(AppConfig.DataDir).OutfitOptions == null,
-                        "the costume options box stands second and starts not chosen: " + optionsBox.Text);
-                    var madeFolders = new List<string>();
-                    for (string dir = Path.GetDirectoryName(pluginSettings); !Directory.Exists(dir); dir = Path.GetDirectoryName(dir)) madeFolders.Add(dir);
-                    Directory.CreateDirectory(Path.GetDirectoryName(pluginSettings));
-                    File.WriteAllText(pluginSettings, "{\n  \"menu_outfit_options\": true,\n  \"display_nsfw\": false\n}\n");
-                    typeof(MainForm).GetMethod("LoadLoaderFlagFields", Any).Invoke(form, null);
-                    Require(optionsBox.Checked && gameMenus.Count(b => b.Checked) == 1 && LoaderFlags.Load(AppConfig.DataDir).OutfitOptions == null, "true in the game folder must show the costume options ticked without making it a choice");
-                    gameMenus[4].Checked = true; Application.DoEvents();
-                    Require(optionsBox.Checked && gameMenus[4].Checked && LoaderFlags.Load(AppConfig.DataDir).OutfitOptions == null && LoaderFlags.Read(pluginSettings, "menu_outfit_options") == true,
-                        "another box ticked: the costume options stay not chosen and the game's true stays");
-                    gameMenus[4].Checked = false; Application.DoEvents();
+                    // The seventh switch, the in-game costume options, stands first and is always on (3 Dec 2026, the user: "make it
+                    // unable to unselect costume options in the game actually since functionality depends on it now"): ticked,
+                    // no response to a click, and unticked by code it is ticked again.
+                    CheckBox optionsBox = gameMenus[0];
+                    Require(LoaderMenu.All[0].Id == "options" && optionsBox.Text == "Costume options in the game" && optionsBox.Checked && !optionsBox.AutoCheck,
+                        "the costume options box stands first, ticked and locked: " + optionsBox.Text);
                     optionsBox.Checked = false; Application.DoEvents();
-                    Require(!optionsBox.Checked && LoaderFlags.Load(AppConfig.DataDir).OutfitOptions == false && LoaderFlags.Read(pluginSettings, "menu_outfit_options") == true,
-                        "its own box unticked: a choice now (off); with a Slotsloader that reads none of this the game folder is not written");
-                    optionsBox.Checked = true; Application.DoEvents();
-                    Require(optionsBox.Checked && LoaderFlags.Load(AppConfig.DataDir).OutfitOptions == true && chosen() == "0100000", "its own box ticked: chosen on: " + chosen());
-                    optionsBox.Checked = false; Application.DoEvents();
-                    File.Delete(pluginSettings);
-                    foreach (string dir in madeFolders) if (Directory.Exists(dir) && !Directory.EnumerateFileSystemEntries(dir).Any()) Directory.Delete(dir);
-                    Require(chosen() == "0000000" && !File.Exists(pluginSettings), "the costume options check must leave the fixture as it found it");
+                    Require(optionsBox.Checked && chosen() == "1000000", "the costume options can't be unticked: " + chosen());
                     Render(form, Path.Combine(root, "settings-loader-not-offered.png"));
                     Publish(server, catalogue());
                     form.Close();

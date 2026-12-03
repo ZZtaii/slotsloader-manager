@@ -47,24 +47,29 @@ namespace SlotsInstaller
         // Null for a switch that is always a choice (off until ticked). Else: true while it was never chosen in the
         // Manager, and it then is what the game folder holds (LoaderFlags.IsOn; only "options").
         internal readonly Func<LoaderFlagChoices, bool> Unchosen;
-        private LoaderMenu(string id, string key, string label, string about, Func<LoaderFlagChoices, bool> get, Action<LoaderFlagChoices, bool> set, Func<LoaderFlagChoices, bool> unchosen = null) { Id = id; Key = key; Label = label; About = about; Get = get; Set = set; Unchosen = unchosen; }
+        // 3 Dec 2026 (the user: "make it unable to unselect costume options in the game actually since functionality depends
+        // on it now"): a switch that is always on. Its box stays ticked and does not respond; true is written to the game
+        // folder whatever the choices file or the game folder held; the command line refuses to hide it.
+        internal readonly bool Always;
+        private LoaderMenu(string id, string key, string label, string about, Func<LoaderFlagChoices, bool> get, Action<LoaderFlagChoices, bool> set, Func<LoaderFlagChoices, bool> unchosen = null, bool always = false) { Id = id; Key = key; Label = label; About = about; Get = get; Set = set; Unchosen = unchosen; Always = always; }
 
         // Options rows and sections carry the names the game shows them under.
         internal static readonly LoaderMenu[] All =
         {
-            new LoaderMenu("names", "menu_outfit_names", "Mod names in the costume lists", "The game's costume lists show each extra outfit under its mod's name. Long names scroll. Unticked, extra outfits keep the game's numbered names. A change rebuilds the outfits once at the next start.", c => c.OutfitNames, (c, v) => c.OutfitNames = v),
-            // 13 Nov 2026: the seventh switch, after "names" because both change the outfits themselves (the loader's
-            // "menu_outfit_options": only true turns it on).
-            new LoaderMenu("options", "menu_outfit_options", "Costume options in the game", "Outfits installed with all their variants, and outfits with add-ons, keep their options. On the Fighter Settings screen, with the cursor on the Costume row, the guide bar at the bottom shows \"Costume options\" (F or a click), where they are switched. A change rebuilds the outfits once at the next start.", c => c.OutfitOptions == true, (c, v) => c.OutfitOptions = v, c => c.OutfitOptions == null),
-            new LoaderMenu("fighter-settings", "menu_fighter_settings_name", "Mod name on Fighter Settings", "The Fighter Settings screen shows the mod's name for the extra outfit you picked.", c => c.FighterSettingsName, (c, v) => c.FighterSettingsName = v),
-            new LoaderMenu("online-outfit", "menu_online_outfit_row", "Outfit Others See", "Adds the row \"Outfit Others See\" to the game's Options, under Interface, Other Settings, so it can be changed inside the game. The choice below sets the same thing from here.", c => c.OnlineOutfitRow, (c, v) => c.OnlineOutfitRow = v),
-            new LoaderMenu("title-screen", "menu_title_screen", "Title Screen Selection", "Adds the \"Title Screen Selection\" section and the \"Skip intro screens\" row to the game's Options. Both need a title pack in the game's title_mods folder.", c => c.TitleScreen, (c, v) => c.TitleScreen = v),
-            new LoaderMenu("interface-packs", "menu_interface_packs", "Interface Packs", "Adds the \"Interface Packs\" section and its editor to the game's Options, for packs in the game's ui_mods folder.", c => c.InterfacePacks, (c, v) => c.InterfacePacks = v),
-            new LoaderMenu("replays", "menu_replay_settings", "Settings tab in the Replays menu", "Adds a settings tab to the game's Replays menu. Ticking it sets every character there to My Own: a replay of your online match shows the outfit and colour you really wore. Change any character in the tab.", c => c.ReplaySettings, (c, v) => c.ReplaySettings = v),
+            // 3 Dec 2026 (the user's numbering): Costume options first, then the Replays tab, the names, Outfit Others See,
+            // Title Screen and Interface Packs; the grid fills row by row, left then right. Costume options: the loader's
+            // "menu_outfit_options", only true turns it on.
+            new LoaderMenu("options", "menu_outfit_options", "Costume options in the game", "Switch an outfit's options in the game: on Fighter Settings, with the cursor on Costume, press F or click \"Costume options\" at the bottom. Always on, as the Manager's outfits need it.", c => true, (c, v) => { }, null, true),
+            new LoaderMenu("replays", "menu_replay_settings", "Settings tab in the Replays menu", "Adds a Settings tab to CFN > Replays for each character's replay outfit, stage and music. Ticking it sets everyone to My Own, so replays show what you really wore.", c => c.ReplaySettings, (c, v) => c.ReplaySettings = v),
+            new LoaderMenu("names", "menu_outfit_names", "Mod names in the costume lists", "Costume lists show each extra outfit's name instead of a numbered \"Outfit\". Long names scroll. A change rebuilds the outfits once at the next start.", c => c.OutfitNames, (c, v) => c.OutfitNames = v),
+            new LoaderMenu("fighter-settings", "menu_fighter_settings_name", "Mod name on Fighter Settings", "Fighter Settings shows the name of the extra outfit you picked.", c => c.FighterSettingsName, (c, v) => c.FighterSettingsName = v),
+            new LoaderMenu("online-outfit", "menu_online_outfit_row", "Outfit Others See", "Adds \"Outfit Others See\" to Options > Interface > Other Settings, to change it in the game. The choice below sets the same thing.", c => c.OnlineOutfitRow, (c, v) => c.OnlineOutfitRow = v),
+            new LoaderMenu("title-screen", "menu_title_screen", "Title Screen Selection", "Adds \"Title Screen Selection\" and \"Skip intro screens\" to Options. Both need a title pack in the title_mods folder.", c => c.TitleScreen, (c, v) => c.TitleScreen = v),
+            new LoaderMenu("interface-packs", "menu_interface_packs", "Interface Packs", "Adds \"Interface Packs\" and its editor to Options, for packs in the ui_mods folder.", c => c.InterfacePacks, (c, v) => c.InterfacePacks = v),
         };
         // The outfit other players see (LoaderFlags.OthersSee): not a menu addition, but shown the same way.
         internal const string OthersSeeId = "others-see", OthersSeeLabel = "Outfit other players see";
-        internal const string OthersSeeAbout = "While you wear an extra outfit, other players see one of the game's own outfits in its place: DriveTech (Outfit 1 for a fighter without it), or Outfit 1 for everyone. The Manager sets DriveTech until you choose.";
+        internal const string OthersSeeAbout = "Other players see a game outfit in place of your extra outfit: DriveTech (Outfit 1 if the fighter has none), or Outfit 1. DriveTech until you choose.";
         internal static LoaderMenu ById(string id) { return All.FirstOrDefault(m => String.Equals(m.Id, id, StringComparison.OrdinalIgnoreCase)); }
     }
 
@@ -396,7 +401,7 @@ namespace SlotsInstaller
                     {
                         string all = args[++i].ToLowerInvariant();
                         if (all != "on" && all != "off") throw new ArgumentException("--menus takes on or off.");
-                        changes.AddRange(LoaderMenu.All.Select(m => new KeyValuePair<LoaderMenu, bool>(m, all == "on")));
+                        changes.AddRange(LoaderMenu.All.Where(m => !m.Always).Select(m => new KeyValuePair<LoaderMenu, bool>(m, all == "on")));   // an always-on switch stays on
                     }
                     else if ((args[i] == "--show" || args[i] == "--hide") && i + 1 < args.Length)
                     {
@@ -405,6 +410,7 @@ namespace SlotsInstaller
                         {
                             LoaderMenu m = LoaderMenu.ById(id);
                             if (m == null) throw new ArgumentException("Unknown menu: " + id + ". Use " + names + ".");
+                            if (m.Always && !show) throw new ArgumentException(m.Label + ": the Manager's outfits depend on it, so it can't be hidden.");
                             changes.Add(new KeyValuePair<LoaderMenu, bool>(m, show));
                         }
                     }

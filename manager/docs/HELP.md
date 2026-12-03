@@ -158,6 +158,15 @@ Extra outfits need REFramework and Slotsloader in the game folder. In Extra outf
 For an archive with several options, **Install all variants** copies the whole archive into `reframework\costume_mods\<Character>\`, as if you dropped it there yourself. Slotsloader then builds usually one outfit per combination (up to 50 per mod). Mods made for an external mod manager get one per shape option.
 When a ZIP mod shows options from an add-on archive (marked **Add-on** in the list), the copy includes them, so their combinations are built too. Right-click an option to open its archive in Explorer.
 
+### Options to switch in the game
+Ticked options that replace the same file (several knives, for example) go into one extra outfit together, switched in the game's **Costume options** (also from matchmaking); the last one ticked is worn first, **None** gives the outfit's own. The footer counts the choices. **Costume options in the game** (Settings > Slotsloader) is always on: these outfits depend on it.
+- **Add-on mode** (beside **Reset options**): tick several options of a choose-one group; main files can be unticked too.
+- The arrow of **Install all variants**: **Install as one outfit**, every option switched in the game, with a preview. The button then does the way you picked last.
+- **Add to outfit** makes options that share a file one choice of that outfit.
+
+### Name in game
+Select an extra outfit on **Installed** (or a row in **Load order**) and click **Name in game** (or press **F2**). It sets short names for the outfit, its **Install all variants** copies and its costume options rows and options (with **Mod names in the costume lists** on), from the next SF6 start. Copies, rows and options get short names by default; an empty box keeps the name shown in grey.
+
 ### Extra stage
 A stage mod opens with **INSTALL AS** showing **Extra stage** (needs Wael's Slots Loader) and **Replace original**.
 - Stage pictures need SF6 Native Core; without it stages load with the game's pictures. The line under **INSTALL AS** offers it.

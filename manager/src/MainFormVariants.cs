@@ -172,7 +172,10 @@ namespace SlotsInstaller
             variantStates = VariantChoices.States(outfit.Variants, VariantChoices.ReadChoices(config.CostumeRoot));
             variantsCaption.Text = "VARIANTS · " + variantStates.Count(v => v.On) + " OF " + variantStates.Count + " ON";
             // 1.0.18 (the user: hard to navigate): variants that only add to another one show what they add ("+ Option 01 - Straight hair").
-            List<string> shortNames = LabelShortener.Short(variantStates.Select(v => v.Label).ToList());
+            // 3 Dec 2026 (the user: short names by default): then only what tells the copies apart ("Sakura hair, Original
+            // legs"), the rule the game's default names use (ShortNames)
+            List<string> shortNames = ShortNames.Copies(outfit.Variants.Source, LabelShortener.Short(variantStates.Select(v => v.Label).ToList()))
+                .Select((s, i) => s.Length > 0 ? s : variantStates[i].Label).ToList();
             variantList.SetRows(variantStates.Select((v, i) => new VariantList.Row { Label = v.Label, Display = shortNames[i], On = v.On, Note = VariantChoices.Note(v), NoteAccent = v.Pending }));
             variantList.Visible = true; variantsNote.Visible = false; variantList.Enabled = !busy;
             FitVariantsPanel();

@@ -43,6 +43,9 @@ namespace SlotsInstaller
         internal bool Active;
         internal bool Navigation;
         internal bool Danger;
+        // 3 Dec 2026: two buttons drawn as one split button (Install all variants + its arrow): the side joined to the
+        // other half has square corners; the arrow half (JoinLeft) draws the thin divider.
+        internal bool JoinRight, JoinLeft;
         private bool emphasis;
         private ButtonGlyph glyph;
         private bool hovering, pressed;
@@ -126,10 +129,21 @@ namespace SlotsInstaller
             float radius = DpiMetrics.Px(this, 5);
             var face = new RectangleF(0, 0, Width, Height);
             Glyphs.FillRounded(e.Graphics, background, face, radius);
+            if (JoinRight) using (Brush b = new SolidBrush(background)) e.Graphics.FillRectangle(b, Width - radius - 1, 0, radius + 1, Height);
+            if (JoinLeft)
+            {
+                using (Brush b = new SolidBrush(background)) e.Graphics.FillRectangle(b, 0, 0, radius + 1, Height);
+                using (Pen divider = new Pen(Color.FromArgb(59, 63, 72), Math.Max(1, DpiMetrics.Px(this, 1)))) e.Graphics.DrawLine(divider, 0, DpiMetrics.Px(this, 9), 0, Height - DpiMetrics.Px(this, 9));
+            }
             if (Emphasis && Enabled && !Primary) Glyphs.DrawRounded(e.Graphics, Color.FromArgb(150, Palette.Accent), Math.Max(1, DpiMetrics.Px(this, 1)), RectangleF.Inflate(face, -0.5F - DpiMetrics.Px(this, 1) / 2F, -0.5F - DpiMetrics.Px(this, 1) / 2F), radius);
             if (Navigation && Active) Glyphs.FillRounded(e.Graphics, Palette.Accent, new RectangleF(DpiMetrics.Px(this, 10), Height - DpiMetrics.Px(this, 3), Width - DpiMetrics.Px(this, 20), DpiMetrics.Px(this, 2)), DpiMetrics.Px(this, 1));
             Color foreground = CurrentForeground;
-            if (Glyph != ButtonGlyph.None && String.IsNullOrEmpty(Text))
+            if (JoinLeft && String.IsNullOrEmpty(Text))   // the split button's arrow half: a drop-down chevron
+            {
+                e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                Glyphs.Chevron(e.Graphics, new PointF(Width / 2F, Height / 2F), DpiMetrics.Px(this, 4), ChevronDirection.Down, !Enabled ? DisabledText : hovering ? Palette.Text : Palette.Muted, Math.Max(1.5F, DpiMetrics.Px(this, 1) * 1.6F));
+            }
+            else if (Glyph != ButtonGlyph.None && String.IsNullOrEmpty(Text))
                 Glyphs.Draw(e.Graphics, Glyph, ClientRectangle, Navigation && !Active && !hovering ? Palette.Text : foreground, DeviceDpi);
             else if (!String.IsNullOrEmpty(KeyHint)) PaintWithKeyHint(e.Graphics, foreground);
             else

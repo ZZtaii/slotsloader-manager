@@ -110,6 +110,13 @@ namespace SlotsInstaller
                     Headless = true;
                     return LayoutChecks.Run(args.Length > 1 ? args[1] : null);
                 }
+                if (args.Length > 0 && args[0] == "--tab-timing-check")
+                {
+                    // Read-only on a real game folder: page and Settings tab switches timed in a hidden window.
+                    Headless = true;
+                    if (args.Length < 3) throw new ArgumentException("--tab-timing-check requires an output directory and the game folder.");
+                    return TabTimingChecks.Run(args[1], args[2]);
+                }
                 if (args.Length > 0 && args[0] == "--polish-check")
                 {
                     if (args.Length < 2) throw new ArgumentException("--polish-check requires a fixture output directory.");

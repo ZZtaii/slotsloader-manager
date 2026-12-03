@@ -1005,6 +1005,8 @@ namespace SlotsInstaller
         internal List<PartGraft> Parts;         // 1.0.16: the manifest's added parts (an addon archive's ticks come back from them)
         internal List<PartGraft> OffParts;      // 1.0.18: added parts that are turned off (InstallManifest.OffParts), or null
         internal string RecipeId;               // 1.0.18: the recipe it was installed from (InstallManifest.RecipeId), or null
+        internal List<string> MenuIds;          // 3 Dec 2026: options switched in the game (InstallManifest.MenuIds), or null
+        internal string GameName;               // 3 Dec 2026: the name typed for the game (InstallManifest.GameName), or null: the outfit name
         internal List<string> AddonSources;     // 1.0.18: a WholeArchive copy's combined addon archives (ArchiveInstalls/ArchiveCombine), or null
     }
     public sealed class InstallManifest
@@ -1021,6 +1023,16 @@ namespace SlotsInstaller
         // recipe act on the outfits that carry its id, never on one that only looks like it.
         public string RecipeId;
         public Dictionary<string,string> RebuiltSwatches;
+        // 3 Dec 2026 (InGameChoices.cs): ticked options of the outfit's own mod (ids, in SelectedIds too) that ship a same
+        // file as another one; ManagerParts offers them as the outfit's options in the game. Null = none.
+        public List<string> MenuIds;
+        // 3 Dec 2026: installed with Install as one outfit: every option that is no main files is switched in the game,
+        // sharing a file or not (InGameChoices.Of every). Kept when the same mod is installed again (Edit options).
+        public bool EveryOptionInGame;
+        // 3 Dec 2026 (the user: "adjust the name that appears in-game ... shorter and meaningful ... rename/change it
+        // easily"): the name the game shows (the name= of the outfit's modinfo.ini, InGameNames.cs), or null: the outfit
+        // name. The folder keeps the outfit name. Kept through reinstalls of the same outfit (Edit options, Add to outfit).
+        public string GameName;
     }
     public static partial class Installer
     {
@@ -1114,7 +1126,11 @@ namespace SlotsInstaller
                 if (oldManifest!=null && oldManifest.OffParts!=null && oldManifest.OffParts.Count>0 && String.Equals(oldManifest.SourcePath,fresh.SourcePath,StringComparison.OrdinalIgnoreCase)) manifest.OffParts=oldManifest.OffParts.Where(g=>g!=null).ToList();
                 // 1.0.18: the recipe an outfit was installed from stays its recipe across a rebuild (OutfitRecipes.Install sets it).
                 if (oldManifest!=null && !String.IsNullOrEmpty(oldManifest.RecipeId)) manifest.RecipeId=oldManifest.RecipeId;
-                File.WriteAllText(Path.Combine(stage,"modinfo.ini"),"name="+outfitName+"\r\nauthor="+CleanMetadata(String.Join(", ",current.Layers.Select(c=>c.Author).Where(s=>!String.IsNullOrWhiteSpace(s)).Distinct()))+"\r\ndescription="+CleanMetadata("Composed with Slotsloader Manager. "+String.Join(" + ",current.Layers.Select(c=>c.Name)))+"\r\nversion=1.0\r\n",new UTF8Encoding(false));
+                // 3 Dec 2026: ticked options that ship a same file are switched in the game; every option with Install as one outfit
+                manifest.EveryOptionInGame=InGameChoices.EveryOption || (oldManifest!=null && oldManifest.EveryOptionInGame && String.Equals(oldManifest.SourcePath,fresh.SourcePath,StringComparison.OrdinalIgnoreCase));
+                manifest.MenuIds=InGameChoices.Ids(current,manifest.EveryOptionInGame);
+                if (oldManifest!=null && !String.IsNullOrWhiteSpace(oldManifest.GameName)) manifest.GameName=oldManifest.GameName;   // 3 Dec 2026 (InGameNames.cs)
+                File.WriteAllText(Path.Combine(stage,"modinfo.ini"),"name="+(manifest.GameName==null ? outfitName : CleanMetadata(manifest.GameName))+"\r\nauthor="+CleanMetadata(String.Join(", ",current.Layers.Select(c=>c.Author).Where(s=>!String.IsNullOrWhiteSpace(s)).Distinct()))+"\r\ndescription="+CleanMetadata("Composed with Slotsloader Manager. "+String.Join(" + ",current.Layers.Select(c=>c.Name)))+"\r\nversion=1.0\r\n",new UTF8Encoding(false));
                 Json.Write(Path.Combine(stage,ManifestName),manifest);
                 OperationContext.ThrowIfCancellationRequested();
                 using (OperationContext.NonCancellable())
@@ -1303,7 +1319,7 @@ namespace SlotsInstaller
         {
             DateTime created;
             if (m==null || !DateTime.TryParse(m.CreatedUtc,null,System.Globalization.DateTimeStyles.RoundtripKind,out created)) created=DateTime.MinValue;
-            return new InstalledOutfit {Folder=folder,Name=m==null ? Path.GetFileName(folder) : m.Name,Character=character,Enabled=enabled,Managed=m!=null,Id=m==null ? "" : m.Id,SourcePath=m==null ? "" : m.SourcePath,SelectedIds=m==null ? new List<string>() : m.SelectedIds,Parts=m==null ? null : m.Parts,OffParts=m==null ? null : m.OffParts,RecipeId=m==null ? null : m.RecipeId,InstalledUtc=created==DateTime.MinValue ? created : created.ToUniversalTime(),SnapshotStamp=OutfitSnapshotStamp(folder)};
+            return new InstalledOutfit {Folder=folder,Name=m==null ? Path.GetFileName(folder) : m.Name,Character=character,Enabled=enabled,Managed=m!=null,Id=m==null ? "" : m.Id,SourcePath=m==null ? "" : m.SourcePath,SelectedIds=m==null ? new List<string>() : m.SelectedIds,Parts=m==null ? null : m.Parts,OffParts=m==null ? null : m.OffParts,RecipeId=m==null ? null : m.RecipeId,MenuIds=m==null ? null : m.MenuIds,GameName=m==null ? null : m.GameName,InstalledUtc=created==DateTime.MinValue ? created : created.ToUniversalTime(),SnapshotStamp=OutfitSnapshotStamp(folder)};
         }
         internal static string OutfitSnapshotStamp(string path)
         {

@@ -406,9 +406,12 @@ namespace SlotsInstaller
             var manual = (InstalledOutfit)manualItem.Tag;
             var visible = buttons.Where(b => b.Visible).ToArray();
             // 1.0.18 (the user): an even number of actions pairs up, Uninstall included. Open folder · Load order, then
-            // Recipes · Uninstall: Uninstall is a normal button at the end of the second row.
-            Require(visible.Length == 2 && visible[0] == buttons[0] && visible[1] == buttons[4] && visible[1].Top > visible[0].Bottom && visible[0].Width == visible[1].Width && visible[1].Left > visible[0].Right
-                && Get<FlatButton>(form, "recipesButton").Top == visible[1].Top && Get<FlatButton>(form, "loadOrderButton").Top == visible[0].Top, "Manual outfit actions: Open folder and Load order, then Recipes and Uninstall.");
+            // Recipes · Uninstall. 3 Dec 2026: Name in game joins them (five), so Open folder · Load order, Name in game ·
+            // Recipes, then Uninstall across the full last row.
+            FlatButton loadOrder = Get<FlatButton>(form, "loadOrderButton"), gameName = Get<FlatButton>(form, "gameNameButton"), recipes = Get<FlatButton>(form, "recipesButton");
+            Require(visible.Length == 2 && visible[0] == buttons[0] && visible[1] == buttons[4] && loadOrder.Top == visible[0].Top && loadOrder.Left > visible[0].Right
+                && gameName.Top > visible[0].Bottom && gameName.Left == visible[0].Left && recipes.Top == gameName.Top && recipes.Left == loadOrder.Left
+                && visible[1].Top > gameName.Bottom && visible[1].Left == visible[0].Left && visible[1].Right == loadOrder.Right, "Manual outfit actions: Open folder and Load order, Name in game and Recipes, then Uninstall across the row.");
             var title = Get<ClampedLabel>(form, "installedTitle");
             int line; using (Graphics g = title.CreateGraphics()) line = TextRenderer.MeasureText(g, "Ag", title.Font).Height;
             Require(title.Height <= line * 2 + title.Padding.Vertical + 2 && title.Height >= line, "Installed title is not limited to two lines: " + title.Height + " vs line " + line);
@@ -417,8 +420,10 @@ namespace SlotsInstaller
             manualItem.Selected = false; managedItem.Selected = true; Application.DoEvents();
             visible = buttons.Where(b => b.Visible).ToArray();
             // 1.0.15: Open folder, Edit options / Health, Disable outfit / Uninstall alone on the full width (no gap).
+            // 3 Dec 2026: with Load order · Name in game and Recipes the count is even, so Uninstall pairs with Recipes.
             Require(visible.Length == 5 && visible[0].Top == visible[1].Top && visible[2].Top == visible[3].Top && visible[0].Left == visible[2].Left && visible[1].Left == visible[3].Left && visible[0].Width == visible[3].Width
-                && visible[4].Top > visible[3].Top && visible[4].Left == visible[0].Left && visible[4].Right == visible[1].Right, "Managed outfit actions are not an aligned grid.");
+                && loadOrder.Top > visible[3].Top && loadOrder.Left == visible[0].Left && gameName.Top == loadOrder.Top && gameName.Left == visible[1].Left
+                && recipes.Top > gameName.Top && recipes.Left == visible[0].Left && visible[4].Top == recipes.Top && visible[4].Left == visible[1].Left && visible[4].Width == visible[0].Width, "Managed outfit actions are not an aligned grid.");
             foreach (var button in visible) Require(button.Parent.ClientRectangle.Contains(button.Bounds), "Installed action is clipped: " + button.Text);
             // 1.0.24 (the user): Random list is a toolbar icon left of History; Refresh sits after Clear in the selection row.
             FlatButton randomIcon = Get<FlatButton>(form, "randomListButton"), refresh = Get<FlatButton>(form, "refreshInstalledButton"), clear = Get<FlatButton>(form, "clearInstalledSelectionButton"), history = Get<FlatButton>(form, "historyButton");
@@ -527,6 +532,7 @@ namespace SlotsInstaller
             "OptionPickForm.Choose",        // 1.0.18 the builder's Options: tick a mod's options (Cancel keeps the earlier ticks)
             "RecipesForm.Choose",           // 1.0.18 Outfit recipes: the saved recipes; Install, Delete recipe, save the selected outfit (Close changes nothing)
             "OutfitOrderForm.Choose",       // 1.0.18 Outfit order: drag one fighter's extra outfits into place (Cancel changes nothing; Save has Undo)
+            "MainForm.RenameInGame",        // 3 Dec 2026 Name in game: one box for the name the game shows (Cancel changes nothing; Save has Undo)
             "RandomListForm.Choose",        // 1.0.24 Random list: one fighter's own Random list, repeats and colours (Cancel changes nothing; Save has Undo)
             "FluffyPresetForm.Review",      // Import Fluffy preset: map each entry before anything installs (Cancel installs nothing)
             "MainForm.ShowMigration",       // Migrate installed mods: review, then wait while the user uninstalls there (Close keeps the saved plan)
