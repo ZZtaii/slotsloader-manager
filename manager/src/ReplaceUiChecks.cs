@@ -890,7 +890,12 @@ namespace SlotsInstaller
                         Call(form, "ShowInstalledSelection"); Application.DoEvents();
                         // 1.0.18 (the user): several replacements get Move up/down (first row), Disable selection, Uninstall last.
                         FlatButton up = Get<FlatButton>(form, "moveUpButton"), down = Get<FlatButton>(form, "moveDownButton"), off = Get<FlatButton>(form, "disableInstalledButton"), uninstall = Get<FlatButton>(form, "removeInstalledButton");
-                        Require(up.Visible && down.Visible && up.Top == down.Top && off.Visible && off.Text == "Disable selection" && off.Enabled && up.Top < off.Top && off.Top < uninstall.Top && uninstall.Left == up.Left && uninstall.Right == down.Right,
+                        // 3 Dec 2026 (layout A): three columns when there is room, so Move up · Move down · Open folder, then
+                        // Disable selection and Uninstall sharing the last row.
+                        FlatButton openFolder = Get<FlatButton>(form, "openInstalledButton"); bool three = openFolder.Top == up.Top;
+                        Require(up.Visible && down.Visible && up.Top == down.Top && off.Visible && off.Text == "Disable selection" && off.Enabled && up.Top < off.Top && (three
+                            ? off.Top == uninstall.Top && off.Left == up.Left && uninstall.Left > off.Right && uninstall.Right == openFolder.Right
+                            : off.Top < uninstall.Top && uninstall.Left == up.Left && uninstall.Right == down.Right),
                             "multi-select actions: up " + up.Visible + "@" + up.Top + ", disable " + off.Visible + " '" + off.Text + "'@" + off.Top + ", uninstall @" + uninstall.Top);
                         Require(!up.Enabled && !down.Enabled, "every replacement is selected, so neither can move past an unselected one");
                         off.PerformClick(); WaitIdle(form);
