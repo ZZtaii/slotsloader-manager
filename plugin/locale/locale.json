@@ -308,6 +308,13 @@
     "camera.rotate": {
       "where": "Training's pause menu > Character Select: the 3D preview's control hints (bottom right), the turn entry beside the game's Move and Zoom (its right stick / left mouse drag).",
       "max": 14
+    },
+    "online.damage": {
+      "where": "Options, Battle > Other (the section of the game's own Character Damage row): row name. %s: the game's own word for Character Damage (French: Effets des dégâts).",
+      "max": 30
+    },
+    "online.damage_desc": {
+      "where": "Options: description of that row (it scrolls). The opponent's game is not changed: only this player's screen."
     }
   },
   "en": {
@@ -392,7 +399,9 @@
     "ui.key_all": "Every Character",
     "ui.confirm_all": "Give every character this portrait (%s)?",
     "ui.more_options": "Other Options",
-    "camera.rotate": "Rotate"
+    "camera.rotate": "Rotate",
+    "online.damage": "%s Online",
+    "online.damage_desc": "Shows battle damage on the fighters in every online match, spectating included, on your screen only: your opponent sees what their own options say. Replays have their own row, in the Replays menu. Applies from the next match."
   },
   "fr": {
     "replay.tab": "Paramètres",
@@ -476,7 +485,9 @@
     "ui.key_all": "Tous les personnages",
     "ui.confirm_all": "Donner ce portrait (%s) à tous les personnages ?",
     "ui.more_options": "Autres options",
-    "camera.rotate": "Tourner"
+    "camera.rotate": "Tourner",
+    "online.damage": "%s en ligne",
+    "online.damage_desc": "Affiche les dégâts sur les personnages dans tous les matchs en ligne, en spectateur aussi, sur votre écran seulement : votre adversaire voit ce que ses propres options indiquent. Les replays ont leur propre ligne, dans le menu Replays. S'applique dès le prochain match."
   },
   "ja": {
     "replay.tab": "設定",
@@ -560,7 +571,9 @@
     "ui.key_all": "全キャラクター",
     "ui.confirm_all": "すべてのキャラクターにこのポートレート（%s）を設定しますか？",
     "ui.more_options": "その他のオプション",
-    "camera.rotate": "回転"
+    "camera.rotate": "回転",
+    "online.damage": "%s（オンライン）",
+    "online.damage_desc": "すべてのオンライン対戦（観戦を含む）でキャラクターのダメージ表現を表示します。表示はあなたの画面だけで、対戦相手には相手自身の設定どおりに表示されます。リプレイはリプレイメニューの専用項目で設定します。次の対戦から反映されます。"
   },
   "zh-Hans": {
     "replay.tab": "设置",
@@ -644,7 +657,9 @@
     "ui.key_all": "所有角色",
     "ui.confirm_all": "将此头像（%s）应用到所有角色？",
     "ui.more_options": "其他选项",
-    "camera.rotate": "旋转"
+    "camera.rotate": "旋转",
+    "online.damage": "%s（线上对战）",
+    "online.damage_desc": "在所有线上对战（包括观战）中显示角色的伤害效果，仅显示在你的画面上：对手看到的由其自己的设置决定。回放在回放菜单中有单独的选项。从下一场对战开始生效。"
   },
   "it": {
     "replay.tab": "Impostazioni",
@@ -728,7 +743,9 @@
     "ui.key_all": "Tutti i personaggi",
     "ui.confirm_all": "Dare questo ritratto (%s) a tutti i personaggi?",
     "ui.more_options": "Altre opzioni",
-    "camera.rotate": "Ruota"
+    "camera.rotate": "Ruota",
+    "online.damage": "%s online",
+    "online.damage_desc": "Mostra le ferite sui personaggi in tutti i match online, anche da spettatore, solo sul tuo schermo: l'avversario vede ciò che indicano le sue opzioni. I replay hanno una loro riga, nel menu Replay. Si applica dal prossimo match."
   },
   "de": {
     "replay.tab": "Einstellungen",
@@ -812,7 +829,9 @@
     "ui.key_all": "Alle Charaktere",
     "ui.confirm_all": "Allen Charakteren dieses Porträt (%s) geben?",
     "ui.more_options": "Weitere Optionen",
-    "camera.rotate": "Drehen"
+    "camera.rotate": "Drehen",
+    "online.damage": "%s online",
+    "online.damage_desc": "Zeigt in allen Online-Kämpfen, auch als Zuschauer, Schadenseffekte an den Charakteren an, nur auf deinem Bildschirm: Dein Gegner sieht, was seine eigenen Optionen festlegen. Replays haben eine eigene Zeile im Replay-Menü. Gilt ab dem nächsten Kampf."
   },
   "es": {
     "replay.tab": "Ajustes",
@@ -896,7 +915,9 @@
     "ui.key_all": "Todos los personajes",
     "ui.confirm_all": "¿Dar este retrato (%s) a todos los personajes?",
     "ui.more_options": "Otras opciones",
-    "camera.rotate": "Girar"
+    "camera.rotate": "Girar",
+    "online.damage": "%s en línea",
+    "online.damage_desc": "Muestra el daño en los personajes en todas las partidas en línea, también como espectador, solo en tu pantalla: tu rival ve lo que indiquen sus propias opciones. Las repeticiones tienen su propia fila, en el menú de repeticiones. Se aplica desde la próxima partida."
   },
   "es-419": {
     "replay.tab": "Ajustes",
@@ -980,7 +1001,9 @@
     "ui.key_all": "Todos los personajes",
     "ui.confirm_all": "¿Dar este retrato (%s) a todos los personajes?",
     "ui.more_options": "Otras opciones",
-    "camera.rotate": "Girar"
+    "camera.rotate": "Girar",
+    "online.damage": "%s en línea",
+    "online.damage_desc": "Muestra el daño en los personajes en todas las partidas en línea, también como espectador, solo en tu pantalla: tu rival ve lo que indiquen sus propias opciones. Las repeticiones tienen su propia fila, en el menú de repeticiones. Se aplica desde la próxima partida."
   },
   "ru": {
     "replay.tab": "Настройки",
@@ -1064,7 +1087,9 @@
     "ui.key_all": "Все персонажи",
     "ui.confirm_all": "Назначить этот портрет (%s) всем персонажам?",
     "ui.more_options": "Другие параметры",
-    "camera.rotate": "Вращать"
+    "camera.rotate": "Вращать",
+    "online.damage": "%s (онлайн)",
+    "online.damage_desc": "Показывает повреждения персонажей во всех онлайн-матчах, в том числе при просмотре, только на вашем экране: соперник видит то, что задано в его настройках. Для повторов есть своя строка в меню повторов. Применяется со следующего матча."
   },
   "pl": {
     "replay.tab": "Ustawienia",
@@ -1148,7 +1173,9 @@
     "ui.key_all": "Wszystkie postacie",
     "ui.confirm_all": "Ustawić ten portret (%s) wszystkim postaciom?",
     "ui.more_options": "Inne opcje",
-    "camera.rotate": "Obróć"
+    "camera.rotate": "Obróć",
+    "online.damage": "%s online",
+    "online.damage_desc": "Pokazuje obrażenia postaci we wszystkich walkach online, także podczas oglądania, tylko na twoim ekranie: przeciwnik widzi to, co ustawił we własnych opcjach. Powtórki mają własny wiersz w menu powtórek. Działa od następnej walki."
   },
   "pt": {
     "replay.tab": "Configurações",
@@ -1232,7 +1259,9 @@
     "ui.key_all": "Todos os personagens",
     "ui.confirm_all": "Dar este retrato (%s) a todos os personagens?",
     "ui.more_options": "Outras opções",
-    "camera.rotate": "Rodar"
+    "camera.rotate": "Rodar",
+    "online.damage": "%s online",
+    "online.damage_desc": "Mostra o dano de batalha nos personagens em todas as partidas online, também como espectador, apenas na sua tela: o oponente vê o que as opções dele definem. Os replays têm sua própria linha, no menu de replays. Vale a partir da próxima partida."
   },
   "ko": {
     "replay.tab": "설정",
@@ -1316,7 +1345,9 @@
     "ui.key_all": "모든 캐릭터",
     "ui.confirm_all": "모든 캐릭터에 이 초상화(%s)를 적용할까요?",
     "ui.more_options": "기타 옵션",
-    "camera.rotate": "회전"
+    "camera.rotate": "회전",
+    "online.damage": "%s (온라인)",
+    "online.damage_desc": "모든 온라인 대전(관전 포함)에서 캐릭터의 대미지 표현을 표시합니다. 내 화면에만 표시되며, 상대에게는 상대의 설정대로 표시됩니다. 리플레이는 리플레이 메뉴의 별도 항목에서 설정합니다. 다음 대전부터 적용됩니다."
   },
   "zh-Hant": {
     "replay.tab": "設定",
@@ -1400,7 +1431,9 @@
     "ui.key_all": "所有角色",
     "ui.confirm_all": "將此頭像（%s）套用到所有角色？",
     "ui.more_options": "其他選項",
-    "camera.rotate": "旋轉"
+    "camera.rotate": "旋轉",
+    "online.damage": "%s（線上對戰）",
+    "online.damage_desc": "在所有線上對戰（包括觀戰）中顯示角色的傷害效果，僅顯示在你的畫面上：對手看到的由其自己的設定決定。重播在重播選單中有獨立的選項。從下一場對戰開始生效。"
   },
   "ar": {
     "replay.tab": "الإعدادات",
@@ -1484,6 +1517,8 @@
     "ui.key_all": "كل الشخصيات",
     "ui.confirm_all": "هل تريد إعطاء هذه الصورة (%s) لكل الشخصيات؟",
     "ui.more_options": "خيارات أخرى",
-    "camera.rotate": "تدوير"
+    "camera.rotate": "تدوير",
+    "online.damage": "%s عبر الإنترنت",
+    "online.damage_desc": "يُظهر ضرر القتال على الشخصيات في كل مباريات الإنترنت، بما فيها المشاهدة، على شاشتك فقط: يرى خصمك ما تحدده إعداداته الخاصة. للإعادات سطرها الخاص في قائمة الإعادات. يُطبَّق بدءًا من المباراة التالية."
   }
 }

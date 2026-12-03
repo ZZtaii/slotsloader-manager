@@ -49,7 +49,7 @@ inline bool damage_override(bool armed, int mode, bool ours) { return armed && o
 // The game side's decision for a fighter just built. `armed`: a replay set up with the row On and not ended; `has`: the fighter
 // already has a component (the game made one); `ids_ok`: the fields read in the game's code are where its code reads them.
 // `online` (gBattle.Setting.IsOnline) is only told: in REPLAY it decides nothing (see above).
-enum class DamageWhy { Make, Off, NotArmed, Has, NotReplay, GameDoes, BadPlayer, Fields, Cap, Count };
+enum class DamageWhy { Make, Off, NotArmed, Has, NotReplay, GameDoes, BadPlayer, Fields, Cap, NotOnline, IsReplay, Broken, Count };
 inline DamageWhy damage_decide(bool row_on, bool armed, bool has, int mode, bool /*online*/, int player, bool ids_ok, int made) {
     if (!row_on) return DamageWhy::Off;
     if (!armed) return DamageWhy::NotArmed;
@@ -71,11 +71,47 @@ inline const char* damage_why_text(DamageWhy w) {
     case DamageWhy::GameDoes:  return "the battle's game mode has the game's own battle damage";
     case DamageWhy::BadPlayer: return "the fighter's player index is not 0 or 1";
     case DamageWhy::Fields:    return "the game's fields are not where its code read them (a game update?)";
-    case DamageWhy::Cap:       return "too many made in this replay";
+    case DamageWhy::Cap:       return "too many made in this battle";
+    case DamageWhy::NotOnline: return "the battle is not an online one";
+    case DamageWhy::IsReplay:  return "a replay (Replays > Settings' row decides there)";
+    case DamageWhy::Broken:    return "the game's damage code threw earlier: off until the game restarts";
     case DamageWhy::Count:     break;
     }
     return "?";
 }
+
+// ---- Options' "Character Damage Online" row (Wael 02/12): the same component in every live online battle ----
+// The game leaves it out of every online battle (the IsOnline half of IsDamageExp, and no online mode in its list); the
+// component reads nothing of the network (above), so made here for the fighters of a battle whose gBattle.Setting.IsOnline is
+// true and whose mode is not REPLAY (a replay of an online match keeps the flag; its own row decides there): Ranked, Casual,
+// the Battle Hub, Custom Room, spectating. Only this PC's view: nothing is sent, the opponent's game shows what its own options
+// say. A component made here is touched by nothing else of the battle (it writes material parameters only).
+inline DamageWhy online_decide(bool row_on, bool broken, bool has, int mode, bool online, int player, bool ids_ok, int used) {
+    if (!row_on) return DamageWhy::Off;
+    if (!online) return DamageWhy::NotOnline;
+    if (mode == kModeReplay) return DamageWhy::IsReplay;
+    if (broken) return DamageWhy::Broken;
+    if (has) return DamageWhy::Has;
+    if (!ids_ok) return DamageWhy::Fields;
+    if (game_damage_mode(mode)) return DamageWhy::GameDoes;  // (never two)
+    if (player < 0 || player > 1) return DamageWhy::BadPlayer;
+    if (used >= kDamageMakesMax) return DamageWhy::Cap;
+    return DamageWhy::Make;
+}
+
+// Options' Character Damage byte for the length of one PBDamageExpression.Update: 1 (On), 0 (Off), or -1 = left as it is.
+// Only for one of our components (`ours`). A replay's: On while the replay is armed (damage_override). An online battle's: the
+// online row's value, so the row decides alone there too (Off: the fighters stay clean, whatever Options' row says).
+inline int damage_byte(bool ours, int mode, bool replay_armed, bool online_on) {
+    if (!ours) return -1;
+    if (mode == kModeReplay) return damage_override(replay_armed, mode, true) ? 1 : -1;
+    return online_on ? 1 : 0;
+}
+
+// The online row's values: the game's own Show (1) / Hide (2), in the order of Options > Character Damage; Hide by default
+// (what every online battle does by itself). settings.json "online_damage": true for Show.
+inline bool online_damage_from_choice(int64_t choice) { return choice == 1; }
+inline int online_damage_choice(bool on) { return on ? 1 : 2; }
 
 // The row's values as Options > Character Damage writes them, in its order: Show (its value 0), Hide (1); ours starts on Hide
 // (no damage: what every replay does by itself). The words are the game's own (words.hpp G::DamageShow / G::DamageHide, the

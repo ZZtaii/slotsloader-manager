@@ -1862,6 +1862,55 @@ bool save_ui_registry(const std::wstring& game_dir, const UIScan& u) {
 }
 
 // ---------------------------------------------------------------------------------------------
+// The suite's own pictures: reframework\data\SF6_SuitePictures\<name>.png / .jpg (the Profile Mod's Zen screen: zen_bg, zen_dot),
+// each at natives/stm/_suite/<name>.tex (make_suite_picture_tex). What the pak holds is listed in packed.txt there (one name a
+// line), written once the pak is: a module loads a picture only when it is listed (a resource the game does not have is never asked
+// for). Removed at the start of every rebuild, so it never lists what an older pak had.
+// ---------------------------------------------------------------------------------------------
+constexpr const char* SUITE_FORMAT_VERSION = "suite pictures 1";
+struct SuiteScan {
+    struct Pic { std::string name; std::wstring path; };
+    std::vector<Pic> pics;
+    std::string fingerprint;           // added to the stage pak's ("" without pictures)
+    std::wstring dir;
+};
+SuiteScan scan_suite(const std::wstring& game_dir) {
+    SuiteScan s;
+    s.dir = game_dir + L"\\reframework\\data\\SF6_SuitePictures";
+    if (!dir_exists(s.dir)) return s;
+    std::vector<DirEntry> files = list_dir(s.dir);
+    std::sort(files.begin(), files.end(), [](const DirEntry& a, const DirEntry& b) { return a.name < b.name; });
+    for (const DirEntry& e : files) {
+        if (e.dir) continue;
+        const std::wstring ext = lower_w(e.name.substr(stem(e.name).size()));
+        if (ext != L".png" && ext != L".jpg" && ext != L".jpeg") continue;
+        std::string name = narrow(lower_w(stem(e.name)));
+        bool plain = !name.empty();
+        for (char c : name) plain = plain && ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-');
+        if (!plain) { slog("  suite pictures: %s skipped (a name of a-z, 0-9, _ and - only)", narrow(e.name).c_str()); continue; }
+        s.pics.push_back({ name, s.dir + L"\\" + e.name });
+        s.fingerprint += "suite/" + narrow(e.name) + "|" + std::to_string(e.size) + "|" + std::to_string(e.mtime) + "\n";
+    }
+    if (!s.fingerprint.empty()) s.fingerprint = std::string(SUITE_FORMAT_VERSION) + "\n" + s.fingerprint;
+    return s;
+}
+size_t add_suite_pictures(const SuiteScan& s, PakWriter& writer, std::string& packed) {
+    size_t n = 0;
+    for (const SuiteScan::Pic& p : s.pics) {
+        std::vector<uint8_t> tex;
+        std::string err;
+        bool full = false;
+        if (!make_suite_picture_tex(p.path, tex, err, &full)) { slog("  suite pictures: %s: not added (%s)", p.name.c_str(), err.c_str()); continue; }
+        const size_t bytes = tex.size();
+        writer.add_uncompressed(pak_path_hash(std::string_view("natives/stm/_suite/" + p.name + TEX_SUFFIX)), std::move(tex));
+        packed += p.name + "\n";
+        ++n;
+        slog("  suite pictures: %s (%s, %zu KB)", p.name.c_str(), full ? "the whole screen" : "its own size", bytes / 1024);
+    }
+    return n;
+}
+
+// ---------------------------------------------------------------------------------------------
 // The pass
 // ---------------------------------------------------------------------------------------------
 
@@ -1884,7 +1933,8 @@ void run(const std::wstring& game_dir, std::vector<StageVariant>& out) {
     TitleScan title = scan_titles(game_dir);
     UIScan ui = scan_ui(game_dir);
     const music_slots::Scan music = music_slots::scan(game_dir);   // reframework\music_mods: added music ("" without any)
-    const std::string fp = compute_fingerprint(sources, index_path, title.fingerprint + ui.fingerprint + music.fingerprint);
+    const SuiteScan suite = scan_suite(game_dir);                   // reframework\data\SF6_SuitePictures ("" without any)
+    const std::string fp = compute_fingerprint(sources, index_path, title.fingerprint + ui.fingerprint + music.fingerprint + suite.fingerprint);
 
     auto paks = classify_patch_paks(game_dir);
     int max_mod = 0;
@@ -1928,6 +1978,10 @@ void run(const std::wstring& game_dir, std::vector<StageVariant>& out) {
             }
         }
     }
+
+    // A rebuild: the suite pictures' list goes until this pak is written (it would name what the old pak had)
+    const std::wstring suite_list = suite.dir + L"\\packed.txt";
+    if (file_exists(suite_list) && !DeleteFileW(lp(suite_list).c_str())) slog("  WARN: %s not removed", narrow(suite_list).c_str());
 
     // The stage index is needed for stage mods only (title or UI packs alone build without it)
     std::unordered_map<uint64_t, std::string> index, gui_index, index_paths;
@@ -2128,6 +2182,10 @@ void run(const std::wstring& game_dir, std::vector<StageVariant>& out) {
         }
     }
 
+    // The suite's own pictures (the Profile Mod's Zen screen)
+    std::string suite_packed;
+    const size_t suite_pictures = add_suite_pictures(suite, writer, suite_packed);
+
     // Our old pak goes; the costume loader's pak moves up when it sits where ours goes (it is
     // rebuilt right after us anyway, its mod list having changed).
     for (auto& p : stage_paks) {
@@ -2140,7 +2198,7 @@ void run(const std::wstring& game_dir, std::vector<StageVariant>& out) {
              narrow(leaf(p.path)).c_str());
     }
     size_t pak_entries = 0;
-    if (!vars.empty() || title_files + startup_files + title_pictures + title_private + ui_private + ui_real + ui_game + ui_pictures + music_res.files > 0) {
+    if (!vars.empty() || title_files + startup_files + title_pictures + title_private + ui_private + ui_real + ui_game + ui_pictures + music_res.files + suite_pictures > 0) {
         if (file_exists(target_path)) {
             std::wstring up = patch_path(game_dir, target + 1);
             if (file_exists(up) || !MoveFileW(target_path.c_str(), up.c_str())) {
@@ -2160,6 +2218,7 @@ void run(const std::wstring& game_dir, std::vector<StageVariant>& out) {
         }
         slog("  wrote %s (%zu entries)", narrow(leaf(target_path)).c_str(), writer.entry_count());
         pak_entries = writer.entry_count();
+        if (!suite_packed.empty() && !write_text(suite_list, suite_packed)) slog("ERROR: cannot write %s", narrow(suite_list).c_str());
     }
     if (!save_table(data_dir, fp, pak_entries, vars)) slog("ERROR: cannot write the table");
     apply_overrides(mods_dir, vars);

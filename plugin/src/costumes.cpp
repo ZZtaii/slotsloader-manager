@@ -3218,6 +3218,7 @@ namespace {
 // when its stamp changes, kept apart from the NSFW reading above because nothing here applies to the running game.
 std::string g_title_pack;         // "" = the game's own, a pack key, or "random"
 bool g_skip_intro = false;
+bool g_online_damage = false;     // "online_damage": Options' Character Damage Online (replay_damage.cpp)
 uint64_t g_title_stamp = 0;
 void read_title_settings() {
     const uint64_t st = settings_stamp();
@@ -3225,6 +3226,7 @@ void read_title_settings() {
     g_title_stamp = st;
     g_title_pack.clear();
     g_skip_intro = false;
+    g_online_damage = false;
     if (!st) return;
     std::string text = read_file(kSettings);
     if (text.compare(0, 3, "ï»¿") == 0) text.erase(0, 3);
@@ -3232,6 +3234,7 @@ void read_title_settings() {
     if (!json_parse(text, j)) return;
     if (const Json* t = j.get("title_pack"); t && t->kind == Json::String) g_title_pack = t->s;
     if (const Json* k = j.get("skip_intro"); k && k->kind == Json::Bool) g_skip_intro = k->b;
+    if (const Json* k = j.get("online_damage"); k && k->kind == Json::Bool) g_online_damage = k->b;
 }
 void write_title_setting(const char* key, const Json& v) {
     CreateDirectoryA("reframework/data/SF6_CostumeSlots_data", nullptr);
@@ -3281,6 +3284,13 @@ void set_random_pool(const std::vector<std::string>& keys) {
 }
 std::string title_pack() { read_title_settings(); return g_title_pack; }
 bool skip_intro() { read_title_settings(); return g_skip_intro; }
+bool online_damage() { read_title_settings(); return g_online_damage; }
+void set_online_damage(bool on) {
+    Json v;
+    v.kind = Json::Bool;
+    v.b = on;
+    write_title_setting("online_damage", v);
+}
 void set_title_pack(const std::string& key) {
     Json v;
     v.kind = Json::String;

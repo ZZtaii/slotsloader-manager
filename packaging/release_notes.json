@@ -2,6 +2,30 @@
   "format": "sf6suite-notes-1",
   "releases": [
     {
+      "version": "1.61.1",
+      "date": "2026-12-03",
+      "fixed": [
+        "[Training Lab] Footsies, hitboxes and Display Distance no longer stop when matchmaking finds an opponent while you are still in Training: they go on until the match starts."
+      ]
+    },
+    {
+      "version": "1.61.0",
+      "date": "2026-12-03",
+      "new": [
+        "[Slots Loader] Options > Battle > Other: Character Damage Online (Off by default) shows the game's battle damage on the fighters in every online match, spectating included, on your screen only. Replays keep their own row."
+      ]
+    },
+    {
+      "version": "1.60.0",
+      "date": "2026-12-02",
+      "new": [
+        "[Profile Mod] Battle Settings > Breathing: a guided cardiac coherence exercise (3 to 5 minutes) on a calm full-screen page, with chimes in and out and the game's music muted; an optional matchmaking lock until it ends; Skip Intro.",
+        "[Profile Mod] Optional offer after lost Ranked sets (Off, 1 to 5): the second end-of-set menu then shows one row, Start breathing exercise.",
+        "[Profile Mod] Options > Audio > Detailed Sound Effects Volume Settings: Chimes Volume.",
+        "[Slots Loader] Loads the suite's own pictures (reframework/data/SF6_SuitePictures) with the stage files; the Breathing page uses them."
+      ]
+    },
+    {
       "version": "1.59.1",
       "date": "2026-12-01",
       "fixed": [

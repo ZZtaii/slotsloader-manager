@@ -197,6 +197,8 @@ namespace costumes {
     bool skip_intro();                // settings.json "skip_intro"
     void set_title_pack(const std::string& key);   // the title rows changed: settings.json written (read by the loader at the next launch)
     void set_skip_intro(bool on);
+    bool online_damage();             // settings.json "online_damage": Options' Character Damage Online (Show)
+    void set_online_damage(bool on);  // the row changed: settings.json written
     // settings.json "title_random_pool": the backgrounds Random draws from ("game" the game's own, packs' keys). False: never set
     // (Random draws from every pack).
     bool random_pool(std::vector<std::string>& keys);
@@ -227,6 +229,7 @@ namespace replay {
     void damage_install_hooks();
     void damage_arm(uintptr_t map, bool on, int mode);   // setupDesc's post (any thread): on = the row On, the replay offline
     void damage_tick(uint32_t ev);    // game thread, EV_REPLAY_DAMAGE: the fighters built since
+    void damage_set_online(bool on);  // Options' Character Damage Online row: at start and at each change
 }
 // nsfw_option.cpp: the rows "Display NSFW Outfits" and "Outfit Others See" in Options > Interface > Other Settings
 // (core option service)
