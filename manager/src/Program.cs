@@ -18,10 +18,20 @@ namespace SlotsInstaller
                 if (args.Length > 0 && CommandLine.Handles(args[0])) { Headless = true; return CommandLine.Run(args); }
                 Headless = args.Length > 0 && args[0].StartsWith("--") && args[0] != "--open";
                 // 1.0.1: the checks never use the real Recycle Bin (uninstall recycles source-less mods); --delete-check has its own stub.
+#if CHECKS
                 if (Headless && args[0] != "--delete-check") RecycleBin.Current = new CheckRecycleBin();
                 if (args.Length == 2 && args[0] == "--root-option-audit") return RootOptionChoices.Audit(args[1]);
                 if (args.Length == 2 && args[0] == "--install-speed-check") return InstallSpeedChecks.Run(args[1]);
                 if (args.Length == 3 && args[0] == "--install-speed-check" && args[2] == "large") return InstallSpeedChecks.Run(args[1], true);
+#else
+                // 1.0.28: the released exe holds no checks and no screenshot mode (build.ps1 leaves the check sources
+                // out; build.ps1 -Checks builds the exe test.ps1 runs). Such an argument ends here instead of opening the window.
+                if (Headless && (args[0].EndsWith("-check") || args[0].StartsWith("--self-test") || args[0].StartsWith("--screenshot") || args[0] == "--make-replace-fixture" || args[0] == "--root-option-audit"))
+                {
+                    Console.Error.WriteLine("This build has no checks or screenshot mode: build with build.ps1 -Checks (test.ps1 does).");
+                    return 2;
+                }
+#endif
                 // 1.0.11: start-up code compiles on spare cores from a profile of the earlier starts (Data\startup.jitprofile,
                 // rewritten by .NET as the app runs). Building the window took about 40% less time in tests.
                 if (!Headless)
@@ -34,6 +44,7 @@ namespace SlotsInstaller
                 Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
                 Application.ThreadException += delegate(object sender, ThreadExceptionEventArgs e) { ShowError(e.Exception); };
                 AppDomain.CurrentDomain.UnhandledException += delegate(object sender, UnhandledExceptionEventArgs e) { Log(e.ExceptionObject as Exception); };
+#if CHECKS
                 if (args.Length > 0 && args[0] == "--self-test")
                 {
                     Headless = true;
@@ -225,14 +236,17 @@ namespace SlotsInstaller
                     if (args.Length < 2) throw new ArgumentException("--field-check requires a fixture output directory.");
                     return TextFieldChecks.Run(args[1]);
                 }
+#endif
                 MainForm main = new MainForm(AppConfig.Load());
                 if (args.Length > 1 && args[0] == "--open") main.ConfigureOpeningSource(args[1]);
+#if CHECKS
                 if (args.Length > 0 && (args[0] == "--screenshot" || args[0] == "--screenshot-available"))
                 {
                     Headless = true;
                     if (args.Length < 2) throw new ArgumentException("--screenshot requires an output PNG path.");
                     main.ConfigureScreenshot(args[1], args.Length > 2 ? args[2] : null, args.Length > 3 ? args[3] : null, args[0] == "--screenshot-available");
                 }
+#endif
                 Application.Run(main);
                 return Environment.ExitCode;
             }

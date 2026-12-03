@@ -460,6 +460,9 @@ namespace SlotsInstaller
 
         internal void ConfigureOpeningSource(string source) { openingSource = source; }
 
+        // 1.0.28: the screenshot mode (review PNGs for the checks and the docs) is only in the checks build
+        // (build.ps1 -Checks); in the released exe screenshotFile stays null.
+#if CHECKS
         internal void ConfigureScreenshot(string outputFile, string source, string page, bool availableSize)
         {
             screenshotFile = Path.GetFullPath(outputFile);
@@ -470,6 +473,7 @@ namespace SlotsInstaller
             ShowInTaskbar = false;
             Opacity = 0;
         }
+#endif
 
         private void BuildWindow()
         {
@@ -3967,6 +3971,11 @@ namespace SlotsInstaller
             // 2.4.1: errors are inline (the status strip, red): the cause and the next step, no popup.
         }
 
+#if !CHECKS
+        // Never reached: the released exe has no screenshot mode (ConfigureScreenshot), so screenshotFile is null.
+        private void CaptureScreenshot() { }
+        private void CaptureHealthReport() { }
+#else
         [DllImport("user32.dll")] private static extern bool PrintWindow(IntPtr window, IntPtr dc, uint flags);
         // DrawToBitmap paints a classic, light frame regardless of the DWM title
         // bar. When Windows can render the composed window (PW_RENDERFULLCONTENT)
@@ -4245,6 +4254,7 @@ namespace SlotsInstaller
                 catch (Exception e) { Program.Log(e); Environment.ExitCode = 1; Close(); }
             });
         }
+#endif
     }
 }
 

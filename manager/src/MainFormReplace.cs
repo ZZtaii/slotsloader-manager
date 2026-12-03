@@ -407,6 +407,7 @@ namespace SlotsInstaller
             installButton.Enabled = ready && (!gameRunning || whileRunning) && !FluffyBlocksPlan;
             previewButton.Emphasis = false;
         }
+#if CHECKS   // screenshot mode only (MainForm.ConfigureScreenshot)
         private void CaptureHealthReport()
         {
             if (replacePlan == null) { Close(); return; }
@@ -420,6 +421,7 @@ namespace SlotsInstaller
             }
             Close();
         }
+#endif
 
         private string ReplacementName()
         {

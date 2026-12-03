@@ -17,3 +17,6 @@ using System.Reflection;
 [assembly: AssemblyDescription("Slotsloader Manager: installs and manages Street Fighter 6 outfit mods (extra Slotsloader outfits and replacements of the original files)")]
 #endif
 [assembly: AssemblyProduct("Slotsloader Manager")]
+// 1.0.28: the file properties name the publisher.
+[assembly: AssemblyCompany("ZZtaii")]
+[assembly: AssemblyCopyright("Copyright (c) 2026 ZZtaii, https://zztaii.com")]

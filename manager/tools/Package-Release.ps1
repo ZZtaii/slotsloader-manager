@@ -77,7 +77,10 @@ if ($entries -eq 0) { throw "$($pin.asset) is an empty zip." }
 $build = Join-Path $OutputDirectory 'build'
 & (Join-Path $project 'build.ps1') -OutputDirectory $build
 $exe = Join-Path $build 'Slotsloader Manager.exe'
-$version = ([version](Get-Item -LiteralPath $exe).VersionInfo.FileVersion).ToString(3)
+# 1.0.28: the packed exe is the released build, without the checks: it refuses a check argument with exit code 2.
+$refused = Start-Process -FilePath $exe -ArgumentList '--self-test', 'x' -Wait -PassThru -WindowStyle Hidden
+if ($refused.ExitCode -ne 2) { throw "The built exe is not the released build (a check argument gave exit code $($refused.ExitCode), not 2): package only a plain build.ps1, never -Checks." }
+$version =([version](Get-Item -LiteralPath $exe).VersionInfo.FileVersion).ToString(3)
 $stage = Join-Path $OutputDirectory 'stage'; New-Item -ItemType Directory -Path (Join-Path $stage 'Slotsloader') -Force | Out-Null
 foreach ($f in @('Slotsloader Manager.exe', 'Slotsloader Manager.exe.config')) {
     Copy-Item -LiteralPath (Join-Path $build $f) -Destination $stage

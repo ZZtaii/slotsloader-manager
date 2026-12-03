@@ -308,24 +308,10 @@ namespace SlotsInstaller
         [StructLayout(LayoutKind.Sequential)] private struct NativeRect { public int Left, Top, Right, Bottom; }
         [StructLayout(LayoutKind.Sequential)] private struct ComboInfo { public int Size; public NativeRect Item, Button; public int State; public IntPtr Combo, Edit, List; }
         [DllImport("user32.dll")] private static extern bool GetComboBoxInfo(IntPtr window, ref ComboInfo info);
+        [DllImport("user32.dll")] private static extern IntPtr SendMessage(IntPtr window,int message,IntPtr wParam,IntPtr lParam);
+#if CHECKS   // screenshot mode only (MainForm.ConfigureScreenshot)
         [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr window, out NativeRect rect);
         [DllImport("user32.dll")] private static extern bool PrintWindow(IntPtr window, IntPtr dc, uint flags);
-        [DllImport("user32.dll")] private static extern IntPtr SendMessage(IntPtr window,int message,IntPtr wParam,IntPtr lParam);
-        internal void AlignFieldHeight()
-        {
-            if(!IsHandleCreated || sizingFace)return;
-            sizingFace=true;
-            try
-            {
-                int selectionHeight=SendMessage(Handle,0x154,new IntPtr(-1),IntPtr.Zero).ToInt32();
-                if(selectionHeight>0)
-                {
-                    int chrome=Math.Max(0,Height-selectionHeight);
-                    SendMessage(Handle,0x153,new IntPtr(-1),new IntPtr(Math.Max(DpiMetrics.Px(this,22),DpiMetrics.Px(this,30)-chrome)));
-                }
-            }
-            finally {sizingFace=false;}
-        }
         internal void CaptureDropdown(string file)
         {
             DroppedDown = true; Application.DoEvents();
@@ -343,6 +329,22 @@ namespace SlotsInstaller
                 }
             }
             finally { DroppedDown = false; }
+        }
+#endif
+        internal void AlignFieldHeight()
+        {
+            if(!IsHandleCreated || sizingFace)return;
+            sizingFace=true;
+            try
+            {
+                int selectionHeight=SendMessage(Handle,0x154,new IntPtr(-1),IntPtr.Zero).ToInt32();
+                if(selectionHeight>0)
+                {
+                    int chrome=Math.Max(0,Height-selectionHeight);
+                    SendMessage(Handle,0x153,new IntPtr(-1),new IntPtr(Math.Max(DpiMetrics.Px(this,22),DpiMetrics.Px(this,30)-chrome)));
+                }
+            }
+            finally {sizingFace=false;}
         }
         internal DarkCombo()
         {
