@@ -47,6 +47,7 @@ namespace SlotsInstaller
                 check("add to outfit (1.0.6): exactly the ticked options' files go into the installed outfit (a lone hair option without main files is fine); nothing else is added or removed; recorded once; a reinstall of the same mod puts them back; files for another outfit slot are refused; the picker window renders", delegate { AddPart(root); });
                 check("shared outfit parts (1.0.25): a part or texture a game outfit takes from another outfit's folder fits it (Ingrid Outfit 5 wears Outfit 2's head and hair): the table from the game, the per-file check, recipes in either order, the extra outfit it installs, Add to outfit and its picker; the same files on an outfit that doesn't wear them are refused", delegate { SharedParts(root); });
                 check("added parts as in-game options (1.0.19): manager_parts.json and its folders for a suite-line loader with the costume options on: a part on, a part off, two parts on one path, base only where a part that is on took a file of the outfit; a part removed, an outfit disabled or uninstalled, the switch off or no such loader leave nothing; a mod that is gone or changed leaves its outfit out with one log line; a second sync changes no file date; a part keeps its id through a reorder and on another outfit", delegate { ManagerPartsChecks.Run(root); });
+                check("in-game choices (3 Dec 2026): ticked options of an Extra outfit that ship a same file are recorded and listed as the outfit's parts for the game's costume options (one choice, the others On / Off, none when nothing overlaps or in Replace original, the first kept as the outfit's own when nothing is main files); ids stay through Edit options; Add to outfit puts such options on as one part each; Name in game writes only the modinfo name= line and the record, kept through reinstalls and Add to outfit, empty gives the outfit name back, Install all variants copies refused", delegate { InGameChoicesChecks.Run(root); });
                 SynchronizationContext previous = SynchronizationContext.Current; bool previousAuto = WindowsFormsSynchronizationContext.AutoInstall;
                 WindowsFormsSynchronizationContext.AutoInstall = false;
                 IProcessProbe previousProbe = GameProcesses.Probe; GameProcesses.Probe = new FakeProcessProbe();
@@ -945,7 +946,26 @@ namespace SlotsInstaller
                 Require(pick.Picked.Contains("Dry") && pick.CanAcceptForTest, "a required choice was emptied");
                 ruleSays = "Needs more."; pick.ToggleByName("Main");
                 Require(!pick.CanAcceptForTest && pick.StatusForTest == "Needs more.", "the mod's rules did not hold Use these back: " + pick.StatusForTest);
+                Require(pick.RowTagForTest(0) == "1 file", "no installed list, no installed tag: " + pick.RowTagForTest(0));
             }
+            // 4 Dec 2026 (the Installed page's Options): every option of the mod, the installed ones tagged
+            using (var pick = new OptionPickForm("Grouped", "hint", grouped, new[] { "Main", "Oily" }, "", null, null, new[] { "Main", "Oily" }))
+            {
+                var tags = Enumerable.Range(0, pick.RowCountForTest).Select(pick.RowTagForTest).ToList();
+                Require(pick.RowCountForTest == 4 && tags.SequenceEqual(new[] { "installed · 1 file", "Required · choose one", "installed · 1 file", "1 file" }), "installed tags: " + String.Join(" | ", tags));
+            }
+            // A replacement's options: one whose files all go to the game folder (a .pak) is listed and counted too
+            var pakOnly = new ModComponent { Id = "Pak", Name = "Pak", ParentId = "" };
+            pakOnly.RootAssets.Add(new NativeAsset { EntryPath = "Pak/re_chunk_000.pak.patch_002.pak", DestinationPath = "re_chunk_000.pak.patch_002.pak", Size = 1 });
+            grouped.Components.Add(pakOnly);
+            using (var pick = new OptionPickForm("Grouped", "hint", grouped, new[] { "Main", "Oily" }, "", null, null, new[] { "Main", "Oily", "Pak" }, true))
+            {
+                var texts = Enumerable.Range(0, pick.RowCountForTest).Select(pick.RowTextForTest).ToList();
+                Require(texts.Contains("[ ] Pak") && pick.RowTagForTest(texts.IndexOf("[ ] Pak")) == "installed · 1 file", "root-file option: " + String.Join(" | ", texts));
+            }
+            using (var pick = new OptionPickForm("Grouped", "hint", grouped, new[] { "Main" }, ""))
+                Require(!Enumerable.Range(0, pick.RowCountForTest).Select(pick.RowTextForTest).Contains("[ ] Pak"), "an extra outfit's picker lists a root-file option");
+            grouped.Components.Remove(pakOnly);
             // The same options again replace their entry instead of adding a second one.
             Installer.AddToOutfit(Installer.ListInstalled(costumes).Single(o => o.Name == "Goth Slot"), costumes, Installer.SelectionFiles(donor, new[] { hair.Id }), "");
             Require(Json.Read<InstallManifest>(Path.Combine(folder, ".slots-installer.json")).Parts.Count == 1, "added twice");

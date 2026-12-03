@@ -17,9 +17,24 @@ namespace SlotsInstaller
         // The current slot numbers in the order wanted (OutfitOrder.Apply's input).
         internal List<int> Order { get { return items.Select(s => s.CostumeNo).ToList(); } }
         internal string ShownForTest(int index) { return shown[items[index]]; }
-        internal void SetSlots(List<OutfitSlot> list, string fighter)
+        // 3 Dec 2026: Name in game (OutfitOrderForm.Rename). The selected row, and its new name shown at once.
+        internal Func<OutfitSlot, string> Rename;
+        private readonly Dictionary<OutfitSlot, string> own = new Dictionary<OutfitSlot, string>();   // what a renamed row showed first
+        internal OutfitSlot SelectedSlot { get { return SelectedIndex >= 0 && SelectedIndex < items.Count ? items[SelectedIndex] : null; } }
+        internal void RenameSelected()
         {
-            slots = list.ToList(); shown.Clear();
+            OutfitSlot slot = SelectedSlot;
+            if (slot == null || Rename == null || Dragging) return;
+            string name = Rename(slot);   // "": the mod's own name again
+            if (name != null) { if (!own.ContainsKey(slot)) own[slot] = shown[slot]; shown[slot] = name.Length > 0 ? name : own[slot]; Invalidate(); }
+        }
+
+        internal void SetSlots(List<OutfitSlot> list, string fighter, string gameRoot = null)
+        {
+            slots = list.ToList(); shown.Clear(); own.Clear();
+            // 3 Dec 2026: the copies of one mod show what the game shows for them: the name given in the Manager, else
+            // the short name (ShortNames, written to manager_names.json by the Installed page's refresh). Matched by the
+            // slot a copy holds, not its label: a loader that reads the names writes the shown name as the label.
             string prefix = (fighter ?? "") + "/";
             // Variants of one mod are told apart by what they add; the mod's own folder or file name is dropped.
             foreach (var group in list.GroupBy(s => s.Source ?? "", StringComparer.OrdinalIgnoreCase))
@@ -33,7 +48,14 @@ namespace SlotsInstaller
                     return l;
                 }).ToList();
                 List<string> shortNames = LabelShortener.Short(names);
-                for (int i = 0; i < members.Count; i++) shown[members[i]] = shortNames[i];
+                if (members.Count > 1 && group.Key.Length > 0) shortNames = ShortNames.ForGame(group.Key, members.Select(s => s.Label ?? "").ToList());
+                List<NameRow> copies = String.IsNullOrEmpty(gameRoot) || members.Count < 2 ? new List<NameRow>() : GameNameMap.Rows(gameRoot, group.Key).Where(r => r.Kind == NameRow.Variant).ToList();
+                for (int i = 0; i < members.Count; i++)
+                {
+                    OutfitSlot slot = members[i];
+                    NameRow copy = copies.FirstOrDefault(r => String.Equals(r.Where, slot.Name, StringComparison.OrdinalIgnoreCase));
+                    shown[slot] = copy != null ? copy.Given ?? copy.Default ?? shortNames[i] : shortNames[i];
+                }
             }
             SetItems(list);
         }

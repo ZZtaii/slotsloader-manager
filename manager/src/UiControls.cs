@@ -43,6 +43,17 @@ namespace SlotsInstaller
         internal bool Active;
         internal bool Navigation;
         internal bool Danger;
+        // 3 Dec 2026: two buttons drawn as one split button (Install all variants + its arrow): the side joined to the
+        // other half has square corners; the arrow half (JoinLeft) draws the thin divider.
+        internal bool JoinRight, JoinLeft;
+        // 4 Dec 2026: an arrow drawn instead of the label (the Installed page's order stepper; Text stays the accessible
+        // name), and the colour around the face when the button sits on something other than its parent's colour.
+        internal ChevronDirection? Arrow;
+        internal Color? Outside;
+        // 4 Dec 2026 (the user picked "icon tiles with short labels"): Glyph above a one-word TileLabel; Text stays the
+        // full name (accessible name, checks) and the key cap is not drawn.
+        internal bool Tile;
+        internal string TileLabel;
         private bool emphasis;
         private ButtonGlyph glyph;
         private bool hovering, pressed;
@@ -74,6 +85,12 @@ namespace SlotsInstaller
             Size cap = TextRenderer.MeasureText(g, keyHint, capFont, new Size(Int32.MaxValue, Int32.MaxValue), flags);
             int padX = DpiMetrics.Px(this, 5), gap = DpiMetrics.Px(this, 8), capH = Math.Min(Height - DpiMetrics.Px(this, 8), cap.Height + DpiMetrics.Px(this, 4));
             int capW = cap.Width + 2 * padX, total = text.Width + gap + capW;
+            // 4 Dec 2026: a narrow button (four actions in a row) shows the label alone rather than a clipped key cap.
+            if (total > Width - Padding.Horizontal)
+            {
+                TextRenderer.DrawText(g, Text, Font, new Rectangle(Padding.Left, 0, Math.Max(0, Width - Padding.Horizontal), Height), foreground, flags | TextFormatFlags.HorizontalCenter | TextFormatFlags.EndEllipsis);
+                KeyHintBounds = Rectangle.Empty; return;
+            }
             int x = Math.Max(Padding.Left, (Width - total) / 2), mid = Height / 2;
             TextRenderer.DrawText(g, Text, Font, new Rectangle(x, 0, text.Width + 1, Height), foreground, flags);
             var capRect = new Rectangle(x + text.Width + gap, mid - capH / 2, capW, capH);
@@ -105,7 +122,7 @@ namespace SlotsInstaller
         {
             get
             {
-                if (!Enabled) return Navigation ? (Parent == null ? Palette.Sidebar : Parent.BackColor) : DisabledBack;
+                if (!Enabled) return Arrow != null ? (Outside ?? Palette.Raised) : Navigation ? (Parent == null ? Palette.Sidebar : Parent.BackColor) : DisabledBack;   // a disabled stepper arrow keeps the chip's face
                 if (Primary) return pressed ? Color.FromArgb(232, 138, 58) : hovering ? Color.FromArgb(255, 174, 106) : Palette.Accent;
                 if (Navigation) return pressed ? Palette.Selected : hovering ? Palette.Raised : (Parent == null ? Palette.Sidebar : Parent.BackColor);
                 if (Danger && (hovering || pressed)) return pressed ? Color.FromArgb(58, 34, 37) : Color.FromArgb(70, 40, 43);
@@ -120,16 +137,41 @@ namespace SlotsInstaller
         }
         protected override void OnPaint(PaintEventArgs e)
         {
-            Color outside = Parent == null ? Palette.Background : Parent.BackColor;
+            Color outside = Outside ?? (Parent == null ? Palette.Background : Parent.BackColor);
             Color background = CurrentBackground;
             using (Brush brush = new SolidBrush(outside)) e.Graphics.FillRectangle(brush, ClientRectangle);
             float radius = DpiMetrics.Px(this, 5);
             var face = new RectangleF(0, 0, Width, Height);
             Glyphs.FillRounded(e.Graphics, background, face, radius);
+            if (JoinRight) using (Brush b = new SolidBrush(background)) e.Graphics.FillRectangle(b, Width - radius - 1, 0, radius + 1, Height);
+            if (JoinLeft)
+            {
+                using (Brush b = new SolidBrush(background)) e.Graphics.FillRectangle(b, 0, 0, radius + 1, Height);
+                using (Pen divider = new Pen(Color.FromArgb(59, 63, 72), Math.Max(1, DpiMetrics.Px(this, 1)))) e.Graphics.DrawLine(divider, 0, DpiMetrics.Px(this, 9), 0, Height - DpiMetrics.Px(this, 9));
+            }
             if (Emphasis && Enabled && !Primary) Glyphs.DrawRounded(e.Graphics, Color.FromArgb(150, Palette.Accent), Math.Max(1, DpiMetrics.Px(this, 1)), RectangleF.Inflate(face, -0.5F - DpiMetrics.Px(this, 1) / 2F, -0.5F - DpiMetrics.Px(this, 1) / 2F), radius);
             if (Navigation && Active) Glyphs.FillRounded(e.Graphics, Palette.Accent, new RectangleF(DpiMetrics.Px(this, 10), Height - DpiMetrics.Px(this, 3), Width - DpiMetrics.Px(this, 20), DpiMetrics.Px(this, 2)), DpiMetrics.Px(this, 1));
             Color foreground = CurrentForeground;
-            if (Glyph != ButtonGlyph.None && String.IsNullOrEmpty(Text))
+            if (Tile && Glyph != ButtonGlyph.None)
+            {
+                const TextFormatFlags labelFlags = TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.HorizontalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding;
+                int labelHeight = TextRenderer.MeasureText(e.Graphics, "Ag", Palette.Small, new Size(Int32.MaxValue, Int32.MaxValue), labelFlags).Height;
+                int icon = DpiMetrics.Px(this, 20), gap = DpiMetrics.Px(this, 3), top = Math.Max(0, (Height - icon - gap - labelHeight) / 2);
+                Glyphs.Draw(e.Graphics, Glyph, new Rectangle(0, top, Width, icon), foreground, DeviceDpi);
+                Color label = !Enabled ? DisabledText : Danger ? Palette.Red : hovering || Focused ? Palette.Text : Color.FromArgb(201, 204, 211);
+                TextRenderer.DrawText(e.Graphics, TileLabel ?? Text, Palette.Small, new Rectangle(DpiMetrics.Px(this, 2), top + icon + gap, Math.Max(0, Width - DpiMetrics.Px(this, 4)), labelHeight), label, labelFlags);
+            }
+            else if (Arrow != null)
+            {
+                e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                Glyphs.Chevron(e.Graphics, new PointF(Width / 2F, Height / 2F), DpiMetrics.Px(this, 4), Arrow.Value, !Enabled ? DisabledText : hovering ? Palette.Text : Palette.Accent, Math.Max(1.5F, DpiMetrics.Px(this, 1) * 1.6F));
+            }
+            else if (JoinLeft && String.IsNullOrEmpty(Text))   // the split button's arrow half: a drop-down chevron
+            {
+                e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                Glyphs.Chevron(e.Graphics, new PointF(Width / 2F, Height / 2F), DpiMetrics.Px(this, 4), ChevronDirection.Down, !Enabled ? DisabledText : hovering ? Palette.Text : Palette.Muted, Math.Max(1.5F, DpiMetrics.Px(this, 1) * 1.6F));
+            }
+            else if (Glyph != ButtonGlyph.None && String.IsNullOrEmpty(Text))
                 Glyphs.Draw(e.Graphics, Glyph, ClientRectangle, Navigation && !Active && !hovering ? Palette.Text : foreground, DeviceDpi);
             else if (!String.IsNullOrEmpty(KeyHint)) PaintWithKeyHint(e.Graphics, foreground);
             else
@@ -266,24 +308,10 @@ namespace SlotsInstaller
         [StructLayout(LayoutKind.Sequential)] private struct NativeRect { public int Left, Top, Right, Bottom; }
         [StructLayout(LayoutKind.Sequential)] private struct ComboInfo { public int Size; public NativeRect Item, Button; public int State; public IntPtr Combo, Edit, List; }
         [DllImport("user32.dll")] private static extern bool GetComboBoxInfo(IntPtr window, ref ComboInfo info);
+        [DllImport("user32.dll")] private static extern IntPtr SendMessage(IntPtr window,int message,IntPtr wParam,IntPtr lParam);
+#if CHECKS   // screenshot mode only (MainForm.ConfigureScreenshot)
         [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr window, out NativeRect rect);
         [DllImport("user32.dll")] private static extern bool PrintWindow(IntPtr window, IntPtr dc, uint flags);
-        [DllImport("user32.dll")] private static extern IntPtr SendMessage(IntPtr window,int message,IntPtr wParam,IntPtr lParam);
-        internal void AlignFieldHeight()
-        {
-            if(!IsHandleCreated || sizingFace)return;
-            sizingFace=true;
-            try
-            {
-                int selectionHeight=SendMessage(Handle,0x154,new IntPtr(-1),IntPtr.Zero).ToInt32();
-                if(selectionHeight>0)
-                {
-                    int chrome=Math.Max(0,Height-selectionHeight);
-                    SendMessage(Handle,0x153,new IntPtr(-1),new IntPtr(Math.Max(DpiMetrics.Px(this,22),DpiMetrics.Px(this,30)-chrome)));
-                }
-            }
-            finally {sizingFace=false;}
-        }
         internal void CaptureDropdown(string file)
         {
             DroppedDown = true; Application.DoEvents();
@@ -301,6 +329,22 @@ namespace SlotsInstaller
                 }
             }
             finally { DroppedDown = false; }
+        }
+#endif
+        internal void AlignFieldHeight()
+        {
+            if(!IsHandleCreated || sizingFace)return;
+            sizingFace=true;
+            try
+            {
+                int selectionHeight=SendMessage(Handle,0x154,new IntPtr(-1),IntPtr.Zero).ToInt32();
+                if(selectionHeight>0)
+                {
+                    int chrome=Math.Max(0,Height-selectionHeight);
+                    SendMessage(Handle,0x153,new IntPtr(-1),new IntPtr(Math.Max(DpiMetrics.Px(this,22),DpiMetrics.Px(this,30)-chrome)));
+                }
+            }
+            finally {sizingFace=false;}
         }
         internal DarkCombo()
         {

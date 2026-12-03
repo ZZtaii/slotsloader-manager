@@ -21,10 +21,11 @@ namespace SlotsInstaller
         private Panel BuildAllVariantsRow()
         {
             allVariantsRow = new Panel { Dock = DockStyle.Bottom, Height = 42, Padding = new Padding(0, 6, 0, 2), Visible = false };
-            allVariantsButton = Button("Install all variants", false, 200, delegate { InstallAllVariants(); });
-            allVariantsButton.Font = Palette.Small; allVariantsButton.Margin = Padding.Empty;
+            // 3 Dec 2026: a split button; the main part does the way picked last in its arrow's menu (MainFormAddonMode.cs)
+            allVariantsButton = Button("Install all variants", false, 200, delegate { if (OneOutfitNow) InstallOneOutfit(); else InstallAllVariants(); });
+            allVariantsButton.Font = Palette.Small; allVariantsButton.Margin = Padding.Empty; allVariantsButton.JoinRight = true;
             allVariantsButton.AccessibleDescription = "Copies the whole archive into costume_mods, like dropping it there";
-            allVariantsRow.Controls.Add(allVariantsButton); allVariantsRow.Controls.Add(BuildAddPartsButton());
+            allVariantsRow.Controls.Add(allVariantsButton); allVariantsRow.Controls.Add(BuildAllVariantsMore()); allVariantsRow.Controls.Add(BuildAddPartsButton());   // 3 Dec 2026: the arrow: Install as one outfit
             allVariantsRow.Resize += delegate { LayoutVariantRow(); }; dpiLayouts.Add(LayoutVariantRow);
             return allVariantsRow;
         }
@@ -34,6 +35,7 @@ namespace SlotsInstaller
         {
             if (allVariantsRow == null) return;
             if (allVariantsButton.Visible != showAllVariants) allVariantsButton.Visible = showAllVariants;
+            if (allVariantsMore != null && allVariantsMore.Visible != showAllVariants) allVariantsMore.Visible = showAllVariants;
             if (addPartsButton != null && addPartsButton.Visible != showAddParts) addPartsButton.Visible = showAddParts;
             var shown = new List<FlatButton>(); if (showAllVariants) shown.Add(allVariantsButton); if (showAddParts && addPartsButton != null) shown.Add(addPartsButton);
             bool any = shown.Count > 0;
@@ -42,7 +44,14 @@ namespace SlotsInstaller
             for (int i = 0; i < shown.Count; i++)
             {
                 int left = area.Left + (area.Width + gap) * i / shown.Count, right = area.Left + (area.Width + gap) * (i + 1) / shown.Count - gap;
-                shown[i].SetBounds(left, area.Top, Math.Max(1, right - left), area.Height);
+                // 3 Dec 2026: one split button, the same width as before: its right end is the arrow (MainFormAddonMode.cs)
+                if (shown[i] == allVariantsButton && allVariantsMore != null)
+                {
+                    int arrow = Px(36);
+                    shown[i].SetBounds(left, area.Top, Math.Max(1, right - left - arrow), area.Height);
+                    allVariantsMore.SetBounds(right - arrow, area.Top, arrow, area.Height);
+                }
+                else shown[i].SetBounds(left, area.Top, Math.Max(1, right - left), area.Height);
             }
         }
 
@@ -58,11 +67,12 @@ namespace SlotsInstaller
             if (showAllVariants != show) { showAllVariants = show; LayoutVariantRow(); }
             if (!show) return;
             bool installedAll = LinkedOutfits(package.SourcePath).Any(o => o.WholeArchive);
-            string text = installedAll ? "Reinstall all variants" : "Install all variants";
+            bool one = OneOutfitNow;
+            string text = one ? "Install as one outfit" : installedAll ? "Reinstall all variants" : "Install all variants";
             if (allVariantsButton.Text != text) allVariantsButton.Text = text;
-            string described = CombinesAddons ? "Copies the archive with its add-ons (" + String.Join(", ", ShownAddonSources().Select(Path.GetFileName)) + ") into costume_mods, so every variant is built" : "Copies the whole archive into costume_mods, like dropping it there";
+            string described = one ? "Installs every option as one outfit; you pick the options in the game's costume options" : CombinesAddons ? "Copies the archive with its add-ons (" + String.Join(", ", ShownAddonSources().Select(Path.GetFileName)) + ") into costume_mods, so every variant is built" : "Copies the whole archive into costume_mods, like dropping it there";
             if (allVariantsButton.AccessibleDescription != described) allVariantsButton.AccessibleDescription = described;
-            allVariantsButton.Enabled = !busy && targetCharacter.SelectedIndex >= 0;
+            allVariantsButton.Enabled = !busy && targetCharacter.SelectedIndex >= 0; if (allVariantsMore != null) allVariantsMore.Enabled = allVariantsButton.Enabled;
         }
 
         private void InstallAllVariants()

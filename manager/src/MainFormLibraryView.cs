@@ -65,6 +65,8 @@ namespace SlotsInstaller
             SetLibraryFileNames(!String.Equals(saved == null ? null : saved.LibraryNames, "name", StringComparison.OrdinalIgnoreCase), false);
             if (deepSearch != null) deepSearch.Checked = saved != null && saved.DeepSearch;
             SetHideAddons(saved == null || saved.HideAddons, false);   // on by default
+            SetAddonMode(saved != null && saved.AddonMode, false);   // 3 Dec 2026: off by default
+            oneOutfitWay = saved != null && saved.InstallWay == "one"; UpdateAllVariants();   // 3 Dec 2026: the split button's last way
         }
 
         // 26 Nov 2026 (the user: "hide the addons from view via a settings ... we can already open as folder the addons

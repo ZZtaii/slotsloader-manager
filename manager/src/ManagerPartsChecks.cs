@@ -17,15 +17,15 @@ namespace SlotsInstaller
         private const string HairMesh = M + "02/esf016_001_02.mesh.230110883", HairMaterial = M + "02/esf016_001_02_v00.mdf2.31", Chain = M + "02/esf016_001_02_chain.chain.48";
         private const string HairTexture = M + "01/esf016_001_01_hairB_albd.tex.241101895", ExtraTexture = M + "01/esf016_001_01_extra_albd.tex.241101895", TwoTexture = M + "02/esf016_001_02_two.tex.241101895";
         private static void Require(bool condition, string message) { if (!condition) throw new InvalidOperationException(message); }
-        private static void Zip(string file, Dictionary<string, string> texts)
+        internal static void Zip(string file, Dictionary<string, string> texts)
         {
             using (ZipArchive zip = ZipFile.Open(file, ZipArchiveMode.Create))
                 foreach (var kv in texts) using (var w = new StreamWriter(zip.CreateEntry(kv.Key).Open(), new UTF8Encoding(false))) w.Write(kv.Value);
         }
         private static void Put(string file, string text) { Directory.CreateDirectory(Path.GetDirectoryName(file)); File.WriteAllText(file, text, new UTF8Encoding(false)); }
 
-        private sealed class Part { internal string Id, Name, Dir; internal bool On; internal Dictionary<string, long> Files; }
-        private sealed class Entry { internal string Source, Base; internal List<Part> Parts = new List<Part>(); internal Dictionary<string, long> BaseFiles = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase); }
+        internal sealed class Part { internal string Id, Name, Dir; internal bool On; internal Dictionary<string, long> Files; }
+        internal sealed class Entry { internal string Source, Base; internal List<Part> Parts = new List<Part>(); internal Dictionary<string, long> BaseFiles = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase); }
         private static Dictionary<string, long> FilesOf(string folder)
         {
             var files = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
@@ -36,7 +36,7 @@ namespace SlotsInstaller
         // and with files; ids of letters, digits, - and _ (8 hex here), one per part of an outfit; "on" a JSON bool;
         // each file of a part that is on, unless a later part that is on has the same path, in the outfit's folder at
         // the same size; base files only at paths a part that is on took, and "base": null when there is none.
-        private static List<Entry> Loader(string game)
+        internal static List<Entry> Loader(string game)
         {
             string data = ManagerInstalls.Folder(game), file = ManagerParts.FilePath(game), costumes = Path.Combine(game, "reframework", "costume_mods");
             var entries = new List<Entry>();
@@ -92,7 +92,7 @@ namespace SlotsInstaller
             string data = ManagerInstalls.Folder(game);
             return String.Join("\n", Directory.EnumerateFiles(data, "*", SearchOption.AllDirectories).OrderBy(f => f, StringComparer.OrdinalIgnoreCase).Select(f => f.Substring(data.Length) + "|" + new FileInfo(f).Length + "|" + File.GetLastWriteTimeUtc(f).Ticks));
         }
-        private static string Read(string game, string dir, string path)
+        internal static string Read(string game, string dir, string path)
         {
             string f = Path.Combine(ManagerInstalls.Folder(game), dir.Replace('/', '\\'), path.Replace('/', '\\'));
             return File.Exists(f) ? File.ReadAllText(f) : null;
@@ -249,7 +249,7 @@ namespace SlotsInstaller
             Require(ManagerParts.Apply(game, true) && Loader(game).Count == 2, "enabled again: not listed");
 
             // ---- through the loader's settings (LoaderFlags.Apply): written only for a suite-line loader of this Manager
-            //      with "Costume options in the game" on (chosen here, or never chosen and true in the game folder)
+            //      ("Costume options in the game" is always on since 3 Dec 2026, whatever the choices file or the game folder says)
             string flags = Path.Combine(root, "manager-parts-data"); Directory.CreateDirectory(flags);
             var loader = new ReplaceMod { Id = "loader", Name = "SF6 Slots Loader", SourcePath = Path.Combine(root, "gone"), Enabled = true };
             loader.Files.Add(new ModFile { Path = LoaderCostumePak.PluginPath }); loader.Files.Add(new ModFile { Path = LoaderFlags.StageData });
@@ -266,13 +266,11 @@ namespace SlotsInstaller
             Require(there() && Loader(game).Count == 2, "the loader installed and the switch on: no list");
             LoaderFlags.Save(flags, new LoaderFlagChoices { OutfitOptions = false });
             LoaderFlags.Apply(game, flags, with);
-            Require(gone() && File.ReadAllText(Path.Combine(data, "outfits.json")) == "{}", "the switch off: the list or its folder stays, or something else went");
+            Require(there() && Loader(game).Count == 2 && File.ReadAllText(Path.Combine(data, "outfits.json")) == "{}", "off in an earlier choices file: still listed (always on)");
             LoaderFlags.Save(flags, new LoaderFlagChoices());
+            Put(settings, "{\n  \"menu_outfit_options\": false,\n  \"display_nsfw\": false\n}\n");
             LoaderFlags.Apply(game, flags, with);
-            Require(gone(), "never chosen and no key in the game folder: off");
-            Put(settings, "{\n  \"menu_outfit_options\": true,\n  \"display_nsfw\": false\n}\n");
-            LoaderFlags.Apply(game, flags, with);
-            Require(there() && Loader(game).Count == 2, "never chosen and true in the game folder: no list");
+            Require(there() && Loader(game).Count == 2 && LoaderFlags.Read(settings, "menu_outfit_options") == true, "false in the game folder: listed, and true written");
             LoaderFlags.Apply(game, flags, without);
             Require(gone() && File.Exists(Path.Combine(data, "outfits.json")), "the loader uninstalled: the list stays");
             LoaderFlags.SuiteLoaderInstalled = false;

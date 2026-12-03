@@ -386,25 +386,53 @@ namespace SlotsInstaller
             LoadLoaderFlagFields();
         }
         // The boxes are offered only when the installed loader reads them: a suite-line Slotsloader.
-        private void LoadLoaderFlagFields()
+        // 3 Dec 2026 (smooth tab switches): read (the install record, about 60 ms) and fill in two steps; the Slotsloader
+        // tab reads on a worker thread (LoadLoaderFlagFieldsSoon), the other callers and the checks at once.
+        private void LoadLoaderFlagFields() { ++loaderFlagTurn; ApplyLoaderFlagFields(ReadLoaderFlagFields()); }
+        private int loaderFlagTurn;
+        private void LoadLoaderFlagFieldsSoon()
+        {
+            if (!BackgroundTabLoads) { LoadLoaderFlagFields(); return; }
+            int turn = ++loaderFlagTurn;
+            System.Threading.ThreadPool.QueueUserWorkItem(delegate
+            {
+                object[] read;
+                try { read = ReadLoaderFlagFields(); }
+                catch (Exception ex) { Program.Log(ex); return; }   // never out of the worker thread: the tab keeps what it showed
+                try { BeginInvoke((MethodInvoker)delegate { if (turn == loaderFlagTurn && !IsDisposed && settingsLoaderPanel != null && settingsLoaderPanel.Visible) ApplyLoaderFlagFields(read); }); }
+                catch (InvalidOperationException) { }   // the window closed meanwhile
+            });
+        }
+        // { choices, a loader that reads the menus is installed, what others see }
+        private object[] ReadLoaderFlagFields()
         {
             LoaderFlagChoices choices = LoaderFlags.Load(AppConfig.DataDir);
-            bool loader = false;
+            bool loader = false; string seen = null;
             try
             {
                 if (!String.IsNullOrWhiteSpace(config.GameRoot) && Directory.Exists(config.GameRoot))
                     loader = ReplaceEngine.ForConfig(config).LoadState().Mods.Any(LoaderFlags.IsSuiteLoader);
+                // No loader that reads it: neither choice is marked (nothing is set anywhere).
+                if (loader) seen = LoaderFlags.OthersSee(config.GameRoot, AppConfig.DataDir);
             }
             catch (Exception ex) { if (ex is OutOfMemoryException) throw; Program.Log(ex); }
+            return new object[] { choices, loader, seen };
+        }
+        private void ApplyLoaderFlagFields(object[] read)
+        {
+            var choices = (LoaderFlagChoices)read[0]; bool loader = (bool)read[1]; string seen = (string)read[2];
             loadingUpdateFields = true;
             for (int i = 0; i < settingsGameMenus.Length; i++) settingsGameMenus[i].Checked = LoaderFlags.IsOn(LoaderMenu.All[i], choices, config.GameRoot);
-            // No loader that reads it: neither choice is marked (nothing is set anywhere).
-            string seen = loader ? LoaderFlags.OthersSee(config.GameRoot, AppConfig.DataDir) : null;
             foreach (RadioButton radio in settingsOthersSee) radio.Checked = radio.Text == seen;
             loadingUpdateFields = false;
             // Not offered = muted text and no response to a click. Never Enabled = false: Windows then draws the text in its
             // own dark grey, which cannot be read on this background (the user, 12 Nov 2026).
-            foreach (CheckBox box in settingsGameMenus) Offer(box, loader);
+            for (int i = 0; i < settingsGameMenus.Length; i++)
+            {
+                Offer(settingsGameMenus[i], loader);
+                // 3 Dec 2026: an always-on switch (the costume options) is ticked and does not respond to a click
+                if (LoaderMenu.All[i].Always) { settingsGameMenus[i].AutoCheck = false; settingsGameMenus[i].Cursor = Cursors.Default; }
+            }
             foreach (RadioButton radio in settingsOthersSee) { radio.AutoCheck = loader; radio.TabStop = loader && radio.Checked; radio.ForeColor = loader ? Palette.Text : Palette.Muted; }
             settingsGameNote.Text = loader ? "A change applies the next time SF6 starts." : "The installed Slotsloader adds no menus.";
         }

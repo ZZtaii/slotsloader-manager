@@ -118,6 +118,9 @@ namespace SlotsInstaller
             return list;
         }
 
+        // 3 Dec 2026 (InGameChoices.cs): options of the outfit's own mod recorded to be switched in the game.
+        internal static bool HasMenu(InstallManifest m) { return m != null && m.MenuIds != null && m.MenuIds.Count > 0; }
+
         // The list and the folders follow the installed outfits; true when something in the game folder changed.
         // `wanted`: a suite-line loader of this Manager is installed and "Costume options in the game" is on.
         internal static bool Apply(string gameRoot, bool wanted) { bool held; return Apply(gameRoot, wanted, out held); }
@@ -191,7 +194,7 @@ namespace SlotsInstaller
                 string dir = Path.GetDirectoryName(Path.GetFullPath(s.File));
                 if (!dir.StartsWith(root, StringComparison.OrdinalIgnoreCase)) continue;   // a disabled outfit is no folder of costume_mods
                 string rel = dir.Substring(root.Length).Replace('\\', '/');
-                if (rel.Split('/').Length != 2 || Ordered(s.Manifest).Count == 0) continue;
+                if (rel.Split('/').Length != 2 || (Ordered(s.Manifest).Count == 0 && !HasMenu(s.Manifest))) continue;
                 outfits.Add(new KeyValuePair<Installer.ManagedManifestSnapshot, string>(s, rel));
             }
             // Short folder names keep deep texture paths under Windows' limit; two outfits with the same first 12 digits
@@ -303,12 +306,12 @@ namespace SlotsInstaller
             var sources = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             foreach (string path in new[] { m.SourcePath }.Concat(parts.Select(p => p.Key.SourcePath)))
             { string s = SourceStamp(path); if (s != null && !sources.ContainsKey(path)) sources[path] = s; }
-            string[] ids = Ids(parts.Select(p => p.Key).ToList());
             var recorded = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             foreach (var kv in m.Sha256) recorded[Norm(kv.Key)] = kv.Value ?? "";
-            // The last part that is on and wrote a path is the one whose file the folder holds
+            string[] ids = null;
             var owner = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-            for (int k = 0; k < parts.Count; k++) if (parts[k].Value) foreach (string path in parts[k].Key.Files) owner[Norm(path)] = k;
+            var menuParts = new HashSet<PartGraft>();   // 3 Dec 2026: options of the outfit's own mod (InGameChoices.cs)
+            var menuIds = new HashSet<string>(HasMenu(m) ? m.MenuIds : new List<string>(), StringComparer.OrdinalIgnoreCase);
 
             var open = new Dictionary<string, Opened>(StringComparer.OrdinalIgnoreCase);
             try
@@ -336,6 +339,26 @@ namespace SlotsInstaller
                     wants[r] = new Want { Rel = r, Target = Safety.Under(home, r), From = from(o, f), Size = f.Asset.Size, Planned = f, Source = o, Group = dir + "|" + o.Reader.Source };
                 };
 
+                // 3 Dec 2026: the options switched in the game are parts of the outfit's own mod, laid over its other
+                // options in the order of its install (before the parts added from other mods), all of them on.
+                if (menuIds.Count > 0)
+                {
+                    Opened own = source(m.SourcePath, "the outfit's own mod");
+                    if (m.SelectedIds == null || m.SelectedIds.Any(id => own.Package.Find(id) == null) || menuIds.Any(id => !m.SelectedIds.Contains(id, StringComparer.OrdinalIgnoreCase)))
+                        throw new IOException("the outfit's own mod no longer has the options it was installed with");
+                    var menu = new List<KeyValuePair<PartGraft, bool>>();
+                    foreach (ModComponent c in Composer.Plan(own.Package, m.SelectedIds).Layers.Where(c => menuIds.Contains(c.Id)))
+                    {
+                        var g = new PartGraft { SourcePath = m.SourcePath, Mod = own.Package.Name ?? "", SelectedIds = new List<string> { c.Id }, Options = new List<string> { c.Name }, Files = c.Assets.Select(a => a.DestinationPath).Distinct(StringComparer.OrdinalIgnoreCase).ToList() };
+                        menuParts.Add(g); menu.Add(new KeyValuePair<PartGraft, bool>(g, true));
+                    }
+                    if (menu.Count != menuIds.Count) throw new IOException("the outfit's own mod no longer has the options it was installed with");
+                    parts = menu.Concat(parts).ToList();
+                }
+                ids = Ids(parts.Select(p => p.Key).ToList());
+                // The last part that is on and wrote a path is the one whose file the folder holds
+                for (int k = 0; k < parts.Count; k++) if (parts[k].Value) foreach (string path in parts[k].Key.Files) owner[Norm(path)] = k;
+
                 // The outfit's own files (only asked for when a part is on: only then can a file of it be under a part)
                 string baseDir = null;
                 if (owner.Count > 0)
@@ -343,6 +366,8 @@ namespace SlotsInstaller
                     Opened own = source(m.SourcePath, "the outfit's own mod");
                     List<string> selected = m.SelectedIds == null || m.SelectedIds.Count == 0 ? Composer.DefaultSelection(own.Package, false) : m.SelectedIds;
                     if (selected.Any(id => own.Package.Find(id) == null)) throw new IOException("the outfit's own mod no longer has the options it was installed with");
+                    selected = selected.Where(id => !menuIds.Contains(id)).ToList();   // the options switched in the game are parts
+                    if (selected.Count == 0) throw new IOException("every option of the outfit is switched in the game, none is its own");
                     CompositionPlan plan = Composer.Plan(own.Package, selected);
                     var ownFiles = new Dictionary<string, PlannedFile>(StringComparer.OrdinalIgnoreCase);
                     foreach (var kv in plan.Files) ownFiles[Norm(kv.Key)] = kv.Value;
@@ -452,7 +477,7 @@ namespace SlotsInstaller
                 var entry = new StringBuilder();
                 entry.Append("    {\n      \"source\": ").Append(Quote(rel)).Append(",\n      \"base\": ").Append(baseDir == null ? "null" : Quote(FolderName + "/" + key + "/" + BaseName)).Append(",\n      \"parts\": [\n");
                 for (int k = 0; k < parts.Count; k++)
-                    entry.Append("        { \"id\": ").Append(Quote(ids[k])).Append(", \"name\": ").Append(Quote(Title(parts[k].Key))).Append(", \"on\": ").Append(parts[k].Value ? "true" : "false")
+                    entry.Append("        { \"id\": ").Append(Quote(ids[k])).Append(", \"name\": ").Append(Quote(menuParts.Contains(parts[k].Key) ? parts[k].Key.Options[0] : Title(parts[k].Key))).Append(", \"on\": ").Append(parts[k].Value ? "true" : "false")
                          .Append(", \"dir\": ").Append(Quote(FolderName + "/" + key + "/" + ids[k])).Append(" }").Append(k < parts.Count - 1 ? ",\n" : "\n");
                 entry.Append("      ]\n    }");
                 var built = new ManagerPartsBuilt { Stamp = stamp, Entry = entry.ToString(), Sources = sources };

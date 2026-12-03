@@ -15,8 +15,8 @@ namespace SlotsInstaller
     // picture of the option the pointer or the keyboard is on, with its name and what it does. More loader settings go
     // here later. The update settings stand above them (MainFormUpdates.AddUpdateSettings): there is no Updates tab.
     //
-    // Pictures: assets\loader-previews\<id>.png (LoaderMenu ids, and "others-see"), embedded by build.ps1 as
-    // SlotsInstaller.LoaderPreview.<id>.png. An option without a picture gets a drawn placeholder, so a picture can be
+    // Pictures: assets\loader-previews\<id>.jpg or .png (LoaderMenu ids, and "others-see"), embedded by build.ps1 as
+    // SlotsInstaller.LoaderPreview.<id>.jpg / .png. An option without a picture gets a drawn placeholder, so a picture can be
     // added later by dropping its file in that folder.
     internal sealed partial class MainForm
     {
@@ -101,7 +101,7 @@ namespace SlotsInstaller
             settingsLoaderPanel.Visible = true; settingsLoaderPanel.BringToFront();
             settingsGeneralTab.SetActive(false); settingsReplaceTab.SetActive(false); settingsLoaderTab.SetActive(true);
             LoadUpdateFields();
-            LoadLoaderFlagFields();
+            LoadLoaderFlagFieldsSoon();
         }
         private void HideLoaderTab() { if (settingsLoaderPanel != null) { settingsLoaderPanel.Visible = false; settingsLoaderTab.SetActive(false); } }
     }
@@ -115,31 +115,55 @@ namespace SlotsInstaller
         internal string Title { get; private set; }
         internal string About { get; private set; }
         internal bool HasPicture { get { return OptionId != null && Picture(OptionId) != null; } }
+        // 3 Dec 2026: an option may have more pictures (<id>.2.png, <id>.3.png: the names on Fighter Settings and in
+        // Training): they take turns every few seconds, a click shows the next, dots under the picture say which.
+        internal int Shown;
+        private readonly Timer turns = new Timer { Interval = 4000 };
 
         internal LoaderPreviewPanel()
         {
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
             SetStyle(ControlStyles.Selectable, false);
             BackColor = Palette.Surface; OptionId = Title = About = "";
+            turns.Tick += delegate { int n = Count(OptionId); if (n > 1 && Visible) { Shown = (Shown + 1) % n; Invalidate(); } };
+        }
+        protected override void OnMouseClick(MouseEventArgs e)
+        {
+            base.OnMouseClick(e);
+            int n = Count(OptionId);
+            if (n > 1 && PictureBounds.Contains(e.Location)) { Shown = (Shown + 1) % n; turns.Stop(); turns.Start(); Invalidate(); }
+        }
+        // How many pictures an option has: the first, then .2, .3 ... while there is one
+        internal int Count(string id)
+        {
+            if (String.IsNullOrEmpty(id) || Picture(id) == null) return 0;
+            int n = 1; while (Picture(id + "." + (n + 1)) != null) n++;
+            return n;
         }
 
         internal void Show(string id, string title, string about)
         {
             if (OptionId == id && Title == title && About == about) return;
-            OptionId = id; Title = title ?? ""; About = about ?? "";
+            OptionId = id; Title = title ?? ""; About = about ?? ""; Shown = 0;
+            turns.Stop(); if (Count(id) > 1) turns.Start();
+            Cursor = Count(id) > 1 ? Cursors.Hand : Cursors.Default;
             AccessibleName = Title; AccessibleDescription = About;
             Invalidate();
         }
 
-        internal static string ResourceName(string id) { return "SlotsInstaller.LoaderPreview." + id + ".png"; }
+        // 3 Dec 2026 (the user: a smaller exe): the pictures are JPEG, about an eighth of a PNG at this size; a PNG still
+        // works. The others-see choice shows the Outfit Others See row, so it uses that file. (The user, 3 Dec 2026: Mod names and Mod name on Fighter Settings each have their own picture: the Training costume list, the Fighter Settings screen.)
+        private static readonly Dictionary<string, string> SameAs = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { { LoaderMenu.OthersSeeId, "online-outfit" } };
+        internal static string ResourceName(string id, string extension) { string shared; return "SlotsInstaller.LoaderPreview." + (SameAs.TryGetValue(id, out shared) ? shared : id) + extension; }
         private Image Picture(string id)
         {
             Image image;
             if (pictures.TryGetValue(id, out image)) return image;
             try
             {
-                using (Stream stream = typeof(LoaderPreviewPanel).Assembly.GetManifestResourceStream(ResourceName(id)))
-                    if (stream != null) using (Image decoded = Image.FromStream(stream)) image = new Bitmap(decoded);
+                foreach (string extension in new[] { ".jpg", ".png" })
+                    using (Stream stream = typeof(LoaderPreviewPanel).Assembly.GetManifestResourceStream(ResourceName(id, extension)))
+                        if (stream != null) { using (Image decoded = Image.FromStream(stream)) image = new Bitmap(decoded); break; }
             }
             catch (ArgumentException) { image = null; }   // not a picture: the placeholder
             pictures[id] = image;
@@ -166,7 +190,8 @@ namespace SlotsInstaller
             if (String.IsNullOrEmpty(OptionId)) return;
             Rectangle box = PictureBounds;
             using (var back = new SolidBrush(Palette.Raised)) g.FillRectangle(back, box);
-            Image picture = Picture(OptionId);
+            int pictureCount = Count(OptionId);
+            Image picture = Picture(Shown > 0 && Shown < pictureCount ? OptionId + "." + (Shown + 1) : OptionId);
             if (picture != null)
             {
                 // Whole picture, its own proportions, centred.
@@ -178,6 +203,14 @@ namespace SlotsInstaller
             else DrawPlaceholder(g, box);
             using (var edge = new Pen(Palette.Border)) g.DrawRectangle(edge, box.Left, box.Top, box.Width - 1, box.Height - 1);
             int y = box.Bottom + DpiMetrics.Px(this, 14);
+            if (pictureCount > 1)   // which picture: a dot each, the shown one in the accent colour
+            {
+                int d = DpiMetrics.Px(this, 7), gap = DpiMetrics.Px(this, 6), x = box.Left + (box.Width - (pictureCount * d + (pictureCount - 1) * gap)) / 2;
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                for (int i = 0; i < pictureCount; i++) using (var dot = new SolidBrush(i == Shown ? Palette.Accent : Palette.Border)) g.FillEllipse(dot, x + i * (d + gap), box.Bottom + DpiMetrics.Px(this, 6), d, d);
+                g.SmoothingMode = SmoothingMode.Default;
+                y += DpiMetrics.Px(this, 8);
+            }
             const TextFormatFlags flags = TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding;
             Size title = TextRenderer.MeasureText(g, Title, Palette.Strong, new Size(box.Width, Int32.MaxValue), flags);
             TextRenderer.DrawText(g, Title, Palette.Strong, new Rectangle(box.Left, y, box.Width, title.Height), Palette.Text, flags);
@@ -206,7 +239,7 @@ namespace SlotsInstaller
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing) { foreach (Image image in pictures.Values) if (image != null) image.Dispose(); pictures.Clear(); }
+            if (disposing) { turns.Dispose(); foreach (Image image in pictures.Values) if (image != null) image.Dispose(); pictures.Clear(); }
             base.Dispose(disposing);
         }
     }

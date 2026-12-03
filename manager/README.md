@@ -12,6 +12,12 @@ A Windows mod manager for Street Fighter 6. It installs mods from your ZIP, RAR,
 
 ## What changed
 
+- 1.0.28:
+  - Comes with Slotsloader 1.31.2: Training's Character Select shows the fighter in 3D with the chosen outfit, Replays > Settings can hide battle damage, added music shows the titles stored in the files.
+  - Options of one extra outfit that replace the same file are switched in the game's Costume options. Install all variants has a second way, Install as one outfit, and Add-on mode lifts the choose-one limits. Both ways leave out copies of one look made for other costumes (C1, C2, C3).
+  - Name in game (Installed page or Load order) gives an outfit a shorter name in the game's lists. Names for its variant copies and costume options, and the short names the Manager picks by default, show with a coming Slotsloader.
+  - Settings: smoother tab switches, one picture per Slotsloader option.
+
 - 1.0.27:
   - Comes with Slotsloader 1.30.2: extra outfits keep their look under a Replace original mod and show borrowed parts (hair, head); music mods; faster outfit rebuilds.
   - Mod library search lists the best matches first under every sort: the fighter's own mods, then names with the word, then partial matches. "ken" no longer finds "2K ENB".
@@ -98,7 +104,7 @@ A Windows mod manager for Street Fighter 6. It installs mods from your ZIP, RAR,
 
 - 1.0.15:
   - Edit a ZIP bundle in the Library to group its options and set selection rules. Suggest layout runs locally. Refine with Assistant is optional. Save ZIP writes the reviewed layout to the archive.
-  - Uninstall selected replacements from the Library or Installed tab. Health checks installed files, names the mods that supply shared files and shows recorded fixes; it changes nothing. Disable and Enable stay on the Installed page. Extra outfit previews group common colour repairs.
+  - Uninstall selected replacements from the Library or Installed tab. Report checks installed files, names the mods that supply shared files and shows recorded fixes; it changes nothing. Disable and Enable stay on the Installed page. Extra outfit previews group common colour repairs.
   - Presets install in entry order across archives. Each entry can be left out, and an entry several archives match is chosen in the review. Eligible archive installs can use their library source to save disk space.
   - **Migrate installed mods** in Settings moves your external mod manager's active mods here, in the same order.
   - Character-swap repairs now always run during installation (the Settings switch is gone).
@@ -222,7 +228,7 @@ For Goth Juri C1, Main files + Default skin + Regular full outfit barefoot yield
 ## Replace originals
 
 1. Choose a mod, then click **Replace original** under the preview (or press **Tab** in the Mod library to switch between Extra outfit and Replace original). PAK and tool mods switch to it automatically.
-2. The health check runs by itself. The inspector and footer show what the mod replaces and any other installed mod for the same outfit; **Health** shows everything, including the fixes it applies. Another variant of a mod you already installed replaces it in place.
+2. The health check runs by itself. The inspector and footer show what the mod replaces and any other installed mod for the same outfit; **Report** shows everything, including the fixes it applies. Another variant of a mod you already installed replaces it in place.
 3. Click **Install** (or press Space). Start SF6 with **Launch SF6**. With the replacement method on Automatic, the app uses REFramework's loose file loader when it is on and otherwise the PAK method, so the files always show in game.
 4. On **Installed**, set the type toggle to **Installed** (replacements and tool mods). From there you can disable, reorder, edit or uninstall it. Uninstall restores the original files exactly and keeps no copy: reinstall it from the Mod library. A mod whose source is gone from your libraries goes to the Recycle Bin instead.
 

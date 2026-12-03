@@ -182,7 +182,7 @@ namespace SlotsInstaller
                 delegate { var rows = installedList.Items.Cast<ListViewItem>().Where(r => !TourElsewhere(r)).Take(3).ToList(); return rows.Count == 0 ? TourRect(installedList) : TourRows(rows); }));
             tour.Steps.Add(step("Rows from elsewhere", new[] { "- Leftover PAK: a patch PAK no mod manager lists. Remove PAK takes it out, with Undo.", "- External mod manager rows: uninstall those there." }, show,
                 delegate { return TourRows(installedList.Items.Cast<ListViewItem>().Where(TourElsewhere).Take(3)); }));
-            tour.Steps.Add(step("Change what's installed", new[] { "Health, Disable, Uninstall, and Move up / down to change who wins. Undo shows in the status bar." },
+            tour.Steps.Add(step("Change what's installed", new[] { "Report, Disable, Uninstall, and Move up / down to change who wins. Undo shows in the status bar." },
                 delegate { show(); SelectRowForTour(); },
                 delegate { return TourUnion(openInstalledButton, editInstalledButton, toggleInstalledButton, disableInstalledButton, removeInstalledButton, moveUpButton, moveDownButton); }));
             tour.Steps.Add(step("Updates, History, Presets", new[] { "- After an SF6 update, click Reapply in the banner to put replacements back.", "- History lists every change. Presets save your setup for later." }, show,

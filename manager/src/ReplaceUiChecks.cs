@@ -75,7 +75,7 @@ namespace SlotsInstaller
                         if (!TestTier.Full) check("lean setup: Replace original, as the skipped toggle checks leave it", delegate { Call(form, "SetInstallMode", InstallModes.Replace, true); Application.DoEvents(); });
                 check("health check on a fixture mod: replaced outfit, fixes and Ready to install", delegate { Health(form, f); });
                         check("no popups for recoverable actions (2.4.1): Disable, Move and Restore original game files run without a dialog; Undo restores records, order and enabled state; SF6 running refuses inline; the footer's one-click Uninstall of every record of a mod runs without a dialog and keeps no copy, so no Undo (1.0.1); a new change ends the previous Undo", delegate { UndoFlows(form, f, probe); });
-                        full("Space installs (2.4.1): from the mod list and the options tree like a click on Install; Enter toggles an option; Space types in the search and outfit name, selects in Filters, presses a focused button, does nothing while Install is disabled; auto-repeat installs once; the footer reads Install [Space] / Health; 2.5.2/2.5.3: a lone Ctrl tap uninstalls in the library and on Installed (not Ctrl+key/click or in the searches), also a replacement in Extra outfit mode; W/S move on Installed", delegate { SpaceInstall(form, f); });
+                        full("Space installs (2.4.1): from the mod list and the options tree like a click on Install; Enter toggles an option; Space types in the search and outfit name, selects in Filters, presses a focused button, does nothing while Install is disabled; auto-repeat installs once; the footer reads Install [Space] / Report; 2.5.2/2.5.3: a lone Ctrl tap uninstalls in the library and on Installed (not Ctrl+key/click or in the searches), also a replacement in Extra outfit mode; W/S move on Installed", delegate { SpaceInstall(form, f); });
                         full("footer and inspector fit without overlap in both modes at 1232x640 and 1110x610", delegate { Layout(form, root); });
                         check("install a replacement; Installed page lists it with priority and a read-only external manager row; the Extra / Installed type filter (1.0.1)", delegate { InstallAndList(form, f, fluffy); });
                         check("game-file change banner appears and Reapply clears it", delegate { Banner(form, f); });
@@ -117,6 +117,7 @@ namespace SlotsInstaller
                         string realAddons = "";
                         full("addon archives (1.0.16), the user's real zips when tests.local.json names addonMain and addonPart (read only)", delegate { realAddons = RealAddonArchives(); });
                         report.Add("    " + realAddons);
+                        check("Options on the Installed page for a replacement (4 Dec 2026, the user: \"we can't do that for the replacement mods. It just takes you to the library instead\"): Save reinstalls the record with the ticked options at the top of the list; Undo puts the earlier options back in the earlier place", delegate { OptionsOnInstalled(form, f); });
                         check("cleanup: Restore original game files leaves no replacement installed (the next suites share Data)", delegate { var e = new ReplaceEngine(f.Game, AppConfig.DataDir, ReplaceSettings.Load()); e.RestoreAll(); Require(e.LoadState().Mods.Count == 0 && !Directory.Exists(Path.Combine(f.Game, "natives")), "cleanup"); });
                         full("multi-select Uninstall in Mod library and Installed removes both replacements and keeps both sources", delegate { UninstallSelections(form, f, root); });
                         full("game entries left invalidated and Fluffy PAK installs (2.4.2): the banner says \"2 game entries left invalidated by another tool.\" with Repair (compact row, rendered at the device DPI); SF6 or Fluffy running refuses inline; Repair restores both (the Fluffy-owned entry stays) with the result inline and no popup; both Fluffy instances are watched, also with an unreadable Manager record; an invalidate install uninstalls from the Installed page (entry restored) and Undo zeroes it again", delegate { FluffyPakUiChecks.Run(root, probe); });
@@ -243,7 +244,7 @@ namespace SlotsInstaller
             Require(toggle.SelectedIndex == 0 && !toggle.Locked && Get<Panel>(form, "targetPanel").Visible && !Get<Panel>(form, "replacesPanel").Visible, "slot-mode inspector state");
             typeof(Control).GetMethod("OnMouseDown", BindingFlags.NonPublic | BindingFlags.Instance).Invoke(toggle, new object[] { new MouseEventArgs(MouseButtons.Left, 1, toggle.Width * 3 / 4, toggle.Height / 2, 0) }); Application.DoEvents();
             Require(form.IsReplaceMode && toggle.SelectedIndex == 1 && !Get<Panel>(form, "targetPanel").Visible && Get<Panel>(form, "replacesPanel").Visible, "replace-mode inspector state");
-            Require(Get<FlatButton>(form, "installButton").Text == "Install" && Get<FlatButton>(form, "installButton").KeyHint == "Space" && Get<FlatButton>(form, "previewButton").Text == "Health" && !Get<FlatButton>(form, "libraryUninstallButton").Visible, "replace-mode footer labels");
+            Require(Get<FlatButton>(form, "installButton").Text == "Install" && Get<FlatButton>(form, "installButton").KeyHint == "Space" && Get<FlatButton>(form, "previewButton").Text == "Report" && !Get<FlatButton>(form, "libraryUninstallButton").Visible, "replace-mode footer labels");
             Require(ReplaceSettings.Load().LastMode == InstallModes.Replace, "last mode not remembered");
         }
 
@@ -476,7 +477,7 @@ namespace SlotsInstaller
         {
             var engine = new ReplaceEngine(f.Game, AppConfig.DataDir, ReplaceSettings.Load());
             FlatButton install = Get<FlatButton>(form, "installButton"), health = Get<FlatButton>(form, "previewButton");
-            Require(install.Text == "Install" && install.KeyHint == "Space" && install.AccessibleDescription == "Shortcut: Space" && health.Text == "Health", "footer labels: " + install.Text + " / " + health.Text);
+            Require(install.Text == "Install" && install.KeyHint == "Space" && install.AccessibleDescription == "Shortcut: Space" && health.Text == "Report", "footer labels: " + install.Text + " / " + health.Text);
             Control modList = Get<Control>(form, "modList"), tree = Get<Control>(form, "componentTree");
             Control searchEditor = Get<PaddedTextField>(form, "search").Editor, nameEditor = Get<PaddedTextField>(form, "outfitName").Editor;
             Action ready = delegate
@@ -663,7 +664,7 @@ namespace SlotsInstaller
             Require(remove.Visible && !remove.Enabled && remove.AccessibleDescription == "Uninstall it in the external mod manager." && !Get<FlatButton>(form, "toggleInstalledButton").Visible, "Fluffy PAK row: Uninstall must be shown disabled with the reason");
             pick(r => r.Mod != null);
             var action = Get<FlatButton>(form, "toggleInstalledButton");
-            Require(action.Text == "Health" && action.Enabled && remove.Visible && Get<FlatButton>(form, "moveUpButton").Visible && !Get<FlatButton>(form, "moveUpButton").Enabled, "replacement actions");
+            Require(action.Text == "Report" && action.Enabled && remove.Visible && Get<FlatButton>(form, "moveUpButton").Visible && !Get<FlatButton>(form, "moveUpButton").Enabled, "replacement actions");
             Require(!Get<Panel>(form, "installedActions").Controls.Cast<Control>().Any(c => c.Text.StartsWith("Reapply")), "per-mod Reapply action");
             var engine = FormEngine(f);
             ReplaceMod mod = state.Mods.Single();
@@ -715,7 +716,7 @@ namespace SlotsInstaller
                 }
                 Application.DoEvents(); Call(form, "ShowInstalledSelection");
                 var disable = Get<FlatButton>(form, "disableInstalledButton");
-                Require(disable.Visible && disable.Enabled && disable.Text == "Disable" && enable.Text == "Health", "enabled replacement actions: " + disable.Text + " / " + enable.Text);
+                Require(disable.Visible && disable.Enabled && disable.Text == "Disable" && enable.Text == "Report", "enabled replacement actions: " + disable.Text + " / " + enable.Text);
                 disable.PerformClick(); WaitIdle(form);
                 Require(!restoredEngine.LoadState().Find(id).Enabled && form.UndoAvailable, "Disable did not disable the replacement with Undo");
             }
@@ -890,8 +891,13 @@ namespace SlotsInstaller
                         Call(form, "ShowInstalledSelection"); Application.DoEvents();
                         // 1.0.18 (the user): several replacements get Move up/down (first row), Disable selection, Uninstall last.
                         FlatButton up = Get<FlatButton>(form, "moveUpButton"), down = Get<FlatButton>(form, "moveDownButton"), off = Get<FlatButton>(form, "disableInstalledButton"), uninstall = Get<FlatButton>(form, "removeInstalledButton");
-                        Require(up.Visible && down.Visible && up.Top == down.Top && off.Visible && off.Text == "Disable selection" && off.Enabled && up.Top < off.Top && off.Top < uninstall.Top && uninstall.Left == up.Left && uninstall.Right == down.Right,
-                            "multi-select actions: up " + up.Visible + "@" + up.Top + ", disable " + off.Visible + " '" + off.Text + "'@" + off.Top + ", uninstall @" + uninstall.Top);
+                        // 4 Dec 2026 (the user: "move up and down can be arrows", "2 rows of buttons at max"): Move up/down are
+                        // the arrows of a place chip ("#1, #2"); Open folder, Disable selection and Uninstall share one row.
+                        ChipStrip chips = Get<ChipStrip>(form, "installedChips"); FlatButton openFolder = Get<FlatButton>(form, "openInstalledButton");
+                        Require(up.Visible && down.Visible && up.Parent == chips && down.Parent == chips && up.Top == down.Top && down.Left > up.Right && chips.Chips.Count == 1 && chips.Chips[0].Stepper && chips.Chips[0].Text == "#1, #2"
+                            && chips.ChipBoundsForTest(0).Contains(up.Bounds) && chips.ChipBoundsForTest(0).Contains(down.Bounds)
+                            && off.Visible && off.Text == "Disable selection" && off.Enabled && openFolder.Top == off.Top && off.Top == uninstall.Top && openFolder.Left < off.Left && off.Right < uninstall.Left,
+                            "multi-select actions: up " + up.Visible + " in " + (up.Parent == null ? "nothing" : up.Parent.Name) + ", chips " + String.Join(" | ", chips.Chips.Select(c => c.Text)) + ", disable " + off.Visible + " '" + off.Text + "'@" + off.Top + ", uninstall @" + uninstall.Top);
                         Require(!up.Enabled && !down.Enabled, "every replacement is selected, so neither can move past an unselected one");
                         off.PerformClick(); WaitIdle(form);
                         Require(engine.LoadState().Mods.Count == 2 && engine.LoadState().Mods.All(m => !m.Enabled) && form.UndoAvailable, "Disable selection: " + String.Join(",", engine.LoadState().Mods.Select(m => m.Name + (m.Enabled ? "+" : "-"))));
@@ -1070,7 +1076,7 @@ namespace SlotsInstaller
             finally { MainForm.ReviewTestDelay = 0; }
             WaitReview(form);
             Require(Summary(form).StartsWith("Ready to install") && Get<FlatButton>(form, "installButton").Enabled, "not ready automatically: " + Summary(form) + " / " + Details(form));
-            Require(Get<FlatButton>(form, "previewButton").Text == "Health" && !Get<FlatButton>(form, "previewButton").Emphasis, "Health button");
+            Require(Get<FlatButton>(form, "previewButton").Text == "Report" && !Get<FlatButton>(form, "previewButton").Emphasis, "Report button");
             Require(Get<ReplacePlan>(form, "replacePlan") != null && Get<Label>(form, "replacesLabel").Text.Contains("Cammy Outfit 2"), "inspector after the automatic check");
             Render(form, Path.Combine(root, "library-replace-ready-" + form.DeviceDpi + ".png"));
         }
@@ -1177,6 +1183,35 @@ namespace SlotsInstaller
                 if (File.Exists(zip)) File.Delete(zip);
                 Call(form, "ShowPage", Get<Panel>(form, "libraryPage")); Call(form, "RefreshInstalled", (string)null); WaitIdle(form);
             }
+        }
+        private static void OptionsOnInstalled(MainForm form, ReplaceChecks.Fixture f)
+        {
+            WriteMulti(f);
+            ReplaceEngine engine = FormEngine(f);
+            Func<ReplaceMod> record = delegate { return engine.LoadState().Mods.Single(m => m.SourcePath == f.Mod("modMulti")); };
+            ModPackage multi = PackageReader.Load(f.Mod("modMulti"), "", false);
+            List<string> main = multi.Components.Where(c => c.Name == "Main Files").Select(c => c.Id).ToList();
+            List<string> both = multi.Components.Where(c => c.Name == "Main Files" || c.Name == "Extra").Select(c => c.Id).ToList();
+            Require(main.Count == 1 && both.Count == 2, "fixture options: " + String.Join(", ", multi.Components.Select(c => c.Id)));
+            foreach (ReplaceMod old in engine.LoadState().Mods.Where(m => m.SourcePath == f.Mod("modMulti")).ToList()) engine.UninstallForGood(old.Id, DriftChoice.RestoreOriginal, null);
+            if (engine.LoadState().Mods.Count == 0) { Load(form, f, "tool"); WaitReview(form); Call(form, "InstallCurrent"); WaitIdle(form); }   // something to sit below
+            ReplacePlan prepared;
+            ReplacePlanner.PrepareAndInstall(Composer.Plan(multi, main, true), "", engine, "Multi Pack", false, null, out prepared);
+            engine.Move(record().Id, 1);   // not at the top, so the switch's move shows
+            Call(form, "ShowPage", Get<Panel>(form, "installedPage")); Call(form, "RefreshInstalled", (string)null); WaitIdle(form);
+            ReplaceMod first = record(); List<string> before = engine.LoadState().Mods.Select(m => m.Id).ToList();
+            Require(before.IndexOf(first.Id) > 0 && first.Files.Count == 1, "setup: place " + before.IndexOf(first.Id) + ", " + first.Files.Count + " files");
+            try
+            {
+                form.SaveReplacementOptions(first.Id, first.Name, first.SourcePath, main, both); WaitIdle(form);
+                ReplaceMod changed = record(); int place = engine.LoadState().Mods.FindIndex(m => m.Id == changed.Id);
+                Require(changed.Files.Count == 2 && changed.SelectedIds.Count == 2 && place == 0 && engine.LoadState().Mods.Count == before.Count, "after Save: " + changed.Files.Count + " files, place " + place);
+                Require(form.UndoAvailable && form.UndoLabel == "Changed the options of Multi Pack", "Undo: " + form.UndoLabel);
+                form.PerformUndo(); WaitIdle(form);
+                ReplaceMod back = record();
+                Require(back.Files.Count == 1 && back.SelectedIds.Count == 1 && engine.LoadState().Mods.Select(m => m.Id == back.Id ? first.Id : m.Id).SequenceEqual(before), "after Undo: " + back.Files.Count + " files, order " + String.Join(",", engine.LoadState().Mods.Select(m => m.Name)));
+            }
+            finally { foreach (ReplaceMod left in engine.LoadState().Mods.Where(m => m.SourcePath == f.Mod("modMulti")).ToList()) engine.UninstallForGood(left.Id, DriftChoice.RestoreOriginal, null); Call(form, "RefreshInstalled", (string)null); WaitIdle(form); }
         }
         private static void WriteMulti(ReplaceChecks.Fixture f)
         {

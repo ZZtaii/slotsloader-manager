@@ -1,4 +1,7 @@
-param([string]$OutputDirectory = '')
+# 1.0.28: a plain build is the released one: the app and the CLI without the checks. -Checks adds the check sources
+# ($checkSources below) and defines CHECKS, which also turns on the check arguments (Program.cs) and the screenshot
+# mode (MainForm.ConfigureScreenshot); test.ps1 builds that way. A released exe never holds check code.
+param([string]$OutputDirectory = '', [switch]$Checks)
 $ErrorActionPreference = 'Stop'
 $taskRoot = Split-Path -Parent $PSCommandPath
 if (-not $OutputDirectory) { $OutputDirectory = Join-Path $taskRoot 'out\build' }
@@ -26,17 +29,34 @@ if (-not $?) { throw 'Assistant knowledge pack failed.' }
 & (Join-Path $taskRoot 'tools\Check-PublicPaths.ps1') -Project $taskRoot -Extra @($knowledge)
 # 2.5.1: no other product named in the user docs or the knowledge pack.
 & (Join-Path $taskRoot 'tools\Check-Wording.ps1') -Project $taskRoot -Extra @($knowledge)
-# The pictures of Settings > Slotsloader (MainFormLoaderTab.cs): assets\loader-previews\<option id>.png, each embedded as
-# SlotsInstaller.LoaderPreview.<option id>.png. None yet: the app draws a placeholder for an option without one.
+# The pictures of Settings > Slotsloader (MainFormLoaderTab.cs): assets\loader-previews\<option id>.jpg (or .png), each
+# embedded as SlotsInstaller.LoaderPreview.<option id>.jpg. The app draws a placeholder for an option without one.
 $previewDir = Join-Path $taskRoot 'assets\loader-previews'
-$previews = @(if (Test-Path -LiteralPath $previewDir) { Get-ChildItem -LiteralPath $previewDir -Filter '*.png' | Sort-Object Name | ForEach-Object { "/resource:$($_.FullName),SlotsInstaller.LoaderPreview.$($_.Name.ToLowerInvariant())" } })
-$sourceFiles = @($previews) + @(Get-ChildItem -LiteralPath (Join-Path $taskRoot 'src') -Filter '*.cs' | Sort-Object Name | ForEach-Object { $_.FullName })
-& $compiler /nologo /target:winexe /main:SlotsInstaller.Program /platform:x64 /optimize+ "/out:$target" "/win32manifest:$(Join-Path $taskRoot 'src\app.manifest')" "/win32icon:$appIcon" "/resource:$appIcon,SlotsInstaller.AppIcon" "/resource:$knowledge,SlotsInstaller.AssistantKnowledge.md" "/resource:$loaderPin,SlotsInstaller.Dependencies.json" "/resource:$brewedLogo,SlotsInstaller.BrewedVfx.png" "/resource:$help,SlotsInstaller.Help.md" /r:Accessibility.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll /r:System.Web.Extensions.dll /r:System.Net.Http.dll /r:System.Security.dll /r:Microsoft.VisualBasic.dll $sourceFiles
+$previews = @(if (Test-Path -LiteralPath $previewDir) { Get-ChildItem -LiteralPath $previewDir -File | Where-Object { $_.Extension -in '.jpg', '.png' } | Sort-Object Name | ForEach-Object { "/resource:$($_.FullName),SlotsInstaller.LoaderPreview.$($_.Name.ToLowerInvariant())" } })
+# The check sources: every src\*Checks.cs and the helpers only they use. A new check file ends in Checks.cs; a new
+# helper of the checks is added here. A plain build fails when released code needs one of them.
+$checkSources = @('IntegrationTests.cs', 'AssistantLiveCheck.cs', 'AssistantFixtures.cs', 'AssistantDemo.cs', 'AssistantMockServer.cs', 'LocalTestConfig.cs', 'UiAudit.cs', 'TestTier.cs', 'CheckRecycleBin.cs')
+$sources = @(Get-ChildItem -LiteralPath (Join-Path $taskRoot 'src') -Filter '*.cs' | Sort-Object Name)
+if (-not $Checks) { $sources = @($sources | Where-Object { $_.Name -notlike '*Checks.cs' -and $checkSources -notcontains $_.Name }) }
+$sourceFiles = @($previews) + @($sources | ForEach-Object { $_.FullName })
+$define = if ($Checks) { 'CHECKS' } else { 'RELEASED' }   # RELEASED is not read by any source; it keeps the two command lines the same shape
+& $compiler /nologo /target:winexe "/define:$define" /main:SlotsInstaller.Program /platform:x64 /optimize+ "/out:$target" "/win32manifest:$(Join-Path $taskRoot 'src\app.manifest')" "/win32icon:$appIcon" "/resource:$appIcon,SlotsInstaller.AppIcon" "/resource:$knowledge,SlotsInstaller.AssistantKnowledge.md" "/resource:$loaderPin,SlotsInstaller.Dependencies.json" "/resource:$brewedLogo,SlotsInstaller.BrewedVfx.png" "/resource:$help,SlotsInstaller.Help.md" /r:Accessibility.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll /r:System.Web.Extensions.dll /r:System.Net.Http.dll /r:System.Security.dll /r:Microsoft.VisualBasic.dll $sourceFiles
 if ($LASTEXITCODE -ne 0) { throw 'Compilation failed.' }
 Copy-Item -LiteralPath (Join-Path $taskRoot 'src\app.config') -Destination ($target + '.config') -Force
 Write-Output "Built $target"
 $cliTarget = Join-Path $OutputDirectory 'Slotsloader CLI.exe'
-& $compiler /nologo /target:exe /define:CLI /main:SlotsInstaller.CommandLineProgram /platform:x64 /optimize+ "/out:$cliTarget" "/win32manifest:$(Join-Path $taskRoot 'src\app.manifest')" "/win32icon:$appIcon" "/resource:$appIcon,SlotsInstaller.AppIcon" "/resource:$knowledge,SlotsInstaller.AssistantKnowledge.md" "/resource:$loaderPin,SlotsInstaller.Dependencies.json" "/resource:$brewedLogo,SlotsInstaller.BrewedVfx.png" "/resource:$help,SlotsInstaller.Help.md" /r:Accessibility.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll /r:System.Web.Extensions.dll /r:System.Net.Http.dll /r:System.Security.dll /r:Microsoft.VisualBasic.dll $sourceFiles
+& $compiler /nologo /target:exe "/define:CLI;$define" /main:SlotsInstaller.CommandLineProgram /platform:x64 /optimize+ "/out:$cliTarget" "/win32manifest:$(Join-Path $taskRoot 'src\app.manifest')" "/win32icon:$appIcon" "/resource:$appIcon,SlotsInstaller.AppIcon" "/resource:$knowledge,SlotsInstaller.AssistantKnowledge.md" "/resource:$loaderPin,SlotsInstaller.Dependencies.json" "/resource:$brewedLogo,SlotsInstaller.BrewedVfx.png" "/resource:$help,SlotsInstaller.Help.md" /r:Accessibility.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll /r:System.Web.Extensions.dll /r:System.Net.Http.dll /r:System.Security.dll /r:Microsoft.VisualBasic.dll $sourceFiles
 if ($LASTEXITCODE -ne 0) { throw 'CLI compilation failed.' }
 Copy-Item -LiteralPath (Join-Path $taskRoot 'src\app.config') -Destination ($cliTarget + '.config') -Force
 Write-Output "Built $cliTarget"
+if ($Checks) { Write-Output 'This is the checks build (-Checks): for test.ps1, never for a release.' }
+else {
+    # A released exe holds none of the checks' code: these names exist only in the check sources and the screenshot mode.
+    $latin = [Text.Encoding]::GetEncoding(28591)
+    foreach ($built in @($target, $cliTarget)) {
+        $image = $latin.GetString([IO.File]::ReadAllBytes($built))
+        $found = @(@('IntegrationTests', 'CheckRecycleBin', 'LocalTestConfig', 'MockAnthropicServer', 'TcpListener', 'PrintWindow') | Where-Object { $image.Contains($_) })
+        $found += @(@('powershell', 'EncodedCommand', 'mklink') | Where-Object { $image.Contains($latin.GetString([Text.Encoding]::Unicode.GetBytes($_))) })
+        if ($found.Count) { throw "$(Split-Path -Leaf $built) holds check code ($($found -join ', ')): keep it in a src\*Checks.cs file or under #if CHECKS." }
+    }
+}

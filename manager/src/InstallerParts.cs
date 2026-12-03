@@ -56,6 +56,24 @@ namespace SlotsInstaller
             using (var reader = new SourceReader(package.SourcePath, sevenZipPath)) OutfitParts.Keep(plan, parts, reader);
             return plan;
         }
+        // 3 Dec 2026 (the user: conflicting options "via the menu that appears in matchmaking"): a selection whose options
+        // ship a same file goes on as one part per option, in selection order (the last one still wins each file), so the
+        // game offers them as one choice (ManagerParts); any other selection is one part, as before. A selection cut to
+        // some parts of its files (OnlyParts) stays one part.
+        internal static List<CompositionPlan> SplitOverlaps(CompositionPlan selection)
+        {
+            var one = new List<CompositionPlan> { selection };
+            if (selection == null || selection.Layers.Count < 2 || (selection.OnlyParts != null && selection.OnlyParts.Count > 0)) return one;
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase); bool overlap = false;
+            foreach (ModComponent c in selection.Layers)
+            {
+                var mine = new HashSet<string>(c.Assets.Select(a => a.DestinationPath), StringComparer.OrdinalIgnoreCase);
+                if (mine.Overlaps(seen)) { overlap = true; break; }
+                seen.UnionWith(mine);
+            }
+            if (!overlap) return one;
+            return selection.Layers.Select(c => SelectionFiles(selection.Package, new[] { c.Id })).ToList();
+        }
         private static bool SameParts(IEnumerable<string> a, IEnumerable<string> b) { return new HashSet<string>(a ?? new string[0], StringComparer.OrdinalIgnoreCase).SetEquals(b ?? new string[0]); }
 
         // Fighter codes and costume folders ("001", "000") the files' model paths use.
@@ -153,12 +171,21 @@ namespace SlotsInstaller
                 // The outfit as installed (its own source may be gone), then the selection on top.
                 var hashes = new Dictionary<string, string>(m.Sha256, StringComparer.OrdinalIgnoreCase);
                 CopyTree(outfit.Folder, stage);
-                var graft = new PartGraft { SourcePath = selection.Package.SourcePath, Mod = selection.Package.Name ?? "", AddedUtc = DateTime.UtcNow.ToString("o"), SelectedIds = selection.Layers.Select(c => c.Id).ToList(), Options = selection.Layers.Select(c => c.Name).ToList(), Parts = (selection.OnlyParts ?? new List<string>()).ToList() };
-                ApplyGraft(stage, hashes, graft, transaction, sevenZipPath, selection);
-                // The same options of the same mod added again replace that entry.
-                var grafts = (m.Parts ?? new List<PartGraft>()).Where(g => !SamePart(g, graft)).ToList();   // 1.0.18: the same options with other parts are another addition
-                grafts.Add(graft);
-                var manifest = new InstallManifest { Id = m.Id, Name = m.Name, Character = m.Character, SourcePath = m.SourcePath, CreatedUtc = m.CreatedUtc, SelectedIds = m.SelectedIds, Sha256 = hashes, Parts = grafts, OffParts = m.OffParts, RecipeId = m.RecipeId };
+                // 3 Dec 2026: options that ship a same file go on as one part each (SplitOverlaps), so the game offers them as
+                // one choice of the outfit's costume options (ManagerParts); the last one ticked is the one worn.
+                var whole = new PartGraft { SourcePath = selection.Package.SourcePath, SelectedIds = selection.Layers.Select(c => c.Id).ToList(), Parts = (selection.OnlyParts ?? new List<string>()).ToList() };
+                var grafts = (m.Parts ?? new List<PartGraft>()).Where(g => !SamePart(g, whole)).ToList();   // added before as one part
+                PartGraft graft = null; int fileCount = 0;
+                foreach (CompositionPlan piece in SplitOverlaps(selection))
+                {
+                    graft = new PartGraft { SourcePath = piece.Package.SourcePath, Mod = piece.Package.Name ?? "", AddedUtc = DateTime.UtcNow.ToString("o"), SelectedIds = piece.Layers.Select(c => c.Id).ToList(), Options = piece.Layers.Select(c => c.Name).ToList(), Parts = (piece.OnlyParts ?? new List<string>()).ToList() };
+                    ApplyGraft(stage, hashes, graft, transaction, sevenZipPath, piece);
+                    // The same options of the same mod added again replace that entry.
+                    PartGraft added = graft;
+                    grafts.RemoveAll(g => SamePart(g, added));   // 1.0.18: the same options with other parts are another addition
+                    grafts.Add(graft); fileCount += graft.Files.Count;
+                }
+                var manifest = new InstallManifest { Id = m.Id, Name = m.Name, Character = m.Character, SourcePath = m.SourcePath, CreatedUtc = m.CreatedUtc, SelectedIds = m.SelectedIds, Sha256 = hashes, Parts = grafts, OffParts = m.OffParts, RecipeId = m.RecipeId, RebuiltSwatches = m.RebuiltSwatches, MenuIds = m.MenuIds, EveryOptionInGame = m.EveryOptionInGame, GameName = m.GameName };
                 Json.Write(Path.Combine(stage, ManifestName), manifest);
                 OperationContext.ThrowIfCancellationRequested();
                 using (OperationContext.NonCancellable())
@@ -172,7 +199,7 @@ namespace SlotsInstaller
                 }
                 OutfitHistory.Changed(HistoryKinds.Update, outfit, "Added " + OptionText(selection) + " from " + graft.Mod);
                 if (backup != null) { try { Safety.DeleteGenerated(backup, Path.GetDirectoryName(backup)); backup = null; } catch (Exception ex) { if (ex is OutOfMemoryException) throw; Program.Log(ex); } }
-                return new InstallResult { Folder = outfit.Folder, FileCount = graft.Files.Count, Message = "Added " + OptionText(selection) + " from " + graft.Mod + " to " + m.Name + " · " + ReplacePlanner.N(graft.Files.Count, "file") + ". Restart SF6 to load it." };
+                return new InstallResult { Folder = outfit.Folder, FileCount = fileCount, Message = "Added " + OptionText(selection) + " from " + graft.Mod + " to " + m.Name + " · " + ReplacePlanner.N(fileCount, "file") + ". Restart SF6 to load it." };
             }
             finally
             {
@@ -198,10 +225,13 @@ namespace SlotsInstaller
                 if (codes.Any(c => c != code)) throw new IOException(from + ": these files belong to " + String.Join(", ", codes.Where(c => c != code).Select(c => Characters.ByCode.ContainsKey(c) ? Characters.ByCode[c] : "esf" + c)) + "; the Manager can't retarget mods.");
                 string mismatch = SlotMismatch(selection.Files.Keys, folders, SceneOn(stage));
                 if (mismatch != null) throw new IOException("Can't add " + OptionText(selection) + " from " + from + ": these files are made for " + mismatch + (folders.Count == 0 ? "" : " and the outfit is built on " + SlotText(folders)) + ". Materials point at their own outfit slot's files.");
-                var graft = new PartGraft { SourcePath = selection.Package.SourcePath, Mod = selection.Package.Name ?? "", AddedUtc = DateTime.UtcNow.ToString("o"), SelectedIds = selection.Layers.Select(c => c.Id).ToList(), Options = selection.Layers.Select(c => c.Name).ToList(), Parts = (selection.OnlyParts ?? new List<string>()).ToList() };
-                ApplyGraft(stage, hashes, graft, transaction, sevenZipPath, selection);
-                kept.RemoveAll(g => SamePart(g, graft));
-                added.Add(graft);
+                foreach (CompositionPlan piece in SplitOverlaps(selection))   // 3 Dec 2026: one part per option that ships a same file
+                {
+                    var graft = new PartGraft { SourcePath = piece.Package.SourcePath, Mod = piece.Package.Name ?? "", AddedUtc = DateTime.UtcNow.ToString("o"), SelectedIds = piece.Layers.Select(c => c.Id).ToList(), Options = piece.Layers.Select(c => c.Name).ToList(), Parts = (piece.OnlyParts ?? new List<string>()).ToList() };
+                    ApplyGraft(stage, hashes, graft, transaction, sevenZipPath, piece);
+                    kept.RemoveAll(g => SamePart(g, graft));
+                    added.Add(graft);
+                }
             }
             return added;
         }

@@ -6,7 +6,7 @@ Reviewed against the **2.0.4 source on 2026-10-14** (2.0.4 only adds prefix matc
 
 ## Runtime and source map
 
-The app targets Windows x64, C# 5 and .NET Framework 4.8. It uses WinForms, System.IO.Compression and System.Web.Extensions. [build.ps1](../build.ps1) compiles all source files into the GUI and `Slotsloader CLI.exe`, with separate entry points. Keep each executable's `.exe.config` beside it; the manifest/config and target-framework attribute work together for long paths and the current PerMonitorV2 UI. RAR and 7Z operations call the configured 7-Zip executable. ZIP support has no external-tool requirement.
+The app targets Windows x64, C# 5 and .NET Framework 4.8. It uses WinForms, System.IO.Compression and System.Web.Extensions. [build.ps1](../build.ps1) compiles the source files into the GUI and `Slotsloader CLI.exe`, with separate entry points; the check sources (`*Checks.cs` and their helpers) are only in the `-Checks` build that `test.ps1` runs, never in a released exe. Keep each executable's `.exe.config` beside it; the manifest/config and target-framework attribute work together for long paths and the current PerMonitorV2 UI. RAR and 7Z operations call the configured 7-Zip executable. ZIP support has no external-tool requirement.
 
 The primary entry points and current source locations are:
 

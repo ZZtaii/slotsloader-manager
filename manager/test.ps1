@@ -10,7 +10,8 @@ if (-not $OutputDirectory) { $OutputDirectory = Join-Path $testProject ('out\tes
 # The self-test writes only inside the folder that holds this run's new output directory.
 $testWorkspace = Split-Path -Parent ([IO.Path]::GetFullPath($OutputDirectory))
 if (Test-Path -LiteralPath $OutputDirectory) { throw 'Choose a new output directory for an isolated test run.' }
-& (Join-Path $testProject 'build.ps1') -OutputDirectory $OutputDirectory
+# 1.0.28: the checks are only in the -Checks build; the released exe (a plain build.ps1) holds none of them.
+& (Join-Path $testProject 'build.ps1') -OutputDirectory $OutputDirectory -Checks
 $testExe = Join-Path $OutputDirectory 'Slotsloader Manager.exe'
 $testFixtures = Join-Path $OutputDirectory 'fixtures'
 if (-not $LocalConfig) { $LocalConfig = Join-Path $testProject 'tests.local.json' }

@@ -397,6 +397,8 @@ namespace SlotsInstaller
             var restored = Composer.RestoreSelection(package, ids, out note);
             Require(restored.SequenceEqual(new[] { ids.Last() }) && note.Contains("5. Off"), "legacy all-five winner changed");
             Require(Composer.RestoreSelection(package, ids.AsEnumerable().Reverse(), out note).Single() == ids[0], "stored order was replaced by menu order");
+            // 3 Dec 2026: an Extra outfit's record keeps every pick, in its order (its in-game choices, InGameChoices.cs)
+            Require(Composer.RestoreSelection(package, ids, out note, true).SequenceEqual(ids) && note.Length == 0 && Composer.SavedPlan(package, ids, false).Layers.Count == ids.Count, "an Extra outfit's picks of a choose-one group were trimmed");
             ReplaceChecks.Refused(() => Composer.RestoreSelection(package, ids.Concat(new[] { "missing" }), out note), "Review");
             package.Find(ids[0]).Assets.Add(new NativeAsset { EntryPath = "changed", DestinationPath = "stm/extra.bin" });
             ReplaceChecks.Refused(() => Composer.RestoreSelection(package, ids, out note), "Review");
