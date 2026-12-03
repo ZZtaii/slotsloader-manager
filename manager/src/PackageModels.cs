@@ -36,6 +36,7 @@ namespace SlotsInstaller
         public List<ModComponent> Components = new List<ModComponent>();
         public List<string> Warnings = new List<string>();
         internal int RootFilesIgnored;
+        internal readonly List<string> ColourBackups = new List<string>();   // 3 Dec 2026: Color Sync's backup_colors folders ("Opt/backup_colors/"), no options
         internal bool HasBundleLayout;
         internal string LayoutError;   // the saved layout was ignored (BundleLayout.Read); Reorder bundle saves a new one
         internal List<BundleOption> AuthorOptions;

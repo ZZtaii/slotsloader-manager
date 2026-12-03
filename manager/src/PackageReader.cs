@@ -54,7 +54,13 @@ namespace SlotsInstaller
                     // 3 Dec 2026 (the user: "why are these appearing", Ingrid Shiori Novella): Color Sync keeps colour
                     // snapshots in backup_colors/snapshots/<name>/natives beside the option it changed. They are never
                     // part of the mod: no option of their own, nothing installed.
-                    if (parts.Take(natives).Any(s=>s.Equals("backup_colors",StringComparison.OrdinalIgnoreCase))) continue;
+                    int backups=Array.FindIndex(parts,0,natives,s=>s.Equals("backup_colors",StringComparison.OrdinalIgnoreCase));
+                    if (backups >= 0)
+                    {
+                        string folder=String.Join("/",parts.Take(backups+1))+"/";
+                        if (!p.ColourBackups.Contains(folder,StringComparer.OrdinalIgnoreCase)) p.ColourBackups.Add(folder);
+                        continue;
+                    }
                     // Each natives root is its own selectable unit. Never absorb nested backups into a parent.
                     ModComponent c;
                     if (!componentsById.TryGetValue(owner,out c))

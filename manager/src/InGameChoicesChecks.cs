@@ -151,35 +151,40 @@ namespace SlotsInstaller
             const string E = "natives/stm/product/model/esf/esf016/";
             string swaps = Path.Combine(mods, "IG Swaps.zip");
             ManagerPartsChecks.Zip(swaps, new Dictionary<string, string> {
-                { "Look C1/modinfo.ini", "name=Look C1\r\n" }, { "Look C1/" + E + "001/01/esf016_001_01.mesh.230110883", "look body" },
+                { "Look C1/modinfo.ini", "name=Look C1\r\n" }, { "Look C1/" + E + "001/01/esf016_001_01.mesh.230110883", "look body" }, { "Look C1/" + E + "001/01/esf016_001_01_albd.tex.241101895", "white" },
                 { "Look C1/backup_colors/snapshots/original/" + E + "001/esf016_001_cmd_001.user.2", "colour backup" }, { "Look C1/backup_colors/colorsync-backups.json", "{}" }, { "Look C1/" + E + "001/01/esf016_001_01_v00.mdf2.31", "material for 001" }, { "Look C1/" + E + "001/02/esf016_001_02.mesh.230110883", "look hair" },
-                { "Look C2/modinfo.ini", "name=Look C2\r\n" }, { "Look C2/" + E + "002/01/esf016_002_01.mesh.230110883", "look body" }, { "Look C2/" + E + "002/01/esf016_002_01_v00.mdf2.31", "material for 002" }, { "Look C2/" + E + "002/02/esf016_002_02.mesh.230110883", "look hair" }, { "Look C2/screenshot.jpg", "picture" },
+                { "Look C2/modinfo.ini", "name=Look C2\r\n" }, { "Look C2/" + E + "002/01/esf016_002_01.mesh.230110883", "look body" }, { "Look C2/" + E + "002/01/esf016_002_01_albd.tex.241101895", "white" }, { "Look C2/" + E + "002/01/esf016_002_01_v00.mdf2.31", "material for 002" }, { "Look C2/" + E + "002/02/esf016_002_02.mesh.230110883", "look hair" }, { "Look C2/screenshot.jpg", "picture" },
                 { "Look C3 Hair/modinfo.ini", "name=Look C3 Hair\r\n" }, { "Look C3 Hair/" + E + "003/02/esf016_003_02.mesh.230110883", "look hair" },
                 { "Other C4/modinfo.ini", "name=Other C4\r\n" }, { "Other C4/" + E + "004/01/esf016_004_01.mesh.230110883", "another body!" },
+                { "Recolor C5/modinfo.ini", "name=Recolor C5\r\n" }, { "Recolor C5/" + E + "005/01/esf016_005_01.mesh.230110883", "look body" }, { "Recolor C5/" + E + "005/01/esf016_005_01_albd.tex.241101895", "red" },
                 { "Shared Textures/modinfo.ini", "name=Shared Textures\r\n" }, { "Shared Textures/" + E + "tex/shared_albd.tex.241101895", "shared texture" } });
             ModPackage p = PackageReader.Load(swaps, "");
             // Color Sync's snapshots (backup_colors) are no option and nothing of them is installed
-            Require(!p.Components.Any(c => c.Name == "original") && p.Components.SelectMany(c => c.Assets.Concat(c.RootAssets)).All(a => a.EntryPath.IndexOf("backup_colors", StringComparison.OrdinalIgnoreCase) < 0),
-                "a colour backup became an option or a file: " + String.Join(", ", p.Components.Select(c => c.Name)));
+            Require(!p.Components.Any(c => c.Name == "original") && p.Components.SelectMany(c => c.Assets.Concat(c.RootAssets)).All(a => a.EntryPath.IndexOf("backup_colors", StringComparison.OrdinalIgnoreCase) < 0)
+                && p.ColourBackups.SequenceEqual(new[] { "Look C1/backup_colors/" }), "a colour backup became an option or a file: " + String.Join(", ", p.Components.Select(c => c.Name)) + " | " + String.Join(", ", p.ColourBackups));
+            // Release review: only a costume that ships the body mesh and the same textures is a copy. A hairstyle (Look C3
+            // Hair) or a texture made for each costume sits on that costume's clothes; a recolor (Recolor C5) has other textures.
             List<ModComponent> copies = CostumeSwaps.Of(p.Components);
-            Require(copies.Select(c => c.Name).OrderBy(n => n).SequenceEqual(new[] { "Look C2", "Look C3 Hair" }), "the copies of Look C1: " + String.Join(", ", copies.Select(c => c.Name)));
-            Require(CostumeSwaps.Note(copies) == "Leaves out 2 options that only repeat this look for Outfits 2 and 3.", "the note: " + CostumeSwaps.Note(copies));
+            Require(copies.Select(c => c.Name).SequenceEqual(new[] { "Look C2" }), "the copies of Look C1: " + String.Join(", ", copies.Select(c => c.Name)));
+            Require(CostumeSwaps.Note(copies) == "Leaves out 1 option that only repeats this look for Outfit 2.", "the note: " + CostumeSwaps.Note(copies));
             Require(CostumeSwaps.Of(p.Components.Where(c => c.Name == "Look C1" || c.Name == "Other C4")).Count == 0, "another look for another costume is no copy");
+            Func<string, string, ModComponent> textureOnly = (name, path) => { var c = new ModComponent { Id = name, Name = name }; c.Assets.Add(new NativeAsset { EntryPath = name + "/" + path, DestinationPath = path, Size = 4, Crc = 7 }); return c; };
+            Require(CostumeSwaps.Of(new[] { textureOnly("Body C1", E + "001/01/esf016_001_01_body_nrrc.tex.241101895"), textureOnly("Body C2", E + "002/01/esf016_002_01_body_nrrc.tex.241101895") }).Count == 0, "a body texture made for each costume is no copy");
 
-            // Install all variants: the copy is written without the copies' folders and reads back with the rest
+            // Install all variants: the copy is written without the copies' folders and the colour backups, and reads back with the rest
             string previous = ArchiveInstalls.DataDirOverride; ArchiveInstalls.DataDirOverride = Path.Combine(root, "swap-data");
             try
             {
                 InstallResult result = ArchiveInstalls.Install(swaps, costumes, "Juri", "IG Swaps");
-                Require((result.PartsNote ?? "").Contains("left out 2 options that only repeat this look for Outfits 2 and 3"), "the result says what was left out: " + result.PartsNote + " | " + result.Message);
+                Require((result.PartsNote ?? "").Contains("left out 1 option that only repeats this look for Outfit 2") && result.PartsNote.Contains("left out its Color Sync colour backups"), "the result says what was left out: " + result.PartsNote + " | " + result.Message);
                 using (var zip = System.IO.Compression.ZipFile.OpenRead(result.Folder))
                 {
                     List<string> names = zip.Entries.Select(x => x.FullName).ToList();
-                    Require(!names.Any(n => n.StartsWith("Look C2/") || n.StartsWith("Look C3 Hair/")) && names.Any(n => n.StartsWith("Look C1/")) && names.Any(n => n.StartsWith("Other C4/")) && names.Any(n => n.StartsWith("Shared Textures/")),
+                    Require(!names.Any(n => n.StartsWith("Look C2/") || n.Contains("backup_colors")) && new[] { "Look C1/", "Look C3 Hair/", "Other C4/", "Recolor C5/", "Shared Textures/" }.All(f => names.Any(n => n.StartsWith(f))),
                         "the copy's entries: " + String.Join(", ", names));
                     using (var reader = new System.IO.StreamReader(zip.GetEntry("Other C4/" + E + "004/01/esf016_004_01.mesh.230110883").Open())) Require(reader.ReadToEnd() == "another body!", "a kept file reads back");
                 }
-                Require(PackageReader.Load(result.Folder, "").Components.Where(c => !c.IsDummy).Select(c => c.Name).OrderBy(n => n).SequenceEqual(new[] { "Look C1", "Other C4", "Shared Textures" }), "the copy's options");
+                Require(PackageReader.Load(result.Folder, "").Components.Where(c => !c.IsDummy).Select(c => c.Name).OrderBy(n => n).SequenceEqual(new[] { "Look C1", "Look C3 Hair", "Other C4", "Recolor C5", "Shared Textures" }), "the copy's options");
                 File.Delete(result.Folder);
             }
             finally { ArchiveInstalls.DataDirOverride = previous; }

@@ -215,6 +215,8 @@ namespace SlotsInstaller
         // entries of the options CostumeSwaps names, by their folder in the archive. Only a ZIP can be written without them
         // (ArchiveCombine); a RAR or 7Z is copied whole and `notes` says so. Null when nothing is left out. A folder that
         // holds an option that is kept is never left out.
+        // Release review, 3 Dec 2026: Color Sync's colour backups (backup_colors, no options in the Manager) are left out
+        // too: the loader makes a game option of every folder in the copy that holds a natives tree ("original").
         internal static Func<string, bool> CopiesLeftOut(string source, string sevenZip, List<string> notes)
         {
             ModPackage package;
@@ -226,10 +228,18 @@ namespace SlotsInstaller
             var kept = options.Where(c => !copies.Contains(c)).Select(c => folder(c.Id) + "/").ToList();
             List<string> prefixes = copies.Select(c => folder(c.Id)).Where(f => f.Length > 0).Select(f => f + "/")
                 .Where(f => !kept.Any(k => k.StartsWith(f, StringComparison.OrdinalIgnoreCase))).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-            if (prefixes.Count == 0) return null;
+            List<string> backups = package.ColourBackups.Where(f => !kept.Any(k => k.StartsWith(f, StringComparison.OrdinalIgnoreCase))).ToList();
+            if (prefixes.Count == 0 && backups.Count == 0) return null;
             List<ModComponent> left = copies.Where(c => prefixes.Contains(folder(c.Id) + "/", StringComparer.OrdinalIgnoreCase)).ToList();
-            if (!ArchiveCombine.IsZip(source)) { notes.Add("its options for " + CostumeSwaps.Outfits(left) + " stay: only a ZIP can be copied without them"); return null; }
-            notes.Add(CostumeSwaps.Note(left).TrimEnd('.').Replace("Leaves out", "left out"));
+            if (!ArchiveCombine.IsZip(source))
+            {
+                if (left.Count > 0) notes.Add("its options for " + CostumeSwaps.Outfits(left) + " stay: only a ZIP can be copied without them");
+                if (backups.Count > 0) notes.Add("its Color Sync colour backups stay: only a ZIP can be copied without them");
+                return null;
+            }
+            if (left.Count > 0) notes.Add(CostumeSwaps.Note(left).TrimEnd('.').Replace("Leaves out", "left out"));
+            if (backups.Count > 0) notes.Add("left out its Color Sync colour backups");
+            prefixes.AddRange(backups);
             return name => prefixes.Any(f => name.StartsWith(f, StringComparison.OrdinalIgnoreCase));
         }
 

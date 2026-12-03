@@ -9,21 +9,26 @@ namespace SlotsInstaller
     // one more zip, then we can skip duplicate ones and just have it install once ... Same for the install all variants
     // option"). Authors often ship one look several times, once per costume of the fighter ("C1", "C2", "C3"), so it can
     // replace any of them. Installed as one extra outfit, each costume folder became an outfit of its own in the game, and
-    // Install all variants built every one. Such a copy is told by its meshes: every mesh of one costume's options has the
-    // same name (the costume number aside), size and checksum as a mesh of another costume's options. Material files
-    // can't tell (they name their own costume's textures). The costume with the most meshes is kept (then the lowest
-    // number); the copies are left out. Options for no costume folder (shared textures, only the 000 folder) or for
-    // several are never copies; a costume whose options ship no mesh is compared by all its files.
+    // Install all variants built every one. Such a copy is told by its meshes and textures: every one of them in one
+    // costume's options has the same name (the costume number aside), size and checksum as one of another costume's
+    // options. Material files can't tell (they name their own costume's textures). The costume with the most meshes is
+    // kept (then the lowest number); the copies are left out. Options for no costume folder (shared textures, only the
+    // 000 folder) or for several are never copies.
+    // Release review, 3 Dec 2026: a copy must ship the body mesh (part 01). A hairstyle, weapons or a body texture made for
+    // each costume (Classic Ken hairstyle, Yasmine Weapons Collection, Ripped Female Fighters) sits on that costume's own
+    // clothes in the game, so each is a look of its own; a recolor with the same mesh has other textures.
     internal static class CostumeSwaps
     {
         private static readonly Regex CostumeFolder = new Regex(@"(?:^|/)model/esf/(esf\d{3})/(\d{3})/", RegexOptions.IgnoreCase);
         private static readonly Regex Number = new Regex(@"(esf\d{3})([/_])\d{3}(?=[/_])", RegexOptions.IgnoreCase);
+        private static readonly Regex BodyMesh = new Regex(@"(?:^|/)model/esf/esf\d{3}/\d{3}/01/[^/]+\.mesh\.", RegexOptions.IgnoreCase);
 
         private sealed class Costume
         {
             internal string Key;                                   // "esf029/001"
+            internal bool Body;                                    // ships the body mesh (part 01)
             internal List<ModComponent> Options = new List<ModComponent>();
-            internal HashSet<string> Meshes = new HashSet<string>(StringComparer.Ordinal), Files = new HashSet<string>(StringComparer.Ordinal);
+            internal HashSet<string> Meshes = new HashSet<string>(StringComparer.Ordinal), Textures = new HashSet<string>(StringComparer.Ordinal);
         }
 
         // The costume folder ("esf029/001") an option's files are for, or null (none besides 000, or several)
@@ -53,8 +58,9 @@ namespace SlotsInstaller
                 k.Options.Add(c);
                 foreach (NativeAsset a in c.Assets)
                 {
-                    string shape = Shape(a); k.Files.Add(shape);
-                    if ((a.DestinationPath ?? "").IndexOf(".mesh.", StringComparison.OrdinalIgnoreCase) >= 0) k.Meshes.Add(shape);
+                    string path = (a.DestinationPath ?? "").Replace('\\', '/');
+                    if (path.IndexOf(".mesh.", StringComparison.OrdinalIgnoreCase) >= 0) { k.Meshes.Add(Shape(a)); if (BodyMesh.IsMatch(path)) k.Body = true; }
+                    else if (path.IndexOf(".tex.", StringComparison.OrdinalIgnoreCase) >= 0) k.Textures.Add(Shape(a));
                 }
             }
             var copies = new List<ModComponent>();
@@ -63,8 +69,8 @@ namespace SlotsInstaller
             foreach (Costume k in costumes.Values.OrderByDescending(k => k.Meshes.Count).ThenBy(k => k.Key, StringComparer.Ordinal))
             {
                 string fighter = k.Key.Substring(0, k.Key.IndexOf('/'));
-                bool copy = kept.Any(o => o.Key.StartsWith(fighter + "/", StringComparison.OrdinalIgnoreCase)
-                    && (k.Meshes.Count > 0 ? k.Meshes.IsSubsetOf(o.Meshes) : k.Files.IsSubsetOf(o.Files)));
+                bool copy = k.Body && kept.Any(o => o.Key.StartsWith(fighter + "/", StringComparison.OrdinalIgnoreCase)
+                    && k.Meshes.IsSubsetOf(o.Meshes) && k.Textures.IsSubsetOf(o.Textures));
                 if (copy) copies.AddRange(k.Options); else kept.Add(k);
             }
             return copies;
@@ -81,7 +87,7 @@ namespace SlotsInstaller
         internal static string Note(IList<ModComponent> copies)
         {
             if (copies == null || copies.Count == 0) return null;
-            return "Leaves out " + ReplacePlanner.N(copies.Count, "option") + " that only repeat this look for " + Outfits(copies) + ".";
+            return "Leaves out " + ReplacePlanner.N(copies.Count, "option") + (copies.Count == 1 ? " that only repeats" : " that only repeat") + " this look for " + Outfits(copies) + ".";
         }
     }
 }
