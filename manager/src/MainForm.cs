@@ -961,6 +961,11 @@ namespace SlotsInstaller
             removeInstalledButton = Button("Uninstall outfit", false, 200, delegate { RemoveOutfit(); }); removeInstalledButton.Danger = true;
             removeInstalledButton.KeyHint = "Ctrl";   // 2.5.3: a lone Ctrl tap, as in the Mod library (MainFormKeys.cs)
             moveUpButton = Button("Move up", false, 200, delegate { MoveGameRow(-1); }); moveDownButton = Button("Move down", false, 200, delegate { MoveGameRow(1); });
+            // 4 Dec 2026 (the user: "move up and down can be arrows"): the arrows of the place chip (▲ #8 of 81 ▼); their
+            // label stays the accessible name.
+            moveUpButton.Name = "moveUpButton"; moveDownButton.Name = "moveDownButton";
+            foreach (FlatButton step in new[] { moveUpButton, moveDownButton }) { step.Arrow = step == moveUpButton ? ChevronDirection.Up : ChevronDirection.Down; step.Outside = Palette.Raised; step.Margin = Padding.Empty; step.Padding = Padding.Empty; }
+            installedChips.SetSteps(moveUpButton, moveDownButton);
             reinstallButton = Button("Reinstall", false, 200, delegate { ReinstallSelected(); }); reinstallButton.AccessibleName = "Reinstall from the changed source"; reinstallButton.Visible = false;   // 2.4.1
             removePartButton = Button("Added parts", false, 200, delegate { ShowAddedParts(); }); removePartButton.Name = "removePartButton"; removePartButton.AccessibleName = "Reorder or remove the parts added to this outfit"; removePartButton.Visible = false;   // 1.0.18
             loadOrderButton = Button("Load order", false, 200, delegate { ShowOutfitOrder(); }); loadOrderButton.Name = "loadOrderButton"; loadOrderButton.AccessibleName = "Change the order of this fighter's extra outfits"; loadOrderButton.Visible = false;   // 1.0.18 (OutfitOrderForm.cs)
@@ -969,7 +974,7 @@ namespace SlotsInstaller
             recipesButton = Button("Recipes", false, 200, delegate { ShowRecipes(); }); recipesButton.Name = "recipesButton"; recipesButton.AccessibleName = "Saved outfit recipes: install one, or save the selected outfit as one"; recipesButton.Visible = false;   // 1.0.18 (RecipesForm.cs)
 
             openInstalledButton.Enabled = false; editInstalledButton.Enabled = false; toggleInstalledButton.Enabled = false; disableInstalledButton.Enabled = false; removeInstalledButton.Enabled = false;
-            foreach (FlatButton button in new[] { reinstallButton, removePartButton, loadOrderButton, gameNameButton, recipesButton, openInstalledButton, editInstalledButton, toggleInstalledButton, disableInstalledButton, removeInstalledButton, moveUpButton, moveDownButton }) { button.Margin = Padding.Empty; installedActions.Controls.Add(button); }
+            foreach (FlatButton button in new[] { reinstallButton, removePartButton, loadOrderButton, gameNameButton, recipesButton, openInstalledButton, editInstalledButton, toggleInstalledButton, disableInstalledButton, removeInstalledButton }) { button.Margin = Padding.Empty; installedActions.Controls.Add(button); }
             installedActions.Resize += delegate { LayoutInstalledActions(); }; dpiLayouts.Add(LayoutInstalledActions);
             installedSectionCaption = Caption("ABOUT"); installedSectionCaption.Dock = DockStyle.Top; installedSectionCaption.Height = 34; installedSectionCaption.Padding = new Padding(0, 10, 0, 0); installedSectionCaption.AutoEllipsis = true;
             Panel helpCard = new Panel { Dock = DockStyle.Fill, BackColor = Palette.Background, Padding = new Padding(12, 10, 6, 10) }; detailHelpCard = helpCard;
@@ -980,7 +985,9 @@ namespace SlotsInstaller
             // Docking runs from the highest index: the title is added last of the top group. 3 Dec 2026: the variants list,
             // the added parts list and the card fill what is left, one at a time, under the tabs (MainFormDetailTabs.cs);
             // the filling ones come first so every top-docked control is placed before them.
-            info.Controls.Add(helpCard); info.Controls.Add(BuildVariantsPanel()); info.Controls.Add(BuildAddedPartsPanel()); info.Controls.Add(installedSectionCaption); info.Controls.Add(BuildDetailTabs()); info.Controls.Add(installedActions); info.Controls.Add(installedPathRow); info.Controls.Add(installedChips); info.Controls.Add(installedTitle); info.Controls.Add(refreshHint);
+            // 4 Dec 2026 (the user: "a preview image too to understand better what the mod is quickly"): the title and chips
+            // sit beside the mod's picture (MainFormDetailPictures.cs).
+            info.Controls.Add(helpCard); info.Controls.Add(BuildVariantsPanel()); info.Controls.Add(BuildAddedPartsPanel()); info.Controls.Add(installedSectionCaption); info.Controls.Add(BuildDetailTabs()); info.Controls.Add(installedActions); info.Controls.Add(installedPathRow); info.Controls.Add(BuildInstalledHeader()); info.Controls.Add(refreshHint);
             split.Panel2.Controls.Add(info); page.Controls.Add(split); split.BringToFront();
             return page;
         }
@@ -3204,6 +3211,7 @@ namespace SlotsInstaller
             ShowVariants(outfit);   // 2.5.0: a manual archive/folder with several variants (MainFormVariants.cs)
             ShowAddedPartList(installedList != null && installedList.SelectedItems.Count == 1 ? outfit : null);   // 1.0.18: the outfit's added parts, with ticks (MainFormAddParts.cs)
             EndDetailTabs();   // 3 Dec 2026: one outfit's details turn the tabs on again below (MainFormDetailTabs.cs)
+            HideDetailPicture();   // 4 Dec 2026: one outfit or replacement shows its picture below (MainFormDetailPictures.cs)
             List<GameModRow> movable = MovableSelection();   // 1.0.18: one row or several (multi-select)
             moveUpButton.Visible = moveDownButton.Visible = movable.Count > 0;
             removePartButton.Visible = false;   // only one selected outfit with added parts shows it (set below)
@@ -3241,7 +3249,8 @@ namespace SlotsInstaller
                 installedDetail.Text = ReplacePlanner.N(selectedGameRows.Count(r => r.Mod != null), "replacement") + " · " + ReplacePlanner.N(selected.Count, "extra outfit");
                 string blocker = supported ? ReplacementUninstallBlocker(selectedGameRows) : "Deselect external mods, leftover PAKs and extra stages to uninstall this selection.";
                 installedHelp.Text = blocker ?? "Uninstall the selected copies from the game. Their library sources stay available.";
-                installedChips.SetChips(new ChipStrip.Chip[0]);
+                // 4 Dec 2026: their places carry the arrows (▲ #5, #8 ▼), as one mod's place does.
+                installedChips.SetChips(movable.Count > 0 ? new[] { ChipStrip.Stepper(MovePlaces(movable)) } : new ChipStrip.Chip[0]);
                 removeInstalledButton.Visible = true; removeInstalledButton.Text = "Uninstall selection"; removeInstalledButton.Enabled = !busy && blocker == null;
                 editInstalledButton.Visible = reinstallButton.Visible = false;
                 // 1.0.18 (the user: multi-select had no Move up/down or Disable): replacements and tool mods only.
@@ -3307,8 +3316,9 @@ namespace SlotsInstaller
             // 3 Dec 2026 (the user: "rename slotsloader run to Last run"): the loader's result and this text are tabs of their
             // own (MainFormDetailTabs.cs); the added parts are listed in theirs, so Source names them only without it.
             string source = (addedPartsOutfit != null ? "" : addedDetails) + help;
-            installedSectionCaption.Text = "SOURCE"; installedHelp.Text = source.Replace("\r\n", "\n").Replace("\n", Environment.NewLine); installedHelp.Select(0, 0);
-            ShowDetailTabs(String.IsNullOrEmpty(outfit.LoaderStatus) ? null : LastRunText(outfit.LoaderGenerated, outfit.LoaderOutfitDetails), source);
+            installedSectionCaption.Text = "SOURCE";
+            ShowDetailTabs(String.IsNullOrEmpty(outfit.LoaderStatus) ? null : new DetailPage(DetailTab.Run, null, LastRunText(outfit.LoaderGenerated, outfit.LoaderOutfitDetails)), new DetailPage(DetailTab.Source, null, source));
+            ShowOutfitPicture(outfit);   // 4 Dec 2026 (MainFormDetailPictures.cs)
         }
 
         // "esf013 · Outfit I · A.K.I/Archive.zip/01 Main files" becomes a short
@@ -3332,16 +3342,23 @@ namespace SlotsInstaller
         {
             if (installedActions == null) return;
             var groups = new[] {
-                new[] { moveUpButton, moveDownButton }, new[] { openInstalledButton, editInstalledButton },
+                new[] { openInstalledButton, editInstalledButton },
                 new[] { toggleInstalledButton, disableInstalledButton }, new[] { removePartButton, loadOrderButton, gameNameButton, recipesButton }, new[] { reinstallButton }, new[] { removeInstalledButton } };
             // Control.Visible reads false while the page is hidden; use the requested state.
             // 1.0.18 (user request): the shown actions fill the two columns in order, so an even number leaves no wide
             // button; with an odd number the last one (Uninstall when it is shown) takes the full row.
-            // 3 Dec 2026 (the user, layout A: "with another row of buttons"): three columns when each is at least 130 wide,
-            // so five actions take two rows and the tabs below get the height; the last row's buttons share its width.
+            // 3 Dec 2026 (the user, layout A: "with another row of buttons"): up to three columns, the last row's buttons
+            // sharing its width. 4 Dec 2026 (the user: "im aiming for 2 rows of buttons at max"): Move up/down are the
+            // place chip's arrows, and up to four columns (each at least 112 wide) keep eight actions in two rows; the
+            // rows are as even as they can be (five: three and two, seven: four and three).
+            // 4 Dec 2026 (the user, from three mockups: "Option 1", icon tiles with short labels): each action is an icon
+            // over a one-word label (Text stays its full name); as many tiles a row as fit at 60 wide, so the eight of a
+            // managed outfit take one row in a normal window.
             var shown = groups.SelectMany(g => g).Where(b => InstalledActionShown(b)).ToList();
-            int gap = Px(8), height = Px(38), top = installedActions.Padding.Top, full = Math.Max(Px(120), installedActions.ClientSize.Width);
-            int columns = (full - 2 * gap) / 3 >= Px(130) ? 3 : 2;
+            int gap = Px(6), height = Px(54), top = installedActions.Padding.Top, full = Math.Max(Px(120), installedActions.ClientSize.Width);
+            foreach (FlatButton b in shown) { b.Tile = true; b.Glyph = ActionGlyph(b); b.TileLabel = ShortAction(b.Text); b.Invalidate(); }
+            int mostColumns = Math.Max(1, (full + gap) / (Px(60) + gap));
+            int rowCount = Math.Max(1, (shown.Count + mostColumns - 1) / mostColumns), columns = Math.Max(1, (shown.Count + rowCount - 1) / rowCount);
             var rows = Enumerable.Range(0, (shown.Count + columns - 1) / columns).Select(k => shown.Skip(k * columns).Take(columns).ToList()).ToList();
             for (int r = 0; r < rows.Count; r++)
                 for (int i = 0, n = rows[r].Count; i < n; i++)
@@ -3352,6 +3369,37 @@ namespace SlotsInstaller
             int count = Math.Max(1, rows.Count);
             int wanted = top + count * height + (count - 1) * gap;
             if (installedActions.Height != wanted) installedActions.Height = wanted;
+        }
+        // 4 Dec 2026: the icon and the one-word label of an action tile.
+        private ButtonGlyph ActionGlyph(FlatButton b)
+        {
+            if (b == openInstalledButton) return ButtonGlyph.Folder;
+            if (b == editInstalledButton) return ButtonGlyph.Sliders;
+            if (b == toggleInstalledButton) return b.Text == "Health" ? ButtonGlyph.Health : ButtonGlyph.Play;
+            if (b == disableInstalledButton) return ButtonGlyph.Pause;
+            if (b == removePartButton) return ButtonGlyph.Parts;
+            if (b == loadOrderButton) return ButtonGlyph.Order;
+            if (b == gameNameButton) return ButtonGlyph.Tag;
+            if (b == recipesButton) return ButtonGlyph.Recipes;
+            if (b == reinstallButton) return ButtonGlyph.Refresh;
+            return ButtonGlyph.Trash;   // Uninstall, Remove PAK
+        }
+        internal static string ShortAction(string text)
+        {
+            string t = text ?? "";
+            if (t.StartsWith("Uninstall", StringComparison.Ordinal)) return "Uninstall";
+            if (t.StartsWith("Remove", StringComparison.Ordinal)) return "Remove";
+            if (t.StartsWith("Disable", StringComparison.Ordinal)) return "Disable";
+            if (t.StartsWith("Enable", StringComparison.Ordinal)) return "Enable";
+            switch (t)
+            {
+                case "Open folder": return "Folder";
+                case "Edit options": return "Options";
+                case "Added parts": return "Parts";
+                case "Load order": return "Order";
+                case "Name in game": return "Name";
+                default: return t;
+            }
         }
         private bool InstalledActionShown(FlatButton button)
         {

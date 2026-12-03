@@ -412,11 +412,10 @@ namespace SlotsInstaller
             // 3 Dec 2026 (the user, layout A: "with another row of buttons"): three columns when the panel is wide enough,
             // so Open folder · Load order · Name in game, then Recipes · Uninstall sharing the last row; two columns as above
             // in a narrow panel.
+            // 4 Dec 2026 (the user: "im aiming for 2 rows of buttons at max"): up to four columns, rows as even as they
+            // can be, the user's order read row by row.
             bool three = gameName.Top == visible[0].Top;
-            Require(visible.Length == 2 && visible[0] == buttons[0] && visible[1] == buttons[4] && loadOrder.Top == visible[0].Top && loadOrder.Left > visible[0].Right && (three
-                ? gameName.Left > loadOrder.Right && recipes.Top > visible[0].Bottom && recipes.Left == visible[0].Left && visible[1].Top == recipes.Top && visible[1].Left > recipes.Right && visible[1].Right == gameName.Right && Math.Abs(visible[1].Width - recipes.Width) <= 1
-                : gameName.Top > visible[0].Bottom && gameName.Left == visible[0].Left && recipes.Top == gameName.Top && recipes.Left == loadOrder.Left
-                && visible[1].Top > gameName.Bottom && visible[1].Left == visible[0].Left && visible[1].Right == loadOrder.Right), "Manual outfit actions: Open folder, Load order, Name in game, then Recipes and Uninstall (" + (three ? "three" : "two") + " columns).");
+            Require(visible.Length == 2 && visible[0] == buttons[0] && visible[1] == buttons[4] && ActionGrid(new[] { buttons[0], loadOrder, gameName, recipes, buttons[4] }, 2), "Manual outfit actions: Open folder, Load order, Name in game, Recipes, Uninstall in at most two even rows.");
             var title = Get<ClampedLabel>(form, "installedTitle");
             int line; using (Graphics g = title.CreateGraphics()) line = TextRenderer.MeasureText(g, "Ag", title.Font).Height;
             Require(title.Height <= line * 2 + title.Padding.Vertical + 2 && title.Height >= line, "Installed title is not limited to two lines: " + title.Height + " vs line " + line);
@@ -426,20 +425,29 @@ namespace SlotsInstaller
             visible = buttons.Where(b => b.Visible).ToArray();
             // 1.0.15: Open folder, Edit options / Health, Disable outfit / Uninstall alone on the full width (no gap).
             // 3 Dec 2026: with Load order · Name in game and Recipes the count is even, so Uninstall pairs with Recipes.
-            // Three columns: Open folder · Edit options · Health, Disable · Load order · Name in game, Recipes · Uninstall.
-            Require(visible.Length == 5 && (three
-                ? visible[0].Top == visible[1].Top && visible[1].Top == visible[2].Top && visible[3].Top > visible[0].Top && visible[3].Left == visible[0].Left && loadOrder.Top == visible[3].Top && loadOrder.Left == visible[1].Left
-                  && gameName.Top == visible[3].Top && gameName.Left == visible[2].Left && recipes.Top > gameName.Top && recipes.Left == visible[0].Left && visible[4].Top == recipes.Top && visible[4].Right == visible[2].Right
-                : visible[0].Top == visible[1].Top && visible[2].Top == visible[3].Top && visible[0].Left == visible[2].Left && visible[1].Left == visible[3].Left && visible[0].Width == visible[3].Width
-                  && loadOrder.Top > visible[3].Top && loadOrder.Left == visible[0].Left && gameName.Top == loadOrder.Top && gameName.Left == visible[1].Left
-                  && recipes.Top > gameName.Top && recipes.Left == visible[0].Left && visible[4].Top == recipes.Top && visible[4].Left == visible[1].Left && visible[4].Width == visible[0].Width), "Managed outfit actions are not an aligned grid.");
+            // Eight actions: Open folder · Edit options · Health · Disable outfit, then Load order · Name in game · Recipes ·
+            // Uninstall (four columns when there is room).
+            Require(visible.Length == 5 && ActionGrid(new[] { visible[0], visible[1], visible[2], visible[3], loadOrder, gameName, recipes, visible[4] }, 2), "Managed outfit actions are not an aligned grid of at most two rows.");
             foreach (var button in visible) Require(button.Parent.ClientRectangle.Contains(button.Bounds), "Installed action is clipped: " + button.Text);
             // 1.0.24 (the user): Random list is a toolbar icon left of History; Refresh sits after Clear in the selection row.
             FlatButton randomIcon = Get<FlatButton>(form, "randomListButton"), refresh = Get<FlatButton>(form, "refreshInstalledButton"), clear = Get<FlatButton>(form, "clearInstalledSelectionButton"), history = Get<FlatButton>(form, "historyButton");
             Require(randomIcon.Parent.Parent == history.Parent.Parent && randomIcon.Parent.Right <= history.Parent.Left && refresh.Parent == clear.Parent && refresh.Left > clear.Right && refresh.Top == clear.Top,
                 "Random list icon not left of History, or Refresh not after Clear");
             if (TestTier.Render) using (var image = new Bitmap(installed.Width, installed.Height)) { installed.DrawToBitmap(image, new Rectangle(Point.Empty, image.Size)); image.Save(Path.Combine(root, "polish-installed-" + installed.DeviceDpi + ".png"), ImageFormat.Png); }
-            report.Add("PASS: installed details: two-line title, character/state chips, path row with copy action, actions in an aligned " + (three ? "three" : "two") + "-column grid with Uninstall last, the last row's buttons sharing its width, without clipping.");
+            report.Add("PASS: installed details: two-line title, character/state chips, path row with copy action, actions in at most two even rows (" + (three ? "three or four" : "two") + " columns) with Uninstall last, without clipping.");
+        }
+
+        // The buttons read in this order row by row, in at most `rows` rows whose sizes differ by one at most, each row
+        // filling the same width (its first button at the left edge, its last at the right edge of the widest row).
+        private static bool ActionGrid(FlatButton[] order, int rows)
+        {
+            var tops = order.Select(b => b.Top).Distinct().OrderBy(t => t).ToList();
+            if (tops.Count > rows) return false;
+            var byRow = tops.Select(t => order.Where(b => b.Top == t).ToList()).ToList();
+            if (!byRow.SelectMany(r => r).SequenceEqual(order)) return false;
+            if (byRow.Max(r => r.Count) - byRow.Min(r => r.Count) > 1) return false;
+            int left = order.Min(b => b.Left), right = order.Max(b => b.Right);
+            return byRow.All(r => r[0].Left == left && Math.Abs(r[r.Count - 1].Right - right) <= 1 && r.Zip(r.Skip(1), (a, b) => b.Left > a.Right).All(x => x));
         }
 
         private static void CheckSettingsLibraries(MainForm form, string root, List<string> report)

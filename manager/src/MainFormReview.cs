@@ -530,7 +530,7 @@ namespace SlotsInstaller
                     foreach (string path in c.SharedPaths.Take(20)) line("   " + path + "  →  " + (!c.Enabled ? "'" + c.ModName + "' is disabled" : c.NewWins ? "this install wins" : "'" + c.ModName + "' wins"), Palette.Muted, false);
                     if (c.SharedPaths.Count > 20) line("   … " + (c.SharedPaths.Count - 20) + " more shared files", Palette.Muted, false);
                 }
-                if (health.ConflictList.Any(c => c.Shared > 0)) line("A new install goes to the top of the list and wins shared files. Reorder with Move up/down on the Installed page, or uninstall the other mod with the inspector link.", Palette.Muted, false);
+                if (health.ConflictList.Any(c => c.Shared > 0)) line("A new install goes to the top of the list and wins shared files. Reorder with the arrows by its place on the Installed page, or uninstall the other mod with the inspector link.", Palette.Muted, false);
                 if (health.UnknownLoose.Count > 0)
                 {
                     line(ReplacePlanner.N(health.UnknownLoose.Count, "file") + " already in the game folder, not installed by the Manager (backed up now, put back on uninstall):", Palette.Text, false);

@@ -42,8 +42,8 @@ namespace SlotsInstaller
         internal string OrderNote(GameModRow row)
         {
             ModFile pak = row.Mod.Files.FirstOrDefault(f => ReplaceEngine.PatchNumber(f.Path) > 0);
-            if (pak != null) return "PAK mod: added to the game as " + ReplaceEngine.PatchPakName(ReplaceEngine.PatchNumber(pak.Path)) + ". Between PAK mods the game uses the one with the higher patch number, so the one installed last wins. Move up/down does not change that.";
-            string place = "Order: " + OrderPlace(row) + ". #1 is the top of the list and wins every file it shares with another mod, like the mod loaded last in other mod managers. A new install goes to #1; Move up/down changes the order.";
+            if (pak != null) return "PAK mod: added to the game as " + ReplaceEngine.PatchPakName(ReplaceEngine.PatchNumber(pak.Path)) + ". Between PAK mods the game uses the one with the higher patch number, so the one installed last wins. The arrows by its place do not change that.";
+            string place = "Order: " + OrderPlace(row) + ". #1 is the top of the list and wins every file it shares with another mod, like the mod loaded last in other mod managers. A new install goes to #1; the arrows by its place in the details move it.";
             return place + (row.Shares.Count == 0 ? " This mod shares no files with another mod now, so its place changes nothing." : "");
         }
         private string installMode = InstallModes.Slot;
@@ -838,17 +838,22 @@ namespace SlotsInstaller
             if (row.Leftover != null) { ShowLeftoverRow(row); return; }   // 1.0.11 (MainFormLeftoverPaks.cs)
             if (row.Stage != null) { ShowStageRow(row); return; }   // 25 Nov 2026 (MainFormStages.cs)
             installedTitle.Text = row.Name;
-            var chips = new List<ChipStrip.Chip> { row.Fluffy != null ? ChipStrip.Quiet("External mod manager") : ChipStrip.Neutral(row.KindLabel) };
+            // 4 Dec 2026 (the user: "replacement doesnt need to be mentioned in bubble when its already highlighted"): the
+            // kind is on the row; the place is a stepper chip whose arrows move the mod (Move up/down were buttons), and
+            // what it replaces is a chip of its own (it was a line in the card).
+            var chips = new List<ChipStrip.Chip>();
+            if (row.Fluffy != null) chips.Add(ChipStrip.Quiet("External mod manager"));
             if (row.Mod != null && !LoaderCostumePak.IsLoaderMod(row.Mod)) AddAuthorChip(chips, row.Mod.SourcePath);   // 2.5.9
             if (row.Mod != null && SourceChanged(row.Mod.SourcePath)) chips.Add(ChipStrip.Warn("Source changed"));   // 2.4.1: Reinstall applies the edit
             string sourceGone = row.Mod != null && !LoaderCostumePak.IsLoaderMod(row.Mod) ? SourceGoneNote(row.Mod.SourcePath) : null;
             if (sourceGone != null) chips.Add(ChipStrip.Quiet(sourceGone));   // 2.4.1 Delete: still installed, its source is gone
             if (row.Mod != null)
             {
-                chips.Add(ChipStrip.Neutral(OrderPlace(row)));
+                chips.Add(ChipStrip.Stepper(OrderPlace(row)));
                 chips.Add(row.Mod.Enabled ? ChipStrip.Good("Enabled") : ChipStrip.Quiet("Disabled"));
                 if (row.Conflicts > 0) chips.Add(ChipStrip.Warn(ReplacePlanner.N(row.Conflicts, "shared file")));
                 else if (row.Stacks.Count > 0) chips.Add(ChipStrip.Quiet("Same outfit as another mod"));
+                if (!String.IsNullOrEmpty(row.Mod.Affects) && row.Kind != "Tool") chips.Add(ChipStrip.Neutral("Replaces " + AffectsShort(row.Mod.Affects)));
                 if (row.Mod.Test) chips.Add(ChipStrip.Warn("Test"));
             }
             installedChips.SetChips(chips);
@@ -868,18 +873,19 @@ namespace SlotsInstaller
             }
             else
             {
+                // 4 Dec 2026: Shared files, Files and Source are tabs (MainFormDetailTabs.cs) that fill the panel.
                 ReplaceMod m = row.Mod;
+                var shared = new List<string>();
                 if (row.HasConflicts)
                 {
-                    lines.Add("SHARED FILES AND SAME OUTFIT · higher in the list wins; Move up/down changes it");
+                    shared.Add("SHARED FILES AND SAME OUTFIT · higher in the list wins; the arrows by its place (" + OrderPlace(row) + ") move it");
                     foreach (RowShare s in row.Shares)
                     {
-                        lines.Add("• '" + s.Other + "' (#" + s.OtherPriority + ", " + (s.OtherEnabled ? "enabled" : "disabled") + ") · " + ReplacePlanner.N(s.Count, "shared file") + " · " + (!s.OtherEnabled ? "it is disabled, so this mod's copy is used" : !m.Enabled ? "this mod is disabled, so '" + s.Other + "' is used" : s.ThisWins ? "this mod wins" : "'" + s.Other + "' wins"));
-                        foreach (string p in s.Paths.Take(12)) lines.Add("     " + p);
-                        if (s.Paths.Count > 12) lines.Add("     … " + (s.Paths.Count - 12) + " more");
+                        shared.Add("• '" + s.Other + "' (#" + s.OtherPriority + ", " + (s.OtherEnabled ? "enabled" : "disabled") + ") · " + ReplacePlanner.N(s.Count, "shared file") + " · " + (!s.OtherEnabled ? "it is disabled, so this mod's copy is used" : !m.Enabled ? "this mod is disabled, so '" + s.Other + "' is used" : s.ThisWins ? "this mod wins" : "'" + s.Other + "' wins"));
+                        foreach (string p in s.Paths.Take(12)) shared.Add("     " + p);
+                        if (s.Paths.Count > 12) shared.Add("     … " + (s.Paths.Count - 12) + " more");
                     }
-                    foreach (string stack in row.Stacks) lines.Add("• " + stack);
-                    lines.Add("");
+                    foreach (string stack in row.Stacks) shared.Add("• " + stack);
                 }
                 lines.Add((m.Enabled ? "Installed in the game folder" : "Disabled: stored by the Manager, not in the game folder") + " · " + ReplacePlanner.N(m.Files.Count, "file") + " · " + row.Owned + " deployed.");
                 lines.Add(OrderNote(row));
@@ -888,8 +894,29 @@ namespace SlotsInstaller
                 lines.Add("");
                 foreach (ModFile f in m.Files.Take(80)) lines.Add(f.Path + (String.IsNullOrEmpty(f.Fixes) ? "" : " (" + f.Fixes + ")"));
                 if (m.Files.Count > 80) lines.Add("… " + (m.Files.Count - 80) + " more");
+                installedSectionCaption.Text = "FILES AND FIXES";
+                ShowDetailTabs(shared.Count == 0 ? null : new DetailPage(DetailTab.Shared, row.Conflicts > 0 ? "Shared files " + row.Conflicts : "Same outfit", String.Join(Environment.NewLine, shared)),
+                    new DetailPage(DetailTab.Files, "Files " + m.Files.Count, String.Join(Environment.NewLine, lines)),
+                    new DetailPage(DetailTab.Source, null, ReplacementSourceText(row, sourceGone)));
+                ShowReplacementPicture(row);   // MainFormDetailPictures.cs
+                return;
             }
             installedHelp.Text = String.Join(Environment.NewLine, lines); installedHelp.Select(0, 0);
+            ShowFluffyPicture(row);
+        }
+
+        // 4 Dec 2026: the Source tab of a replacement: where it came from, its description, the options it was
+        // installed with, when.
+        private string ReplacementSourceText(GameModRow row, string sourceGone)
+        {
+            ReplaceMod m = row.Mod; var lines = new List<string>();
+            lines.Add("From " + (String.IsNullOrEmpty(m.SourcePath) ? "an unknown source" : m.SourcePath) + (sourceGone != null ? " (" + sourceGone.ToLowerInvariant() + ")" : "") + ".");
+            if (SourceChanged(m.SourcePath)) lines.Add("The source changed after the install: Reinstall applies the change.");
+            if (!String.IsNullOrWhiteSpace(m.Description)) { lines.Add(""); lines.Add(m.Description.Trim()); }
+            List<string> options = (m.SelectedIds ?? new List<string>()).Select(id => (id ?? "").Replace('\\', '/').TrimEnd('/')).Select(id => id.Substring(id.LastIndexOf('/') + 1)).Where(n => n.Length > 0).Distinct().ToList();
+            if (options.Count > 0) { lines.Add(""); lines.Add("Installed with: " + String.Join(", ", options) + "."); }
+            string ago = InstalledAgo(row); if (!String.IsNullOrEmpty(ago)) lines.Add(Char.ToUpperInvariant(ago[0]) + ago.Substring(1) + " as a " + row.KindLabel.ToLowerInvariant() + ".");
+            return String.Join(Environment.NewLine, lines);
         }
 
         // 2.4.0: the details card never shows a selection on its own: no select-all on keyboard focus (the edit
@@ -921,12 +948,13 @@ namespace SlotsInstaller
         {
             GameModRow row = GetGameRowSelection();
             if (row == null || !row.HasConflicts) return;
+            if (HasDetailTab(DetailTab.Shared)) PickDetailTab(DetailTab.Shared);   // 4 Dec 2026: the Shared files tab
             int at = installedHelp.Text.IndexOf("SHARED FILES", StringComparison.Ordinal);
             if (at < 0) return;
             // 2.4.0: scroll the section heading to the top without selecting anything (no blue block, no focus).
             installedHelp.Select(0, 0);
             ScrollHelpToLine(installedHelp.GetLineFromCharIndex(at));
-            SetPageStatus(installedPage, "Shared files and same-outfit mods for '" + row.Name + "' are listed below · the higher mod wins · Move up/down changes it", Palette.Accent);
+            SetPageStatus(installedPage, "Shared files and same-outfit mods for '" + row.Name + "' are in the Shared files tab · the higher mod wins · the arrows by its place move it", Palette.Accent);
         }
 
         private bool GameIdle(string action, bool pakEdit = true)
