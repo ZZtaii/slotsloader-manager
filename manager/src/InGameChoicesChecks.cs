@@ -141,6 +141,44 @@ namespace SlotsInstaller
             Require(refused && InGameNames.WhyNot(whole) != null && InGameNames.Written(named.Folder) == "IG Slot", "an Install all variants copy was renamed");
             Require(InGameNames.Clean(new string('a', 100)).Length == InGameNames.Longest && InGameNames.Clean("a‮b\r\nc") == "a b c", "Clean: " + InGameNames.Clean("a‮b\r\nc"));
             GameNamesChecks(game, costumes, find("IG Slot"), weapons);
+            CostumeSwapChecks(root, mods, costumes);
+        }
+
+        // 3 Dec 2026 (the user's Elena Christie Cosplay: one look shipped for C1, C2 and C3): options that only repeat
+        // another costume's look (the same meshes) are left out of Install as one outfit and of Install all variants.
+        private static void CostumeSwapChecks(string root, string mods, string costumes)
+        {
+            const string E = "natives/stm/product/model/esf/esf016/";
+            string swaps = Path.Combine(mods, "IG Swaps.zip");
+            ManagerPartsChecks.Zip(swaps, new Dictionary<string, string> {
+                { "Look C1/modinfo.ini", "name=Look C1\r\n" }, { "Look C1/" + E + "001/01/esf016_001_01.mesh.230110883", "look body" }, { "Look C1/" + E + "001/01/esf016_001_01_v00.mdf2.31", "material for 001" }, { "Look C1/" + E + "001/02/esf016_001_02.mesh.230110883", "look hair" },
+                { "Look C2/modinfo.ini", "name=Look C2\r\n" }, { "Look C2/" + E + "002/01/esf016_002_01.mesh.230110883", "look body" }, { "Look C2/" + E + "002/01/esf016_002_01_v00.mdf2.31", "material for 002" }, { "Look C2/" + E + "002/02/esf016_002_02.mesh.230110883", "look hair" }, { "Look C2/screenshot.jpg", "picture" },
+                { "Look C3 Hair/modinfo.ini", "name=Look C3 Hair\r\n" }, { "Look C3 Hair/" + E + "003/02/esf016_003_02.mesh.230110883", "look hair" },
+                { "Other C4/modinfo.ini", "name=Other C4\r\n" }, { "Other C4/" + E + "004/01/esf016_004_01.mesh.230110883", "another body!" },
+                { "Shared Textures/modinfo.ini", "name=Shared Textures\r\n" }, { "Shared Textures/" + E + "tex/shared_albd.tex.241101895", "shared texture" } });
+            ModPackage p = PackageReader.Load(swaps, "");
+            List<ModComponent> copies = CostumeSwaps.Of(p.Components);
+            Require(copies.Select(c => c.Name).OrderBy(n => n).SequenceEqual(new[] { "Look C2", "Look C3 Hair" }), "the copies of Look C1: " + String.Join(", ", copies.Select(c => c.Name)));
+            Require(CostumeSwaps.Note(copies) == "Leaves out 2 options that only repeat this look for Outfits 2 and 3.", "the note: " + CostumeSwaps.Note(copies));
+            Require(CostumeSwaps.Of(p.Components.Where(c => c.Name == "Look C1" || c.Name == "Other C4")).Count == 0, "another look for another costume is no copy");
+
+            // Install all variants: the copy is written without the copies' folders and reads back with the rest
+            string previous = ArchiveInstalls.DataDirOverride; ArchiveInstalls.DataDirOverride = Path.Combine(root, "swap-data");
+            try
+            {
+                InstallResult result = ArchiveInstalls.Install(swaps, costumes, "Juri", "IG Swaps");
+                Require((result.PartsNote ?? "").Contains("left out 2 options that only repeat this look for Outfits 2 and 3"), "the result says what was left out: " + result.PartsNote + " | " + result.Message);
+                using (var zip = System.IO.Compression.ZipFile.OpenRead(result.Folder))
+                {
+                    List<string> names = zip.Entries.Select(x => x.FullName).ToList();
+                    Require(!names.Any(n => n.StartsWith("Look C2/") || n.StartsWith("Look C3 Hair/")) && names.Any(n => n.StartsWith("Look C1/")) && names.Any(n => n.StartsWith("Other C4/")) && names.Any(n => n.StartsWith("Shared Textures/")),
+                        "the copy's entries: " + String.Join(", ", names));
+                    using (var reader = new System.IO.StreamReader(zip.GetEntry("Other C4/" + E + "004/01/esf016_004_01.mesh.230110883").Open())) Require(reader.ReadToEnd() == "another body!", "a kept file reads back");
+                }
+                Require(PackageReader.Load(result.Folder, "").Components.Where(c => !c.IsDummy).Select(c => c.Name).OrderBy(n => n).SequenceEqual(new[] { "Look C1", "Other C4", "Shared Textures" }), "the copy's options");
+                File.Delete(result.Folder);
+            }
+            finally { ArchiveInstalls.DataDirOverride = previous; }
         }
 
         // 3 Dec 2026: manager_names.json (GameNameMap.cs, read by the loader of work\suite-game-names): names for Install

@@ -211,6 +211,28 @@ namespace SlotsInstaller
             return result;
         }
 
+        // 3 Dec 2026 (the user: Install all variants needn't build the copies of one look made for other costumes): the
+        // entries of the options CostumeSwaps names, by their folder in the archive. Only a ZIP can be written without them
+        // (ArchiveCombine); a RAR or 7Z is copied whole and `notes` says so. Null when nothing is left out. A folder that
+        // holds an option that is kept is never left out.
+        internal static Func<string, bool> CopiesLeftOut(string source, string sevenZip, List<string> notes)
+        {
+            ModPackage package;
+            try { package = PackageReader.Load(source, sevenZip); }
+            catch (Exception ex) { if (ex is OutOfMemoryException) throw; Program.LogLine("Costume copies not checked in " + System.IO.Path.GetFileName(source) + ": " + ex.Message); return null; }
+            List<ModComponent> options = package.Components.Where(c => !c.IsDummy && c.Assets.Count > 0).ToList();
+            List<ModComponent> copies = CostumeSwaps.Of(options);
+            Func<string, string> folder = id => (id ?? "").Replace('\\', '/').Trim('/');
+            var kept = options.Where(c => !copies.Contains(c)).Select(c => folder(c.Id) + "/").ToList();
+            List<string> prefixes = copies.Select(c => folder(c.Id)).Where(f => f.Length > 0).Select(f => f + "/")
+                .Where(f => !kept.Any(k => k.StartsWith(f, StringComparison.OrdinalIgnoreCase))).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            if (prefixes.Count == 0) return null;
+            List<ModComponent> left = copies.Where(c => prefixes.Contains(folder(c.Id) + "/", StringComparer.OrdinalIgnoreCase)).ToList();
+            if (!ArchiveCombine.IsZip(source)) { notes.Add("its options for " + CostumeSwaps.Outfits(left) + " stay: only a ZIP can be copied without them"); return null; }
+            notes.Add(CostumeSwaps.Note(left).TrimEnd('.').Replace("Leaves out", "left out"));
+            return name => prefixes.Any(f => name.StartsWith(f, StringComparison.OrdinalIgnoreCase));
+        }
+
         // 1.0.18: `addonSources` (Install all variants of a mod shown with its addons, a preset's saved addons) are combined
         // into the copy (ArchiveCombine.cs); the result's PartsNote names any left out.
         internal static InstallResult Install(string source, string costumeRoot, string character, string modName, string fileName, IEnumerable<string> addonSources, string sevenZip)
@@ -219,6 +241,7 @@ namespace SlotsInstaller
             if (!Characters.Names.Contains(character)) throw new IOException("Choose a known character.");
             var notes = new List<string>();
             List<ArchiveCombine.Addon> addons = AddonsFor(source, addonSources, sevenZip, notes);
+            Func<string, bool> leaveOut = CopiesLeftOut(source, sevenZip, notes);
             using (Installer.AcquireMutation(costumeRoot))
             {
                 string dest = Destination(costumeRoot, character, source, fileName);
@@ -234,7 +257,7 @@ namespace SlotsInstaller
                 string temp = System.IO.Path.Combine(folder, "." + name + "." + Guid.NewGuid().ToString("N").Substring(0, 8) + ".partial");
                 try
                 {
-                    if (addons.Count > 0) ArchiveCombine.Write(source, addons, temp, sevenZip);
+                    if (addons.Count > 0 || leaveOut != null) ArchiveCombine.Write(source, addons, temp, sevenZip, leaveOut);
                     else File.Copy(source, temp, false);
                     OperationContext.ThrowIfCancellationRequested();
                     using (OperationContext.NonCancellable())

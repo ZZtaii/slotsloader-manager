@@ -27,7 +27,9 @@ namespace SlotsInstaller
         private sealed class Tail { internal long Length, CentralOffset, CentralSize; internal int Count; internal byte[] Comment; }
 
         // Writes `output` (must not exist) from `mainZip` and the addons' files. On any failure `output` is removed.
-        internal static void Write(string mainZip, IList<Addon> addons, string output, string sevenZip)
+        // 3 Dec 2026: `leaveOut` (an entry name of the main ZIP: true leaves it out) drops entries from the copy's directory
+        // (CostumeSwaps: options that only repeat a look for another costume); their bytes stay in the file, unread.
+        internal static void Write(string mainZip, IList<Addon> addons, string output, string sevenZip, Func<string, bool> leaveOut = null)
         {
             if (!IsZip(mainZip)) throw new IOException("Add-ons can only be combined with a ZIP mod.");
             string mainName = Path.GetFileName(mainZip);
@@ -46,7 +48,7 @@ namespace SlotsInstaller
             string tempRoot = Path.GetFullPath(Path.GetTempPath());
             Safety.NoReparseChain(tempRoot);
             string scratch = Safety.NewFolder(tempRoot, "slm-combine-");
-            bool done = false;
+            bool done = false; int mainCount = tail.Count;
             try
             {
                 using (var zip = new FileStream(output, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 1 << 20))
@@ -62,6 +64,7 @@ namespace SlotsInstaller
                         input.Position = tail.CentralOffset;
                         ReadExactly(input, mainCentral);
                     }
+                    if (leaveOut != null) mainCentral = KeepEntries(mainCentral, tail.Count, leaveOut, mainName, out mainCount);
                     DateTime now = DateTime.Now;
                     for (int n = 0; n < addons.Count; n++)
                     {
@@ -96,7 +99,7 @@ namespace SlotsInstaller
                     if (centralOffset >= UInt32.MaxValue || centralSize >= UInt32.MaxValue || zip.Position + 22 + tail.Comment.Length >= UInt32.MaxValue) throw TooLarge(mainName);
                     using (var w = new BinaryWriter(zip, Encoding.UTF8, true))
                     {
-                        int count = tail.Count + added.Count;
+                        int count = mainCount + added.Count;
                         w.Write(0x06054b50u); w.Write((ushort)0); w.Write((ushort)0);
                         w.Write((ushort)count); w.Write((ushort)count);
                         w.Write((uint)centralSize); w.Write((uint)centralOffset);
@@ -104,7 +107,7 @@ namespace SlotsInstaller
                     }
                     zip.Flush(true);
                 }
-                Verify(output, tail.Count + added.Count, added, sevenZip);
+                Verify(output, mainCount + added.Count, added, sevenZip);
                 done = true;
             }
             finally
@@ -112,6 +115,24 @@ namespace SlotsInstaller
                 try { Safety.DeleteGenerated(scratch, tempRoot); } catch (Exception ex) { if (ex is OutOfMemoryException) throw; }
                 if (!done) try { if (File.Exists(output)) File.Delete(output); } catch (Exception ex) { if (ex is OutOfMemoryException) throw; }
             }
+        }
+
+        // The main's directory records without the ones `leaveOut` names (APPNOTE 4.3.12: 46 bytes, then the name, extra
+        // field and comment); `kept` is how many stay.
+        private static byte[] KeepEntries(byte[] central, int count, Func<string, bool> leaveOut, string mainName, out int kept)
+        {
+            var result = new MemoryStream(); kept = 0; int at = 0;
+            for (int i = 0; i < count; i++)
+            {
+                if (at + 46 > central.Length || BitConverter.ToUInt32(central, at) != 0x02014b50u) throw new IOException(mainName + "'s list of files can't be read, so options can't be left out of its copy.");
+                int flags = BitConverter.ToUInt16(central, at + 8), nameLength = BitConverter.ToUInt16(central, at + 28);
+                int size = 46 + nameLength + BitConverter.ToUInt16(central, at + 30) + BitConverter.ToUInt16(central, at + 32);
+                if (at + size > central.Length) throw new IOException(mainName + "'s list of files can't be read, so options can't be left out of its copy.");
+                string name = ((flags & 0x800) != 0 ? Encoding.UTF8 : Encoding.GetEncoding(437)).GetString(central, at + 46, nameLength).Replace('\\', '/');
+                if (!leaveOut(name)) { result.Write(central, at, size); kept++; }
+                at += size;
+            }
+            return result.ToArray();
         }
 
         // The written copy reads back: ZipArchive and the checksum reader agree on the count, no duplicate names, and each

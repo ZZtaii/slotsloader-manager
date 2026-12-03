@@ -112,7 +112,13 @@ namespace SlotsInstaller
             string character = (targetCharacter.SelectedItem as string) ?? package.Character ?? "";
             if (m.OtherOutfit) return m.Why + ". Use Add to outfit on " + (character.Length > 0 ? "a " + character + " outfit" : "an outfit") + " instead.";
             if (m.Why != null) return "No game menu: " + m.Why + ".";
+            if (OneOutfitCopies().Count > 0) return null;   // one look kept from several costumes' copies: one outfit, nothing to pick
             return "Every option is worn together, so there is nothing to pick in the game.";
+        }
+        // The open mod's options that only repeat another costume's look (left out of both ways)
+        private List<ModComponent> OneOutfitCopies()
+        {
+            return package == null ? new List<ModComponent>() : CostumeSwaps.Of(package.Components.Where(c => !c.IsDummy && c.HasFiles(false)));
         }
         // The way the main part does for the open mod: one outfit only when it was picked last and the mod has a menu.
         private bool OneOutfitNow { get { return oneOutfitWay && package != null && OneOutfitProblem() == null; } }
@@ -122,10 +128,14 @@ namespace SlotsInstaller
             oneOutfitWay = one; UpdateAllVariants(); QueueViewSave();
         }
         // Every option with files, the mod's own defaults last (so each choice of the game's menu starts on them).
+        // 3 Dec 2026: an option that only repeats the look for another costume is left out (CostumeSwaps): in one outfit
+        // each costume folder would be an outfit of its own in the game.
         internal List<string> OneOutfitSelection()
         {
             if (package == null) return new List<string>();
-            var all = package.Components.Where(c => !c.IsDummy && c.HasFiles(false)).Select(c => c.Id).ToList();
+            List<ModComponent> options = package.Components.Where(c => !c.IsDummy && c.HasFiles(false)).ToList();
+            var copies = new HashSet<ModComponent>(CostumeSwaps.Of(options));
+            var all = options.Where(c => !copies.Contains(c)).Select(c => c.Id).ToList();
             List<string> defaults = Composer.DefaultSelection(package, false).Where(all.Contains).ToList();
             return all.Where(id => !defaults.Contains(id, StringComparer.OrdinalIgnoreCase)).Concat(defaults).ToList();
         }
@@ -137,6 +147,7 @@ namespace SlotsInstaller
             panel.AllTitle = LinkedOutfits(package.SourcePath).Any(o => o.WholeArchive) ? "Reinstall all variants" : "Install all variants";
             panel.Problem = OneOutfitProblem();
             if (panel.Problem == null) panel.Rows = InGameChoices.Rows(m, package.Name);
+            panel.Note = CostumeSwaps.Note(OneOutfitCopies());   // both ways leave them out (ArchiveInstalls, OneOutfitSelection)
             panel.Current = OneOutfitNow ? 1 : 0;
             var drop = new ToolStripDropDown { Padding = Padding.Empty, BackColor = Palette.Surface, Renderer = new ToolStripProfessionalRenderer(new DarkMenuColors()) };
             var host = new ToolStripControlHost(panel) { AutoSize = false, Margin = Padding.Empty, Padding = Padding.Empty, BackColor = Palette.Surface };
@@ -197,7 +208,7 @@ namespace SlotsInstaller
         private int Px(int v) { return (int)Math.Round(v * DeviceDpi / 96.0); }
         internal bool OneAvailable { get { return Problem == null; } }
         private bool WayOn(int way) { return way == 0 || OneAvailable; }
-        private string FootText { get { return OneAvailable ? Note : Problem; } }
+        private string FootText { get { return OneAvailable ? Note : Problem + (String.IsNullOrEmpty(Note) ? "" : " " + Note); } }
         private int TextLeft { get { return Px(6) + Px(40); } }
         // Lays the panel out for a width and sizes it to its content.
         internal void Fit(int width)
@@ -245,7 +256,7 @@ namespace SlotsInstaller
             using (var b = new SolidBrush(Palette.Surface)) g.FillRectangle(b, ClientRectangle);
             using (var p = new Pen(Palette.Border)) g.DrawRectangle(p, 0, 0, Width - 1, Height - 1);
             string[] titles = { AllTitle, "Install as one outfit" };
-            string[] lines = { "One outfit per combination of options", OneAvailable ? "Pick the options in the game" : "Not for this mod" };
+            string[] lines = { "One outfit per combination of options", !OneAvailable ? "Not for this mod" : Rows.Count > 0 ? "Pick the options in the game" : "Every option it keeps, in one outfit" };
             for (int i = 0; i < 2; i++)
             {
                 Rectangle r = rowRects[i]; bool on = WayOn(i);
