@@ -104,7 +104,7 @@ A Windows mod manager for Street Fighter 6. It installs mods from your ZIP, RAR,
 
 - 1.0.15:
   - Edit a ZIP bundle in the Library to group its options and set selection rules. Suggest layout runs locally. Refine with Assistant is optional. Save ZIP writes the reviewed layout to the archive.
-  - Uninstall selected replacements from the Library or Installed tab. Health checks installed files, names the mods that supply shared files and shows recorded fixes; it changes nothing. Disable and Enable stay on the Installed page. Extra outfit previews group common colour repairs.
+  - Uninstall selected replacements from the Library or Installed tab. Report checks installed files, names the mods that supply shared files and shows recorded fixes; it changes nothing. Disable and Enable stay on the Installed page. Extra outfit previews group common colour repairs.
   - Presets install in entry order across archives. Each entry can be left out, and an entry several archives match is chosen in the review. Eligible archive installs can use their library source to save disk space.
   - **Migrate installed mods** in Settings moves your external mod manager's active mods here, in the same order.
   - Character-swap repairs now always run during installation (the Settings switch is gone).
@@ -228,7 +228,7 @@ For Goth Juri C1, Main files + Default skin + Regular full outfit barefoot yield
 ## Replace originals
 
 1. Choose a mod, then click **Replace original** under the preview (or press **Tab** in the Mod library to switch between Extra outfit and Replace original). PAK and tool mods switch to it automatically.
-2. The health check runs by itself. The inspector and footer show what the mod replaces and any other installed mod for the same outfit; **Health** shows everything, including the fixes it applies. Another variant of a mod you already installed replaces it in place.
+2. The health check runs by itself. The inspector and footer show what the mod replaces and any other installed mod for the same outfit; **Report** shows everything, including the fixes it applies. Another variant of a mod you already installed replaces it in place.
 3. Click **Install** (or press Space). Start SF6 with **Launch SF6**. With the replacement method on Automatic, the app uses REFramework's loose file loader when it is on and otherwise the PAK method, so the files always show in game.
 4. On **Installed**, set the type toggle to **Installed** (replacements and tool mods). From there you can disable, reorder, edit or uninstall it. Uninstall restores the original files exactly and keeps no copy: reinstall it from the Mod library. A mod whose source is gone from your libraries goes to the Recycle Bin instead.
 

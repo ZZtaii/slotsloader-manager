@@ -12,7 +12,7 @@ namespace SlotsInstaller
     // Vector glyphs drawn with anti-aliased GDI+ at the control's device DPI.
     // Font glyphs such as "⌄" fall back to a plain letter in Segoe UI.
     // 4 Dec 2026: Folder ... Parts are the Installed page's action tiles (MainForm.LayoutInstalledActions).
-    internal enum ButtonGlyph { None, Gear, Coffee, Bug, Chat, GitHub, Patreon, Nexus, ColorSync, History, Presets, Refresh, Recipes, Dice, Folder, Sliders, Health, Pause, Play, Order, Tag, Trash, Parts }
+    internal enum ButtonGlyph { None, Gear, Coffee, Bug, Chat, GitHub, Patreon, Nexus, ColorSync, History, Presets, Refresh, Recipes, Dice, Folder, Sliders, Report, Pause, Play, Order, Tag, Trash, Parts }
     internal enum ChevronDirection { Right, Down, Up }
 
     internal static class Glyphs
@@ -206,8 +206,10 @@ namespace SlotsInstaller
                             graphics.FillEllipse(brush, k.X - r, k.Y - r, r * 2, r * 2);
                         }
                         break;
-                    case ButtonGlyph.Health:   // a heartbeat line
-                        graphics.DrawLines(pen, new[] { p(-8.5F, 0.5F), p(-4.5F, 0.5F), p(-2.2F, -6), p(1, 6.5F), p(3.4F, -2), p(4.8F, 0.5F), p(8.5F, 0.5F) });
+                    case ButtonGlyph.Report:   // a clipboard with a tick (4 Dec 2026, the user picked it from nine for the Report tile)
+                        using (GraphicsPath board = Rounded(new RectangleF(x - 6.5F * s, y - 6 * s, 13 * s, 14 * s), 2 * s)) graphics.DrawPath(pen, board);
+                        using (GraphicsPath clip = Rounded(new RectangleF(x - 3 * s, y - 8 * s, 6 * s, 3.6F * s), 1.2F * s)) graphics.DrawPath(pen, clip);
+                        graphics.DrawLines(pen, new[] { p(-3, 1.6F), p(-0.8F, 3.9F), p(3.4F, -1) });
                         break;
                     case ButtonGlyph.Pause:   // a circle with two bars (turn off)
                         graphics.DrawEllipse(pen, x - 8 * s, y - 8 * s, 16 * s, 16 * s);

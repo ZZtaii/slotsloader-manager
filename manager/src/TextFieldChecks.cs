@@ -112,16 +112,16 @@ namespace SlotsInstaller
         {
             var plan=new CompositionPlan();plan.Errors.Add("Choose an option in Skin options.");plan.Warnings.Add("This is a synthetic layout fixture; no mod files were read or written.");
             plan.Layers.Add(new ModComponent {Name="Main & shared files"});Field("plan").SetValue(owner,plan);
-            using(var report=(Form)typeof(MainForm).GetMethod("CreateCompositionReport",PrivateInstance).Invoke(owner,new object[]{null,null}))   // 1.0.15: (health, installed), both optional
+            using(var report=(Form)typeof(MainForm).GetMethod("CreateOutfitHealthReport",PrivateInstance).Invoke(owner,new object[]{null}))   // 4 Dec 2026: the one Health check window (MainFormHealth.cs), sized to its content
             {
                 report.Opacity=0;report.Show();Application.DoEvents();
-                Require(report.ClientSize.Width>=DpiMetrics.Px(report,750) && report.ClientSize.Height>=DpiMetrics.Px(report,580),"Composition dialog lost logical design size at native DPI: "+report.ClientSize);
-                Require(report.Controls.OfType<FlowLayoutPanel>().Single().Controls.OfType<Label>().All(label=>!label.UseMnemonic),"Report layer/path data interprets ampersands as mnemonics.");
+                Require(report.ClientSize.Width>=DpiMetrics.Px(report,750) && report.ClientSize.Height>=DpiMetrics.Px(report,260),"Composition dialog lost logical design size at native DPI: "+report.ClientSize);
+                Require(report.Controls.OfType<FlowLayoutPanel>().First().Controls.OfType<Label>().All(label=>!label.UseMnemonic),"Report layer/path data interprets ampersands as mnemonics.");
                 Save(report,outputDirectory,"composition-report");
                 results.Add("PASS: composition report client="+report.ClientSize+" at "+report.DeviceDpi+" DPI; scaled before rendering.");report.Close();
             }
             using(var image=new Bitmap(400,400))
-            using(var viewer=(Form)typeof(MainForm).GetMethod("CreatePreviewForm",PrivateInstance).Invoke(owner,new object[]{image}))
+            using(var viewer=(Form)typeof(MainForm).GetMethod("CreatePreviewForm",PrivateInstance).Invoke(owner,new object[]{image,"Fixture"}))
             {
                 viewer.Opacity=0;viewer.Show();Application.DoEvents();
                 Require(viewer.ClientSize.Width>=DpiMetrics.Px(viewer,950),"Preview dialog lost logical design width: "+viewer.ClientSize);

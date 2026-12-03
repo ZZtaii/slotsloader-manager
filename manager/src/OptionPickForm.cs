@@ -37,17 +37,31 @@ namespace SlotsInstaller
 
         // fits: when given, only the options it accepts are listed (the ones made for the base's outfit), and the hint
         // says how many are left out.
-        internal static List<string> Choose(IWin32Window owner, string title, string hint, ModPackage package, ICollection<string> ticked, string sevenZip = "", Func<List<string>, string> validate = null, Func<ModComponent, bool> fits = null)
+        // installed: 4 Dec 2026 (the user, on the Installed page's Options: "it also shows options for the whole mod zip,
+        // even if we have only installed some sections of it"): every option of the mod is listed; the ones the installed
+        // copy has now carry "installed" beside their file count.
+        // rootFiles: a replacement's options, whose files may also go to the game folder (a .pak, a tool's dll or scripts):
+        // those options are listed and their files counted too (ListedOptions).
+        internal static List<string> Choose(IWin32Window owner, string title, string hint, ModPackage package, ICollection<string> ticked, string sevenZip = "", Func<List<string>, string> validate = null, Func<ModComponent, bool> fits = null, ICollection<string> installed = null, bool rootFiles = false)
         {
             if (Program.Headless) return null;
-            using (var form = new OptionPickForm(title, hint, package, ticked, sevenZip, validate, fits))
+            using (var form = new OptionPickForm(title, hint, package, ticked, sevenZip, validate, fits, installed, rootFiles))
                 return form.ShowDialog(owner) == DialogResult.OK ? form.Picked : null;
         }
-
-        internal OptionPickForm(string title, string hint, ModPackage package, ICollection<string> preTicked, string sevenZip = "", Func<List<string>, string> validate = null, Func<ModComponent, bool> fits = null)
+        internal static List<ModComponent> ListedOptions(ModPackage package, bool rootFiles)
         {
-            this.package = package; this.sevenZip = sevenZip ?? ""; this.validate = validate;
-            List<ModComponent> every = RecipeDraft.Options(package);
+            return rootFiles ? package.Components.Where(c => !c.IsDummy && c.HasFiles(true)).ToList() : RecipeDraft.Options(package);
+        }
+        private readonly HashSet<string> installedNow = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private readonly bool rootFiles;
+        internal string RowTagForTest(int index) { PickRow r = rows[index]; return r.Header ? r.Tag : FilesTag(r); }
+        private string FilesTag(PickRow row) { return (installedNow.Contains(row.Option.Id) ? "installed · " : "") + ReplacePlanner.N(row.Option.Assets.Count + (rootFiles ? row.Option.RootAssets.Count : 0), "file"); }
+
+        internal OptionPickForm(string title, string hint, ModPackage package, ICollection<string> preTicked, string sevenZip = "", Func<List<string>, string> validate = null, Func<ModComponent, bool> fits = null, ICollection<string> installed = null, bool rootFiles = false)
+        {
+            this.package = package; this.sevenZip = sevenZip ?? ""; this.validate = validate; this.rootFiles = rootFiles;
+            if (installed != null) installedNow.UnionWith(installed.Where(id => id != null));
+            List<ModComponent> every = ListedOptions(package, rootFiles);
             options = fits == null ? every : every.Where(fits).ToList();
             int leftOut = every.Count - options.Count;
             if (leftOut > 0) hint = (hint ?? "") + " " + ReplacePlanner.N(leftOut, "option") + " made for other outfits " + (leftOut == 1 ? "is" : "are") + " not shown.";
@@ -163,7 +177,7 @@ namespace SlotsInstaller
             { if (row.Radio) g.DrawEllipse(pen, mark); else g.DrawRectangle(pen, mark); }
             if (on) using (Brush inner = new SolidBrush(Palette.Accent))
             { Rectangle dot = Rectangle.Inflate(mark, -DpiMetrics.Px(this, 4), -DpiMetrics.Px(this, 4)); if (row.Radio) g.FillEllipse(inner, dot); else g.FillRectangle(inner, dot); }
-            string files = ReplacePlanner.N(row.Option.Assets.Count, "file");
+            string files = FilesTag(row);
             int filesWidth = TextRenderer.MeasureText(g, files, Palette.Tiny, new Size(int.MaxValue, b.Height), one).Width + pad;
             TextRenderer.DrawText(g, row.Text, Palette.Small, new Rectangle(mark.Right + pad, b.Top, Math.Max(1, b.Right - mark.Right - pad * 2 - filesWidth), b.Height), on ? Palette.Text : Palette.Muted, one);
             TextRenderer.DrawText(g, files, Palette.Tiny, new Rectangle(b.Right - filesWidth - pad, b.Top, filesWidth, b.Height), Palette.Muted, one | TextFormatFlags.Right);

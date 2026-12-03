@@ -286,7 +286,7 @@ namespace SlotsInstaller
                     AddonSplit split = current.MergedFrom == null ? null : LibraryAddons.Split(current, selection, replace);
                     CompositionPlan composition = Composer.Plan(current.MergedFrom ?? current, split == null ? selection : split.MainIds.ToArray(), replace);
                     if (split != null) AddAddonReview(composition, current, selection, split, replace);
-                    if (missing.Length > 0) composition.Errors.Add("Saved options are missing: " + String.Join(", ", missing) + ". Click " + "Health" + " to review the changed selection.");
+                    if (missing.Length > 0) composition.Errors.Add("Saved options are missing: " + String.Join(", ", missing) + ". Click " + "Report" + " to review the changed selection.");
                     ReplacePlan health = null;
                     if (replace && composition.CanInstall && !choicesOpen)
                     {
@@ -501,100 +501,11 @@ namespace SlotsInstaller
             return "Already installed as '" + o.Name + "' for " + o.Character + (String.IsNullOrEmpty(o.LoaderOutfitName) ? "" : " (" + o.LoaderOutfitName + ")") + (o.Enabled ? "" : ", disabled");
         }
 
-        // ---- Health report dialog: sized to its content (scrolls when long), dark title bar, Re-check.
+        // ---- Health report dialog: sized to its content (scrolls when long), dark title bar, Re-check (MainFormHealth.cs).
         private Form CreateHealthReport(ReplacePlan health)
         {
-            return CreateHealthWindow(health.ModName, line => DrawReplacementPreview(health, line),
+            return CreateHealthWindow(health.ModName, w => DrawReplacementPreview(health, w),
                 delegate { openReportWhenReady = true; RequestReview(1); });
-        }
-
-        private static void DrawReplacementPreview(ReplacePlan health, Action<string, Color, bool> line)
-        {
-            line(health.CanInstall ? "Ready to install" : "Cannot install yet", health.CanInstall ? Palette.Green : Palette.Red, true);
-            line("Replaces: " + (health.Affects.Count == 0 ? health.AffectsText : String.Join(", ", health.Affects)), Palette.Text, false);
-            line(ReplacePlanner.N(health.Files.Count, "file") + " · " + Utilities.FriendlyBytes(health.Bytes) + " · " + (health.VanillaReplaced == 1 ? "1 replaces a game file · " : health.VanillaReplaced + " replace game files · ") + health.NewFiles + " new · " + health.RootFiles + " in the game folder · " + health.Fixed + " auto-fixed", Palette.Muted, false);
-            var conflictTexts = new HashSet<string>(health.ConflictList.Select(c => c.Text));
-            foreach (var group in new[] { new { L = "error", T = "Problems", C = Palette.Red } })
-            {
-                var items = health.Items.Where(i => i.Level == group.L).ToList();
-                if (items.Count == 0) continue;
-                line(group.T, group.C, true);
-                foreach (HealthItem i in items) line(i.Text, group.C, false);
-            }
-            if (health.ConflictList.Count > 0 || health.UnknownLoose.Count > 0)
-            {
-                line("Other mods for the same outfit or files", Palette.Accent, true);
-                foreach (ReplaceConflict c in health.ConflictList)
-                {
-                    line(c.Text, c.Kind == "stack" ? Palette.Muted : Palette.Accent, false);
-                    foreach (string path in c.SharedPaths.Take(20)) line("   " + path + "  →  " + (!c.Enabled ? "'" + c.ModName + "' is disabled" : c.NewWins ? "this install wins" : "'" + c.ModName + "' wins"), Palette.Muted, false);
-                    if (c.SharedPaths.Count > 20) line("   … " + (c.SharedPaths.Count - 20) + " more shared files", Palette.Muted, false);
-                }
-                if (health.ConflictList.Any(c => c.Shared > 0)) line("A new install goes to the top of the list and wins shared files. Reorder with the arrows by its place on the Installed page, or uninstall the other mod with the inspector link.", Palette.Muted, false);
-                if (health.UnknownLoose.Count > 0)
-                {
-                    line(ReplacePlanner.N(health.UnknownLoose.Count, "file") + " already in the game folder, not installed by the Manager (backed up now, put back on uninstall):", Palette.Text, false);
-                    foreach (string path in health.UnknownLoose.Take(20)) line("   " + path, Palette.Muted, false);
-                }
-            }
-            foreach (var group in new[] { new { L = "warn", T = "Warnings", C = Palette.Accent }, new { L = "fix", T = "Fixed automatically", C = Palette.Green }, new { L = "info", T = "Notes", C = Palette.Muted } })
-            {
-                var items = health.Items.Where(i => i.Level == group.L && !conflictTexts.Contains(i.Text) && !(group.L == "info" && health.UnknownLoose.Count > 0 && i.Text.Contains("not installed by the Manager"))).ToList();
-                if (items.Count == 0) continue;
-                line(group.T, group.L == "info" ? Palette.Text : group.C, true);
-                foreach (HealthItem i in items) line(i.Text, group.L == "info" ? Palette.Muted : group.C, false);
-            }
-            var fixedFiles = health.Files.Where(f => f.Fixes.Count > 0).Take(40).ToList();
-            if (fixedFiles.Count > 0)
-            {
-                // Files with the same fix share one line: the fix once, then the files by folder.
-                line("Per-file fixes", Palette.Text, true);
-                foreach (var same in fixedFiles.GroupBy(f => String.Join("; ", f.Fixes.Select(x => x.Message))))
-                {
-                    var folders = same.GroupBy(f => f.Path.Substring(0, f.Path.LastIndexOf('/') + 1))
-                        .Select(dir => "   " + dir.Key + String.Join(", ", dir.Select(f => f.Path.Substring(dir.Key.Length))));
-                    line(same.Key + Environment.NewLine + String.Join(Environment.NewLine, folders), Palette.Muted, false);
-                }
-            }
-            if (health.Method == ReplaceMethods.Pak && health.InvalidationPreview.Count > 0) { line("PAK entries to invalidate", Palette.Text, true); foreach (string row in health.InvalidationPreview.Take(30)) line(row, Palette.Muted, false); if (health.InvalidationPreview.Count > 30) line("… " + (health.InvalidationPreview.Count - 30) + " more", Palette.Muted, false); }
-            if (health.Milliseconds > 0) line("Checked automatically · " + Seconds(health.Milliseconds).Substring("checked in ".Length), Palette.Muted, false);
-        }
-
-        private Form CreateHealthWindow(string modName, Action<Action<string, Color, bool>> render, Action recheck)
-        {
-            Form report = new Form();
-            report.SuspendLayout();
-            report.AutoScaleDimensions = new SizeF(96F, 96F); report.AutoScaleMode = AutoScaleMode.Dpi;
-            report.Text = "Health check · " + modName; report.ClientSize = new Size(820, 640); report.MinimumSize = new Size(600, 300); report.StartPosition = FormStartPosition.CenterParent;
-            report.BackColor = Palette.Surface; report.ForeColor = Palette.Text; report.ShowInTaskbar = false; report.Padding = new Padding(20, 14, 20, 14);
-            report.MinimizeBox = false; report.KeyPreview = true;
-            report.KeyDown += delegate(object s, KeyEventArgs e) { if (e.KeyCode == Keys.Escape) report.Close(); };
-            AppBranding.Apply(report);
-            var body = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoScroll = true, FlowDirection = FlowDirection.TopDown, WrapContents = false };
-            Action<string, Color, bool> line = delegate(string text, Color color, bool heading)
-            {
-                body.Controls.Add(new Label { UseMnemonic = false, Text = text, ForeColor = color, Font = heading ? Palette.Strong : Palette.Normal, AutoSize = true, MaximumSize = new Size(740, 0), Margin = new Padding(0, heading ? 12 : 2, 0, 4) });
-            };
-            render(line);
-            Action fit = delegate { int w = Math.Max(DpiMetrics.Px(report, 100), body.ClientSize.Width - DpiMetrics.Px(report, 28)); foreach (Control c in body.Controls) c.MaximumSize = new Size(w, 0); };
-            body.Resize += delegate { fit(); };
-            var actions = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 46, FlowDirection = FlowDirection.RightToLeft, WrapContents = false, Padding = new Padding(0, 8, 0, 0) };
-            FlatButton close = Button("Close", false, 110, delegate { report.Close(); });
-            var buttons = new List<FlatButton> { close };
-            if (recheck != null) buttons.Add(Button("Re-check", false, 110, delegate { report.Close(); recheck(); }));
-            foreach (FlatButton b in buttons) { b.Height = 36; b.Margin = new Padding(8, 0, 0, 0); actions.Controls.Add(b); }
-            report.CancelButton = close;
-            report.Controls.Add(body); report.Controls.Add(actions); DarkTheme.Apply(report); report.ResumeLayout(true); report.PerformAutoScale();
-            // Size to the content: no large empty area for short reports; long ones scroll.
-            report.PerformLayout(); fit(); body.PerformLayout();
-            int content = body.Controls.Cast<Control>().Select(c => c.Bottom + c.Margin.Bottom).DefaultIfEmpty(0).Max() - body.AutoScrollPosition.Y;
-            Rectangle area = Screen.FromControl(this).WorkingArea;
-            int chrome = report.Height - report.ClientSize.Height;
-            int wanted = report.Padding.Vertical + content + actions.Height + DpiMetrics.Px(report, 8);
-            int height = Math.Max(DpiMetrics.Px(report, 260), Math.Min(wanted, area.Height * 85 / 100 - chrome));
-            report.ClientSize = new Size(report.ClientSize.Width, height);
-            report.Tag = wanted <= height ? "fits" : "scrolls";
-            return report;
         }
     }
 }

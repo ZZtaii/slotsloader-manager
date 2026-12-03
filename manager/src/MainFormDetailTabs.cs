@@ -94,6 +94,7 @@ namespace SlotsInstaller
             detailTabs.Sort((a, b) => ((int)a).CompareTo((int)b));
             detailTabsShown = detailTabs.Count > 1;
             if (!detailTabsShown && detailTabs.Count == 1 && detailPages.ContainsKey(detailTabs[0])) SetHelpText(detailPages[detailTabs[0]].Text);
+            if (!detailTabsShown && detailTabs.Count == 1 && detailTabs[0] == DetailTab.Run) installedSectionCaption.Text = "LAST RUN";   // 4 Dec 2026: Source is inside it
             UpdateDetailTabLabels();
             ApplyDetailTab();
         }
@@ -153,6 +154,11 @@ namespace SlotsInstaller
         internal static string LastRunText(string generated, string details)
         {
             return (String.IsNullOrEmpty(generated) ? "" : "Slotsloader ran " + generated + ".\r\n\r\n") + FormatLoaderDetails(details);
+        }
+        // 4 Dec 2026: an outfit's Source text as the last block of its Last run tab, under its own small heading.
+        internal static string SourceBlock(string source)
+        {
+            return String.IsNullOrWhiteSpace(source) ? "" : "SOURCE\r\n" + source.Trim();
         }
 
         // 3 Dec 2026: the slot chip of an Install all variants copy listed every slot ("Outfit VI, Outfit VII, ... O...")

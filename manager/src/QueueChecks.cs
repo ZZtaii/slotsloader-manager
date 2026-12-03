@@ -946,7 +946,26 @@ namespace SlotsInstaller
                 Require(pick.Picked.Contains("Dry") && pick.CanAcceptForTest, "a required choice was emptied");
                 ruleSays = "Needs more."; pick.ToggleByName("Main");
                 Require(!pick.CanAcceptForTest && pick.StatusForTest == "Needs more.", "the mod's rules did not hold Use these back: " + pick.StatusForTest);
+                Require(pick.RowTagForTest(0) == "1 file", "no installed list, no installed tag: " + pick.RowTagForTest(0));
             }
+            // 4 Dec 2026 (the Installed page's Options): every option of the mod, the installed ones tagged
+            using (var pick = new OptionPickForm("Grouped", "hint", grouped, new[] { "Main", "Oily" }, "", null, null, new[] { "Main", "Oily" }))
+            {
+                var tags = Enumerable.Range(0, pick.RowCountForTest).Select(pick.RowTagForTest).ToList();
+                Require(pick.RowCountForTest == 4 && tags.SequenceEqual(new[] { "installed · 1 file", "Required · choose one", "installed · 1 file", "1 file" }), "installed tags: " + String.Join(" | ", tags));
+            }
+            // A replacement's options: one whose files all go to the game folder (a .pak) is listed and counted too
+            var pakOnly = new ModComponent { Id = "Pak", Name = "Pak", ParentId = "" };
+            pakOnly.RootAssets.Add(new NativeAsset { EntryPath = "Pak/re_chunk_000.pak.patch_002.pak", DestinationPath = "re_chunk_000.pak.patch_002.pak", Size = 1 });
+            grouped.Components.Add(pakOnly);
+            using (var pick = new OptionPickForm("Grouped", "hint", grouped, new[] { "Main", "Oily" }, "", null, null, new[] { "Main", "Oily", "Pak" }, true))
+            {
+                var texts = Enumerable.Range(0, pick.RowCountForTest).Select(pick.RowTextForTest).ToList();
+                Require(texts.Contains("[ ] Pak") && pick.RowTagForTest(texts.IndexOf("[ ] Pak")) == "installed · 1 file", "root-file option: " + String.Join(" | ", texts));
+            }
+            using (var pick = new OptionPickForm("Grouped", "hint", grouped, new[] { "Main" }, ""))
+                Require(!Enumerable.Range(0, pick.RowCountForTest).Select(pick.RowTextForTest).Contains("[ ] Pak"), "an extra outfit's picker lists a root-file option");
+            grouped.Components.Remove(pakOnly);
             // The same options again replace their entry instead of adding a second one.
             Installer.AddToOutfit(Installer.ListInstalled(costumes).Single(o => o.Name == "Goth Slot"), costumes, Installer.SelectionFiles(donor, new[] { hair.Id }), "");
             Require(Json.Read<InstallManifest>(Path.Combine(folder, ".slots-installer.json")).Parts.Count == 1, "added twice");

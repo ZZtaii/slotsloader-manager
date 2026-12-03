@@ -250,11 +250,14 @@ namespace SlotsInstaller
                         form.PickDetailTabForTest(MainForm.DetailTab.Run); Application.DoEvents();
                         TextBox help = Get<TextBox>(form, "installedHelp");
                         var lukePack = (InstalledOutfit)list.SelectedItems[0].Tag;
+                        // 4 Dec 2026 (the user: "just put the source info below the last run"): no Source tab beside Last run
                         Require(!panel.Visible && runTab.Active && runTab.Text == "Last run" && Get<Panel>(form, "detailHelpCard").Visible
-                            && help.Text == MainForm.LastRunText(lukePack.LoaderGenerated, lukePack.LoaderOutfitDetails).Replace("\r\n", "\n").Replace("\n", Environment.NewLine), "Last run tab: " + help.Text);
+                            && help.Text.StartsWith(MainForm.LastRunText(lukePack.LoaderGenerated, lukePack.LoaderOutfitDetails).Replace("\r\n", "\n").Replace("\n", Environment.NewLine) + "SOURCE" + Environment.NewLine)
+                            && help.Text.Contains("Uninstall") && !sourceTab.Visible, "Last run tab: " + help.Text);
+                        Render(form, Path.Combine(root, "installed-last-run-" + form.DeviceDpi + ".png"));
                         Require(MainForm.LastRunText("2026-12-03 23:17", "esf032 · Outfit VI · Pack/Red").StartsWith("Slotsloader ran 2026-12-03 23:17.\r\n\r\nOutfit VI  ·  esf032\r\nPack/Red"), "Last run text: " + MainForm.LastRunText("2026-12-03 23:17", "esf032 · Outfit VI · Pack/Red"));
                         form.PickDetailTabForTest(MainForm.DetailTab.Source); Application.DoEvents();
-                        Require(sourceTab.Active && sourceTab.Text == "Source" && help.Text.Contains("Uninstall") && !help.Text.Contains("Outfit VI  ·  "), "Source tab: " + help.Text);
+                        Require(runTab.Active && !sourceTab.Active, "a Source tab could be picked");
                         form.PickDetailTabForTest(MainForm.DetailTab.Variants); Application.DoEvents();
                         Require(panel.Visible && variantsTab.Active, "back on Variants");
                         Require(MainForm.ShortSlots("Outfit VI, Outfit VII, Outfit VIII") == "Outfits VI–VIII" && MainForm.ShortSlots("Outfit IX, Outfit XI, Outfit XII") == "Outfit IX + 2 more"
@@ -300,6 +303,7 @@ namespace SlotsInstaller
                         Render(form, Path.Combine(root, "installed-variants-old-loader-" + form.DeviceDpi + ".png"));
                         select("Loose Pack"); Require(!panel.Visible, "a folder Slotsloader didn't split shows the line");
                         PicturesIn(form, root, game);   // 4 Dec 2026
+                        HealthReportChecks.Windows(form, root);   // 4 Dec 2026: one Report window for all four reports
                         form.Close();
                     }
                 }
@@ -355,6 +359,9 @@ namespace SlotsInstaller
                             && middle(rows.Rows[0].Picture).R > 180 && middle(rows.Rows[1].Picture).B > 180, "row pictures: " + String.Join(", ", rows.Rows.Select(r => r.Label + "=" + (r.Picture == null ? "none" : middle(r.Picture).ToString()))));
                         Render(form, Path.Combine(root, "installed-pictures-" + form.DeviceDpi + ".png"));
                         Image head = form.DetailPictureForTest;
+                        // 4 Dec 2026 (the user: "if one clicks that image, it opens up normally like it does in the library"): a click reads it at full size
+                        Require(Get<Control>(form, "detailPicture").Cursor == Cursors.Hand, "the picture has no hand cursor");
+                        using (Image full = form.FullModPicture()) Require(full != null && full.Width == 60 && full.Height == 80 && middle(full).ToArgb() == middle(head).ToArgb(), "full-size picture: " + (full == null ? "none" : full.Size.ToString()));
                         Call(form, "ShowHoveredVariant", 1); Require(form.DetailPictureForTest == rows.Rows[1].Picture, "hover shows the row's picture");
                         Call(form, "ShowHoveredVariant", 2); Require(form.DetailPictureForTest == head, "a row without a picture shows the mod's");
                         Call(form, "ShowHoveredVariant", -1); Require(form.DetailPictureForTest == head, "leaving the list brings the mod's back");

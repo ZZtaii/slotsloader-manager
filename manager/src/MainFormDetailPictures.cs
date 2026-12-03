@@ -20,7 +20,7 @@ namespace SlotsInstaller
     internal sealed class DetailPicture : Control
     {
         private Image image;
-        internal Image Image { get { return image; } set { if (image == value) return; image = value; Invalidate(); } }   // not owned
+        internal Image Image { get { return image; } set { if (image == value) return; image = value; Cursor = image != null ? Cursors.Hand : Cursors.Default; Invalidate(); } }   // not owned; a click opens it large
         internal DetailPicture()
         {
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
@@ -72,6 +72,11 @@ namespace SlotsInstaller
         private Image modPicture;   // the header's own picture; a hovered variant's shows over it
         private readonly Dictionary<string, Image> variantPictures = new Dictionary<string, Image>(StringComparer.Ordinal);   // label -> picture, the shown outfit's
         private bool variantPicturesWanted;
+        // 4 Dec 2026 (the user: "if one clicks that image, it opens up normally like it does in the library"): what the
+        // header picture was read from, so a click opens it at full size (the header keeps a small copy).
+        private string pictureSource, pictureOption;
+        private bool modPictureFromMod;
+        private ModPackage picturePackage;   // the selection's package once the pool thread read it
         private const int PictureLongSide = 640, ThumbLongSide = 320, PicturesKept = 64;
         internal Image DetailPictureForTest { get { return detailPicture == null ? null : detailPicture.Image; } }
         internal bool DetailPictureShownForTest { get { return detailPictureShown; } }
@@ -89,6 +94,7 @@ namespace SlotsInstaller
             var text = new Panel { Dock = DockStyle.Fill };
             text.Controls.Add(installedChips); text.Controls.Add(installedTitle);   // the title docks first (highest index)
             installedHeader.Controls.Add(text); installedHeader.Controls.Add(headerGap); installedHeader.Controls.Add(detailPicture);
+            detailPicture.Click += delegate { EnlargeDetailPicture(); };
             installedTitle.SizeChanged += delegate { FitInstalledHeader(); };
             installedChips.SizeChanged += delegate { FitInstalledHeader(); };
             dpiLayouts.Add(FitInstalledHeader);
@@ -114,6 +120,7 @@ namespace SlotsInstaller
             if (detailPicture == null) return;
             pictureTicket++; picturesLoading = false;
             modPicture = null; detailPicture.Image = null; SetPictureShown(false);
+            pictureSource = pictureOption = null; modPictureFromMod = false; picturePackage = null;
             variantPictures.Clear(); variantPicturesWanted = false; ApplyVariantPictures();
         }
 
@@ -177,6 +184,7 @@ namespace SlotsInstaller
                 else missing.Add(label);
             }
             modPicture = head ?? portrait;
+            pictureSource = source; pictureOption = option; modPictureFromMod = head != null; picturePackage = null;
             detailPicture.Image = modPicture;
             picturesLoading = !haveHead || missing.Count > 0;
             SetPictureShown(modPicture != null || picturesLoading);
@@ -188,6 +196,12 @@ namespace SlotsInstaller
                 ModPackage package = null;
                 try { package = PackageReader.Load(source, sevenZip, false); }
                 catch (Exception ex) { try { Program.Log(ex); } catch { } }
+                if (package != null)
+                {
+                    ModPackage read = package;
+                    try { BeginInvoke((MethodInvoker)delegate { if (ticket == pictureTicket) picturePackage = read; }); }
+                    catch (InvalidOperationException) { }
+                }
                 if (!haveHead)
                 {
                     Image read = null;
@@ -222,7 +236,7 @@ namespace SlotsInstaller
                     if (key != null) AddPicture(key, image);   // shared pictures (several labels) are added once by reference
                     if (ticket != pictureTicket || IsDisposed) return;
                     if (key == null) { picturesLoading = false; if (modPicture == null) SetPictureShown(false); ApplyVariantPictures(); return; }
-                    if (label == null) { modPicture = image ?? modPicture; detailPicture.Image = modPicture; SetPictureShown(modPicture != null || picturesLoading); return; }
+                    if (label == null) { if (image != null) modPictureFromMod = true; modPicture = image ?? modPicture; detailPicture.Image = modPicture; SetPictureShown(modPicture != null || picturesLoading); return; }
                     if (image != null) variantPictures[label] = image;
                     ApplyVariantPictures();
                 });
@@ -274,6 +288,32 @@ namespace SlotsInstaller
             variantList.RepaintPictures();
         }
         private Image VariantPicture(string label) { Image p; return label != null && variantPictures.TryGetValue(label, out p) ? p : null; }
+
+        // A click on the header picture: the Mod library's preview window. The mod's own picture is read again at full
+        // size (the header holds a copy at most 640 wide); a fighter portrait opens as it is.
+        private void EnlargeDetailPicture()
+        {
+            Image shown = detailPicture == null ? null : detailPicture.Image;
+            if (shown == null || Program.Headless) return;
+            Image full = shown == modPicture && modPictureFromMod ? FullModPicture() : null;
+            using (Image copy = full ?? new Bitmap(shown))
+            using (Form viewer = CreatePreviewForm(copy, installedTitle.Text)) viewer.ShowDialog(this);
+        }
+        internal Image FullModPicture()
+        {
+            if (pictureSource == null) return null;
+            Cursor previous = Cursor; Cursor = Cursors.WaitCursor;
+            try
+            {
+                string sevenZip = config.SevenZipPath;
+                ModPackage package = picturePackage ?? PackageReader.Load(pictureSource, sevenZip, false);
+                string id = pictureOption;
+                if (id == null) { try { id = Composer.DefaultSelection(package, false).FirstOrDefault(); } catch (Exception ex) { if (ex is OutOfMemoryException) throw; } }
+                using (PreviewImageResult decoded = PreviewImageResult.Decode(package.PreviewBytes(id, sevenZip))) return decoded.TakeImage();
+            }
+            catch (Exception ex) { if (ex is OutOfMemoryException) throw; Program.Log(ex); return null; }
+            finally { Cursor = previous; }
+        }
         private void ShowHoveredVariant(int index)
         {
             if (detailPicture == null || !detailPictureShown) return;

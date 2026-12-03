@@ -264,9 +264,9 @@ namespace SlotsInstaller
                 modeNotice.ForeColor = Palette.Muted; modeNotice.Cursor = Cursors.Default;
                 // A mod that only installs as a replacement (tool mod, edit of an installed one) can't use Extra outfit instead.
                 if (locked != null) { modeNotice.Text = locked == ReplaceEngine.ReFrameworkFluffyReason ? "REFramework came from the external mod manager · update it there" : locked == ReplaceEngine.NativeCoreFluffyReason ? "Native Core came from the external mod manager · update it there" : "Off while the external mod manager has mods installed · " + (forced ? "uninstall them there first" : "use Extra outfit"); modeNotice.ForeColor = Palette.Accent; }
-                // 2.4.1: INSTALL AS already names the mode; "Health" opens the health-check report.
+                // 2.4.1: INSTALL AS already names the mode; "Report" ("Health" until 4 Dec 2026) opens the health-check report.
                 installButton.Text = editingReplacement != null ? "Update" : "Install";
-                previewButton.Text = "Health"; previewButton.AccessibleName = "Health check report";
+                previewButton.Text = "Report"; previewButton.AccessibleName = "Report";
                 // The footer Uninstall shows when this source is installed as a replacement/tool mod (UpdateLibraryUninstall).
             }
             else
@@ -283,7 +283,7 @@ namespace SlotsInstaller
                 modeNotice.Text = notice;
                 modeNotice.ForeColor = fine ? Palette.Muted : Palette.Accent;
                 modeNotice.Cursor = clickable ? Cursors.Hand : Cursors.Default;
-                installButton.Text = "Install"; previewButton.Text = "Health"; previewButton.AccessibleName = "Health";
+                installButton.Text = "Install"; previewButton.Text = "Report"; previewButton.AccessibleName = "Report";
                 // Extra outfit mode always shows Uninstall outfit (UpdateLibraryUninstall).
             }
             if (package != null) previewButton.Enabled = !busy && !StageMode;   // 25 Nov 2026: Extra stage has nothing to check
@@ -329,7 +329,7 @@ namespace SlotsInstaller
             if (missingRestoredOptions.Count > 0 && replacePlan == null && (plan == null || plan.Errors.Count == 0))
             {
                 planSummary.Text = "Saved options are missing"; planSummary.ForeColor = Palette.Red;
-                planDetails.Text = "Click Health to review the changed selection.";
+                planDetails.Text = "Click Report to review the changed selection.";
             }
             else if (choicesBlock)   // 1.0.19: only while nothing is ticked (MainFormNeeds.cs)
             {
@@ -1158,8 +1158,92 @@ namespace SlotsInstaller
         private void EditGameRow(GameModRow row)
         {
             if (row.Mod == null || (!File.Exists(row.Mod.SourcePath) && !Directory.Exists(row.Mod.SourcePath))) { Error(new FileNotFoundException("The mod's source file or folder is gone: " +(row.Mod == null ? "" : row.Mod.SourcePath))); return; }
+            // 4 Dec 2026 (the user: "we can manage options of extra mods from the install tab. But we can't do that for the
+            // replacement mods. It just takes you to the library instead. Ideally, we can just reuse the menu"): the extra
+            // outfits' Options window, here. Shift+click, Slotsloader itself, a record an ordered preset placed and a record
+            // of only some parts of its options (a recipe layer) open the Mod library as before.
+            ReplaceMod m = row.Mod;
+            bool library = (ModifierKeys & Keys.Shift) == Keys.Shift || Program.Headless || LoaderCostumePak.IsLoaderMod(m) || m.PresetLayer || (m.OnlyParts != null && m.OnlyParts.Count > 0);
+            if (!library) { QuickEditReplacementOptions(row); return; }
             ShowPage(libraryPage);
             LoadPackage(new LibraryEntry { SourcePath = row.Mod.SourcePath, Name = row.Name }, null, row.Mod);
+        }
+        private static string ReplacementOptionRules(ModPackage package, List<string> ids)
+        {
+            CompositionPlan plan = Composer.Plan(package, ids, true);
+            return plan.CanInstall ? null : String.Join(" ", plan.Errors.DefaultIfEmpty("Tick an option that has files."));
+        }
+        // 4 Dec 2026: a record reinstalled from the Installed page (new id) is selected again once its row is listed.
+        internal string SelectGameRowAfterRefresh;
+        // Save reinstalls the record with the ticked options. An options switch goes to the top of the list as every
+        // switch does (1.0.18, the user: "mods that are enabled last overwrite others"); Undo puts the earlier options
+        // back in the earlier place.
+        internal void QuickEditReplacementOptions(GameModRow row)
+        {
+            ReplaceMod mod = row.Mod;
+            string source = mod.SourcePath, sevenZip = config.SevenZipPath, name = mod.Name, id = mod.Id;
+            ModPackage opened;
+            Cursor previous = Cursor; Cursor = Cursors.WaitCursor;
+            try { opened = PackageReader.Load(source, sevenZip, false); }
+            catch (Exception ex) { if (ex is OutOfMemoryException) throw; Program.Log(ex); SetPageStatus(installedPage, "Couldn't read " + ModNameOf(source) + ": " + ex.Message, Palette.Red); return; }
+            finally { Cursor = previous; }
+            List<string> saved = (mod.SelectedIds ?? new List<string>()).ToList(), dropped;
+            List<string> before = saved.Count == 0 ? Composer.DefaultSelection(opened, true) : MapSelection(opened, saved.Select(s => new KeyValuePair<string, string>(s, "")).ToList(), out dropped);
+            // Every option with files, also those that go to the game folder (a PAK mod's .pak, a tool's files). When the
+            // window can't show all the record has (none listed, or a saved option it can't list), the Mod library opens
+            // instead, so a Save never drops an option unseen.
+            var optionIds = new HashSet<string>(OptionPickForm.ListedOptions(opened, true).Select(c => c.Id), StringComparer.OrdinalIgnoreCase);
+            bool unlisted = before.Any(x => { ModComponent c = opened.Find(x); return c != null && !c.IsDummy && !optionIds.Contains(x); });
+            if (optionIds.Count == 0 || unlisted || !before.Any(optionIds.Contains))
+            {
+                ShowPage(libraryPage);
+                LoadPackage(new LibraryEntry { SourcePath = source, Name = row.Name }, null, mod);
+                return;
+            }
+            List<string> picked = OptionPickForm.Choose(this, "Options of " + name, WholeModHint(source, "this mod") + " Save reinstalls it with the ticked ones at the top of the list (the last install wins shared files).", opened, before, sevenZip,
+                delegate(List<string> ids) { return ReplacementOptionRules(opened, ids); }, null, before, true);
+            if (picked == null) return;
+            if (new HashSet<string>(before.Where(optionIds.Contains), StringComparer.OrdinalIgnoreCase).SetEquals(picked)) { SetPageStatus(installedPage, "The options of " + name + " are as they were.", Palette.Muted); return; }
+            GameModRow current = gameRows.FirstOrDefault(r => r.Mod != null && String.Equals(r.Mod.Id, id, StringComparison.OrdinalIgnoreCase));
+            if (current == null) { SetPageStatus(installedPage, name + " is no longer installed. Refresh the Installed tab.", Palette.Accent); return; }
+            string blocker = ReplacementUninstallBlocker(new[] { current });
+            if (blocker != null) { SetPageStatus(installedPage, blocker, Palette.Accent); return; }
+            if (!GameIdle("change the options of " + name)) return;
+            SaveReplacementOptions(id, name, source, before, picked);
+        }
+        // The Options window's Save (also run by the checks): the record again with `picked`, at the top; Undo puts
+        // `before` back in the earlier place.
+        internal void SaveReplacementOptions(string id, string name, string source, List<string> before, List<string> picked)
+        {
+            string sevenZip = config.SevenZipPath;
+            ReplaceEngine engine = Engine();
+            List<string> order = engine.LoadState().Mods.Select(m => m.Id).ToList();
+            Func<string, List<string>, ReplaceMod> put = delegate(string replaceId, List<string> ids)
+            {
+                ModPackage fresh = PackageReader.Load(source, sevenZip, false);
+                CompositionPlan composition = Composer.Plan(fresh, ids, true);
+                if (!composition.CanInstall) throw new IOException("Couldn't change the options of " + name + ": " + String.Join(" ", composition.Errors.DefaultIfEmpty("the selection has no files.")));
+                ReplacePlan prepared;
+                return ReplacePlanner.PrepareAndInstall(composition, sevenZip, engine, name, false, replaceId, false, out prepared);
+            };
+            // A reinstall gives the record a new id: the row is selected again by it (SelectGameRowAfterRefresh). An Undo
+            // that can't run yet (SF6 running with the PAK method, the external manager's PAK) says why and stays.
+            Work("Saving the options of " + name + "…", delegate { return put(id, picked); }, delegate(ReplaceMod changed)
+            {
+                string newId = changed.Id;
+                OfferUndo("Changed the options of " + name, delegate
+                {
+                    if (busy || !GameIdle("put the options of " + name + " back")) return;
+                    Work("Putting the options of " + name + " back…", delegate
+                    {
+                        ReplaceMod back = put(newId, before);
+                        engine.SetOrder(order.Select(x => String.Equals(x, id, StringComparison.OrdinalIgnoreCase) ? back.Id : x).ToList(), new[] { back.Id });   // its earlier place
+                        return back;
+                    }, delegate(ReplaceMod back) { SelectGameRowAfterRefresh = back.Id; RefreshInstalled("✓ Undone: " + name + " has its earlier options and place."); });
+                }, delegate { return ReplacementUninstallBlocker(); });
+                SelectGameRowAfterRefresh = newId;
+                RefreshInstalled("✓ Changed the options of " + name + " · " + ReplacePlanner.N(changed.Files.Count, "file") + " · now at the top of the list. Restart SF6 to see it.");
+            });
         }
 
         // 2.4.1: the banner's other answer to loose installs with the loader off: convert them to the Fluffy PAK method

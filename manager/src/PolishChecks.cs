@@ -554,6 +554,7 @@ namespace SlotsInstaller
             "FluffyPresetForm.Review",      // Import Fluffy preset: map each entry before anything installs (Cancel installs nothing)
             "MainForm.ShowMigration",       // Migrate installed mods: review, then wait while the user uninstalls there (Close keeps the saved plan)
             "MainForm.EnlargePreview",      // the preview image, enlarged (click the preview)
+            "MainForm.EnlargeDetailPicture", // 4 Dec 2026 the Installed details picture, enlarged (click it; Esc closes)
             "MainForm.ShowCompositionReport", // Health (Extra outfit mode): the compatibility report
             "MainForm.BuildLibraryPage",    // 1.0.15 right-click → Reorder bundle: the editor (Close / Discard changes)
             "MainForm.InspectOrToggleInstalled", // 1.0.15 Installed → Health: the read-only file report (Close)
