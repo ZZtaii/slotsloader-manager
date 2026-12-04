@@ -2,6 +2,25 @@
   "format": "sf6suite-notes-1",
   "releases": [
     {
+      "version": "1.64.1",
+      "date": "2026-12-04",
+      "fixed": [
+        "Minor Bug Fixes"
+      ]
+    },
+    {
+      "version": "1.64.0",
+      "date": "2026-12-04",
+      "new": [
+        "[Slots Loader] Replays > Settings > AutoPlay: when a replay ends, the next one of the list starts by itself, without its end menu (the last one keeps it).",
+        "[Slots Loader] Replays > Settings > Faster Replay: skip the intros, the round results, the K.O. scenes and the win poses in replays, hide the win banner, and hide Quit Replay in the pause menu in player control, each On or Off.",
+        "[Slots Loader] Replays > Search > Results, in multi-select: X (keyboard R) ticks every loaded replay, past the game's limit of 100; pressed again, it unticks all but the replay under the cursor.",
+        "[Slots Loader] Added music now matches the level of the game's character themes, measured on the level heard most of the time: quiet passages no longer sound too low. Tracks are converted again once at the next start.",
+        "[Training Lab] Replays: a Display Hitbox row in the Replay Menu's Display tab shows the hitboxes during a replay.",
+        "[Training Lab] Every Training Lab menu text is now in the game's 14 languages."
+      ]
+    },
+    {
       "version": "1.63.0",
       "date": "2026-12-03",
       "new": [

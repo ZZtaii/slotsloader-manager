@@ -309,9 +309,34 @@ inline int parse_force(const Json& root) {              // missing, not a number
 }
 inline std::string force_json(int mode) { return mode >= 1 && mode < kForceModes ? "\"force_replay\": " + std::to_string(mode) : std::string(); }
 
+// ---- AutoPlay: Off / On ("autoplay": 1 when On, a plain integer; absent or anything else is Off). The next replay of the list
+// starts by itself at a replay's end (replay_tab.cpp does the work, from the same switch) ----
+inline const char* autoplay_value_english(bool on) { return on ? "On" : "Off"; }
+inline bool autoplay_cycle(bool on, int /*dir*/) { return !on; }
+inline bool parse_autoplay(const Json& root) {
+    const Json* f = root.get("autoplay");
+    return f && f->kind == Json::Number && f->as_int(0) == 1 && f->num == 1.0;
+}
+// ---- Faster Replay: a bit mask ("faster_replay": 1 intros, 2 round results, 4 K.O. scenes, 8 win poses, 16 the winner's banner, 32 Quit Replay hidden in player control; written when not 0, a plain
+// integer). Each bit skips its own part of every replay (replay_faster.cpp). A file written before the page existed holds 1 for
+// "everything": it now reads as intros only (not told apart) ----
+constexpr int kFasterIntros = 1, kFasterRounds = 2, kFasterKo = 4, kFasterDemos = 8, kFasterWinner = 16, kFasterNoQuit = 32, kFasterBits = 6, kFasterAll = 63;
+inline int faster_toggle(int mask, int bit) { return (mask ^ bit) & kFasterAll; }
+inline int faster_count(int mask) { int n = 0; for (int b = 0; b < kFasterBits; ++b) n += (mask >> b) & 1; return n; }
+inline const char* faster_value_english(int mask, int bit) { return (mask & bit) ? "On" : "Off"; }
+inline int parse_faster(const Json& root) {              // missing, not an integer or out of 1..63: 0
+    const Json* f = root.get("faster_replay");
+    if (!f || f->kind != Json::Number) return 0;
+    const int64_t v = f->as_int(0);
+    if (static_cast<double>(v) != f->num) return 0;
+    return v >= 1 && v <= kFasterAll ? static_cast<int>(v) : 0;
+}
+inline std::string faster_json(int mask) { return mask >= 1 && mask <= kFasterAll ? "\"faster_replay\": " + std::to_string(mask) : std::string(); }
+inline std::string autoplay_json(bool on) { return on ? std::string("\"autoplay\": 1") : std::string(); }
+
 // ---- the file ------------------------------------------------------------------------------------------------------------
 inline std::string to_json(const Choices& cs, const StageChoice& stage = {}, const OptionStore& options = {}, const BgmChoice& bgm = {},
-                           bool damage = false, int force = 0) {
+                           bool damage = false, int force = 0, bool autoplay = false, int faster = 0) {
     std::string o = "{\n    \"version\": 1,\n    \"fighters\": {";
     bool first = true;
     std::set<int> fids;
@@ -349,6 +374,8 @@ inline std::string to_json(const Choices& cs, const StageChoice& stage = {}, con
     if (const std::string b = bgm_json(bgm); !b.empty()) o += ",\n    " + b;
     if (const std::string d = damage_json(damage); !d.empty()) o += ",\n    " + d;
     if (const std::string fr = force_json(force); !fr.empty()) o += ",\n    " + fr;
+    if (const std::string ap = autoplay_json(autoplay); !ap.empty()) o += ",\n    " + ap;
+    if (const std::string fa = faster_json(faster); !fa.empty()) o += ",\n    " + fa;
     o += "\n}\n";
     return o;
 }
@@ -356,15 +383,17 @@ inline std::string to_json(const Choices& cs, const StageChoice& stage = {}, con
 // false: not a file of this format (out left empty). Entries that are not "forced" (with a costume) or "own" are skipped.
 // `stage` (when given): the forced stage, Default when absent or not "forced". `options` (when given): every fighter's
 // costume options, whatever its mode. `bgm` (when given): the Battle BGM row, Random when absent. `damage` (when given): the
-// Character Damage row, Off when absent. `force` (when given): Force Replay Watching, 0 when absent or out of range.
+// Character Damage row, Off when absent. `force` (when given): Force Replay Watching, 0 when absent or out of range. `autoplay` (when given): AutoPlay, Off when absent. `faster` (when given): Faster Replay's bit mask, 0 when absent or out of range.
 inline bool from_json(const std::string& text, Choices& out, StageChoice* stage = nullptr, OptionStore* options = nullptr, BgmChoice* bgm = nullptr,
-                      bool* damage = nullptr, int* force = nullptr) {
+                      bool* damage = nullptr, int* force = nullptr, bool* autoplay = nullptr, int* faster = nullptr) {
     out.clear();
     if (stage) *stage = StageChoice{};
     if (options) options->clear();
     if (bgm) *bgm = BgmChoice{};
     if (damage) *damage = false;
     if (force) *force = 0;
+    if (autoplay) *autoplay = false;
+    if (faster) *faster = 0;
     Json j;
     if (!json_parse(text, j) || j.kind != Json::Object) return false;
     const Json* v = j.get("version");
@@ -374,6 +403,8 @@ inline bool from_json(const std::string& text, Choices& out, StageChoice* stage 
     if (bgm) *bgm = parse_bgm(j);
     if (damage) *damage = parse_damage(j);
     if (force) *force = parse_force(j);
+    if (autoplay) *autoplay = parse_autoplay(j);
+    if (faster) *faster = parse_faster(j);
     if (const Json* st = j.get("stage"); stage && st && st->kind == Json::Object) {
         const Json* mode = st->get("mode");
         const Json* id = st->get("id");

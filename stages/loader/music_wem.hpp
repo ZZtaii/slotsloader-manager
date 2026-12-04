@@ -41,20 +41,30 @@ void resample(Pcm& p, uint32_t rate);
 // from their analogue prototypes, any rate), 400 ms blocks every 100 ms, gated at -70 LUFS then 10 LU under the gated mean,
 // the first two channels weighted 1 (more: weighted 1 too). False: every block under the gate (silence, under 400 ms)
 bool loudness(const Pcm& p, double& lufs);
+// Both levels in one pass: the integrated loudness (above) and the typical level, the median of the 3 s short-term loudness
+// taken every 100 ms (gated at -70 LUFS and 20 LU under the integrated value). The level heard most of the time: for a steady
+// track both are equal; for a dynamic one (classical music) the typical level is lower, its loud passages lifting the integrated
+// value (Wael's classical album 04/12: up to 6 LU lower). False: as loudness()
+struct Levels { double integrated = 0, typical = 0; };
+bool levels(const Pcm& p, Levels& out);
 // The highest sample, in dBFS (-inf for silence)
 double peak_db(const Pcm& p);
-// A track brought to `target` LUFS (Wael 03/12: added albums much louder than the game's own music): lowered as much as needed;
-// raised only as far as its highest sample stays at or under `ceiling` dBFS (no limiter: never a clipped or squeezed sound)
+// A track's typical level brought to `target` LUFS (Wael 03/12: added albums much louder than the game's own music; 04/12: matched
+// on the level heard most of the time): lowered as much as needed; raised only as far as its highest sample stays at or under
+// `ceiling` dBFS (no limiter: never a clipped or squeezed sound)
 struct Norm {
     bool measured = false;           // false: left as it is (silence)
     bool capped = false;             // raised less than asked: its peak
-    double lufs = 0, gain_db = 0;    // its loudness before, the gain applied
+    double lufs = 0, typical = 0;    // its integrated loudness and typical level before
+    double gain_db = 0;              // the gain applied
 };
 Norm normalize(Pcm& p, double target, double ceiling = -1.0);
-// The game's own music level, integrated LUFS. Measured 03/12 on its 504 tracks (their streamed Vorbis media decoded by vgmstream,
-// ffmpeg's ebur128, plus their banks' Volume): median -26.0 (Q1 -26.6, Q3 -25.6, 1.0 LU of spread); the template 70009018,
-// whose bank every added track takes (no Volume in it), -26.8. Added albums measured -12.6 to -15.4: 11 to 14 LU louder
-constexpr double kGameLufs = -26.0;
+// The level of SF6's character themes, the reference Wael chose 04/12: the Music Player rows of the 32 playable characters
+// (70012100 to 70012121, 70012169, 170, 175, 178, 182, 183, 188, 189, 191, 194). Their streamed media decoded by vgmstream,
+// ffmpeg's ebur128, plus their banks' Volume: integrated median -24.9 (-26.9 to -22.7); their typical level equals it (median gap
+// 0.0 LU: steady tracks, loudness range 2 to 8 LU). The game's 504 tracks: median -26.0. The template 70009018, whose bank every
+// added track takes, has no Volume
+constexpr double kThemesLevel = -24.9;
 // The Wwise media of these samples
 std::vector<uint8_t> wem(const Pcm& p, Codec c);
 // Bytes of the WEM header (everything before the samples) and of one block (ADPCM) or frame (PCM): the prefetch is cut on them

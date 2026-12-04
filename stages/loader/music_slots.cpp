@@ -33,10 +33,12 @@ namespace mb = music_bank;
 namespace mr = music_rsz;
 
 // Part of the fingerprint: bump it when what is written for a track changes.
-const char* MUSIC_FORMAT_VERSION = "musicslots-4";   // 2: titles from the tags, ordering prefix cut, file name order; 3: aliases;
-                                                     // 4: each converted track at the game's music level (music_wem::kGameLufs)
-// The converted audio's cache name: the level it was brought to (".lv160" = -16.0 LUFS)
-const std::wstring kLevelTag = L".lv" + std::to_wstring(std::lround(-music_wem::kGameLufs * 10));
+const char* MUSIC_FORMAT_VERSION = "musicslots-5";   // 2: titles from the tags, ordering prefix cut, file name order; 3: aliases;
+                                                     // 4: each converted track at the game's music level; 5: its typical level
+                                                     // at the SF6 character themes' (music_wem::kThemesLevel)
+// The converted audio's cache name: the level its typical level was brought to (".lv249t" = -24.9 LUFS; 1.63.0's ".lv260" was
+// its integrated loudness at -26.0)
+const std::wstring kLevelTag = L".lv" + std::to_wstring(std::lround(-music_wem::kThemesLevel * 10)) + L"t";
 constexpr uint32_t kTemplateTrack = 70009018;   // the game track whose files every added track is built from
 constexpr uint32_t kFallbackTrack = 70012001;   // a removed track's number plays this game track (SF6's main theme)
 constexpr uint32_t kTrigger = 0x84d27bf9;       // the trigger every BGM event list names (the play request)
@@ -677,17 +679,27 @@ bool build(const Scan& sc, PakWriter& w, PakReader& game, const Unpack& unpack, 
                 if (pcm.frames() < size_t(pcm.rate) * 2) { slog("  music: %s: not added (shorter than 2 s)", narrow(t.file).c_str()); ++res.skipped; continue; }
                 music_wem::to_stereo(pcm);
                 music_wem::resample(pcm, 48000);
-                const music_wem::Norm nm = music_wem::normalize(pcm, music_wem::kGameLufs);
-                char lb[128];
+                const music_wem::Norm nm = music_wem::normalize(pcm, music_wem::kThemesLevel);
+                char lb[160];
                 if (!nm.measured) snprintf(lb, sizeof lb, ", its level not measured (silent): left as it is");
-                else snprintf(lb, sizeof lb, ", %.1f LUFS, %+.1f dB to the game's %.1f%s", nm.lufs, nm.gain_db, music_wem::kGameLufs,
-                              nm.capped ? " (raised less: its peak)" : "");
+                else snprintf(lb, sizeof lb, ", typical %.1f LUFS (integrated %.1f), %+.1f dB to the SF6 themes' %.1f%s", nm.typical, nm.lufs,
+                              nm.gain_db, music_wem::kThemesLevel, nm.capped ? " (raised less: its peak)" : "");
                 level = lb;
                 wem = music_wem::wem(pcm, music_wem::Codec::Adpcm);
                 if (!write_file(cache, wem.data(), wem.size())) slog("  music: WARN: the cache cannot be written (%s)", narrow(cache).c_str());
-                for (const std::wstring old : { sc.data_dir + L"\\cache\\a" + widen(t.audio) + L".adpcm.wem",
-                                                sc.data_dir + L"\\cache\\" + widen(t.cache_v1) + L".adpcm.wem" })
-                    DeleteFileW(old.c_str());
+                // the same audio's older conversions: unlevelled, 1.52.2's name, any other level ("a<audio>.lv*.adpcm.wem")
+                std::vector<std::wstring> old = { sc.data_dir + L"\\cache\\a" + widen(t.audio) + L".adpcm.wem",
+                                                  sc.data_dir + L"\\cache\\" + widen(t.cache_v1) + L".adpcm.wem" };
+                WIN32_FIND_DATAW fd;
+                const HANDLE fh = FindFirstFileW((sc.data_dir + L"\\cache\\a" + widen(t.audio) + L".lv*.adpcm.wem").c_str(), &fd);
+                if (fh != INVALID_HANDLE_VALUE) {
+                    do {
+                        const std::wstring p = sc.data_dir + L"\\cache\\" + fd.cFileName;
+                        if (_wcsicmp(p.c_str(), cache.c_str()) != 0) old.push_back(p);
+                    } while (FindNextFileW(fh, &fd));
+                    FindClose(fh);
+                }
+                for (const std::wstring& o : old) DeleteFileW(o.c_str());
                 ++res.converted;
             } else {
                 ++res.cached;

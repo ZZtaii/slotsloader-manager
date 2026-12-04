@@ -87,6 +87,42 @@ void test_classify() {
     check(k.tile, "upper-case path: still the arena mesh");
     k = classify_stage_variant("ess0000_00", {}, 25);
     check(k.tile, "a pak with 25 unknown files: tile");
+
+    printf("files a mod lends from other stages (04/12)\n");
+    // SiRN Training Room: its Training Room group builds (scenes, arena mesh); its Metro City group is one spark effect
+    check(stage_group_builds("ess0000_00", { P("environment/stage/resource/ess/ess0000_00/ess0000_00.mesh.230110883"),
+                                             P("vfx/environment/ess/ess0000_00/scene/ess0000_00_000_00.scn.20") }),
+          "SiRN, Training Room group: builds its stage");
+    check(!stage_group_builds("ess0400_00", { P("vfx/environment/ess/ess0400_00/effecteditor/efd_10_ess0400_00_spark_000_00.efx.3474371") }),
+          "SiRN, Metro City group (one effect): builds nothing");
+    // SFV Dojo over the Training Room: Colosseo's three sky textures
+    check(!stage_group_builds("ess1200_00", { P("light/skydome/ess1200_00/skybase_ess1200_00.tex.241101895"),
+                                              P("light/skydome/ess1200_00/skymask_ess1200_00.tex.241101895") }),
+          "SFV Dojo, Colosseo group (sky textures): builds nothing");
+    // Old Town Market Alternate Lighting: a light scene alone is a variation of its stage, not a lent file
+    check(stage_group_builds("ess0100_00", { P("light/scene/ess/ess0100_00/ess0100_00_light_00.scn.20") }),
+          "a light scene alone: builds (a variation of its stage)");
+    check(resource_folder("natives/stm/streaming/product/light/skydome/ess1200_00/skybase_ess1200_00.tex.241101895") ==
+              "product/light/skydome/ess1200_00/", "folder of a streaming texture: product/light/skydome/ess1200_00/");
+    check(resource_folder("Natives/STM/Product/VFX/Environment/ESS/ess0400_00/EffectEditor/efd.efx.3474371") ==
+              "product/vfx/environment/ess/ess0400_00/effecteditor/", "folder: lower case, natives/stm/ left out");
+    check(resource_folder("nofolder.tex") == "", "no folder: empty");
+    check(may_name_files(P("light/scene/ess/ess0000_00/ess0000_00_light_00.scn.20")) && may_name_files(P("x/y.mdf2.31")) &&
+              !may_name_files(P("x/y.tex.241101895")) && !may_name_files(P("x/y.mesh.230110883")),
+          "scenes and materials are searched, textures and meshes are not");
+    // what a scene holds: UTF-16LE paths in the game's case, lowered before the search
+    auto lowered_utf16 = [](const std::string& s) {
+        std::vector<uint8_t> out = { 0x52, 0x53, 0x5a, 0x00 };   // some binary first
+        for (char c : s) { out.push_back(uint8_t(c >= 'A' && c <= 'Z' ? c + 32 : c)); out.push_back(0); }
+        return out;
+    };
+    const auto scene = lowered_utf16("Product/Light/Skydome/ess1200_00/Skydome_ess1200_00.mdf2");
+    check(data_names(scene, "product/light/skydome/ess1200_00/"), "a UTF-16 path names its folder");
+    check(!data_names(scene, "product/light/skydome/ess0400_00/"), "another stage's folder: not named");
+    const std::string ascii = "xx product/vfx/environment/ess/ess0400_00/effecteditor/efd.efx yy";
+    check(data_names(std::vector<uint8_t>(ascii.begin(), ascii.end()), "product/vfx/environment/ess/ess0400_00/effecteditor/"),
+          "an ASCII path names its folder");
+    check(!data_names({}, "product/") && !data_names(scene, ""), "empty text or needle: nothing named");
 }
 
 void test_overrides() {
@@ -1641,6 +1677,30 @@ void test_music_level() {
         const mw::Norm o = mw::normalize(over, -18.0);
         check(o.measured && o.capped && o.gain_db == 0.0 && over.s[1000] == 32000, "a quiet track whose peak is over -1 dBFS already: left as it is");
     }
+    // the typical level (median 3 s short-term loudness): a steady track's equals its integrated loudness; a track that is quiet
+    // most of the time with a loud end (classical music) has its typical level at the quiet part, and is brought there
+    {
+        mw::Levels lv;
+        const mw::Pcm steady = sine(48000, 0.5, 10, true);
+        const bool s1 = mw::levels(steady, lv) && std::fabs(lv.typical - lv.integrated) < 0.05;
+        snprintf(b, sizeof b, "a steady track: typical = integrated (%.2f / %.2f)", lv.typical, lv.integrated);
+        check(s1, b);
+        mw::Pcm dyn = sine(48000, 0.25, 30, true);                   // 30 s at -12.04 LUFS
+        const mw::Pcm end = sine(48000, 1.0, 10, true);              // then 10 s at 0
+        dyn.s.insert(dyn.s.end(), end.s.begin(), end.s.end());
+        const bool d1 = mw::levels(dyn, lv) && std::fabs(lv.typical + 12.04) < 0.1 && lv.integrated > -6.0 && lv.integrated < -4.5;
+        snprintf(b, sizeof b, "30 s at -12 then 10 s at 0: typical -12.04 (%.2f), integrated about -5.3 (%.2f)", lv.typical, lv.integrated);
+        check(d1, b);
+        const mw::Norm dn = mw::normalize(dyn, -18.0);
+        mw::Levels after;
+        const bool d2 = dn.measured && !dn.capped && std::fabs(dn.typical + 12.04) < 0.1 && mw::levels(dyn, after) && std::fabs(after.typical + 18.0) < 0.1;
+        snprintf(b, sizeof b, "that track brought to -18 by its typical level: %.2f (gain %+.2f dB, integrated now %.2f)", after.typical, dn.gain_db, after.integrated);
+        check(d2, b);
+        const mw::Pcm two = sine(48000, 0.5, 2, true);              // under 3 s: no short-term value, its integrated loudness
+        const bool t1 = mw::levels(two, lv) && lv.typical == lv.integrated;
+        snprintf(b, sizeof b, "a track under 3 s: typical = integrated (%.2f)", lv.typical);
+        check(t1, b);
+    }
 }
 
 void test_music_titles() {
@@ -2244,6 +2304,30 @@ int run_dir(int argc, wchar_t** argv) {
     return g_fails ? 1 : 0;
 }
 
+// stagetest --music-list <game dir>: the game's own Music Player catalogue (re_chunk_000.pak), one line per row in SortId order:
+// id, series number and name, SortId, English title. Tab separated.
+int list_game(int argc, wchar_t** argv) {
+    (void)argc;
+    PakReader base;
+    if (!base.open(narrow(std::wstring(argv[2]) + L"\\re_chunk_000.pak").c_str())) { printf("re_chunk_000.pak not readable\n"); return 1; }
+    std::vector<uint8_t> cb, tb, smb;
+    music_rsz::File cat;
+    std::map<std::string, std::string> titles, snames;
+    if (!read(base, "natives/stm/product/sound/bgmuidatauserdata.user.2", cb) || !cat.parse(cb, music_rsz::catalogue_schema(), false)) { printf("catalogue not read\n"); return 1; }
+    if (!read(base, "natives/stm/product/message/sound/bgmtitlemessage.msg.21", tb) || !read_msg_texts(tb, 1, titles)) { printf("titles not read\n"); return 1; }
+    if (!read(base, "natives/stm/product/message/sound/bgmseriesmessage.msg.21", smb) || !read_msg_texts(smb, 1, snames)) { printf("series names not read\n"); return 1; }
+    struct Row { uint32_t id, series, sort; };
+    std::vector<Row> rows;
+    for (size_t k = 1; k < cat.inst.size(); ++k)
+        if (cat.types[k] == music_rsz::kCatRecord) rows.push_back({ cat.inst[k][0].u, cat.inst[k][3].u, cat.inst[k][6].u });
+    std::sort(rows.begin(), rows.end(), [](const Row& a, const Row& b) { return a.sort != b.sort ? a.sort < b.sort : a.id < b.id; });
+    for (const Row& r : rows)
+        printf("%u\t%u\t%s\t%u\t%s\n", r.id, r.series, snames["BgmSeriesMessage" + std::to_string(r.series)].c_str(), r.sort,
+               titles["BgmTitleMessage" + std::to_string(r.id)].c_str());
+    printf("%zu rows\n", rows.size());
+    return 0;
+}
+
 }  // namespace mt
 
 int wmain(int argc, wchar_t** argv) {
@@ -2274,17 +2358,21 @@ int wmain(int argc, wchar_t** argv) {
             if (f) { fseek(f, 0, SEEK_END); raw.resize(size_t(ftell(f))); fseek(f, 0, SEEK_SET); raw.resize(fread(raw.data(), 1, raw.size(), f)); fclose(f); }
             music_wem::Pcm p;
             std::string err;
-            double l = 0;
             if (raw.empty() || !music_wem::decode(raw.data(), raw.size(), p, &err)) { wprintf(L"%ls: not read\n", argv[i]); continue; }
             music_wem::to_stereo(p);
             music_wem::resample(p, 48000);
-            const bool ok = music_wem::loudness(p, l);
-            wprintf(L"%7.2f LUFS  peak %6.2f dBFS  %6.1f s  %ls\n", ok ? l : -999.0, music_wem::peak_db(p), double(p.frames()) / p.rate, argv[i]);
+            const double pk = music_wem::peak_db(p);
+            const double secs = double(p.frames()) / p.rate;
+            const music_wem::Norm n = music_wem::normalize(p, music_wem::kThemesLevel);   // what the loader would apply
+            if (!n.measured) { wprintf(L"  not measured (silent)  %ls\n", argv[i]); continue; }
+            wprintf(L"%7.2f LUFS  typical %7.2f  peak %6.2f dBFS  %6.1f s  gain %+6.2f dB%ls  %ls\n", n.lufs, n.typical, pk, secs, n.gain_db,
+                    n.capped ? L" (capped)" : L"", argv[i]);
         }
         return 0;
     }
     if (argc >= 4 && wcscmp(argv[1], L"--music") == 0) return mt::run(argc, argv);
     if (argc >= 4 && wcscmp(argv[1], L"--music-dir") == 0) return mt::run_dir(argc, argv);
+    if (argc >= 3 && wcscmp(argv[1], L"--music-list") == 0) return mt::list_game(argc, argv);
     if (argc >= 5 && wcscmp(argv[1], L"--convert-title-banks") == 0) return convert_title_banks(argc, argv);
     if (argc < 2) { fprintf(stderr, "usage: stagetest <fake game dir> | stagetest --selftest | stagetest --make-base <out.pak> <path>...\n"); return 2; }
     slog_open(argv[1]);

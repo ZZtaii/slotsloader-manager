@@ -79,11 +79,23 @@ bool may_log(long cap = MAX_LOGGED) {
 // ---------------------------------------------------------------------------------------------
 
 const size_t FILTER_WORDS = 256;
+// A file another stage lends a selected variant (StageVariant::borrowed): served only while that variant's stage loads.
+struct Lent {
+    uint64_t vanilla, copy;
+    uint32_t stage;                                         // the variant's stage
+};
 struct Active {
     uint64_t filter[FILTER_WORDS] = {};                     // bit (h & 16383) set: h may be served
     std::vector<std::pair<uint64_t, uint64_t>> map;         // vanilla hash -> copy's hash, sorted
+    std::vector<Lent> lent;                                 // sorted by vanilla hash (several stages may borrow one file)
+    std::vector<std::pair<uint64_t, uint32_t>> roots;       // stage_loader_roots, sorted; only while `lent` is not empty
     std::vector<std::wstring> traces;                       // lower case
 };
+
+// The stage whose root level scene was asked for last (stage_loader_roots): the one loading, or loaded, now. Seen only while
+// the selection lends files (the roots are in the filter then); kNoStage before the first one.
+const uint32_t kNoStage = 0xFFFFFFFFu;
+std::atomic<uint32_t> g_loading{kNoStage};
 
 inline bool filter_hit(const Active* a, uint64_t h) { return (a->filter[(h >> 6) & (FILTER_WORDS - 1)] >> (h & 63)) & 1; }
 
@@ -206,12 +218,29 @@ __declspec(noinline) uint64_t detour_slow(const Active* a, const wchar_t* path, 
             }
         }
     }
-    auto it = std::lower_bound(a->map.begin(), a->map.end(), h,
-                               [](const std::pair<uint64_t, uint64_t>& e, uint64_t v) { return e.first < v; });
-    if (it == a->map.end() || it->first != h) return h;
+    uint64_t copy = 0;
+    if (!a->lent.empty()) {
+        auto r = std::lower_bound(a->roots.begin(), a->roots.end(), h,
+                                  [](const std::pair<uint64_t, uint32_t>& e, uint64_t v) { return e.first < v; });
+        if (r != a->roots.end() && r->first == h && g_loading.exchange(r->second, std::memory_order_relaxed) != r->second &&
+            may_log(a->traces.empty() ? MAX_LOGGED : MAX_LOGGED_TRACING))
+            slog("stage %u loads (its root level scene)", r->second);
+        // a lent file: the copy of the variant whose stage loads now, before any variant of the file's own stage
+        const uint32_t now = g_loading.load(std::memory_order_relaxed);
+        auto l = std::lower_bound(a->lent.begin(), a->lent.end(), h, [](const Lent& e, uint64_t v) { return e.vanilla < v; });
+        for (; l != a->lent.end() && l->vanilla == h; ++l) {
+            if (l->stage == now) { copy = l->copy; break; }
+        }
+    }
+    if (!copy) {
+        auto it = std::lower_bound(a->map.begin(), a->map.end(), h,
+                                   [](const std::pair<uint64_t, uint64_t>& e, uint64_t v) { return e.first < v; });
+        if (it == a->map.end() || it->first != h) return h;
+        copy = it->second;
+    }
     if (perf && perf != &g_perf_shared) bump(perf->served, 1);
     if (path && may_log(a->traces.empty() ? MAX_LOGGED : MAX_LOGGED_TRACING)) slog("serve %s", narrow(path).c_str());
-    return it->second;
+    return copy;
 }
 
 inline uint64_t finish(uint64_t h, const wchar_t* path, PerfBlock* perf) {
@@ -557,8 +586,17 @@ void publish(const std::string& state, const std::vector<std::wstring>& traces) 
         for (auto& x : *g_variants) if (x.key == key && x.stage_id == id) { v = &x; break; }
         if (!v) { slog("selection: stage %u -> %s (unknown variant, vanilla)", id, key.c_str()); continue; }
         a->map.insert(a->map.end(), v->redirects.begin(), v->redirects.end());
-        slog("selection: stage %u -> %s \"%s\" (%zu files)", id, key.c_str(), v->name.c_str(), v->redirects.size());
+        for (auto& [h, copy] : v->borrowed) a->lent.push_back({ h, copy, id });
+        slog("selection: stage %u -> %s \"%s\" (%zu files%s)", id, key.c_str(), v->name.c_str(), v->redirects.size(),
+             v->borrowed.empty() ? "" : (", " + std::to_string(v->borrowed.size()) + " of other stages while it loads").c_str());
         ++on_variant;
+    }
+    if (!a->lent.empty()) {
+        std::stable_sort(a->lent.begin(), a->lent.end(), [](const Lent& x, const Lent& y) { return x.vanilla < y.vanilla; });
+        a->roots = stage_loader_roots();
+        if (a->roots.empty()) slog("selection: no stage root scenes known: the files lent by other stages are not served");
+        for (auto& e : a->lent) a->filter[(e.vanilla >> 6) & (FILTER_WORDS - 1)] |= 1ull << (e.vanilla & 63);
+        for (auto& e : a->roots) a->filter[(e.first >> 6) & (FILTER_WORDS - 1)] |= 1ull << (e.first & 63);
     }
     // this map replaces the last one whole: a stage it does not name is served plain
     if (on_variant) slog("selection: every other stage plain");
@@ -571,7 +609,7 @@ void publish(const std::string& state, const std::vector<std::wstring>& traces) 
     if (ui_changed && g_ui.present)
         slog("ui packs: %s", g_ui_served.empty() ? "the files this launch wrote"
                                                  : (std::to_string(g_ui_served.size()) + " file(s) served from the copies (other choices than the launch's)").c_str());
-    if (a->map.empty() && a->traces.empty()) {
+    if (a->map.empty() && a->lent.empty() && a->traces.empty()) {
         g_hot.active.store(nullptr, std::memory_order_release);
         slog("selection: vanilla everywhere");
         return;

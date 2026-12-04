@@ -229,6 +229,7 @@ namespace replay {
     void damage_install_hooks();
     void damage_arm(uintptr_t map, bool on, int mode);   // setupDesc's post (any thread): on = the row On, the replay offline
     void damage_tick(uint32_t ev);    // game thread, EV_REPLAY_DAMAGE: the fighters built since
+    bool in_replay_mode();            // the battle config's game mode is REPLAY (24), read now: raw memory, any thread
     void damage_set_online(bool on);  // Options' Character Damage Online row: at start and at each change
 }
 // nsfw_option.cpp: the rows "Display NSFW Outfits" and "Outfit Others See" in Options > Interface > Other Settings

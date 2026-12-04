@@ -40,9 +40,7 @@ contract `N - 1` unless this page says otherwise.
    **What the game shows** (loader `2026-11-07-outfit-labels`): the text of an extra outfit in the game's own lists is its mod's
    label (`outfits.json`'s `label`, without control characters and `<` `>`), through one name message per slot in the pak's
    `fightercostumemessage.msg.21`; "Outfit V" when it has none. Only that text changes: `slot` here, `outfits.json`'s `name`,
-   `registry.json` and the numbers stay as they are, and a slot still travels as its number. In Manager mode that text
-   (and `outfits.json`'s `label`) is the name the Manager gave the outfit in `manager_names.json` when it gives one
-   (contract 2, "names given in the Manager").
+   `registry.json` and the numbers stay as they are, and a slot still travels as its number.
 4. Unchanged files the Manager already reads: `outfits.json` (`source`, `name`, `label`, `left_out`, `pak`) and
    `registry.json`'s `"fingerprint"` (emptied by the Manager to force a rebuild).
 5. **`outfits.json`'s `"loose_files_kept": true`** (added after Slots Loader 1.16.3; the key, place and meaning of
@@ -150,21 +148,6 @@ Everything of contract 1, and:
      part did not replace them, so the outfit itself is the same. The fingerprint holds what the list says (not its
      bytes or date: the same list written again rebuilds nothing) and path, size and date of the files under the
      listed folders;
-   - **names given in the Manager** (any layout). The Manager writes `SF6_Costumes_Data/manager_names.json`, whole
-     (temporary file, then renamed over), UTF-8 (a BOM allowed), and removes it when nothing is renamed:
-     `{ "format": "sf6-manager-names-1", "sources": [ { "source": "<path below reframework/costume_mods, with />",
-     "outfits": { "<variant label>": "<name>" }, "groups": { "<group name>": "<row title>" }, "options": { "<option id
-     or folder>": "<name>" } } ] }`. `source` compares as in `variant_choices.json`; a variant label is matched exactly
-     as `variants.json` lists it, a group name exactly as `costume_options.json`'s `mods[].groups[].name`, an option by
-     its `id`, else its `folder` (an added part's folder is its part id). A name is cleaned like a label (valid UTF-8,
-     no control characters, no `<` `>`, trimmed); an empty or non-string value is ignored. What changes is only what
-     the game shows: the outfit's text in the game's lists, `outfits.json`'s `label` and the slot's `label` of
-     `costume_options.json` (the menu's header) are the given name; a group or option given a name gets `"shown"` in
-     `costume_options.json` and the menu shows it. The outfit's id, number, `variants.json` label, the options' `key`,
-     `name` and `id`, saved choices and variant choices stay as they are. What the file names is part of the pak
-     fingerprint (not its bytes: the same names written again rebuild nothing); no file, or one that names nothing,
-     adds nothing to it. Another format or no JSON: one WARN, the mods' own names. The log lists each renamed outfit
-     and each name that matched nothing in the build;
    - no NSFW detection by keywords;
    - a modular mod with one menu level ("01 Main files" and its options) keeps the fork's variant labels, made from its path
      below `costume_mods` (`Ryu/Sakura as Ryu C1.zip/01 Main files - Sakura as Ryu C1 - Combined hair`, not `Sakura as Ryu C1 -
