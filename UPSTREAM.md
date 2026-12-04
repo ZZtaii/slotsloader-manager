@@ -16,8 +16,10 @@ Until Wael3rd/SF6_ModSuite_Private#6 is in a suite release, this repository carr
 commit above (`costumes/loader/loader_core.cpp`, `plugin/src/rto_data.*`, `plugin/tests/rto_test.cpp`,
 `docs/MANAGER_CONTRACT.md`: the names given in the Manager are what the game shows), and the Manager's loader zip is
 the pre-release `slotsloader-v1.35.0-names`: Wael's 1.35.0 zip, slimmed, with `amd_ags_x64.dll` and
-`SF6_CostumeSlotsNative.dll` built from that source. A sync pull request of a release without #6 drops it again, so
-merge one only when that release has #6.
+`SF6_CostumeSlotsNative.dll` built from that source. The sync leaves this release alone (a carried build: its
+pre-release tag has a name after the version). The next suite release is synced as always, so Managers are offered it
+as a normal update once its pull request is merged; that pull request says the carried change may be gone, so check
+that the release has #6 before merging, or carry it again on that release.
 
 The paths in [.github/upstream-paths.txt](.github/upstream-paths.txt) are byte for byte that commit:
 
