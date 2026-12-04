@@ -33,7 +33,10 @@ namespace mb = music_bank;
 namespace mr = music_rsz;
 
 // Part of the fingerprint: bump it when what is written for a track changes.
-const char* MUSIC_FORMAT_VERSION = "musicslots-3";   // 2: titles from the tags, ordering prefix cut, file name order; 3: aliases
+const char* MUSIC_FORMAT_VERSION = "musicslots-4";   // 2: titles from the tags, ordering prefix cut, file name order; 3: aliases;
+                                                     // 4: each converted track at the game's music level (music_wem::kGameLufs)
+// The converted audio's cache name: the level it was brought to (".lv160" = -16.0 LUFS)
+const std::wstring kLevelTag = L".lv" + std::to_wstring(std::lround(-music_wem::kGameLufs * 10));
 constexpr uint32_t kTemplateTrack = 70009018;   // the game track whose files every added track is built from
 constexpr uint32_t kFallbackTrack = 70012001;   // a removed track's number plays this game track (SF6's main theme)
 constexpr uint32_t kTrigger = 0x84d27bf9;       // the trigger every BGM event list names (the play request)
@@ -316,7 +319,7 @@ struct Track {
     bool from_tag = false;           // the title is the file's tag
     bool readable = true;
     std::string audio;               // music_title::audio_digest: the track's identity (renames, moves, tag edits) and cache key
-    std::string cache_v1;            // the cache name of 1.52.2 (the whole file's FNV-64 and size): taken over once
+    std::string cache_v1;            // the cache name of 1.52.2 (the whole file's FNV-64 and size): removed at its conversion
     uint32_t order = 0;              // its place in its series (1 = first)
     std::wstring file;               // an audio file
     bool mod = false;                // a replacement-style mod: its banks (uses) below
@@ -660,13 +663,11 @@ bool build(const Scan& sc, PakWriter& w, PakReader& game, const Unpack& unpack, 
         double dur_ms = 0;
         if (!t.mod) {
             if (!t.readable) { slog("  music: %s: not readable, left out", narrow(t.file).c_str()); ++res.skipped; continue; }
-            const std::wstring cache = sc.data_dir + L"\\cache\\a" + widen(t.audio) + L".adpcm.wem";
-            bool from_cache = read_file(cache, wem) && wem.size() > music_wem::wem_header_size();
-            if (!from_cache) {   // 1.52.2's cache name: taken over (renamed), not converted again
-                const std::wstring v1 = sc.data_dir + L"\\cache\\" + widen(t.cache_v1) + L".adpcm.wem";
-                from_cache = read_file(v1, wem) && wem.size() > music_wem::wem_header_size();
-                if (from_cache) MoveFileExW(v1.c_str(), cache.c_str(), MOVEFILE_REPLACE_EXISTING);
-            }
+            // the cache name carries the level the track was brought to: a conversion made before (1.52.2's name, then the
+            // unlevelled one) or for another level is converted again, its old file removed
+            const std::wstring cache = sc.data_dir + L"\\cache\\a" + widen(t.audio) + kLevelTag + L".adpcm.wem";
+            const bool from_cache = read_file(cache, wem) && wem.size() > music_wem::wem_header_size();
+            std::string level;
             std::vector<uint8_t> raw;
             if (!from_cache && !read_file(t.file, raw)) { slog("  music: %s: not readable, left out", narrow(t.file).c_str()); ++res.skipped; continue; }
             if (!from_cache) {
@@ -676,8 +677,17 @@ bool build(const Scan& sc, PakWriter& w, PakReader& game, const Unpack& unpack, 
                 if (pcm.frames() < size_t(pcm.rate) * 2) { slog("  music: %s: not added (shorter than 2 s)", narrow(t.file).c_str()); ++res.skipped; continue; }
                 music_wem::to_stereo(pcm);
                 music_wem::resample(pcm, 48000);
+                const music_wem::Norm nm = music_wem::normalize(pcm, music_wem::kGameLufs);
+                char lb[128];
+                if (!nm.measured) snprintf(lb, sizeof lb, ", its level not measured (silent): left as it is");
+                else snprintf(lb, sizeof lb, ", %.1f LUFS, %+.1f dB to the game's %.1f%s", nm.lufs, nm.gain_db, music_wem::kGameLufs,
+                              nm.capped ? " (raised less: its peak)" : "");
+                level = lb;
                 wem = music_wem::wem(pcm, music_wem::Codec::Adpcm);
                 if (!write_file(cache, wem.data(), wem.size())) slog("  music: WARN: the cache cannot be written (%s)", narrow(cache).c_str());
+                for (const std::wstring old : { sc.data_dir + L"\\cache\\a" + widen(t.audio) + L".adpcm.wem",
+                                                sc.data_dir + L"\\cache\\" + widen(t.cache_v1) + L".adpcm.wem" })
+                    DeleteFileW(old.c_str());
                 ++res.converted;
             } else {
                 ++res.cached;
@@ -685,9 +695,10 @@ bool build(const Scan& sc, PakWriter& w, PakReader& game, const Unpack& unpack, 
             uint32_t data_size;
             memcpy(&data_size, &wem[music_wem::wem_header_size() - 4], 4);
             dur_ms = double(data_size) / (0x24 * 2) * 64 / 48.0;
-            slog("  music: %u \"%s\" (title from %s, place %u): %s, %.1f s of audio, %s (%.0f ms)", t.id, t.title.c_str(),
+            slog("  music: %u \"%s\" (title from %s, place %u): %s, %.1f s of audio, %s%s (%.0f ms)", t.id, t.title.c_str(),
                  t.from_tag ? "the file's tag" : t.prefix_cut ? "the file name, ordering prefix cut" : "the file name", t.order,
-                 narrow(t.file.substr(sc.dir.size() + 1)).c_str(), dur_ms / 1000, from_cache ? "from the cache" : "converted to Wwise ADPCM", ms_since(tt));
+                 narrow(t.file.substr(sc.dir.size() + 1)).c_str(), dur_ms / 1000, from_cache ? "from the cache" : "converted to Wwise ADPCM",
+                 level.c_str(), ms_since(tt));
         }
         const std::string tid = std::to_string(t.id);
         const uint32_t media_new = new_id("sf6music|" + tid + "|media");

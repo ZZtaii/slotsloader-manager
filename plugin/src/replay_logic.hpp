@@ -294,9 +294,24 @@ inline std::vector<float> summary_layout(const std::vector<SumKind>& kinds) {
     return y;
 }
 
+// ---- Force Replay Watching: 0 Off, 1 after every set, 2 after every lost set ("force_replay", a plain integer: the Profile Mod
+// reads it from this file) ----
+constexpr int kForceModes = 3;
+inline const char* force_value_english(int mode) { return mode == 1 ? "After every set" : mode == 2 ? "After every lost set" : "Off"; }
+// Left / Right on the row, round the ends
+inline int force_cycle(int mode, int dir) { return ((mode + (dir < 0 ? -1 : 1)) % kForceModes + kForceModes) % kForceModes; }
+inline int parse_force(const Json& root) {              // missing, not a number or out of range: 0
+    const Json* f = root.get("force_replay");
+    if (!f || f->kind != Json::Number) return 0;
+    const int64_t v = f->as_int(0);
+    if (static_cast<double>(v) != f->num) return 0;        // 1.5 is not a mode
+    return v >= 1 && v < kForceModes ? static_cast<int>(v) : 0;
+}
+inline std::string force_json(int mode) { return mode >= 1 && mode < kForceModes ? "\"force_replay\": " + std::to_string(mode) : std::string(); }
+
 // ---- the file ------------------------------------------------------------------------------------------------------------
 inline std::string to_json(const Choices& cs, const StageChoice& stage = {}, const OptionStore& options = {}, const BgmChoice& bgm = {},
-                           bool damage = false) {
+                           bool damage = false, int force = 0) {
     std::string o = "{\n    \"version\": 1,\n    \"fighters\": {";
     bool first = true;
     std::set<int> fids;
@@ -333,6 +348,7 @@ inline std::string to_json(const Choices& cs, const StageChoice& stage = {}, con
     }
     if (const std::string b = bgm_json(bgm); !b.empty()) o += ",\n    " + b;
     if (const std::string d = damage_json(damage); !d.empty()) o += ",\n    " + d;
+    if (const std::string fr = force_json(force); !fr.empty()) o += ",\n    " + fr;
     o += "\n}\n";
     return o;
 }
@@ -340,14 +356,15 @@ inline std::string to_json(const Choices& cs, const StageChoice& stage = {}, con
 // false: not a file of this format (out left empty). Entries that are not "forced" (with a costume) or "own" are skipped.
 // `stage` (when given): the forced stage, Default when absent or not "forced". `options` (when given): every fighter's
 // costume options, whatever its mode. `bgm` (when given): the Battle BGM row, Random when absent. `damage` (when given): the
-// Character Damage row, Off when absent.
+// Character Damage row, Off when absent. `force` (when given): Force Replay Watching, 0 when absent or out of range.
 inline bool from_json(const std::string& text, Choices& out, StageChoice* stage = nullptr, OptionStore* options = nullptr, BgmChoice* bgm = nullptr,
-                      bool* damage = nullptr) {
+                      bool* damage = nullptr, int* force = nullptr) {
     out.clear();
     if (stage) *stage = StageChoice{};
     if (options) options->clear();
     if (bgm) *bgm = BgmChoice{};
     if (damage) *damage = false;
+    if (force) *force = 0;
     Json j;
     if (!json_parse(text, j) || j.kind != Json::Object) return false;
     const Json* v = j.get("version");
@@ -356,6 +373,7 @@ inline bool from_json(const std::string& text, Choices& out, StageChoice* stage 
     if (!fs || fs->kind != Json::Object) return false;
     if (bgm) *bgm = parse_bgm(j);
     if (damage) *damage = parse_damage(j);
+    if (force) *force = parse_force(j);
     if (const Json* st = j.get("stage"); stage && st && st->kind == Json::Object) {
         const Json* mode = st->get("mode");
         const Json* id = st->get("id");

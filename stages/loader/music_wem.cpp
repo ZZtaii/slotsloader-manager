@@ -182,6 +182,86 @@ void resample(Pcm& p, uint32_t rate) {
     p.rate = rate;
 }
 
+namespace {
+// One biquad (direct form I, doubles)
+struct Biquad {
+    double b0, b1, b2, a1, a2, x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+    double run(double x) {
+        const double y = b0 * x + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2;
+        x2 = x1; x1 = x; y2 = y1; y1 = y;
+        return y;
+    }
+};
+// BS.1770's K-weighting at `rate`: the high shelf (+4 dB above ~1.7 kHz), then the RLB high-pass (~38 Hz); the analogue
+// prototypes' values as libebur128 has them (its 48 kHz coefficients are BS.1770's table)
+void k_weighting(double rate, Biquad& shelf, Biquad& hp) {
+    const double pi = 3.14159265358979323846;
+    double f0 = 1681.974450955533, g = 3.999843853973347, q = 0.7071752369554196;
+    double k = std::tan(pi * f0 / rate);
+    const double vh = std::pow(10.0, g / 20.0), vb = std::pow(vh, 0.4996667741545416);
+    double a0 = 1.0 + k / q + k * k;
+    shelf = { (vh + vb * k / q + k * k) / a0, 2.0 * (k * k - vh) / a0, (vh - vb * k / q + k * k) / a0, 2.0 * (k * k - 1.0) / a0, (1.0 - k / q + k * k) / a0 };
+    f0 = 38.13547087602444; q = 0.5003270373238773;
+    k = std::tan(pi * f0 / rate);
+    a0 = 1.0 + k / q + k * k;
+    hp = { 1.0, -2.0, 1.0, 2.0 * (k * k - 1.0) / a0, (1.0 - k / q + k * k) / a0 };
+}
+}  // namespace
+
+bool loudness(const Pcm& p, double& lufs) {
+    const size_t n = p.frames(), c = p.channels, step = p.rate / 10;      // 100 ms
+    if (!n || !c || step == 0 || n < step * 4) return false;
+    // each 100 ms step: the K-weighted squares summed over the channels
+    std::vector<double> sub(n / step, 0.0);
+    for (size_t ch = 0; ch < c; ++ch) {
+        Biquad shelf{}, hp{};
+        k_weighting(double(p.rate), shelf, hp);
+        for (size_t i = 0; i < sub.size() * step; ++i) {
+            const double y = hp.run(shelf.run(p.s[i * c + ch] / 32768.0));
+            sub[i / step] += y * y;
+        }
+    }
+    // 400 ms blocks every 100 ms: their mean square (sum of the channels' means)
+    std::vector<double> z;
+    z.reserve(sub.size());
+    for (size_t b = 0; b + 4 <= sub.size(); ++b) z.push_back((sub[b] + sub[b + 1] + sub[b + 2] + sub[b + 3]) / double(step * 4));
+    auto lk = [](double ms) { return -0.691 + 10.0 * std::log10(ms); };
+    const double abs_ms = std::pow(10.0, (-70.0 + 0.691) / 10.0);
+    double sum = 0;
+    size_t m = 0;
+    for (double v : z) if (v > abs_ms) { sum += v; ++m; }
+    if (!m) return false;
+    const double rel_ms = std::pow(10.0, (lk(sum / double(m)) - 10.0 + 0.691) / 10.0);
+    double sum2 = 0;
+    size_t m2 = 0;
+    for (double v : z) if (v > abs_ms && v > rel_ms) { sum2 += v; ++m2; }
+    if (!m2) return false;
+    lufs = lk(sum2 / double(m2));
+    return true;
+}
+
+double peak_db(const Pcm& p) {
+    int peak = 0;
+    for (int16_t v : p.s) peak = std::max(peak, std::abs(int(v)));
+    return peak ? 20.0 * std::log10(peak / 32768.0) : -HUGE_VAL;
+}
+
+Norm normalize(Pcm& p, double target, double ceiling) {
+    Norm r;
+    if (!loudness(p, r.lufs)) return r;
+    r.measured = true;
+    double gain = target - r.lufs;
+    if (gain > 0) {
+        const double room = ceiling - peak_db(p);
+        if (gain > room) { gain = std::max(0.0, room); r.capped = true; }
+    }
+    r.gain_db = gain;
+    if (std::fabs(gain) < 0.01) return r;
+    const double g = std::pow(10.0, gain / 20.0);
+    for (auto& v : p.s) v = int16_t(std::max(-32768.0, std::min(32767.0, std::round(v * g))));
+    return r;
+}
+
 size_t wem_header_size() { return 12 + 8 + 0x18 + 8; }
 size_t wem_block_frames(Codec c) { return c == Codec::Pcm ? 1 : kBlockSamples; }
 size_t wem_block_bytes(const Pcm& p, Codec c) { return c == Codec::Pcm ? size_t(p.channels) * 2 : kBlockBytes * p.channels; }

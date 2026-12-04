@@ -44,6 +44,21 @@
     "replay.desc_damage": {
       "where": "Replays > Settings: the bottom description line on the Character Damage row (in replays the row decides alone, whatever Options' Character Damage says)."
     },
+    "replay.row_force": {
+      "where": "Replays > Settings: fifth option row's name (Force Replay Watching), with its value and arrows on its right, and a heading of the summary panel.",
+      "max": 32
+    },
+    "replay.force_set": {
+      "where": "Replays > Settings > Force Replay Watching: value, the result menu is reduced after every Ranked set (Off is the game's own word).",
+      "max": 24
+    },
+    "replay.force_lost": {
+      "where": "Replays > Settings > Force Replay Watching: value, the result menu is reduced after every lost Ranked set.",
+      "max": 26
+    },
+    "replay.desc_force": {
+      "where": "Replays > Settings: the bottom description line on the Force Replay Watching row (Ranked Matches only; Off keeps the game's own result menu)."
+    },
     "replay.stage_default": {
       "where": "Replays > Settings: caption of the first stage cell, in capitals (cell 252 px wide, font 24). The replay keeps its own stage.",
       "max": 20
@@ -308,6 +323,13 @@
     "camera.rotate": {
       "where": "Training's pause menu > Character Select: the 3D preview's control hints (bottom right), the turn entry beside the game's Move and Zoom (its right stick / left mouse drag).",
       "max": 14
+    },
+    "online.damage": {
+      "where": "Options, Battle > Other (the section of the game's own Character Damage row): row name. %s: the game's own word for Character Damage (French: Effets des dégâts).",
+      "max": 30
+    },
+    "online.damage_desc": {
+      "where": "Options: description of that row (it scrolls). The opponent's game is not changed: only this player's screen."
     }
   },
   "en": {
@@ -323,6 +345,10 @@
     "replay.desc_stage": "Set which stage is shown during replays.",
     "replay.desc_music": "Set which music plays during replays.",
     "replay.desc_damage": "Set whether the fighters show battle damage during replays.",
+    "replay.row_force": "Force Replay Watching",
+    "replay.force_set": "After every set",
+    "replay.force_lost": "After every lost set",
+    "replay.desc_force": "Ranked Matches: when a set ends, the result menu keeps Watch Replay alone and the set's first game plays. Off: the game's own menu.",
     "replay.stage_default": "DEFAULT",
     "replay.stage_n": "Stage %d",
     "replay.fighter_n": "Fighter %d",
@@ -392,7 +418,9 @@
     "ui.key_all": "Every Character",
     "ui.confirm_all": "Give every character this portrait (%s)?",
     "ui.more_options": "Other Options",
-    "camera.rotate": "Rotate"
+    "camera.rotate": "Rotate",
+    "online.damage": "%s Online",
+    "online.damage_desc": "Shows battle damage on the fighters in every online match, spectating included, on your screen only: your opponent sees what their own options say. Replays have their own row, in the Replays menu. Applies from the next match."
   },
   "fr": {
     "replay.tab": "Paramètres",
@@ -407,6 +435,10 @@
     "replay.desc_stage": "Sélectionner le stage affiché pendant les replays.",
     "replay.desc_music": "Sélectionner la musique jouée pendant les replays.",
     "replay.desc_damage": "Afficher ou non les dégâts sur les personnages pendant les replays.",
+    "replay.row_force": "Forcer le visionnage du replay",
+    "replay.force_set": "Après chaque set",
+    "replay.force_lost": "Après chaque set perdu",
+    "replay.desc_force": "Match classé : à la fin d'un set, le menu de résultat ne garde que Regarder le replay et la première partie du set se lance. Désactivé : le menu du jeu.",
     "replay.stage_default": "PAR DÉFAUT",
     "replay.stage_n": "Stage %d",
     "replay.fighter_n": "Combattant %d",
@@ -476,7 +508,9 @@
     "ui.key_all": "Tous les personnages",
     "ui.confirm_all": "Donner ce portrait (%s) à tous les personnages ?",
     "ui.more_options": "Autres options",
-    "camera.rotate": "Tourner"
+    "camera.rotate": "Tourner",
+    "online.damage": "%s en ligne",
+    "online.damage_desc": "Affiche les dégâts sur les personnages dans tous les matchs en ligne, en spectateur aussi, sur votre écran seulement : votre adversaire voit ce que ses propres options indiquent. Les replays ont leur propre ligne, dans le menu Replays. S'applique dès le prochain match."
   },
   "ja": {
     "replay.tab": "設定",
@@ -491,6 +525,10 @@
     "replay.desc_stage": "リプレイで使用するステージを設定できます。",
     "replay.desc_music": "リプレイで再生するBGMを設定できます。",
     "replay.desc_damage": "リプレイでキャラクターのダメージ表現を表示するか設定できます。",
+    "replay.row_force": "リプレイ視聴を強制",
+    "replay.force_set": "セット終了ごと",
+    "replay.force_lost": "敗北したセット終了ごと",
+    "replay.desc_force": "ランクマッチ：セット終了時、結果メニューは「リプレイを見る」のみになり、セットの最初の試合が再生されます。オフ：ゲーム標準のメニュー。",
     "replay.stage_default": "デフォルト",
     "replay.stage_n": "ステージ%d",
     "replay.fighter_n": "キャラクター%d",
@@ -560,7 +598,9 @@
     "ui.key_all": "全キャラクター",
     "ui.confirm_all": "すべてのキャラクターにこのポートレート（%s）を設定しますか？",
     "ui.more_options": "その他のオプション",
-    "camera.rotate": "回転"
+    "camera.rotate": "回転",
+    "online.damage": "%s（オンライン）",
+    "online.damage_desc": "すべてのオンライン対戦（観戦を含む）でキャラクターのダメージ表現を表示します。表示はあなたの画面だけで、対戦相手には相手自身の設定どおりに表示されます。リプレイはリプレイメニューの専用項目で設定します。次の対戦から反映されます。"
   },
   "zh-Hans": {
     "replay.tab": "设置",
@@ -575,6 +615,10 @@
     "replay.desc_stage": "设置回放中显示的场景。",
     "replay.desc_music": "设置回放中播放的音乐。",
     "replay.desc_damage": "设置回放中是否显示角色的伤害效果。",
+    "replay.row_force": "强制观看回放",
+    "replay.force_set": "每盘结束后",
+    "replay.force_lost": "每盘失败后",
+    "replay.desc_force": "排位赛：一盘结束时，结果菜单只保留“观看回放”，并播放该盘的第一局。关闭：使用游戏自带菜单。",
     "replay.stage_default": "默认",
     "replay.stage_n": "场景%d",
     "replay.fighter_n": "角色%d",
@@ -644,7 +688,9 @@
     "ui.key_all": "所有角色",
     "ui.confirm_all": "将此头像（%s）应用到所有角色？",
     "ui.more_options": "其他选项",
-    "camera.rotate": "旋转"
+    "camera.rotate": "旋转",
+    "online.damage": "%s（线上对战）",
+    "online.damage_desc": "在所有线上对战（包括观战）中显示角色的伤害效果，仅显示在你的画面上：对手看到的由其自己的设置决定。回放在回放菜单中有单独的选项。从下一场对战开始生效。"
   },
   "it": {
     "replay.tab": "Impostazioni",
@@ -659,6 +705,10 @@
     "replay.desc_stage": "Scegli l'arena mostrata durante i replay.",
     "replay.desc_music": "Scegli la musica dei replay.",
     "replay.desc_damage": "Scegli se mostrare le ferite ai personaggi durante i replay.",
+    "replay.row_force": "Forza visione replay",
+    "replay.force_set": "Dopo ogni set",
+    "replay.force_lost": "Dopo ogni set perso",
+    "replay.desc_force": "Partite classificate: alla fine di un set, il menu dei risultati mantiene solo Guarda replay e parte la prima partita del set. Off: il menu del gioco.",
     "replay.stage_default": "PREDEFINITO",
     "replay.stage_n": "Arena %d",
     "replay.fighter_n": "Personaggio %d",
@@ -728,7 +778,9 @@
     "ui.key_all": "Tutti i personaggi",
     "ui.confirm_all": "Dare questo ritratto (%s) a tutti i personaggi?",
     "ui.more_options": "Altre opzioni",
-    "camera.rotate": "Ruota"
+    "camera.rotate": "Ruota",
+    "online.damage": "%s online",
+    "online.damage_desc": "Mostra le ferite sui personaggi in tutti i match online, anche da spettatore, solo sul tuo schermo: l'avversario vede ciò che indicano le sue opzioni. I replay hanno una loro riga, nel menu Replay. Si applica dal prossimo match."
   },
   "de": {
     "replay.tab": "Einstellungen",
@@ -743,6 +795,10 @@
     "replay.desc_stage": "Lege fest, welche Stage in Replays gezeigt wird.",
     "replay.desc_music": "Lege fest, welche Musik in Replays gespielt wird.",
     "replay.desc_damage": "Lege fest, ob in Replays Schadens- und Verletzungseffekte bei Charakteren angezeigt werden.",
+    "replay.row_force": "Replay-Ansicht erzwingen",
+    "replay.force_set": "Nach jedem Set",
+    "replay.force_lost": "Nach jedem verlorenen Set",
+    "replay.desc_force": "Ranglistenspiele: Am Ende eines Sets bleibt im Ergebnismenü nur „Replay ansehen“, und die erste Partie des Sets wird abgespielt. Aus: das Menü des Spiels.",
     "replay.stage_default": "STANDARD",
     "replay.stage_n": "Stage %d",
     "replay.fighter_n": "Charakter %d",
@@ -812,7 +868,9 @@
     "ui.key_all": "Alle Charaktere",
     "ui.confirm_all": "Allen Charakteren dieses Porträt (%s) geben?",
     "ui.more_options": "Weitere Optionen",
-    "camera.rotate": "Drehen"
+    "camera.rotate": "Drehen",
+    "online.damage": "%s online",
+    "online.damage_desc": "Zeigt in allen Online-Kämpfen, auch als Zuschauer, Schadenseffekte an den Charakteren an, nur auf deinem Bildschirm: Dein Gegner sieht, was seine eigenen Optionen festlegen. Replays haben eine eigene Zeile im Replay-Menü. Gilt ab dem nächsten Kampf."
   },
   "es": {
     "replay.tab": "Ajustes",
@@ -827,6 +885,10 @@
     "replay.desc_stage": "Elige el escenario que se muestra en las repeticiones.",
     "replay.desc_music": "Establece la música que sonará durante las repeticiones.",
     "replay.desc_damage": "Elige si ver el daño en los personajes durante las repeticiones.",
+    "replay.row_force": "Forzar ver la repetición",
+    "replay.force_set": "Tras cada set",
+    "replay.force_lost": "Tras cada set perdido",
+    "replay.desc_force": "Partidas igualadas: al terminar un set, el menú de resultados solo conserva Ver repetición y se reproduce la primera partida del set. Desactivado: el menú del juego.",
     "replay.stage_default": "POR DEFECTO",
     "replay.stage_n": "Escenario %d",
     "replay.fighter_n": "Personaje %d",
@@ -896,7 +958,9 @@
     "ui.key_all": "Todos los personajes",
     "ui.confirm_all": "¿Dar este retrato (%s) a todos los personajes?",
     "ui.more_options": "Otras opciones",
-    "camera.rotate": "Girar"
+    "camera.rotate": "Girar",
+    "online.damage": "%s en línea",
+    "online.damage_desc": "Muestra el daño en los personajes en todas las partidas en línea, también como espectador, solo en tu pantalla: tu rival ve lo que indiquen sus propias opciones. Las repeticiones tienen su propia fila, en el menú de repeticiones. Se aplica desde la próxima partida."
   },
   "es-419": {
     "replay.tab": "Ajustes",
@@ -911,6 +975,10 @@
     "replay.desc_stage": "Elige el escenario que se muestra en las repeticiones.",
     "replay.desc_music": "Establece la música que sonará durante las repeticiones.",
     "replay.desc_damage": "Elige si ver el daño en los personajes durante las repeticiones.",
+    "replay.row_force": "Forzar ver la repetición",
+    "replay.force_set": "Tras cada set",
+    "replay.force_lost": "Tras cada set perdido",
+    "replay.desc_force": "Partidas igualadas: al terminar un set, el menú de resultados solo conserva Ver repetición y se reproduce la primera partida del set. Desactivado: el menú del juego.",
     "replay.stage_default": "PREDETERMINADO",
     "replay.stage_n": "Escenario %d",
     "replay.fighter_n": "Personaje %d",
@@ -980,7 +1048,9 @@
     "ui.key_all": "Todos los personajes",
     "ui.confirm_all": "¿Dar este retrato (%s) a todos los personajes?",
     "ui.more_options": "Otras opciones",
-    "camera.rotate": "Girar"
+    "camera.rotate": "Girar",
+    "online.damage": "%s en línea",
+    "online.damage_desc": "Muestra el daño en los personajes en todas las partidas en línea, también como espectador, solo en tu pantalla: tu rival ve lo que indiquen sus propias opciones. Las repeticiones tienen su propia fila, en el menú de repeticiones. Se aplica desde la próxima partida."
   },
   "ru": {
     "replay.tab": "Настройки",
@@ -995,6 +1065,10 @@
     "replay.desc_stage": "Выберите арену для повторов.",
     "replay.desc_music": "Выберите музыку для повторов.",
     "replay.desc_damage": "Включите или отключите повреждения персонажей в повторах.",
+    "replay.row_force": "Принудительный просмотр повтора",
+    "replay.force_set": "После каждого сета",
+    "replay.force_lost": "После каждого проигранного сета",
+    "replay.desc_force": "Рейтинговые матчи: по окончании сета в меню результатов остаётся только «Смотреть повтор», и запускается первая игра сета. Выкл.: обычное меню игры.",
     "replay.stage_default": "ПО УМОЛЧАНИЮ",
     "replay.stage_n": "Арена %d",
     "replay.fighter_n": "Персонаж %d",
@@ -1064,7 +1138,9 @@
     "ui.key_all": "Все персонажи",
     "ui.confirm_all": "Назначить этот портрет (%s) всем персонажам?",
     "ui.more_options": "Другие параметры",
-    "camera.rotate": "Вращать"
+    "camera.rotate": "Вращать",
+    "online.damage": "%s (онлайн)",
+    "online.damage_desc": "Показывает повреждения персонажей во всех онлайн-матчах, в том числе при просмотре, только на вашем экране: соперник видит то, что задано в его настройках. Для повторов есть своя строка в меню повторов. Применяется со следующего матча."
   },
   "pl": {
     "replay.tab": "Ustawienia",
@@ -1079,6 +1155,10 @@
     "replay.desc_stage": "Wybierz arenę pokazywaną w powtórkach.",
     "replay.desc_music": "Zdecyduj, jaka muzyka będzie odtwarzana w powtórkach.",
     "replay.desc_damage": "Włącz lub wyłącz obrażenia postaci w powtórkach.",
+    "replay.row_force": "Wymuś oglądanie powtórki",
+    "replay.force_set": "Po każdym secie",
+    "replay.force_lost": "Po każdym przegranym secie",
+    "replay.desc_force": "Mecze rankingowe: po zakończeniu seta menu wyników zostawia tylko Obejrzyj powtórkę i odtwarzana jest pierwsza gra seta. Wył.: menu gry.",
     "replay.stage_default": "DOMYŚLNA",
     "replay.stage_n": "Arena %d",
     "replay.fighter_n": "Postać %d",
@@ -1148,7 +1228,9 @@
     "ui.key_all": "Wszystkie postacie",
     "ui.confirm_all": "Ustawić ten portret (%s) wszystkim postaciom?",
     "ui.more_options": "Inne opcje",
-    "camera.rotate": "Obróć"
+    "camera.rotate": "Obróć",
+    "online.damage": "%s online",
+    "online.damage_desc": "Pokazuje obrażenia postaci we wszystkich walkach online, także podczas oglądania, tylko na twoim ekranie: przeciwnik widzi to, co ustawił we własnych opcjach. Powtórki mają własny wiersz w menu powtórek. Działa od następnej walki."
   },
   "pt": {
     "replay.tab": "Configurações",
@@ -1163,6 +1245,10 @@
     "replay.desc_stage": "Defina o estágio exibido nos replays.",
     "replay.desc_music": "Defina que música toca durante os replays.",
     "replay.desc_damage": "Defina se os personagens exibem dano de batalha nos replays.",
+    "replay.row_force": "Forçar assistir ao replay",
+    "replay.force_set": "Após cada set",
+    "replay.force_lost": "Após cada set perdido",
+    "replay.desc_force": "Partidas ranqueadas: ao fim de um set, o menu de resultados mantém só Assistir replay e a primeira partida do set é reproduzida. Desativado: o menu do jogo.",
     "replay.stage_default": "PADRÃO",
     "replay.stage_n": "Estágio %d",
     "replay.fighter_n": "Personagem %d",
@@ -1232,7 +1318,9 @@
     "ui.key_all": "Todos os personagens",
     "ui.confirm_all": "Dar este retrato (%s) a todos os personagens?",
     "ui.more_options": "Outras opções",
-    "camera.rotate": "Rodar"
+    "camera.rotate": "Rodar",
+    "online.damage": "%s online",
+    "online.damage_desc": "Mostra o dano de batalha nos personagens em todas as partidas online, também como espectador, apenas na sua tela: o oponente vê o que as opções dele definem. Os replays têm sua própria linha, no menu de replays. Vale a partir da próxima partida."
   },
   "ko": {
     "replay.tab": "설정",
@@ -1247,6 +1335,10 @@
     "replay.desc_stage": "리플레이에 표시할 스테이지를 설정합니다.",
     "replay.desc_music": "리플레이에서 재생할 BGM을 설정할 수 있습니다.",
     "replay.desc_damage": "리플레이에서 캐릭터의 대미지 표현을 표시할지 설정합니다.",
+    "replay.row_force": "리플레이 시청 강제",
+    "replay.force_set": "세트가 끝날 때마다",
+    "replay.force_lost": "패배한 세트마다",
+    "replay.desc_force": "랭크 매치: 세트가 끝나면 결과 메뉴에 ‘리플레이 보기’만 남고 세트의 첫 경기가 재생됩니다. 끔: 게임 기본 메뉴.",
     "replay.stage_default": "디폴트",
     "replay.stage_n": "스테이지 %d",
     "replay.fighter_n": "캐릭터 %d",
@@ -1316,7 +1408,9 @@
     "ui.key_all": "모든 캐릭터",
     "ui.confirm_all": "모든 캐릭터에 이 초상화(%s)를 적용할까요?",
     "ui.more_options": "기타 옵션",
-    "camera.rotate": "회전"
+    "camera.rotate": "회전",
+    "online.damage": "%s (온라인)",
+    "online.damage_desc": "모든 온라인 대전(관전 포함)에서 캐릭터의 대미지 표현을 표시합니다. 내 화면에만 표시되며, 상대에게는 상대의 설정대로 표시됩니다. 리플레이는 리플레이 메뉴의 별도 항목에서 설정합니다. 다음 대전부터 적용됩니다."
   },
   "zh-Hant": {
     "replay.tab": "設定",
@@ -1331,6 +1425,10 @@
     "replay.desc_stage": "可設定重播中顯示的擂台。",
     "replay.desc_music": "可設定重播中播放的音樂。",
     "replay.desc_damage": "可設定重播中是否顯示角色的傷害效果。",
+    "replay.row_force": "強制觀看重播",
+    "replay.force_set": "每盤結束後",
+    "replay.force_lost": "每盤落敗後",
+    "replay.desc_force": "排位賽：一盤結束時，結果選單只保留「觀看重播」，並播放該盤的第一局。關閉：使用遊戲原本的選單。",
     "replay.stage_default": "預設",
     "replay.stage_n": "擂台%d",
     "replay.fighter_n": "角色%d",
@@ -1400,7 +1498,9 @@
     "ui.key_all": "所有角色",
     "ui.confirm_all": "將此頭像（%s）套用到所有角色？",
     "ui.more_options": "其他選項",
-    "camera.rotate": "旋轉"
+    "camera.rotate": "旋轉",
+    "online.damage": "%s（線上對戰）",
+    "online.damage_desc": "在所有線上對戰（包括觀戰）中顯示角色的傷害效果，僅顯示在你的畫面上：對手看到的由其自己的設定決定。重播在重播選單中有獨立的選項。從下一場對戰開始生效。"
   },
   "ar": {
     "replay.tab": "الإعدادات",
@@ -1415,6 +1515,10 @@
     "replay.desc_stage": "تحديد الساحة المعروضة أثناء إعادة العرض.",
     "replay.desc_music": "تحديد الموسيقى التي يتم تشغيلها أثناء إعادة العرض.",
     "replay.desc_damage": "تحديد ما إذا كانت الشخصيات تُظهر ضرر القتال أثناء إعادة العرض.",
+    "replay.row_force": "فرض مشاهدة الإعادة",
+    "replay.force_set": "بعد كل مجموعة",
+    "replay.force_lost": "بعد كل مجموعة خسرتها",
+    "replay.desc_force": "المباريات المصنفة: عند انتهاء المجموعة، تبقى «مشاهدة الإعادة» وحدها في قائمة النتائج وتُشغَّل أول مباراة في المجموعة. إيقاف: قائمة اللعبة.",
     "replay.stage_default": "افتراضي",
     "replay.stage_n": "الساحة %d",
     "replay.fighter_n": "الشخصية %d",
@@ -1484,6 +1588,8 @@
     "ui.key_all": "كل الشخصيات",
     "ui.confirm_all": "هل تريد إعطاء هذه الصورة (%s) لكل الشخصيات؟",
     "ui.more_options": "خيارات أخرى",
-    "camera.rotate": "تدوير"
+    "camera.rotate": "تدوير",
+    "online.damage": "%s عبر الإنترنت",
+    "online.damage_desc": "يُظهر ضرر القتال على الشخصيات في كل مباريات الإنترنت، بما فيها المشاهدة، على شاشتك فقط: يرى خصمك ما تحدده إعداداته الخاصة. للإعادات سطرها الخاص في قائمة الإعادات. يُطبَّق بدءًا من المباراة التالية."
   }
 }

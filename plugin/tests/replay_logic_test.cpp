@@ -487,6 +487,33 @@ int main() {
               "damage: beside the music, both kept");
         check(damage_cycle(false, 1) && damage_cycle(false, -1) && !damage_cycle(true, 1) && !damage_cycle(true, -1), "damage: either key turns it");
     }
+    // ---- Force Replay Watching ("force_replay": 0 / 1 / 2) ----
+    {
+        const Choices nd;
+        Choices fc; int fv = 7;
+        check(to_json(nd) == to_json(nd, StageChoice{}, OptionStore{}, BgmChoice{}, false, 0), "force: Off writes the file as before");
+        check(to_json(nd).find("force_replay") == std::string::npos, "force: Off, no key");
+        check(from_json(to_json(nd), fc, nullptr, nullptr, nullptr, nullptr, &fv) && fv == 0, "force: no key, 0");
+        for (int fm : { 0, 1, 2 }) {
+            const std::string js = to_json(nd, StageChoice{}, OptionStore{}, BgmChoice{}, false, fm);
+            fv = 7;
+            check(from_json(js, fc, nullptr, nullptr, nullptr, nullptr, &fv) && fv == fm, "force: round trip");
+            if (fm) check(js.find("\"force_replay\": " + std::to_string(fm)) != std::string::npos, "force: a plain integer under \"force_replay\"");
+        }
+        for (const char* bad : { "3", "-1", "9", "\"2\"", "true", "1.5", "null" }) {
+            fv = 7;
+            const std::string js = std::string("{\"version\":1,\"fighters\":{},\"force_replay\":") + bad + "}";
+            check(from_json(js, fc, nullptr, nullptr, nullptr, nullptr, &fv) && fv == 0, (std::string("force: out of range or not an integer is 0: ") + bad).c_str());
+        }
+        check(to_json(nd, StageChoice{}, OptionStore{}, BgmChoice{}, false, 5).find("force_replay") == std::string::npos, "force: out of range never written");
+        BgmChoice bs; bs.mode = BgmMode::Stage; BgmChoice bb; bool db = false;
+        check(from_json(to_json(nd, StageChoice{}, OptionStore{}, bs, true, 2), fc, nullptr, nullptr, &bb, &db, &fv) && fv == 2 && db && bb == bs,
+              "force: beside the music and the damage, all kept");
+        check(force_cycle(0, 1) == 1 && force_cycle(1, 1) == 2 && force_cycle(2, 1) == 0, "force: Right, round the end");
+        check(force_cycle(2, -1) == 1 && force_cycle(1, -1) == 0 && force_cycle(0, -1) == 2, "force: Left, round the start");
+        check(std::string(force_value_english(0)) == "Off" && std::string(force_value_english(1)) == "After every set" &&
+              std::string(force_value_english(2)) == "After every lost set", "force: the values in English");
+    }
     // the game's own modes (FBattleConfig.IsDamageExp, read 30/11) and the decision for a fighter built
     {
         bool in = true, out = true;
@@ -521,6 +548,30 @@ int main() {
         check(!damage_override(true, 3, true) && !damage_override(true, 2, true) && !damage_override(true, 14, true),
               "damage: Versus, Training, ranked: the game's own value");
         check(!damage_override(true, -1, true), "damage: no battle mode read: the game's own value");
+        // Options' Character Damage Online (Wael 02/12): every live online battle, never a replay, never twice
+        check(online_decide(true, false, false, 14, true, 0, true, 0) == DamageWhy::Make, "online damage: ranked P1: made");
+        check(online_decide(true, false, false, 14, true, 1, true, 1) == DamageWhy::Make, "online damage: ranked P2: made");
+        check(online_decide(true, false, false, 25, true, 0, true, 0) == DamageWhy::Make, "online damage: spectating: made");
+        check(online_decide(false, false, false, 14, true, 0, true, 0) == DamageWhy::Off, "online damage: the row on Hide: nothing");
+        check(online_decide(true, false, false, 2, false, 0, true, 0) == DamageWhy::NotOnline, "online damage: Training: nothing");
+        check(online_decide(true, false, false, 3, false, 0, true, 0) == DamageWhy::NotOnline, "online damage: offline Versus: the game's own");
+        check(online_decide(true, false, false, kModeReplay, true, 0, true, 0) == DamageWhy::IsReplay,
+              "online damage: a replay of an online match keeps the flag: the Replays row decides");
+        check(online_decide(true, true, false, 14, true, 0, true, 0) == DamageWhy::Broken, "online damage: after a throw: off for the session");
+        check(online_decide(true, false, true, 14, true, 0, true, 0) == DamageWhy::Has, "online damage: one there already: never two");
+        check(online_decide(true, false, false, 14, true, 0, false, 0) == DamageWhy::Fields, "online damage: the fields moved: nothing");
+        check(online_decide(true, false, false, 3, true, 0, true, 0) == DamageWhy::GameDoes, "online damage: a mode the game has it in: never two");
+        check(online_decide(true, false, false, 14, true, 2, true, 0) == DamageWhy::BadPlayer, "online damage: a third fighter: nothing");
+        check(online_decide(true, false, false, 14, true, 0, true, kDamageMakesMax) == DamageWhy::Cap, "online damage: the cap");
+        check(static_cast<int>(DamageWhy::Count) * 3 <= 64, "online damage: still one log bit per reason and side");
+        check(damage_byte(true, 14, false, true) == 1 && damage_byte(true, 14, false, false) == 0,
+              "online damage: our component reads the row: Show 1, Hide 0 (whatever Options says)");
+        check(damage_byte(false, 14, true, true) == -1 && damage_byte(false, kModeReplay, true, true) == -1,
+              "online damage: a component the game made: its own value");
+        check(damage_byte(true, kModeReplay, true, false) == 1 && damage_byte(true, kModeReplay, false, true) == -1,
+              "online damage: a replay's component: the Replays row as before");
+        check(online_damage_choice(true) == 1 && online_damage_choice(false) == 2 && online_damage_from_choice(1) &&
+              !online_damage_from_choice(2) && !online_damage_from_choice(0), "online damage: the row's values Show 1, Hide 2");
     }
 
     std::printf(fails ? "%d FAILED\n" : "all ok\n", fails);

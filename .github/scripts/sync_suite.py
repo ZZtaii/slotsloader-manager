@@ -307,6 +307,15 @@ def main():
             print("::notice::the latest release %s is older than the synced %s; nothing done" % (tag, synced_tag))
             return
         sys.exit("%s is older than the synced %s (pass --allow-older to go back)" % (tag, synced_tag))
+    # A carried build (UPSTREAM.md): the approved slim zip is on a "slotsloader-v<version>-<name>" pre-release, the
+    # synced release plus a change not yet in a suite release. Same release: nothing to do (syncing it again would
+    # take the change back out). A newer release syncs as always, and its pull request says the change may be gone.
+    old_slim_release = ((deps["packages"].get("slots_loader") or {}).get("slim") or {}).get("release", "")
+    carried = old_slim_release if "-" in old_slim_release[len("slotsloader-v"):] else ""
+    if carried and tag == synced_tag:
+        output(changed="false")
+        print("Already synced to %s, carrying %s on top (UPSTREAM.md)." % (tag, carried))
+        return
     assets = pick_assets(rel)
     if "slots_loader" not in assets and "slots_loader" not in deps["packages"]:
         sys.exit("release %s has no SF6_SlotsLoader zip and none is approved yet" % tag)
@@ -387,6 +396,10 @@ def main():
     if reuploaded:
         body += ["**Check before merging:** %s was re-uploaded upstream under a name already approved. Managers refuse "
                  "the new file until this is merged; compare it with the approved one first." % " and ".join(reuploaded), ""]
+    if carried:
+        body += ["**Check before merging:** the approved loader was the carried build `%s` (UPSTREAM.md): a change on "
+                 "top of the suite release that this pull request replaces with %s as released. Merge it when %s has "
+                 "that change, or carry it again on this release." % (carried, tag, tag), ""]
     where = ", ".join("`%s` (%d)" % (k, v) for k, v in sorted(folders.items())) or "no file changes"
     body.append("- Source synced to `%s` (release `%s`): %s" % (commit[:7], tag, where))
     body += lines

@@ -239,6 +239,19 @@ PROFILE_README = CRLF.join([
     "It only reads what the game already holds (nothing is sent) and shows nothing for a player the game has no measure for",
     "yet. Zen Mode's player details row (its Platform icon part) hides it.",
     "",
+    "Zen breathing (since 1.5.0): Battle Settings > Zen Mode has a second tab, Breathing: a guided cardiac coherence exercise",
+    "(1 to 5 minutes) on a calm full-screen page, a chime at each breath in and out, the game's music muted; an optional",
+    "matchmaking lock until it ends; Skip Intro. \"Offer after sets played\" (Off, 1 to 10) and \"Offer after lost sets\"",
+    "(Off, 1 to 5): after that many Ranked sets the second end-of-set menu shows one row, Start breathing exercise; the",
+    "exercise then runs over the result screen and the menu comes back. Options > Audio > Detailed Sound Effects Volume",
+    "Settings has a Chimes Volume row (0 silences the chimes). The page's picture (reframework/data/SF6_SuitePictures) is",
+    "loaded by the SF6 Slots Loader 1.32.0 or newer; without it the game's own box is shown instead. Settings are kept in",
+    "reframework/data/zen_mode.json.",
+    "",
+    "Force Replay Watching (since 1.6.0): with the SF6 Slots Loader 1.34.0 or newer, Replays > Settings > Force Replay",
+    "Watching (Off, After every set, After every lost set): at the end of a Ranked set the second end-of-set menu shows Watch",
+    "Replay alone and the set's first game plays. When the breathing exercise is due too, it comes first.",
+    "",
     "Switches (reframework/data/profile_mod.ini, read at start; the file is not shipped, create it to use them):",
     "  full_profile=0   keeps the game's limited profile",
     "  steam_name=0     no Steam name key, no request",
@@ -249,6 +262,7 @@ PROFILE_README = CRLF.join([
     "  hub_plate_conn=0 no connection icon on the name plates (1 by default)",
     "  hub_plate_conn_dx / hub_plate_conn_dy   shift the connection icon (-200 to 200, 0 by default)",
     "  hub_plate_conn_scale   the connection icon's size (0.25 to 4, 1.05 by default: the size of the plate's own icons)",
+    "  zen_breath=0     no Breathing tab, no offer, no Chimes Volume row (1 by default)",
     "",
     "REQUIRES the SF6 Native Core package (%s or newer) from the same release. Without it the mod does nothing",
     "(REFramework's log says: profile_mod: off).",
@@ -744,9 +758,12 @@ def main():
     print("== SF6 Profile Mod %s" % pm_v)
     pm_zip = os.path.join(a.out, "SF6_ProfileMod_%s.zip" % pm_v)
     write_zip(pm_zip,
-              "name=SF6 Profile Mod\nversion=%s\ndescription=Opens the full Fighter Profile where the game opens the limited one (only what the server sent), swaps a shown Steam ID for the player's Steam name on a key press, shows each player's MR or LP in the Battle Hub Player List (with a MR sort, the chosen sort kept) and above the name plates in the Battle Hub (asks the game's server for the hub's Player List while you are in a hub; hub_plate_refresh=0 turns that off), and adds Zen Mode (a Battle Settings tab hiding ranks, points, win streaks and player details; needs a REFramework nightly build). Requires SF6 Native Core %s or newer.\nauthor=Wael\nNameAsBundle=SF6 Profile Mod\n" % (pm_v, PROFILE_MIN_CORE),
+              "name=SF6 Profile Mod\nversion=%s\ndescription=Opens the full Fighter Profile where the game opens the limited one (only what the server sent), swaps a shown Steam ID for the player's Steam name on a key press, shows each player's MR or LP in the Battle Hub Player List (with a MR sort, the chosen sort kept) and above the name plates in the Battle Hub (asks the game's server for the hub's Player List while you are in a hub; hub_plate_refresh=0 turns that off), and adds Zen Mode (a Battle Settings tab hiding ranks, points, win streaks and player details; needs a REFramework nightly build) with a Breathing tab (a guided cardiac coherence exercise on a calm full-screen page, an optional offer after Ranked sets, Chimes Volume in Options > Audio; the page's picture needs Slots Loader 1.32.0 or newer) and Force Replay Watching (Watch Replay alone at a Ranked set's end, the set's first game played; its row needs Slots Loader 1.34.0 or newer). Requires SF6 Native Core %s or newer.\nauthor=Wael\nNameAsBundle=SF6 Profile Mod\n" % (pm_v, PROFILE_MIN_CORE),
               PROFILE_README % (pm_v, PROFILE_MIN_CORE),
-              [(os.path.join(REPO, "build", "profile_mod", "profile_mod.dll"), "reframework/plugins/profile_mod.dll")])
+              [(os.path.join(REPO, "build", "profile_mod", "profile_mod.dll"), "reframework/plugins/profile_mod.dll"),
+               # Zen breathing screen's pictures: the Slots Loader packs them (natives/stm/_suite/<name>.tex); replace zen_bg.png to change it
+               (os.path.join(REPO, "profile_mod", "res", "zen_bg_1920.png"), "reframework/data/SF6_SuitePictures/zen_bg.png"),
+               (os.path.join(REPO, "profile_mod", "res", "zen_dot.png"), "reframework/data/SF6_SuitePictures/zen_dot.png")])
 
     cc_zip = cc_package(a.out, cc_v, core_v, cc_tables)
     tl_zip = tl_package(a.out, tl_v, core_v)

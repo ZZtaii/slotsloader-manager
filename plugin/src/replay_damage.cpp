@@ -24,6 +24,14 @@
 // The offsets read in the game's code (SetupAppearance and Update, 30/11) are checked once against the type database: the
 // component's field +0x250, the player index +0x1D0 (_PlayerID), the battle's mode +0x18 (FBattleConfig._GameMode), the option's
 // cache +0x50 / +0x11. Any other: off, said once. The hot path reads raw memory at those offsets only: no call, no allocation.
+//
+// Options' "Character Damage Online" row (nsfw_option.cpp, settings.json "online_damage"; Wael 02/12), the same steps in live
+// online battles: with the row On, SetupAppearance's fighters are kept as above; at LateUpdateBehavior a fighter of a battle
+// whose gBattle.Setting.IsOnline is true and whose mode is not REPLAY gets the game's component (online_decide), one of ours;
+// its Update reads the option's byte as the row says (damage_byte: 1 On, 0 Off), the game's own value back after the call.
+// Our list keeps the components of fighters still holding them (the others dropped before each make: a set's games rebuild the
+// fighters). The game's damage code throwing in an online battle: our components off, the online row off until the game
+// restarts (said once). Nothing here runs in a battle with the row Off but a flag read in SetupAppearance and Update.
 #include "slots.hpp"
 #include "replay_damage.hpp"
 
@@ -42,6 +50,8 @@ constexpr uintptr_t kCtxExcHolder = 0x50, kCtxExc = 0x18;   // the thread contex
 constexpr size_t kPendingMax = 8;
 
 std::atomic<bool> g_armed{false};
+std::atomic<bool> g_online_on{false};               // Options' Character Damage Online row (damage_set_online)
+std::atomic<bool> g_online_broken{false};           // the game's damage code threw in an online battle: off for the session
 std::atomic<int> g_made{0};                         // components made since armed
 std::mutex g_mx;                                    // g_pending, g_said
 std::vector<uintptr_t> g_pending;                   // fighters built while armed (addresses, checked before use)
@@ -158,6 +168,32 @@ bool ours(uintptr_t c) {
 void forget_ours() {
     for (size_t i = 0; i < kDamageMakesMax; ++i) { g_ours[i].store(0); g_ours_pb[i].store(0); }
 }
+int free_slot() {
+    for (int i = 0; i < kDamageMakesMax; ++i) if (!g_ours[i].load()) return i;
+    return -1;
+}
+// (online, game thread) the entries whose fighter is gone or holds another component dropped; the number left
+int prune_ours() {
+    int left = 0;
+    for (size_t i = 0; i < kDamageMakesMax; ++i) {
+        const uintptr_t c = g_ours[i].load();
+        if (!c) continue;
+        Obj* pb = reinterpret_cast<Obj*>(g_ours_pb[i].load());
+        bool keep = pb && alive(pb) && T.f_dmg;
+        if (keep) {
+            TD* td = pb->get_type_definition();
+            keep = td && (td == T.pb || td->is_derived_from(T.pb));
+        }
+        if (keep) {
+            void* slot = T.f_dmg->get_data_raw(pb, false);
+            keep = slot && *static_cast<uintptr_t*>(slot) == c;
+        }
+        if (keep) ++left;
+        else { g_ours[i].store(0); g_ours_pb[i].store(0); }
+    }
+    return left;
+}
+bool online_wanted() { return g_online_on.load(std::memory_order_relaxed) && !g_online_broken.load(std::memory_order_relaxed); }
 // the byte back (a disarm on the game thread, no Update of ours under way any more): its value kept by the first override
 void byte_back(const char* why) {
     Spin s;
@@ -166,6 +202,16 @@ void byte_back(const char* why) {
         logf("replay damage: Options' Character Damage given back its value (%s, %d call(s) of ours had not ended)", why, g_depth);
     }
     g_depth = 0;
+}
+
+// The flow map the game runs now (bFlowManager -> m_flow_work -> _FlowMap), by its type's name: told when an online
+// battle's damage is made, so a model built outside a battle (a menu's preview) would show in the log
+std::string flow_map_name() {
+    Obj* fm = api().get_managed_singleton("app.bFlowManager");
+    Obj* fw = fm ? get_obj(fm, "m_flow_work") : nullptr;
+    Obj* map = fw ? get_obj(fw, "_FlowMap") : nullptr;
+    TD* td = alive(map) ? map->get_type_definition() : nullptr;
+    return td ? td->get_full_name() : std::string("none");
 }
 
 // The game's own new PBDamageExpression(): allocated, then its .ctor (IsEnable on, its two material lists)
@@ -205,7 +251,12 @@ void build(Obj* pb) {
             ids_ok = false;
         }
     }
-    const DamageWhy w = damage_decide(true, g_armed.load(), has, mode, online, pid, ids_ok, g_made.load());
+    // a replay's fighter: the Replays row (armed); any other battle's: the online row
+    const bool replay = mode == kModeReplay;
+    const int used = replay ? g_made.load() : prune_ours();
+    DamageWhy w = replay ? damage_decide(true, g_armed.load(), has, mode, online, pid, ids_ok, used)
+                         : online_decide(g_online_on.load(), g_online_broken.load(), has, mode, online, pid, ids_ok, used);
+    if (w == DamageWhy::Make && free_slot() < 0) w = DamageWhy::Cap;
     if (w != DamageWhy::Make) {
         say(w, std::string("a fighter (P") + std::to_string(pid + 1) + ", game mode " + std::to_string(mode) + (online ? ", online flag" : "") +
                ") left as the game built it: " + damage_why_text(w), pid);
@@ -222,13 +273,19 @@ void build(Obj* pb) {
         say(DamageWhy::Fields, "PBDamageExpression.Initialize threw: no battle damage in this replay", pid);
         return;
     }
-    const int n = ++g_made;                         // (damage_decide's cap: n <= kDamageMakesMax, one place each)
-    g_ours_pb[n - 1].store(reinterpret_cast<uintptr_t>(pb));
-    g_ours[n - 1].store(reinterpret_cast<uintptr_t>(c));
+    const int n = ++g_made;                         // (made since armed: the replay's cap)
+    const int at = free_slot();                     // (checked free above, on this thread: the only one that fills)
+    g_ours_pb[at].store(reinterpret_cast<uintptr_t>(pb));
+    g_ours[at].store(reinterpret_cast<uintptr_t>(c));
     const uint8_t* b = option_byte_raw();
-    logf("replay damage: P%d's battle damage made (game mode %d, %s; %d in this replay; Options' Character Damage %s, the "
-         "replay's row decides)", pid + 1, mode, online ? "a replay of an online match" : "a replay of an offline match", n,
-         !b ? "not read" : damage_value_english(*b != 0));
+    if (replay)
+        logf("replay damage: P%d's battle damage made (game mode %d, %s; %d in this replay; Options' Character Damage %s, the "
+             "replay's row decides)", pid + 1, mode, online ? "a replay of an online match" : "a replay of an offline match", n,
+             !b ? "not read" : damage_value_english(*b != 0));
+    else
+        logf("replay damage: P%d's battle damage made in an online battle (game mode %d, flow %s; %d of ours alive; Options' "
+             "Character Damage %s, the Character Damage Online row decides)", pid + 1, mode, flow_map_name().c_str(), used + 1,
+             !b ? "not read" : damage_value_english(*b != 0));
 }
 
 // Our components off their fighters (game thread): after a pending exception in their Update
@@ -253,14 +310,14 @@ void withdraw() {
 // ---- hooks ----
 int pre_setup_appearance(int argc, void** argv, REFrameworkTypeDefinitionHandle*, unsigned long long) {
     if (tl_pb.size() > 16) tl_pb.clear();           // (a post never called: the stack stays small)
-    tl_pb.push_back(argc >= 2 && g_armed.load(std::memory_order_relaxed) ? reinterpret_cast<Obj*>(argv[1]) : nullptr);
+    tl_pb.push_back(argc >= 2 && (g_armed.load(std::memory_order_relaxed) || online_wanted()) ? reinterpret_cast<Obj*>(argv[1]) : nullptr);
     return REFRAMEWORK_HOOK_CALL_ORIGINAL;
 }
 void post_setup_appearance(void**, REFrameworkTypeDefinitionHandle, unsigned long long) {
     if (tl_pb.empty()) return;
     Obj* pb = tl_pb.back();
     tl_pb.pop_back();
-    if (!pb || !g_armed.load(std::memory_order_relaxed) || g_closing.load(std::memory_order_relaxed)) return;
+    if (!pb || !(g_armed.load(std::memory_order_relaxed) || online_wanted()) || g_closing.load(std::memory_order_relaxed)) return;
     {
         std::lock_guard lk(g_mx);
         const uintptr_t a = reinterpret_cast<uintptr_t>(pb);
@@ -286,9 +343,12 @@ void post_replay_end(void**, REFrameworkTypeDefinitionHandle, unsigned long long
 // PBDamageExpression.Update, every frame of every fighter that has one: outside an armed replay, one flag read
 int pre_update(int argc, void** argv, REFrameworkTypeDefinitionHandle*, unsigned long long) {
     tl_over = false;
-    if (!g_armed.load(std::memory_order_relaxed) || argc < 2) return REFRAMEWORK_HOOK_CALL_ORIGINAL;
+    // (a flag read in any battle with both rows Off; g_online_on, not online_wanted(): a component of ours left on a fighter
+    // reads Off after a throw until the fighter goes)
+    if (!(g_armed.load(std::memory_order_relaxed) || g_online_on.load(std::memory_order_relaxed)) || argc < 2) return REFRAMEWORK_HOOK_CALL_ORIGINAL;
     const uintptr_t self = reinterpret_cast<uintptr_t>(argv[1]);
-    if (!damage_override(true, battle_mode_raw(), ours(self))) return REFRAMEWORK_HOOK_CALL_ORIGINAL;
+    const int want = damage_byte(ours(self), battle_mode_raw(), g_armed.load(std::memory_order_relaxed), online_wanted());
+    if (want < 0) return REFRAMEWORK_HOOK_CALL_ORIGINAL;
     uint8_t* b = option_byte_raw();
     if (!b) return REFRAMEWORK_HOOK_CALL_ORIGINAL;
     tl_ctx = reinterpret_cast<uintptr_t>(argv[0]);
@@ -296,7 +356,7 @@ int pre_update(int argc, void** argv, REFrameworkTypeDefinitionHandle*, unsigned
     {
         Spin s;
         if (g_depth++ == 0) { g_flag = b; g_saved = *b; }
-        *g_flag = 1;
+        *g_flag = static_cast<uint8_t>(want);
     }
     tl_over = true;
     return REFRAMEWORK_HOOK_CALL_ORIGINAL;
@@ -310,9 +370,12 @@ void post_update(void**, REFrameworkTypeDefinitionHandle, unsigned long long) {
     }
     const uintptr_t e = pending_exception(tl_ctx);
     if (e && e != tl_exc0) {
+        const bool in_replay = battle_mode_raw() == kModeReplay;
         if (g_thrown.fetch_add(1) == 0)
-            logf("replay damage: the game's damage code threw in this replay (a pending exception after PBDamageExpression.Update): "
-                 "disarmed, our components taken off");
+            logf("replay damage: the game's damage code threw in this %s (a pending exception after PBDamageExpression.Update): "
+                 "%s, our components taken off", in_replay ? "replay" : "online battle",
+                 in_replay ? "disarmed" : "the Character Damage Online row off until the game restarts");
+        if (!in_replay) g_online_broken.store(true);
         g_armed.store(false);
         g_withdraw.store(true);
         post(EV_REPLAY_DAMAGE);
@@ -337,11 +400,20 @@ void damage_arm(uintptr_t map, bool on, int mode) {
          mode == kModeReplay ? ", REPLAY" : "");
 }
 
+// Options' Character Damage Online row (nsfw_option.cpp): at start and at each change. From the next fighters built; the
+// components already made read the new value at their next Update (damage_byte).
+void damage_set_online(bool on) {
+    if (g_online_on.exchange(on) == on) return;
+    logf("replay damage: Character Damage Online %s%s", on ? "Show" : "Hide",
+         g_online_broken.load() ? " (off until the game restarts: the game's damage code threw)" : "");
+}
+
 void damage_install_hooks() {
     auto* tdb = api().tdb();
     TD* pb = tdb->find_type("app.PlayerBehavior");
     TD* dmg = tdb->find_type("app.esports.PBDamageExpression");
     if (!pb || !dmg) { logf("replay damage: PlayerBehavior or PBDamageExpression missing (game update?): off"); return; }
+    damage_set_online(costumes::online_damage());   // (the Options row follows at its setup)
     hook_all(pb, "SetupAppearance", pre_setup_appearance, post_setup_appearance);
     hook_all(dmg, "Update", pre_update, post_update);
     hook_all(tdb->find_type("app.battle.ReplayFlowMap"), "onEnd", nullptr, post_replay_end);

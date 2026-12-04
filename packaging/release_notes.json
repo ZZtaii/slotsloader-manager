@@ -2,6 +2,55 @@
   "format": "sf6suite-notes-1",
   "releases": [
     {
+      "version": "1.63.0",
+      "date": "2026-12-03",
+      "new": [
+        "[Slots Loader] Added music (reframework/music_mods) now plays at the game's own music level: each track is measured and levelled once. Tracks added before are converted again at the next start.",
+        "[Slots Loader] Replays > Settings plays the game's menu sounds (move, change, confirm, back, tab).",
+        "[Profile Mod] The end-of-set menu's single row (Start breathing exercise, Watch Replay) now sits in a one-row frame."
+      ],
+      "fixed": [
+        "[Slots Loader] Replays > Settings: a label too long for its row scrolls inside it instead of running past it."
+      ]
+    },
+    {
+      "version": "1.62.0",
+      "date": "2026-12-03",
+      "new": [
+        "[Slots Loader] Replays > Settings: Force Replay Watching (Off, After every set, After every lost set). At the end of a Ranked set the end-of-set menu shows Watch Replay alone and the set's first game plays (with Profile Mod 1.6.0).",
+        "[Profile Mod] Breathing: the exercise chosen on the end-of-set menu now runs over the result screen, then the menu comes back. When a replay is due too, the breathing comes first, then Watch Replay.",
+        "[Profile Mod] Breathing: Offer after sets played (Off, 1 to 10) beside Offer after lost sets; 1 and 2 minute exercises. The Sound row is gone: Chimes Volume at 0 silences the chimes."
+      ],
+      "fixed": [
+        "[Profile Mod] Breathing: the offer and the exercise also show when the search started from Training.",
+        "[Profile Mod] A Ranked set left before its end is counted when the game's end-of-set menu opens."
+      ]
+    },
+    {
+      "version": "1.61.1",
+      "date": "2026-12-03",
+      "fixed": [
+        "[Training Lab] Footsies, hitboxes and Display Distance no longer stop when matchmaking finds an opponent while you are still in Training: they go on until the match starts."
+      ]
+    },
+    {
+      "version": "1.61.0",
+      "date": "2026-12-03",
+      "new": [
+        "[Slots Loader] Options > Battle > Other: Character Damage Online (Off by default) shows the game's battle damage on the fighters in every online match, spectating included, on your screen only. Replays keep their own row."
+      ]
+    },
+    {
+      "version": "1.60.0",
+      "date": "2026-12-02",
+      "new": [
+        "[Profile Mod] Battle Settings > Breathing: a guided cardiac coherence exercise (3 to 5 minutes) on a calm full-screen page, with chimes in and out and the game's music muted; an optional matchmaking lock until it ends; Skip Intro.",
+        "[Profile Mod] Optional offer after lost Ranked sets (Off, 1 to 5): the second end-of-set menu then shows one row, Start breathing exercise.",
+        "[Profile Mod] Options > Audio > Detailed Sound Effects Volume Settings: Chimes Volume.",
+        "[Slots Loader] Loads the suite's own pictures (reframework/data/SF6_SuitePictures) with the stage files; the Breathing page uses them."
+      ]
+    },
+    {
       "version": "1.59.1",
       "date": "2026-12-01",
       "fixed": [

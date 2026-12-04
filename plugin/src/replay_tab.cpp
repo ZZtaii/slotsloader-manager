@@ -1,7 +1,7 @@
 // SF6 Slots — "Settings": a 6th tab of the Replays menu (agent CFNReplayTop), after Search.
 //
-// Laid out and working like Battle Settings > Other (read 05/11): four option rows on the left, "Replay Outfit Settings",
-// "Stage Settings", Replay Music and Character Damage (Up / Down, wrapping; Confirm goes into the focused row's page; Back (Esc,
+// Laid out and working like Battle Settings > Other (read 05/11): five option rows on the left, "Replay Outfit Settings",
+// "Stage Settings", Replay Music, Character Damage and Force Replay Watching (Up / Down, wrapping; Confirm goes into the focused row's page; Back (Esc,
 // the tab-back key, pad B / L1) goes back to Search), the divider line, and on the right the focused row's page:
 //   - Replay Outfit Settings, as Opponent Outfit Settings:
 //     - the grid: the character portraits (4 columns, the game's order, "On" over a character whose replays get a chosen
@@ -44,6 +44,8 @@
 //     itself (no battle damage:
 //     the game makes it in its offline battle modes only); Show, the replay's fighters get it as in those modes (replay_damage.hpp,
 //     replay_damage.cpp), whatever Options' Character Damage says (the row decides alone in replays, Wael 30/11).
+//   - Force Replay Watching (ours), a value row as Character Damage: Off / After every set / After every lost set, stored as
+//     "force_replay": 0 / 1 / 2 in replay_outfits.json for the Profile Mod, which does the work (replay_logic.hpp).
 //   - The summary panel on the right of the pages, as Battle Settings' (the title pill, the fighters' outfit lines, the
 //     stage's picture and line, the music), drawn from the same choices.
 // The game picks the colours with a grid of colour boxes (several at once); a choice here is one colour, hence the
@@ -112,6 +114,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <map>
 #include <mutex>
 #include <set>
 
@@ -145,12 +148,14 @@ constexpr float kLineX = 739, kLineY = 150, kLineLen = 703, kLineW = 5;
 // divider's line (the middle of its 5 units: the outfit page's began at 731, left of the squares), its top and bottom those of
 // the outfit page (the stage page's sat at 155 - 860), its right end 1691.
 constexpr float kBoxL = kLineX - kLineW / 2, kBoxT = 150, kBoxR = 1691, kBoxB = 852;
-constexpr int kListRows = 4;                                // the option rows: Replay Outfit Settings, Stage Settings, Replay Music,
-constexpr int kBgmRow = 2;                                  // Character Damage
+constexpr int kListRows = 5;                                // the option rows: Replay Outfit Settings, Stage Settings, Replay Music,
+constexpr int kBgmRow = 2;                                  // Character Damage, Force Replay Watching
 constexpr int kDamageRow = 3;
-inline bool value_row(int row) { return row == kBgmRow || row == kDamageRow; }   // a value and its arrows, nothing to enter
+constexpr int kForceRow = 4;
+inline bool value_row(int row) { return row == kBgmRow || row == kDamageRow || row == kForceRow; }   // a value and its arrows, nothing to enter
 std::string list_label(int row) {                           // the option rows' names (the stage's and the damage's: the game's own)
     if (row == kDamageRow) return game(G::CharacterDamage);
+    if (row == kForceRow) return tr(W::ReplayRowForce);
     return row == 1 ? game(G::StageSettings) : tr(row == kBgmRow ? W::ReplayRowMusic : W::ReplayRowOutfits);
 }
 // the Replay Music row, in its 640 x 58 (the game's p_Spin_2, 05/11 on Wael's 59.png): the value's centre at (450, 29), the arrows'
@@ -180,6 +185,7 @@ constexpr int kSMarkLeg = 20;
 constexpr float kRowX = 156, kRowY = 210, kRowW = 740, kRowH = 58, kRowStep = 70, kRowMatH = 280;
 constexpr float kLabelX = 23, kMidY = 29, kLabelW = 320, kValueX = 524, kValueW = 300, kArrowL = 348, kArrowR = 700;
 constexpr float kFontLabel = 25, kFontValue = 23;
+constexpr float kLabelArrowGap = 22;                           // a value row's label place ends this far before its left arrow's centre
 constexpr size_t kValueMax = 24;                  // units (words.hpp): a longer outfit name is cut (it stays between the arrows)
 // its fighter: the capture room's render target drawn 1:1 from x 320 (e_texture_rtt, 1920 x 1080 at 320, 0); the part
 // on screen: u 0 - 0.8333
@@ -226,9 +232,9 @@ constexpr float kSumTitleX = 20, kSumTitleY = 16, kSumNameX = 36, kSumLineX = 48
 constexpr float kSumTitleRegionW = 430, kSumTitleRegionH = 37, kSumRegionW = 320, kSumRegionH = 36;
 constexpr float kFontSumTitle = 24, kFontSumLine = 23;
 constexpr int64_t kSumFontSlot = 8;
-// 4 names + 17 outfit lines + the stage's line + the music's + the damage's (17: the panel's height, 20 before the damage's two
-// lines), the page's 6
-constexpr int kSumTexts = 25, kSumMaxFighters = 17;
+// 5 names + 15 outfit lines + the stage's line + the music's + the damage's + the force's (15: the panel's height, 17 before the
+// force row's two lines, 20 before the damage's), the page's 6
+constexpr int kSumTexts = 25, kSumMaxFighters = 15;
 constexpr float kSumOffScreen = -4000;             // a value while it is measured, before its place is known
 constexpr float kSumDrawRegionW = 1200;            // a line's region: wider than any line (never clips what is measured)
 constexpr uint32_t kColSumTitle = 0xFFD9D9D9, kColSumName = 0xFFFFBF65, kColSumLine = 0xFFEEEEEE;
@@ -284,6 +290,7 @@ Choices g_choices;
 OptionStore g_options;                            // the costume options saved per fighter and outfit, for replays
 BgmChoice g_bgm;                                  // the Replay Music row
 bool g_damage = false;                            // the Character Damage row (Off: the game's own)
+int g_force = 0;                                  // the Force Replay Watching row (0 Off, 1 after every set, 2 after every lost set)
 std::string g_music_hint;                         // the game's own "Character Music" in that language
 std::map<int, Choice> g_last_on;                  // per character, the outfit it had before being turned Off
 int g_cursor = 0, g_top_row = 0;                  // the focused cell (catalog index), the first grid row shown
@@ -291,9 +298,18 @@ int g_cursor = 0, g_top_row = 0;                  // the focused cell (catalog i
 // (the stage grid, the second option row's, has the same place as the faces grid)
 enum Level { kLevelList = 0, kLevelGrid = 1, kLevelPage = 2, kLevelStage = 3 };
 std::atomic<int> g_level{ kLevelList };           // the hooks read it
-int g_list_row = 0;                               // the focused option row (0 outfits, 1 stage, 2 music, 3 damage)
+int g_list_row = 0;                               // the focused option row (0 outfits, 1 stage, 2 music, 3 damage, 4 force)
 int g_row = 0;                                    // the character's page's focused row
 bool g_options_open = false;                      // the Costume Options menu was up (input waits for its keys' release)
+// The game's own menu sounds (Wael 03/12: the page made none): app.UIAgent.TriggerSoundCursor / Decide / Cancel / Tab (read in
+// the game's code 03/12: the agent's own choice, else the game's sound table, played by app.UISound.Trigger), what its menus play
+// on a move, a confirm, a back, a tab change; played by the Replays screen's agent, whose input our page stands in for. The tab's:
+// the game's InputTab plays it (UIAgent.TabChanged), and our hook skips InputTab on the way into and out of our tab.
+enum class Snd { Cursor = 0, Decide, Cancel, Tab };
+Method* g_snd[4] = {};
+Obj* g_snd_agent = nullptr;                       // the Replays screen's agent this frame (tick)
+std::atomic<uint32_t> g_tab_snd_at{ 0 };          // one tab sound per press: our keys and the game's InputTab both see it
+std::atomic<bool> g_snd_logged{ false };
 bool g_header_hidden = false;                     // the tab bar's pieces hidden for the character's page
 std::string g_desc_game, g_desc_ours;             // the bottom line: the game's text, ours while it shows
 bool g_desc_keep = false;                         // the game's text is known (a music screen's own came since)
@@ -361,6 +377,8 @@ const std::vector<Copy>& copies() {
     v.push_back({ "e_ro_larr", kRightArrow });
     v.push_back({ "e_ro_ldarl", kLeftArrow });     // the Character Damage option row's arrows
     v.push_back({ "e_ro_ldarr", kRightArrow });
+    v.push_back({ "e_ro_fdarl", kLeftArrow });     // the Force Replay Watching option row's arrows
+    v.push_back({ "e_ro_fdarr", kRightArrow });
     for (int r = 0; r < kListRows; ++r) v.push_back({ cname("llbl", r), kLabel });
     for (int r = 0; r < kRows; ++r) v.push_back({ cname("rlbl", r), kLabel });
     v.push_back({ "e_ro_name", kText });
@@ -449,6 +467,19 @@ bool make_copies() {
     return true;
 }
 
+// A menu sound of the game's (g_snd), by `agent` (the hooks' own) or this frame's Replays agent
+void sound(Snd s, Obj* agent = nullptr) {
+    Obj* a = agent ? agent : g_snd_agent;
+    Method* m = g_snd[static_cast<int>(s)];
+    if (!a || !m) return;
+    if (s == Snd::Tab) {
+        const uint32_t last = g_tab_snd_at.load(std::memory_order_relaxed);
+        if (last && g_frame - last < 20) return;
+        g_tab_snd_at.store(g_frame ? g_frame : 1, std::memory_order_relaxed);
+    }
+    if (call(m, a).exception_thrown && !g_snd_logged.exchange(true)) logf("replay tab: a menu sound refused by the game (UIAgent.TriggerSound*)");
+}
+
 constexpr int kCall = REFRAMEWORK_HOOK_CALL_ORIGINAL, kSkip = REFRAMEWORK_HOOK_SKIP_ORIGINAL;
 
 // The tabs wrap round as the game's do (Wael 10/11): Settings is the last tab, after Search, before Recommended Replays.
@@ -464,12 +495,18 @@ int decide(void* self, int dir, uint32_t flag) {
     if (g_ours.load(std::memory_order_acquire)) {
         if (g_music_open.load()) return kSkip;          // the music screen has the keys: this tab stays
         // tab back leaves from the option row; in the grid and on the character's page the tab keys do nothing (the game's)
-        if (acts && dir < 0 && g_level.load() == kLevelList) { g_ours.store(false); g_leave.store(true); g_leave_frame.store(g_frame); }
+        if (acts && dir < 0 && g_level.load() == kLevelList) {
+            g_ours.store(false);
+            g_leave.store(true);
+            g_leave_frame.store(g_frame);
+            sound(Snd::Tab, static_cast<Obj*>(self));
+        }
         if (acts && dir > 0 && g_level.load() == kLevelList) {      // tab next: round to the game's first tab (the frame)
             g_ours.store(false);
             g_leave.store(true);
             g_leave_frame.store(g_frame);
             g_to_first.store(true);
+            sound(Snd::Tab, static_cast<Obj*>(self));
         }
         g_swallowed.fetch_add(1);
         return kSkip;                                   // our tab: the game's list stays on Search
@@ -491,6 +528,7 @@ int decide(void* self, int dir, uint32_t flag) {
         g_ours.store(true);
         g_enter.store(true);
         g_swallowed.fetch_add(1);
+        sound(Snd::Tab, static_cast<Obj*>(self));      // the game's InputTab skipped: its tab sound here
         return kSkip;
     }
     return kCall;
@@ -630,16 +668,18 @@ void load_choices() {
     OptionStore op;
     BgmChoice bgm;
     bool damage = false;
+    int force = 0;
     const std::string text = read_file(kFile);
-    if (!text.empty() && !from_json(text, c, &st, &op, &bgm, &damage)) logf("replay tab: %s unreadable, starting from Default", kFile);
+    if (!text.empty() && !from_json(text, c, &st, &op, &bgm, &damage, &force)) logf("replay tab: %s unreadable, starting from Default", kFile);
     g_choices = c;
     g_stage = st;
     g_options = op;
     g_bgm = bgm;
     g_damage = damage;
+    g_force = force;
 }
 void save_choices() {
-    if (!write_file(kFile, to_json(g_choices, g_stage, g_options, g_bgm, g_damage))) logf("replay tab: could not write %s", kFile);
+    if (!write_file(kFile, to_json(g_choices, g_stage, g_options, g_bgm, g_damage, g_force))) logf("replay tab: could not write %s", kFile);
 }
 
 // ---- the stages ----
@@ -811,6 +851,8 @@ std::string bgm_summary_line() {
 }
 // The Character Damage row's value: Options > Character Damage's own words, Show / Hide
 std::string damage_value() { return game(g_damage ? G::DamageShow : G::DamageHide); }
+// The Force Replay Watching row's value: Off is the game's own word
+std::string force_value() { return g_force == 0 ? game(G::Off) : tr(g_force == 1 ? W::ReplayForceSet : W::ReplayForceLost); }
 // A cell's name, always as text: the banner's name has one writer mode (a message id there left its id behind under a
 // written text, and the core's compare then skipped the next stage's id: Wael 05/11, "moving keeps the old name")
 std::string cell_name(int cell) {
@@ -1016,10 +1058,15 @@ void input() {
     const Fighter* f = focused_fighter();
     const int level = g_level.load();
     if (level == kLevelList) {                     // the option rows: Up / Down (wrapping), Confirm into its grid, Back to Search
-        if (esc || tab) { g_ours.store(false); g_leaving = true; return; }   // (the page's input comes back once released)
-        if (tab_next) { g_ours.store(false); g_leaving = true; g_leaving_next = true; return; }   // round to the game's first tab
-        if (k_up.step(k.up)) { g_list_row = (g_list_row + kListRows - 1) % kListRows; g_dirty = true; }
-        if (k_down.step(k.down)) { g_list_row = (g_list_row + 1) % kListRows; g_dirty = true; }
+        if (esc || tab) {                          // (the page's input comes back once released)
+            sound(esc ? Snd::Cancel : Snd::Tab);
+            g_ours.store(false);
+            g_leaving = true;
+            return;
+        }
+        if (tab_next) { sound(Snd::Tab); g_ours.store(false); g_leaving = true; g_leaving_next = true; return; }   // round to the game's first tab
+        if (k_up.step(k.up)) { g_list_row = (g_list_row + kListRows - 1) % kListRows; g_dirty = true; sound(Snd::Cursor); }
+        if (k_down.step(k.down)) { g_list_row = (g_list_row + 1) % kListRows; g_dirty = true; sound(Snd::Cursor); }
         const bool music_press = k_music.press(k.music);
         if (g_list_row == kDamageRow) {            // its value, Show / Hide (the option's own); nothing to enter
             const bool l = k_left.step(k.left), r = k_right.step(k.right);
@@ -1027,7 +1074,19 @@ void input() {
                 g_damage = damage_cycle(g_damage, r ? 1 : -1);
                 save_choices();
                 g_dirty = true;
+                sound(Snd::Cursor);
                 logf("replay tab: Character Damage -> %s", damage_value_english(g_damage));
+            }
+            return;
+        }
+        if (g_list_row == kForceRow) {             // its value, Off / after every set / after every lost set; nothing to enter
+            const bool l = k_left.step(k.left), r = k_right.step(k.right);
+            if (l || r) {
+                g_force = force_cycle(g_force, r ? 1 : -1);
+                save_choices();
+                g_dirty = true;
+                sound(Snd::Cursor);
+                logf("replay tab: Force Replay Watching -> %s", force_value_english(g_force));
             }
             return;
         }
@@ -1039,25 +1098,27 @@ void input() {
                 g_bgm = next;
                 save_choices();
                 g_dirty = true;
+                sound(Snd::Cursor);
                 logf("replay tab: music -> %s", bgm_value_english(g_bgm.mode));
             }
             const bool custom = g_bgm.mode == BgmMode::Custom;
             stages::replay_music_hint(custom ? tr(W::ReplayCustomList) : g_music_hint.c_str());
             if (music_press && (custom ? replaymusic::open_custom_list(g_bgm.list, tr(W::ReplayCustomList))
-                                       : replaymusic::open_character_music())) { g_music_open.store(true); g_dirty = true; }
+                                       : replaymusic::open_character_music())) { g_music_open.store(true); g_dirty = true; sound(Snd::Decide); }
             return;
         }
-        if (ok && g_list_row == 0 && f) { g_level.store(kLevelGrid); g_dirty = true; }
+        if (ok && g_list_row == 0 && f) { g_level.store(kLevelGrid); g_dirty = true; sound(Snd::Decide); }
         if (ok && g_list_row == 1) {
             g_level.store(kLevelStage);
             g_stage_cursor = stage_cell_of_choice();
             g_stage_preview = {};
             g_dirty = true;
+            sound(Snd::Decide);
         }
         return;
     }
     if (level == kLevelStage) {                    // the stage grid: Confirm picks the focused cell and stays (the game's)
-        if (esc) { g_level.store(kLevelList); g_stage_preview = {}; g_dirty = true; return; }   // left: no preview
+        if (esc) { g_level.store(kLevelList); g_stage_preview = {}; g_dirty = true; sound(Snd::Cancel); return; }   // left: no preview
         const int n = static_cast<int>(g_stages.size()) + 1;
         const int before = g_stage_cursor;
         if (k_up.step(k.up)) g_stage_cursor = grid_move(g_stage_cursor, 0, -1, n, kSCols);
@@ -1067,6 +1128,7 @@ void input() {
         if (g_stage_cursor != before) {
             g_stage_preview = stagelogic::preview_follow(g_stage_preview, g_stage_cursor);   // left: the cell as it was
             g_dirty = true;
+            sound(Snd::Cursor);
         }
         // the variation key (the pad's X): one press previews the focused stage's next variation (its own look, then each
         // one, wrapping), Confirm chooses it, as Battle Settings' grid; its "<key> Stage Variation" in the guide bar
@@ -1080,6 +1142,7 @@ void input() {
                     g_stage_preview = stagelogic::preview_next(g_stage_cursor, stage_cell_of_choice(), chosen_variation(), g_stage_preview,
                                                                static_cast<int>(it->second.size()));
                     g_dirty = true;
+                    sound(Snd::Cursor);
                 }
             }
         }
@@ -1093,6 +1156,7 @@ void input() {
                 else if (const StageVar* v = stage_look(g_stage_cursor).var) next.entry = v->key;   // the variation shown
             }
             g_stage_preview = {};                  // chosen: the cell now rests on it
+            sound(Snd::Decide);
             if (!(next == g_stage)) {
                 g_stage = next;
                 save_choices();
@@ -1105,7 +1169,7 @@ void input() {
         return;
     }
     if (level == kLevelPage) {                     // the character's page (the tab keys: nothing, as the game's)
-        if (esc || !f) { g_level.store(kLevelGrid); g_dirty = true; return; }   // back to the grid
+        if (esc || !f) { g_level.store(kLevelGrid); g_dirty = true; if (esc) sound(Snd::Cancel); return; }   // back to the grid
         const Choice cur = choice_of(*f);
         // the Costume Options: the fighter On and its outfit with options: the guide bar's entry, one press of its key (R on a
         // keyboard, the pad's X) opens the same menu as Edit Character's
@@ -1115,24 +1179,27 @@ void input() {
             if (var_press && rto::menu::open_replay(slot, saved_options(slot), options_changed)) { g_options_open = true; return; }
         }
         const int rows = cur.forced ? kRows : 1;   // Off: the rows below are disabled, the focus stays on the first
+        const int row_before = g_row;
         if (k_up.step(k.up)) { g_row = (g_row + rows - 1) % rows; g_dirty = true; }
         if (k_down.step(k.down)) { g_row = (g_row + 1) % rows; g_dirty = true; }
+        if (g_row != row_before) sound(Snd::Cursor);
         Choice next = cur;
         if (k_left.step(k.left)) next = row_step(*f, next, g_row, -1);
         if (k_right.step(k.right)) next = row_step(*f, next, g_row, 1);
+        if (!(next == cur)) sound(Snd::Cursor);
         apply_choice(*f, cur, next);
         return;
     }
     // the grid: Esc back to the option row, the tab keys nothing (as the game's)
-    if (esc) { g_level.store(kLevelList); g_dirty = true; return; }
+    if (esc) { g_level.store(kLevelList); g_dirty = true; sound(Snd::Cancel); return; }
     const int n = static_cast<int>(g_cat.size());
     const int before = g_cursor;
     if (k_up.step(k.up)) g_cursor = grid_move(g_cursor, 0, -1, n, kCols);
     if (k_down.step(k.down)) g_cursor = grid_move(g_cursor, 0, 1, n, kCols);
     if (k_left.step(k.left)) g_cursor = grid_move(g_cursor, -1, 0, n, kCols);
     if (k_right.step(k.right)) g_cursor = grid_move(g_cursor, 1, 0, n, kCols);
-    if (g_cursor != before) g_dirty = true;
-    if (ok && f) { g_level.store(kLevelPage); g_row = 0; g_dirty = true; }
+    if (g_cursor != before) { g_dirty = true; sound(Snd::Cursor); }
+    if (ok && f) { g_level.store(kLevelPage); g_row = 0; g_dirty = true; sound(Snd::Decide); }
 }
 
 // ---- the screen ----
@@ -1382,19 +1449,28 @@ void row_darken(void* row, bool sel, bool disabled) {
     if (!sel) A()->ui_set_color(C(), d, disabled ? kColDarkenOff : kColDarkenRow);
     set_vis(d, !sel);
 }
-// A label copy (over its row): its left middle at (23, 29) of the row
-void put_label(void* title, const std::string& name, const std::string& text, float x, float y, uint32_t col, bool on) {
+// The labels drawn (their copies' names) and whether each is on the focused row: driven every frame by the scroller (tick)
+std::map<std::string, bool> g_label_moving;
+// A label copy (over its row): its left middle at (23, 29) of the row; its place `w` wide (up to its row's left arrow). Never squeezed:
+// wider than its place, it keeps the game's size and scrolls inside it on the focused row, clipped at its start on the others, as a
+// game list's rows (Wael 03/12: "Forcer le visionnage du replay" was too long). The scroller holds its place while it moves.
+void put_label(void* title, const std::string& name, const std::string& text, float x, float y, uint32_t col, bool on, bool focused,
+               float w = kLabelW) {
     void* l = copy_of(title, name);
     if (!l) return;
     if (on) {
         if (g_styled.insert(reinterpret_cast<uintptr_t>(l)).second) {
-            style_row_text(l, kLeftCenter, kLabelW, kFontLabel);
+            style_row_text(l, kLeftCenter, w, kFontLabel);
             set_priority(l, kPrioText);
         }
-        place(l, x + kLabelX, y + kMidY);
-        A()->ui_set_text(C(), l, text.c_str());
+        namescroll::release_unless(l, text);                      // another text: its place back first
+        if (!namescroll::busy(l, x + kLabelX, y + kMidY)) {
+            place(l, x + kLabelX, y + kMidY);
+            A()->ui_set_text(C(), l, text.c_str());
+        }
         A()->ui_set_color(C(), l, col);
     }
+    g_label_moving[name] = on && focused;
     show(l, on);
 }
 // The character's page's row r: SELECT on the focused row, DEFAULT; texts and arrows coloured as the game's (the value
@@ -1415,7 +1491,7 @@ void put_row(void* title, int r, const std::string& label, const std::string& va
         row_darken(row, sel, disabled);
     }
     show(row, on);
-    put_label(title, cname("rlbl", r), label, kRowX, y, over, on);
+    put_label(title, cname("rlbl", r), label, kRowX, y, over, on, sel, kArrowL - kLabelX - kLabelArrowGap);
     for (int s = 0; s < 2; ++s) {
         void* a = copy_of(title, cname(s ? "arr" : "arl", r));
         if (!a) continue;
@@ -1456,17 +1532,19 @@ void render_list(void* title, bool on, int focus, bool entered, bool side) {
                 row_darken(row, sel || ent, false);
                 if (value_row(r))
                     if (void* t = el("e_text_detail")) {
-                        A()->ui_set_text(C(), t, (r == kBgmRow ? bgm_value() : damage_value()).c_str());
+                        A()->ui_set_text(C(), t, (r == kBgmRow ? bgm_value() : r == kForceRow ? force_value() : damage_value()).c_str());
                         A()->ui_set_color(C(), t, sel ? kColRowTextSel : kColRowText);
                     }
             }
             show(row, on);
         }
         const uint32_t label_col = ent ? kColListTextDecided : sel ? kColRowTextSel : kColRowTextDim;
-        put_label(title, cname("llbl", r), list_label(r), kListX, y, label_col, on);
+        put_label(title, cname("llbl", r), list_label(r), kListX, y, label_col, on, sel || ent,
+                  value_row(r) ? kListArrowL - kLabelX - kLabelArrowGap : kLabelW);
         if (value_row(r))
             for (int s = 0; s < 2; ++s) {
-                void* a = copy_of(title, r == kBgmRow ? (s ? "e_ro_larr" : "e_ro_larl") : (s ? "e_ro_ldarr" : "e_ro_ldarl"));
+                void* a = copy_of(title, r == kBgmRow ? (s ? "e_ro_larr" : "e_ro_larl") : r == kForceRow ? (s ? "e_ro_fdarr" : "e_ro_fdarl")
+                                                                                           : (s ? "e_ro_ldarr" : "e_ro_ldarl"));
                 if (!a) continue;
                 if (on) {
                     if (g_styled.insert(reinterpret_cast<uintptr_t>(a)).second) set_priority(a, kPrioImage);
@@ -1835,7 +1913,7 @@ void stage_summary(std::string& pic, std::string& name) {
     }
 }
 // The option rows' levels: "Replay Settings": Replay Outfit Settings (a line per character set to On, or Default), Stage
-// Settings (the stage's picture and name), Replay Music (its value)
+// Settings (the stage's picture and name), Replay Music (its value), Character Damage and Force Replay Watching (their values)
 std::vector<SumItem> grid_summary() {
     std::vector<SumItem> v;
     v.push_back({ SumKind::Name, list_label(0) });
@@ -1849,6 +1927,8 @@ std::vector<SumItem> grid_summary() {
     v.push_back({ SumKind::Line, bgm_summary_line() });
     v.push_back({ SumKind::Name, list_label(kDamageRow) });
     v.push_back({ SumKind::Line, damage_value() });
+    v.push_back({ SumKind::Name, list_label(kForceRow) });
+    v.push_back({ SumKind::Line, force_value() });
     return v;
 }
 
@@ -1959,12 +2039,13 @@ void render(Obj* main) {
     const bool stage = level == kLevelStage || (level == kLevelList && g_list_row == 1);
     const bool bgm = level == kLevelList && g_list_row == kBgmRow;   // nothing on the right, as the game's value rows
     const bool damage = level == kLevelList && g_list_row == kDamageRow;
+    const bool force = level == kLevelList && g_list_row == kForceRow;
     const int row = level == kLevelStage ? 1 : level == kLevelGrid ? 0 : g_list_row;
     header(main, f != nullptr);
     set_desc(tr(f ? W::ReplayDescPage : stage ? W::ReplayDescStage : bgm ? W::ReplayDescMusic : damage ? W::ReplayDescDamage
-                                                                                                      : W::ReplayDescGrid));
-    render_list(title, f == nullptr, row, level == kLevelGrid || level == kLevelStage, !bgm && !damage);
-    render_grid(title, f == nullptr && !stage && !bgm && !damage, level == kLevelGrid);
+                                                                                                      : force ? W::ReplayDescForce : W::ReplayDescGrid));
+    render_list(title, f == nullptr, row, level == kLevelGrid || level == kLevelStage, !bgm && !damage && !force);
+    render_grid(title, f == nullptr && !stage && !bgm && !damage && !force, level == kLevelGrid);
     render_stage(title, f == nullptr && stage, level == kLevelStage);
     render_page(title, f);
     if (!f) render_summary(title, true, tr(W::ReplaySumGrid), grid_summary());   // the page draws its own
@@ -2070,6 +2151,10 @@ void init() {
         logf("replay tab: off (app.UIAgent.InputTab / InputTabNext not hooked)");
         return;
     }
+    static const char* const kSnd[] = { "TriggerSoundCursor", "TriggerSoundDecide", "TriggerSoundCancel", "TriggerSoundTab" };
+    int snd = 0;
+    for (int i = 0; i < 4; ++i) snd += (g_snd[i] = method_of(td, kSnd[i], 0)) != nullptr;
+    if (snd < 4) logf("replay tab: %d of the game's 4 menu sounds found (UIAgent.TriggerSound*): the others silent", snd);
     TD* tdb_pad = api().tdb()->find_type("via.hid.GamePad");
     m_pad_merged = tdb_pad ? method_of(tdb_pad, "get_MergedDevice", 0) : nullptr;
     if (TD* btn = api().tdb()->find_type("via.hid.GamePadButton")) {
@@ -2090,10 +2175,12 @@ void tick() {
     const uint32_t n = A()->ui_agents(kTop, buf, 2);
     Obj* agent = n ? static_cast<Obj*>(buf[0]) : nullptr;
     Obj* main = agent ? call_obj(agent, "get_ControlMain") : nullptr;
+    g_snd_agent = nullptr;
     if (!main || !actual_visible(main)) {
         if (g_up) down();
         return;
     }
+    g_snd_agent = agent;
     if (!g_up) {
         logf("replay tab: Replays screen up");
         colormod::clear(SF6CM_SCOPE_REPLAY);      // a replay played from here is over (the Color Mod drops them too)
@@ -2173,6 +2260,7 @@ void tick() {
                 namescroll::drive(copy_of(title, cname("sumv", i)), window > 0 ? window : kSumRegionW * kSumScale, window > 0 ? 1 : 10);
             }
             namescroll::drive(copy_of(title, "e_ro_sname"), stagelogic::kNameMaxW);
+            for (const auto& [lbl, moving] : g_label_moving) namescroll::drive_list(copy_of(title, lbl), moving, 10);   // the rows' labels
         }
         preview::frame();
         if (preview::showing() != g_model_shown) g_dirty = true;
