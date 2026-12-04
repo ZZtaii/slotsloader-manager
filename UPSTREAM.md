@@ -10,7 +10,14 @@ the public repository and the source from the same tag in the private one.
 
 ## Copied from
 
-Synced to: `9ed4390c23ea8ac3038286ee3aa464e67c3d3311` (release `v1.59.1`).
+Synced to: `218b568c10f66f2ec7bb6ad4bb8ebd3c31904c69` (release `v1.63.0`).
+
+Until Wael3rd/SF6_ModSuite_Private#6 is in a suite release, this repository carries that pull request on top of the
+commit above (`costumes/loader/loader_core.cpp`, `plugin/src/rto_data.*`, `plugin/tests/rto_test.cpp`,
+`docs/MANAGER_CONTRACT.md`: the names given in the Manager are what the game shows), and the Manager's loader zip is
+the pre-release `slotsloader-v1.35.0-names`: Wael's 1.35.0 zip, slimmed, with `amd_ags_x64.dll` and
+`SF6_CostumeSlotsNative.dll` built from that source. A sync pull request of a release without #6 drops it again, so
+merge one only when that release has #6.
 
 The paths in [.github/upstream-paths.txt](.github/upstream-paths.txt) are byte for byte that commit:
 

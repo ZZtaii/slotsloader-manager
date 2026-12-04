@@ -1573,6 +1573,76 @@ std::wstring exe_dir() {
 }
 }  // namespace mtt
 
+// The added tracks' level (music_wem::loudness / normalize): BS.1770's own reference values
+void test_music_level() {
+    printf("Added music: the level (BS.1770 loudness, levelled to the game's)\n");
+    namespace mw = music_wem;
+    auto sine = [](uint32_t rate, double amp, double secs, bool both) {
+        mw::Pcm p;
+        p.rate = rate; p.channels = 2;
+        const size_t n = size_t(rate * secs);
+        p.s.resize(n * 2);
+        for (size_t i = 0; i < n; ++i) {
+            const int16_t v = int16_t(std::lround(amp * 32767.0 * std::sin(2.0 * 3.14159265358979323846 * 997.0 * double(i) / rate)));
+            p.s[i * 2] = v;
+            p.s[i * 2 + 1] = both ? v : 0;
+        }
+        return p;
+    };
+    char b[256];
+    double l = 0;
+    // a 997 Hz sine at 0 dBFS: 0 LUFS on both channels, -3.01 on one (BS.1770-4, 2.10); at any rate; -6.02 dB of level = -6.02 LU
+    const mw::Pcm full = sine(48000, 1.0, 5, true), one = sine(48000, 1.0, 5, false), half = sine(48000, 0.5, 5, true), cd = sine(44100, 1.0, 5, true);
+    const bool a = mw::loudness(full, l) && std::fabs(l - 0.0) < 0.05;
+    snprintf(b, sizeof b, "a 0 dBFS 997 Hz sine on both channels: 0.0 LUFS (%.2f)", l);
+    check(a, b);
+    const bool c1 = mw::loudness(one, l) && std::fabs(l + 3.01) < 0.05;
+    snprintf(b, sizeof b, "the same on one channel: -3.01 LUFS (%.2f)", l);
+    check(c1, b);
+    const bool h = mw::loudness(half, l) && std::fabs(l + 6.02) < 0.05;
+    snprintf(b, sizeof b, "at half amplitude: -6.02 LUFS (%.2f)", l);
+    check(h, b);
+    const bool r = mw::loudness(cd, l) && std::fabs(l - 0.0) < 0.05;
+    snprintf(b, sizeof b, "at 44.1 kHz: 0.0 LUFS (%.2f)", l);
+    check(r, b);
+    // silence, too short: not measured, left as it is
+    mw::Pcm quiet = sine(48000, 0.0, 5, true), shortp = sine(48000, 1.0, 0.3, true);
+    const mw::Norm qn = mw::normalize(quiet, -16.0);
+    check(!mw::loudness(quiet, l) && !qn.measured && !mw::loudness(shortp, l), "silence or under 400 ms: not measured, left as it is");
+    // gated: a loud minute and a whisper: the whisper's blocks under the relative gate do not lower the measure
+    {
+        mw::Pcm g = sine(48000, 1.0, 10, true);
+        const mw::Pcm w = sine(48000, 0.001, 10, true);
+        g.s.insert(g.s.end(), w.s.begin(), w.s.end());
+        const bool ok = mw::loudness(g, l) && std::fabs(l - 0.0) < 0.1;
+        snprintf(b, sizeof b, "gated: 10 s at 0 LUFS then 10 s at -60 LUFS: 0.0 (%.2f)", l);
+        check(ok, b);
+    }
+    // a loud track lowered to the target; a quiet one raised; a quiet one with a high peak raised only to -1 dBFS
+    {
+        mw::Pcm loud = sine(48000, 0.9, 5, true);
+        const mw::Norm n = mw::normalize(loud, -18.0);
+        const bool ok = n.measured && !n.capped && std::fabs(n.lufs + 0.92) < 0.05 && mw::loudness(loud, l) && std::fabs(l + 18.0) < 0.05;
+        snprintf(b, sizeof b, "a loud track (-0.92 LUFS) lowered to -18: %.2f, gain %+.2f dB", l, n.gain_db);
+        check(ok, b);
+        mw::Pcm soft = sine(48000, 0.01, 5, true);
+        const mw::Norm s = mw::normalize(soft, -18.0);
+        const bool ok2 = s.measured && !s.capped && mw::loudness(soft, l) && std::fabs(l + 18.0) < 0.1;
+        snprintf(b, sizeof b, "a quiet track (-40 LUFS) raised to -18: %.2f", l);
+        check(ok2, b);
+        mw::Pcm spiky = sine(48000, 0.01, 5, true);
+        spiky.s[1000] = 16000;                                          // one -6.2 dBFS sample: 5.2 dB of room, not 22
+        const mw::Norm k = mw::normalize(spiky, -18.0);
+        const double pk = mw::peak_db(spiky);
+        snprintf(b, sizeof b, "a quiet track with a -6.2 dBFS sample: raised less, its peak at -1 dBFS (%.2f), never clipped", pk);
+        check(k.measured && k.capped && pk <= -1.0 + 0.01 && pk > -1.2, b);
+        mw::Pcm over = sine(48000, 0.01, 5, true);
+        over.s[1000] = 32000;                                           // its peak already over the ceiling: not raised, not lowered
+        const mw::Norm o = mw::normalize(over, -18.0);
+        check(o.measured && o.capped && o.gain_db == 0.0 && over.s[1000] == 32000, "a quiet track whose peak is over -1 dBFS already: left as it is");
+    }
+}
+
 void test_music_titles() {
     using namespace mtt;
     printf("Added music: titles (tags, ordering prefix) and order\n");
@@ -2191,11 +2261,28 @@ int wmain(int argc, wchar_t** argv) {
         test_cache_dirs();
         test_music_titles();
         test_music_numbers();
+        test_music_level();
         printf(g_fails ? "%d FAILED\n" : "all ok\n", g_fails);
         return g_fails ? 1 : 0;
     }
     if (argc >= 3 && wcscmp(argv[1], L"--make-base") == 0) return make_base(argc, argv);
     if (argc >= 3 && wcscmp(argv[1], L"--check-title-banks") == 0) return check_title_banks(argc, argv);
+    if (argc >= 3 && wcscmp(argv[1], L"--loudness") == 0) {        // the loader's own measure of audio files (as it converts them)
+        for (int i = 2; i < argc; ++i) {
+            std::vector<uint8_t> raw;
+            FILE* f = _wfopen(argv[i], L"rb");
+            if (f) { fseek(f, 0, SEEK_END); raw.resize(size_t(ftell(f))); fseek(f, 0, SEEK_SET); raw.resize(fread(raw.data(), 1, raw.size(), f)); fclose(f); }
+            music_wem::Pcm p;
+            std::string err;
+            double l = 0;
+            if (raw.empty() || !music_wem::decode(raw.data(), raw.size(), p, &err)) { wprintf(L"%ls: not read\n", argv[i]); continue; }
+            music_wem::to_stereo(p);
+            music_wem::resample(p, 48000);
+            const bool ok = music_wem::loudness(p, l);
+            wprintf(L"%7.2f LUFS  peak %6.2f dBFS  %6.1f s  %ls\n", ok ? l : -999.0, music_wem::peak_db(p), double(p.frames()) / p.rate, argv[i]);
+        }
+        return 0;
+    }
     if (argc >= 4 && wcscmp(argv[1], L"--music") == 0) return mt::run(argc, argv);
     if (argc >= 4 && wcscmp(argv[1], L"--music-dir") == 0) return mt::run_dir(argc, argv);
     if (argc >= 5 && wcscmp(argv[1], L"--convert-title-banks") == 0) return convert_title_banks(argc, argv);

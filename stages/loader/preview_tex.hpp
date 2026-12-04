@@ -44,6 +44,11 @@ struct MosaicLayout { int cols = 0, rows = 0, place_w = 0, place_h = 0, cell_w =
 MosaicLayout title_mosaic_layout(int count);
 // The mosaic's .tex (1920x1080, as a pack's picture) from the cells, in order (left to right, top to bottom)
 bool make_title_mosaic_tex(const std::vector<std::vector<uint8_t>>& cells, const MosaicLayout& lay, std::vector<uint8_t>& out_tex, std::string& err);
+// A picture of the suite's own (reframework\data\SF6_SuitePictures, e.g. the Profile Mod's Zen screen): 1280 wide or more, the
+// whole screen as a title pack's picture (1920x1080, BC1); smaller, its own size cut down to a multiple of 4 (at most
+// SUITE_SMALL_MAX on a side, resized when larger), BC1. One mip, the stage preview's header either way. `full`: which of the two.
+constexpr int SUITE_SMALL_MAX = 512;
+bool make_suite_picture_tex(const std::wstring& image_path, std::vector<uint8_t>& out_tex, std::string& err, bool* full = nullptr);
 // A PNG or JPEG whose header gives a size of 16 x 16 or more (only its first 256 KB are read)
 bool image_header_ok(const std::wstring& image_path);
 

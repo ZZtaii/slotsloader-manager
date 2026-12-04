@@ -91,6 +91,10 @@ std::string clip_name(const std::string& s, size_t max_chars) {
     return s.substr(0, end) + "...";
 }
 
+std::string shown_or(const std::string& name, const std::string& shown) {
+    return shown.empty() ? display_name(name) : shown;
+}
+
 std::string display_name(const std::string& s) {
     // Mods name their options for Fluffy's sort order: "!C2 ...", "1) Main files", "3) addon - ..."
     size_t i = 0;
@@ -214,12 +218,14 @@ bool parse_manifest(const std::string& text, Manifest& out, std::string& err) {
                 for (auto& jg : gs->arr) {
                     Group g;
                     g.name = str_of(jg.get("name"));
+                    g.shown = str_of(jg.get("shown"));
                     if (const Json* os = jg.get("options"); os && os->kind == Json::Array) {
                         for (auto& jo : os->arr) {
                             Option o;
                             o.id = str_of(jo.get("id"));
                             if (o.id.empty()) continue;
                             o.name = str_of(jo.get("name"));
+                            o.shown = str_of(jo.get("shown"));
                             o.folder = str_of(jo.get("folder"));
                             o.mode = str_of(jo.get("mode"));
                             o.apply = str_of(jo.get("apply"));
@@ -604,7 +610,7 @@ std::vector<Row> rows(const Manifest& m, const Slot& s, const std::vector<std::s
             Row r;
             r.kind = Row::Pick;
             r.group = static_cast<int>(gi);
-            r.title = display_name(g.name);
+            r.title = shown_or(g.name, g.shown);
             if (chunks > 1) r.title += " (" + std::to_string(c + 1) + "/" + std::to_string(chunks) + ")";
             r.none = none;
             if (none) {
@@ -616,7 +622,7 @@ std::vector<Row> rows(const Manifest& m, const Slot& s, const std::vector<std::s
                 bool partial = false;
                 offered(s, o.id, &partial);
                 r.partial = r.partial || partial;
-                r.labels.push_back(display_name(o.name) + (partial ? " *" : ""));
+                r.labels.push_back(shown_or(o.name, o.shown) + (partial ? " *" : ""));
                 r.label_option.push_back(picks[k]);
                 if (has(chosen, o.id)) r.value = static_cast<int>(r.labels.size());
             }
@@ -629,7 +635,7 @@ std::vector<Row> rows(const Manifest& m, const Slot& s, const std::vector<std::s
             r.group = static_cast<int>(gi);
             r.option = oi;
             offered(s, o.id, &r.partial);
-            r.title = display_name(o.name) + (r.partial ? " *" : "");
+            r.title = shown_or(o.name, o.shown) + (r.partial ? " *" : "");
             r.labels = { words::game(words::G::Off), words::game(words::G::On) };
             r.label_option = { -1, oi };
             r.value = has(chosen, o.id) ? 2 : 1;
@@ -676,7 +682,8 @@ std::vector<std::string> option_lines(const Manifest& m, const Slot& s, const st
                 if (&o != &r && o.kind == Row::Pick && o.group == r.group && o.label_option[static_cast<size_t>(o.value - 1)] >= 0) elsewhere = true;
             if (elsewhere) continue;
         }
-        const std::string title = r.kind == Row::Pick ? display_name(mod->groups[static_cast<size_t>(r.group)].name) : plain(r.title);
+        const Group& g = mod->groups[static_cast<size_t>(r.group)];
+        const std::string title = r.kind == Row::Pick ? shown_or(g.name, g.shown) : plain(r.title);
         out.push_back(words::trf(words::W::FmtNameValue, { title, plain(r.labels[static_cast<size_t>(r.value - 1)]) }));
     }
     return out;
