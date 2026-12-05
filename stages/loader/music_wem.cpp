@@ -208,7 +208,7 @@ void k_weighting(double rate, Biquad& shelf, Biquad& hp) {
 }
 }  // namespace
 
-bool loudness(const Pcm& p, double& lufs) {
+bool levels(const Pcm& p, Levels& out) {
     const size_t n = p.frames(), c = p.channels, step = p.rate / 10;      // 100 ms
     if (!n || !c || step == 0 || n < step * 4) return false;
     // each 100 ms step: the K-weighted squares summed over the channels
@@ -221,22 +221,53 @@ bool loudness(const Pcm& p, double& lufs) {
             sub[i / step] += y * y;
         }
     }
-    // 400 ms blocks every 100 ms: their mean square (sum of the channels' means)
-    std::vector<double> z;
-    z.reserve(sub.size());
-    for (size_t b = 0; b + 4 <= sub.size(); ++b) z.push_back((sub[b] + sub[b + 1] + sub[b + 2] + sub[b + 3]) / double(step * 4));
+    // windows of `len` steps every 100 ms: their mean square (sum of the channels' means)
+    auto windows = [&](size_t len) {
+        std::vector<double> z;
+        if (sub.size() < len) return z;
+        z.reserve(sub.size() - len + 1);
+        double run = 0;
+        for (size_t b = 0; b < len; ++b) run += sub[b];
+        for (size_t b = 0;; ++b) {
+            z.push_back(run / double(step * len));
+            if (b + len >= sub.size()) break;
+            run += sub[b + len] - sub[b];
+        }
+        return z;
+    };
     auto lk = [](double ms) { return -0.691 + 10.0 * std::log10(ms); };
-    const double abs_ms = std::pow(10.0, (-70.0 + 0.691) / 10.0);
+    auto ms_of = [](double l) { return std::pow(10.0, (l + 0.691) / 10.0); };
+    const double abs_ms = ms_of(-70.0);
+    // integrated: 400 ms blocks, gated at -70 LUFS then 10 LU under the gated mean
+    const std::vector<double> z = windows(4);
     double sum = 0;
     size_t m = 0;
     for (double v : z) if (v > abs_ms) { sum += v; ++m; }
     if (!m) return false;
-    const double rel_ms = std::pow(10.0, (lk(sum / double(m)) - 10.0 + 0.691) / 10.0);
+    const double rel_ms = ms_of(lk(sum / double(m)) - 10.0);
     double sum2 = 0;
     size_t m2 = 0;
     for (double v : z) if (v > abs_ms && v > rel_ms) { sum2 += v; ++m2; }
     if (!m2) return false;
-    lufs = lk(sum2 / double(m2));
+    out.integrated = lk(sum2 / double(m2));
+    // typical: the median of the 3 s short-term loudness every 100 ms, gated at -70 LUFS and 20 LU under the integrated value
+    // (EBU Tech 3342's gates for the loudness range). A track under 3 s has no short-term value: its integrated value
+    std::vector<double> st;
+    const double st_gate = ms_of(out.integrated - 20.0);
+    for (double v : windows(30)) if (v > abs_ms && v > st_gate) st.push_back(v);
+    if (st.empty()) { out.typical = out.integrated; return true; }
+    const size_t mid = st.size() / 2;
+    std::nth_element(st.begin(), st.begin() + mid, st.end());
+    double med = st[mid];
+    if (st.size() % 2 == 0) med = (med + *std::max_element(st.begin(), st.begin() + mid)) / 2;
+    out.typical = lk(med);
+    return true;
+}
+
+bool loudness(const Pcm& p, double& lufs) {
+    Levels l;
+    if (!levels(p, l)) return false;
+    lufs = l.integrated;
     return true;
 }
 
@@ -248,9 +279,12 @@ double peak_db(const Pcm& p) {
 
 Norm normalize(Pcm& p, double target, double ceiling) {
     Norm r;
-    if (!loudness(p, r.lufs)) return r;
+    Levels l;
+    if (!levels(p, l)) return r;
     r.measured = true;
-    double gain = target - r.lufs;
+    r.lufs = l.integrated;
+    r.typical = l.typical;
+    double gain = target - l.typical;
     if (gain > 0) {
         const double room = ceiling - peak_db(p);
         if (gain > room) { gain = std::max(0.0, room); r.capped = true; }

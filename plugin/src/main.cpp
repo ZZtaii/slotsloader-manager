@@ -213,6 +213,10 @@ void on_late_update() {
     perf::end(perf::OnLateUpdate, pt_outer);
 }
 
+void on_update_behavior() {
+    replaytab::update_input();              // AutoPlay: the input LateUpdate decided, given from the game's update order (replay_tab.cpp)
+}
+
 void on_post_late_update() {
     if (g_closing.load(std::memory_order_relaxed)) return;
     try {
@@ -265,6 +269,7 @@ bool reframework_plugin_initialize(const REFrameworkPluginInitializeParam* param
         slots::logf("EXCEPTION at init");
     }
     param->functions->on_pre_application_entry("LateUpdateBehavior", slots::on_late_update);
+    param->functions->on_pre_application_entry("UpdateBehavior", slots::on_update_behavior);
     if (param->functions->on_post_application_entry)
         param->functions->on_post_application_entry("LateUpdateBehavior", slots::on_post_late_update);
     // Register window message callback (closing guard)

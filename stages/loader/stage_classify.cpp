@@ -2,6 +2,7 @@
 #include "stage_classify.hpp"
 
 #include <cctype>
+#include <string_view>
 
 namespace {
 
@@ -40,6 +41,44 @@ StageKind classify_stage_variant(const std::string& ess_in, const std::vector<st
     k.tile = !k.reason.empty();
     if (!k.tile) k.reason = "lighting, material, texture or effect files only";
     return k;
+}
+
+bool stage_group_builds(const std::string& ess_in, const std::vector<std::string>& paths) {
+    const std::string ess = lower(ess_in);
+    const std::string arena = "environment/stage/resource/ess/" + ess + "/" + ess + ".mesh.";
+    const std::string arena00 = "environment/stage/resource/ess/" + ess + "/" + ess + "_00.mesh.";
+    for (auto& p0 : paths) {
+        const std::string p = lower(p0);
+        if (contains(p, ".scn.") || contains(p, arena) || contains(p, arena00)) return true;
+    }
+    return false;
+}
+
+std::string resource_folder(const std::string& path) {
+    std::string p = lower(path);
+    for (const char* root : { "natives/stm/streaming/", "natives/stm/" }) {
+        const std::string r = root;
+        if (p.compare(0, r.size(), r) == 0) { p.erase(0, r.size()); break; }
+    }
+    const size_t slash = p.rfind('/');
+    return slash == std::string::npos ? std::string() : p.substr(0, slash + 1);
+}
+
+bool may_name_files(const std::string& path) {
+    const std::string p = lower(path);
+    for (const char* ext : { ".scn.", ".pfb.", ".mdf2.", ".user.", ".efx." })
+        if (contains(p, ext)) return true;
+    return false;
+}
+
+bool data_names(const std::vector<uint8_t>& lowered, const std::string& needle) {
+    if (needle.empty() || lowered.empty()) return false;
+    const std::string_view hay(reinterpret_cast<const char*>(lowered.data()), lowered.size());
+    if (hay.find(needle) != std::string_view::npos) return true;
+    std::string wide;
+    wide.reserve(needle.size() * 2);
+    for (char c : needle) { wide += c; wide += '\0'; }
+    return hay.find(wide) != std::string_view::npos;
 }
 
 std::vector<StageOverride> parse_stage_overrides(const std::string& text_in, std::vector<std::string>* bad) {

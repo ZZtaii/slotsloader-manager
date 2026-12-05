@@ -400,6 +400,8 @@ void damage_arm(uintptr_t map, bool on, int mode) {
          mode == kModeReplay ? ", REPLAY" : "");
 }
 
+bool in_replay_mode() { return battle_mode_raw() == kModeReplay; }
+
 // Options' Character Damage Online row (nsfw_option.cpp): at start and at each change. From the next fighters built; the
 // components already made read the new value at their next Update (damage_byte).
 void damage_set_online(bool on) {

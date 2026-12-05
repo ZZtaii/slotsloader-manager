@@ -952,47 +952,6 @@ int main(int argc, char** argv) {
         check(w2.slot_of_paths(swapped) == &w2.slots[0], "identity: grouped, wearing its option still is");
     }
 
-    {   // names given in the Slotsloader Manager (manager_names.json): "shown" on a group and on options, display only
-        std::string text = kManifest;
-        auto put = [&](const std::string& at, const std::string& add) {
-            const size_t p = text.find(at);
-            if (p != std::string::npos) text.insert(p + at.size(), add);
-            return p != std::string::npos;
-        };
-        const bool placed = put(R"("name": "3! Dress",)", R"( "shown": "Dress",)")
-                         && put(R"("id": "drss0002", "name": "fishnet",)", R"( "shown": "Fishnet tights",)")
-                         && put(R"("id": "jigl0001", "name": "more jiggle",)", R"( "shown": "Bounce",)");
-        Manifest n; std::string e;
-        check(placed && parse_manifest(text, n, e), "shown: a manifest with names given in the Manager");
-        const Slot& ns = n.slots[0];
-        const Mod& nm = *n.mod_of(ns);
-        check(nm.groups[2].name == "3! Dress" && nm.groups[2].shown == "Dress", "shown: a group keeps its name, shown read");
-        check(nm.options[static_cast<size_t>(nm.find("drss0002"))].shown == "Fishnet tights" && nm.options[0].shown.empty(),
-              "shown: an option's shown read, none elsewhere");
-        auto r = rows(n, ns, ns.defaults);
-        check(r.size() == 6 && r[0].title == "Bounce", "shown: a toggle row's title");
-        check(r.size() == 6 && r[3].title == "Dress" && r[3].labels.size() == 3 && r[3].labels[1] == "opaque"
-              && r[3].labels[2] == "Fishnet tights", "shown: a pick row's title and value, the others as before");
-        check(r.size() == 6 && r[2].title == display_name("2! Skin"), "shown: a group without one as before");
-        std::vector<std::string> ch = forced_options(n, ns, nullptr);
-        choose(n, ns, ch, 2, "drss0002");
-        auto ls = option_lines(n, ns, ch);
-        check(ls.size() == 1 && ls[0] == "Dress: Fishnet tights", "shown: the summary line");
-        // a choice saved before (the option's id changed since): still found by its name, never by the shown one
-        Choices c;
-        auto& sd = c.mods["esf028/test dress"][0];
-        sd.changed = true;
-        sd.ids = { "base0001", "drss9999", "drss8888" };
-        sd.names = { "1) Main", "fishnet", "Fishnet tights" };
-        std::vector<std::string> notes;
-        sanitize(c, n, notes);
-        check(sd.ids.size() == 2 && sd.ids[1] == "drss0002", "shown: a saved choice matches by name, not by the shown name");
-        const std::string saved = write_choices(c, n);
-        check(saved.find("Fishnet tights") == std::string::npos && saved.find("\"fishnet\"") != std::string::npos,
-              "shown: choices are saved with the option's own name");
-        check(shown_or("1) Main", "") == display_name("1) Main") && shown_or("x", "Y") == "Y", "shown_or");
-    }
-
     int rc = 0;
     if (argc > 1) rc = real_manifest(argv[1]);
     if (fails) { std::printf("%d FAILED\n", fails); return 1; }

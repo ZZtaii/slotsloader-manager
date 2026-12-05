@@ -189,6 +189,13 @@
    "english": "Hide",
    "msg": "CommonMessage395",
    "where": "Replays > Settings: the Character Damage row's second value (its default) and its summary line, as Options > Character Damage writes its value 1"
+  },
+  {
+   "key": "uncheck.all",
+   "guid": "f727f85a-a58a-4528-b229-118e583e4841",
+   "english": "Uncheck All",
+   "msg": "UIOptionMenuMessage2815",
+   "where": "Replays > Search > Results in multi-select: the guide bar's X entry while every replay is ticked (X unticks them all)"
   }
  ],
  "fighters": [

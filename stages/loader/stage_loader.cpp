@@ -36,8 +36,9 @@ const char* STAGE_MARKER = STAGE_SLOTS_MARKER;
 const char* COSTUME_MARKER = COSTUME_SLOTS_MARKER;
 // Part of the fingerprint: bump it when the pak layout, the preview conversion or the checks of the
 // mods' files change. 5: GUI files kept out of the redirection. 7: tile / variation guess and banner source in the table,
-// previews from the mod's own menu pictures first.
-const char* FORMAT_VERSION = "stageslots-7";
+// previews from the mod's own menu pictures first. 8: a stage the mod only lends files to its scenes is no variant of its own
+// (its files go with the stage that uses them, "B" lines), the stages' root level scenes in the table ("L" lines).
+const char* FORMAT_VERSION = "stageslots-8";
 // The game's menu pictures (stage select image and thumbnail, arcade images, their prefabs...)
 const char* GUI_PREFIX = "natives/stm/product/gui/";
 const char* TEX_SUFFIX = ".tex.241101895";
@@ -551,7 +552,10 @@ bool unpack_archive(const Source& s, const std::wstring& cache_root, std::wstrin
 // Saved table (variants.tsv)
 // ---------------------------------------------------------------------------------------------
 
-bool load_table(const std::wstring& path, std::string& fingerprint, size_t& pak_entries, std::vector<StageVariant>& out) {
+std::vector<std::pair<uint64_t, uint32_t>> g_roots;   // stage_loader_roots: saved with the table ("L" lines)
+
+bool load_table(const std::wstring& path, std::string& fingerprint, size_t& pak_entries, std::vector<StageVariant>& out,
+                std::vector<std::pair<uint64_t, uint32_t>>& roots) {
     std::vector<uint8_t> data;
     if (!read_file(path, data)) return false;
     std::string text(data.begin(), data.end());
@@ -588,24 +592,30 @@ bool load_table(const std::wstring& path, std::string& fingerprint, size_t& pak_
             if (f.size() >= 13) v.banner = f[12];
             by_key[v.key] = out.size();
             out.push_back(v);
-        } else if (f[0] == "R" && f.size() >= 4) {
+        } else if ((f[0] == "R" || f[0] == "B") && f.size() >= 4) {
             auto it = by_key.find(f[1]);
             if (it == by_key.end()) continue;
-            out[it->second].redirects.push_back({ strtoull(f[2].c_str(), nullptr, 16), strtoull(f[3].c_str(), nullptr, 16) });
+            auto& list = f[0] == "R" ? out[it->second].redirects : out[it->second].borrowed;
+            list.push_back({ strtoull(f[2].c_str(), nullptr, 16), strtoull(f[3].c_str(), nullptr, 16) });
+        } else if (f[0] == "L" && f.size() >= 3) {
+            roots.push_back({ strtoull(f[1].c_str(), nullptr, 16), (uint32_t)strtoul(f[2].c_str(), nullptr, 10) });
         }
     }
     return !fingerprint.empty();
 }
 
 // variants.tsv: the build's result (the mod's own names, the automatic tile / variation guess)
-bool save_table(const std::wstring& data_dir, const std::string& fingerprint, size_t pak_entries, const std::vector<StageVariant>& vars) {
+bool save_table(const std::wstring& data_dir, const std::string& fingerprint, size_t pak_entries, const std::vector<StageVariant>& vars,
+                const std::vector<std::pair<uint64_t, uint32_t>>& roots) {
     std::string tsv = "#fingerprint\t" + fingerprint + "\n#pak\t" + std::to_string(pak_entries) + "\n";
+    for (auto& [h, id] : roots) tsv += "L\t" + hex16(h) + "\t" + std::to_string(id) + "\n";
     for (auto& v : vars) {
         tsv += "V\t" + v.key + "\t" + std::to_string(v.stage_id) + "\t" + v.ess + "\t" + (v.has_preview ? "1" : "0") + "\t" +
                tsv_clean(v.mod_name.empty() ? v.name : v.mod_name) + "\t" + tsv_clean(v.author) + "\t" + tsv_clean(v.source) + "\t" +
                tsv_clean(v.bundle) + "\t" + (v.has_thumb ? "1" : "0") + "\t" + (v.tile_auto ? "tile" : "variation") + "\t" +
                tsv_clean(v.reason_auto) + "\t" + tsv_clean(v.banner) + "\n";
         for (auto& r : v.redirects) tsv += "R\t" + v.key + "\t" + hex16(r.first) + "\t" + hex16(r.second) + "\n";
+        for (auto& r : v.borrowed) tsv += "B\t" + v.key + "\t" + hex16(r.first) + "\t" + hex16(r.second) + "\n";
     }
     return write_text(data_dir + L"\\loader\\variants.tsv", tsv);
 }
@@ -1928,6 +1938,7 @@ void run(const std::wstring& game_dir, std::vector<StageVariant>& out) {
     CreateDirectoryW(data_dir.c_str(), nullptr);
     CreateDirectoryW((data_dir + L"\\loader").c_str(), nullptr);
     g_unpacked.clear();
+    g_roots.clear();
 
     auto sources = list_sources(mods_dir);
     TitleScan title = scan_titles(game_dir);
@@ -1960,13 +1971,15 @@ void run(const std::wstring& game_dir, std::vector<StageVariant>& out) {
         std::string saved_fp;
         size_t saved_entries = 0;
         std::vector<StageVariant> saved;
-        if (load_table(table_path, saved_fp, saved_entries, saved) && saved_fp == fp) {
+        std::vector<std::pair<uint64_t, uint32_t>> roots;
+        if (load_table(table_path, saved_fp, saved_entries, saved, roots) && saved_fp == fp) {
             const bool had_pak = !saved.empty() || saved_entries > 0;
             bool pak_ok = !had_pak ? stage_paks.empty()
                                    : (stage_paks.size() == 1 && stage_paks[0].num == target
                                       && stage_paks[0].entries == saved_entries);
             if (pak_ok) {
                 out = std::move(saved);
+                g_roots = std::move(roots);
                 apply_overrides(mods_dir, out);
                 if (!save_registry(data_dir, fp, out)) slog("ERROR: cannot write the registry");
                 if (!save_title_registry(game_dir, title)) slog("ERROR: cannot write the title packs' registry");
@@ -1988,6 +2001,19 @@ void run(const std::wstring& game_dir, std::vector<StageVariant>& out) {
     if (!load_stage_index(index_path, index, gui_index, index_paths) && !sources.empty()) {
         slog("ERROR: %s missing or empty: stage mods cannot be recognised", narrow(index_path).c_str());
         return;
+    }
+    // Every stage's root level scenes: level/scene/ess/<ess>v.scn.* and <ess>v_high.scn.*
+    {
+        const std::string level = "natives/stm/product/level/scene/ess/";
+        for (auto& [h, p] : index_paths) {
+            if (p.compare(0, level.size(), level) != 0) continue;
+            auto code = index.find(h);
+            if (code == index.end()) continue;
+            const std::string rest = p.substr(level.size()), ess = lower_a(code->second);
+            if (rest.compare(0, ess.size() + 6, ess + "v.scn.") == 0 || rest.compare(0, ess.size() + 11, ess + "v_high.scn.") == 0)
+                g_roots.push_back({ h, stage_id_of(code->second) });
+        }
+        std::sort(g_roots.begin(), g_roots.end());
     }
 
     // Options of every source
@@ -2041,11 +2067,69 @@ void run(const std::wstring& game_dir, std::vector<StageVariant>& out) {
             const std::string& p = !f.path.empty() ? f.path : g != gui_index.end() ? g->second : std::string();
             return p.empty() ? hex16(f.hash) : p.substr(p.find_last_of('/') + 1);
         };
+        // The game path of a file (lower case): its own, else the stage index's (a pak entry)
+        auto path_of = [&](size_t i) -> std::string {
+            const OptFile& f = opt.files[i];
+            if (!f.path.empty()) return lower_a(f.path);
+            auto ip = index_paths.find(f.hash);
+            return ip != index_paths.end() ? ip->second : std::string();
+        };
+        // Stages the mod only lends files to the scenes it builds (stage_classify.hpp, stage_group_builds): every file of the
+        // group sits in a folder that a file of the mod outside the group names. lent[ess] = the stages whose variants take them.
+        std::map<std::string, std::set<std::string>> lent;
+        if (by_ess.size() > 1) {
+            std::set<std::string> builders;
+            for (auto& [ess, idx] : by_ess) {
+                std::vector<std::string> paths;
+                for (size_t i : idx) paths.push_back(path_of(i));
+                if (stage_group_builds(ess, paths)) builders.insert(ess);
+            }
+            // The texts that may name the lent files, lowered: the builders' and the new files' (a new file is in every variant)
+            std::vector<std::pair<std::string, std::vector<uint8_t>>> texts;   // group ("" a new file), bytes
+            auto add_text = [&](const std::string& group, size_t i) {
+                const OptFile& f = opt.files[i];
+                const std::string p = path_of(i);
+                if (p.empty() ? f.dsize > (16 << 20) : !may_name_files(p)) return;
+                const int comp = int(f.attrib & 0xFF);
+                std::vector<uint8_t> t = comp ? pak_decompress(f.data, comp, f.dsize) : f.data;
+                for (auto& c : t) if (c >= 'A' && c <= 'Z') c = uint8_t(c + 32);
+                texts.push_back({ group, std::move(t) });
+            };
+            if (!builders.empty() && builders.size() < by_ess.size()) {
+                for (auto& b : builders) for (size_t i : by_ess[b]) add_text(b, i);
+                for (size_t i : shared) add_text(std::string(), i);
+            }
+            for (auto& [ess, idx] : by_ess) {
+                if (builders.count(ess) || texts.empty()) continue;
+                std::set<std::string> users;
+                bool all = true;
+                for (size_t i : idx) {
+                    const std::string folder = resource_folder(path_of(i));
+                    bool named = false;
+                    for (auto& [group, t] : texts) {
+                        if (folder.empty() || !data_names(t, folder)) continue;
+                        named = true;
+                        if (group.empty()) users.insert(builders.begin(), builders.end());
+                        else users.insert(group);
+                    }
+                    if (!named) { all = false; break; }
+                }
+                if (!all) continue;
+                lent[ess] = users;
+                std::string to;
+                for (auto& u : users) to += (to.empty() ? "" : ", ") + u;
+                slog("  %s: its %zu file(s) of %s are used by its %s scenes: no variant of their own, served with %s only while %s",
+                     opt.rel.c_str(), idx.size(), ess.c_str(), to.c_str(), users.size() > 1 ? "those variants" : "that variant",
+                     users.size() > 1 ? "their stages load" : "its stage loads");
+            }
+        }
+        const size_t variants_of_opt = by_ess.size() - lent.size();
         for (auto& [ess, idx] : by_ess) {
+            if (lent.count(ess)) continue;
             StageVariant v;
             v.ess = ess;
             v.stage_id = stage_id_of(ess);
-            v.name = by_ess.size() > 1 ? opt.name + " (" + ess + ")" : opt.name;
+            v.name = variants_of_opt > 1 ? opt.name + " (" + ess + ")" : opt.name;
             v.author = opt.author;
             v.bundle = opt.bundle;
             v.source = opt.rel;
@@ -2061,6 +2145,16 @@ void run(const std::wstring& game_dir, std::vector<StageVariant>& out) {
                 auto ip = index_paths.find(f.hash);
                 if (!f.path.empty()) kind_paths.push_back(lower_a(f.path));
                 else if (ip != index_paths.end()) kind_paths.push_back(ip->second);
+            }
+            // The files other stages of the mod lend this one: served only while this stage loads (stage_redirect.cpp)
+            for (auto& [from, users] : lent) {
+                if (!users.count(ess)) continue;
+                for (size_t i : by_ess[from]) {
+                    const OptFile& f = opt.files[i];
+                    uint64_t moved = pak_path_hash(std::string_view("natives/stm/_stageslots/" + v.key + "/" + hex16(f.hash)));
+                    writer.add_raw(moved, f.data, f.attrib, f.dsize);
+                    v.borrowed.push_back({ f.hash, moved });
+                }
             }
             const StageKind kind = classify_stage_variant(ess, kind_paths, shared.size());
             v.tile_auto = kind.tile;
@@ -2125,8 +2219,10 @@ void run(const std::wstring& game_dir, std::vector<StageVariant>& out) {
                 }
                 if (made && v.banner.empty()) v.banner = "screenshot";
             }
-            slog("  variant %s: \"%s\" -> %s (stage %u), %zu files (%zu of the stage)%s%s, %s (%s)", v.key.c_str(), v.name.c_str(),
-                 ess.c_str(), v.stage_id, all.size(), idx.size(), v.has_preview ? (v.has_thumb ? ", preview+thumb" : ", preview") : "",
+            slog("  variant %s: \"%s\" -> %s (stage %u), %zu files (%zu of the stage%s)%s%s, %s (%s)", v.key.c_str(), v.name.c_str(),
+                 ess.c_str(), v.stage_id, all.size() + v.borrowed.size(), idx.size(),
+                 v.borrowed.empty() ? "" : (", " + std::to_string(v.borrowed.size()) + " of other stages while it loads").c_str(),
+                 v.has_preview ? (v.has_thumb ? ", preview+thumb" : ", preview") : "",
                  v.banner.empty() ? "" : (" from " + v.banner).c_str(), v.tile_auto ? "TILE" : "variation", v.reason_auto.c_str());
             std::vector<size_t> kept = gui_shared;
             if (auto g = gui_by_ess.find(ess); g != gui_by_ess.end()) kept.insert(kept.begin(), g->second.begin(), g->second.end());
@@ -2220,7 +2316,7 @@ void run(const std::wstring& game_dir, std::vector<StageVariant>& out) {
         pak_entries = writer.entry_count();
         if (!suite_packed.empty() && !write_text(suite_list, suite_packed)) slog("ERROR: cannot write %s", narrow(suite_list).c_str());
     }
-    if (!save_table(data_dir, fp, pak_entries, vars)) slog("ERROR: cannot write the table");
+    if (!save_table(data_dir, fp, pak_entries, vars, g_roots)) slog("ERROR: cannot write the table");
     apply_overrides(mods_dir, vars);
     if (!save_registry(data_dir, fp, vars)) slog("ERROR: cannot write the registry");
     if (!save_title_registry(game_dir, title)) slog("ERROR: cannot write the title packs' registry");
@@ -2240,6 +2336,7 @@ void run(const std::wstring& game_dir, std::vector<StageVariant>& out) {
 
 const TitleTables& stage_loader_titles() { return g_titles; }
 const ui_slots::Tables& stage_loader_ui() { return g_ui; }
+const std::vector<std::pair<uint64_t, uint32_t>>& stage_loader_roots() { return g_roots; }
 
 std::string stage_thumb_resource(const std::string& key) {
     return "_stageslots/" + key + "/thumb.tex";

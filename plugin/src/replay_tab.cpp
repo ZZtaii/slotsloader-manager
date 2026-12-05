@@ -1,7 +1,7 @@
 // SF6 Slots — "Settings": a 6th tab of the Replays menu (agent CFNReplayTop), after Search.
 //
 // Laid out and working like Battle Settings > Other (read 05/11): five option rows on the left, "Replay Outfit Settings",
-// "Stage Settings", Replay Music, Character Damage and Force Replay Watching (Up / Down, wrapping; Confirm goes into the focused row's page; Back (Esc,
+// "Stage Settings", Replay Music, Character Damage, Force Replay Watching, AutoPlay and Faster Replay (Up / Down, wrapping; Confirm goes into the focused row's page; Back (Esc,
 // the tab-back key, pad B / L1) goes back to Search), the divider line, and on the right the focused row's page:
 //   - Replay Outfit Settings, as Opponent Outfit Settings:
 //     - the grid: the character portraits (4 columns, the game's order, "On" over a character whose replays get a chosen
@@ -46,6 +46,16 @@
 //     replay_damage.cpp), whatever Options' Character Damage says (the row decides alone in replays, Wael 30/11).
 //   - Force Replay Watching (ours), a value row as Character Damage: Off / After every set / After every lost set, stored as
 //     "force_replay": 0 / 1 / 2 in replay_outfits.json for the Profile Mod, which does the work (replay_logic.hpp).
+//   - AutoPlay (ours), a value row as Character Damage: Off / On, stored as "autoplay": 1 in replay_outfits.json. On: when a replay
+//     ends and the game's end menu offers "Play Next Replay", this module chooses it by itself (autoplay_tick below: the menu's
+//     agent hidden from its first frame, driven with InputDown / InputDecide as a key); with no next replay the menu stays.
+//   - Select All (not a row: Replays > Search > Results, the pad's X, "<X> Select All" in the guide bar): ticks the whole results list
+//     in multi-select only (selectall_tick below; the work in a post-hook of MultiFlow.OnUpdate: the game's SelectMultiSelectAllItem,
+//     the limit of 100 raised to the list's length).
+//   - Faster Replay (ours), a page row as Stage Settings: no value; its page on the right (dimmed while the rows have the focus, as the
+//     outfit grid) has 4 rows built as the character page's (Skip Intros, Skip Round Results, Skip K.O. Scenes, Skip Win Poses:
+//     Left / Right On / Off, Up / Down wrapping, Back to the rows, the tab keys nothing), stored as the bit mask "faster_replay"
+//     (1 / 2 / 4 / 8) in replay_outfits.json. Each bit skips its part of every replay (replay_faster.cpp: the hooks).
 //   - The summary panel on the right of the pages, as Battle Settings' (the title pill, the fighters' outfit lines, the
 //     stage's picture and line, the music), drawn from the same choices.
 // The game picks the colours with a grid of colour boxes (several at once); a choice here is one colour, hence the
@@ -103,6 +113,7 @@
 #include "name_scroll.hpp"
 #include "scroll_logic.hpp"
 #include "replay_music.hpp"
+#include "replay_faster.hpp"
 #include "music_guard.hpp"
 #include "replay_tab.hpp"
 #include "words.hpp"
@@ -148,14 +159,20 @@ constexpr float kLineX = 739, kLineY = 150, kLineLen = 703, kLineW = 5;
 // divider's line (the middle of its 5 units: the outfit page's began at 731, left of the squares), its top and bottom those of
 // the outfit page (the stage page's sat at 155 - 860), its right end 1691.
 constexpr float kBoxL = kLineX - kLineW / 2, kBoxT = 150, kBoxR = 1691, kBoxB = 852;
-constexpr int kListRows = 5;                                // the option rows: Replay Outfit Settings, Stage Settings, Replay Music,
-constexpr int kBgmRow = 2;                                  // Character Damage, Force Replay Watching
+constexpr int kListRows = 7;                                // the option rows: Replay Outfit Settings, Stage Settings, Replay Music,
+constexpr int kBgmRow = 2;                                  // Character Damage, Force Replay Watching, AutoPlay
 constexpr int kDamageRow = 3;
 constexpr int kForceRow = 4;
-inline bool value_row(int row) { return row == kBgmRow || row == kDamageRow || row == kForceRow; }   // a value and its arrows, nothing to enter
+constexpr int kAutoRow = 5;
+constexpr int kFasterRow = 6;
+constexpr int kFRows = 6;                                   // the Faster Replay page's rows
+constexpr float kFastX = 760, kFastY = 184;                 // its first row (the grid's place, right of the divider)
+inline bool value_row(int row) { return row == kBgmRow || row == kDamageRow || row == kForceRow || row == kAutoRow; }   // a value and its arrows, nothing to enter
 std::string list_label(int row) {                           // the option rows' names (the stage's and the damage's: the game's own)
     if (row == kDamageRow) return game(G::CharacterDamage);
     if (row == kForceRow) return tr(W::ReplayRowForce);
+    if (row == kAutoRow) return tr(W::ReplayRowAutoplay);
+    if (row == kFasterRow) return tr(W::ReplayRowFaster);
     return row == 1 ? game(G::StageSettings) : tr(row == kBgmRow ? W::ReplayRowMusic : W::ReplayRowOutfits);
 }
 // the Replay Music row, in its 640 x 58 (the game's p_Spin_2, 05/11 on Wael's 59.png): the value's centre at (450, 29), the arrows'
@@ -232,9 +249,9 @@ constexpr float kSumTitleX = 20, kSumTitleY = 16, kSumNameX = 36, kSumLineX = 48
 constexpr float kSumTitleRegionW = 430, kSumTitleRegionH = 37, kSumRegionW = 320, kSumRegionH = 36;
 constexpr float kFontSumTitle = 24, kFontSumLine = 23;
 constexpr int64_t kSumFontSlot = 8;
-// 5 names + 15 outfit lines + the stage's line + the music's + the damage's + the force's (15: the panel's height, 17 before the
+// 5 names + 15 outfit lines + the stage's line + the music's + the damage's + the force's + the autoplay's (13: the panel's height, 15 before the autoplay row's two lines, 17 before the
 // force row's two lines, 20 before the damage's), the page's 6
-constexpr int kSumTexts = 25, kSumMaxFighters = 15;
+constexpr int kSumTexts = 25, kSumMaxFighters = 11;
 constexpr float kSumOffScreen = -4000;             // a value while it is measured, before its place is known
 constexpr float kSumDrawRegionW = 1200;            // a line's region: wider than any line (never clips what is measured)
 constexpr uint32_t kColSumTitle = 0xFFD9D9D9, kColSumName = 0xFFFFBF65, kColSumLine = 0xFFEEEEEE;
@@ -290,15 +307,18 @@ Choices g_choices;
 OptionStore g_options;                            // the costume options saved per fighter and outfit, for replays
 BgmChoice g_bgm;                                  // the Replay Music row
 bool g_damage = false;                            // the Character Damage row (Off: the game's own)
+int g_faster = 0;                                 // the Faster Replay page: the bit mask (replay_logic.hpp kFasterIntros...)
+int g_frow = 0;                                   // its focused row
+bool g_autoplay = false;                          // the AutoPlay row (Off: the game's own menu)
 int g_force = 0;                                  // the Force Replay Watching row (0 Off, 1 after every set, 2 after every lost set)
 std::string g_music_hint;                         // the game's own "Character Music" in that language
 std::map<int, Choice> g_last_on;                  // per character, the outfit it had before being turned Off
 int g_cursor = 0, g_top_row = 0;                  // the focused cell (catalog index), the first grid row shown
 // The page's level, as on Battle Settings > Other: the option row (the grid shown dimmed), the grid, a character's page
 // (the stage grid, the second option row's, has the same place as the faces grid)
-enum Level { kLevelList = 0, kLevelGrid = 1, kLevelPage = 2, kLevelStage = 3 };
+enum Level { kLevelList = 0, kLevelGrid = 1, kLevelPage = 2, kLevelStage = 3, kLevelFaster = 4 };
 std::atomic<int> g_level{ kLevelList };           // the hooks read it
-int g_list_row = 0;                               // the focused option row (0 outfits, 1 stage, 2 music, 3 damage, 4 force)
+int g_list_row = 0;                               // the focused option row (0 outfits, 1 stage, 2 music, 3 damage, 4 force, 5 autoplay, 6 faster)
 int g_row = 0;                                    // the character's page's focused row
 bool g_options_open = false;                      // the Costume Options menu was up (input waits for its keys' release)
 // The game's own menu sounds (Wael 03/12: the page made none): app.UIAgent.TriggerSoundCursor / Decide / Cancel / Tab (read in
@@ -379,6 +399,11 @@ const std::vector<Copy>& copies() {
     v.push_back({ "e_ro_ldarr", kRightArrow });
     v.push_back({ "e_ro_fdarl", kLeftArrow });     // the Force Replay Watching option row's arrows
     v.push_back({ "e_ro_fdarr", kRightArrow });
+    v.push_back({ "e_ro_apdarl", kLeftArrow });    // the AutoPlay option row's arrows
+    v.push_back({ "e_ro_apdarr", kRightArrow });
+    for (int r = 0; r < kFRows; ++r) v.push_back({ cname("frow", r), kRow });          // the Faster Replay page's rows
+    for (int r = 0; r < kFRows; ++r) { v.push_back({ cname("farl", r), kLeftArrow }); v.push_back({ cname("farr", r), kRightArrow }); }
+    for (int r = 0; r < kFRows; ++r) v.push_back({ cname("frlbl", r), kLabel });
     for (int r = 0; r < kListRows; ++r) v.push_back({ cname("llbl", r), kLabel });
     for (int r = 0; r < kRows; ++r) v.push_back({ cname("rlbl", r), kLabel });
     v.push_back({ "e_ro_name", kText });
@@ -669,17 +694,21 @@ void load_choices() {
     BgmChoice bgm;
     bool damage = false;
     int force = 0;
+    bool autoplay = false;
+    int faster = 0;
     const std::string text = read_file(kFile);
-    if (!text.empty() && !from_json(text, c, &st, &op, &bgm, &damage, &force)) logf("replay tab: %s unreadable, starting from Default", kFile);
+    if (!text.empty() && !from_json(text, c, &st, &op, &bgm, &damage, &force, &autoplay, &faster)) logf("replay tab: %s unreadable, starting from Default", kFile);
     g_choices = c;
     g_stage = st;
     g_options = op;
     g_bgm = bgm;
     g_damage = damage;
     g_force = force;
+    g_autoplay = autoplay;
+    g_faster = faster;
 }
 void save_choices() {
-    if (!write_file(kFile, to_json(g_choices, g_stage, g_options, g_bgm, g_damage, g_force))) logf("replay tab: could not write %s", kFile);
+    if (!write_file(kFile, to_json(g_choices, g_stage, g_options, g_bgm, g_damage, g_force, g_autoplay, g_faster))) logf("replay tab: could not write %s", kFile);
 }
 
 // ---- the stages ----
@@ -852,6 +881,22 @@ std::string bgm_summary_line() {
 // The Character Damage row's value: Options > Character Damage's own words, Show / Hide
 std::string damage_value() { return game(g_damage ? G::DamageShow : G::DamageHide); }
 // The Force Replay Watching row's value: Off is the game's own word
+// The Faster Replay page's rows: the keys' bits, names and descriptions
+constexpr int kFasterBitOf[kFRows] = { kFasterIntros, kFasterRounds, kFasterKo, kFasterDemos, kFasterWinner, kFasterNoQuit };
+std::string faster_page_label(int r) {
+    static const W w[kFRows] = { W::ReplayFasterIntros, W::ReplayFasterRounds, W::ReplayFasterKo, W::ReplayFasterDemos, W::ReplayFasterWinner, W::ReplayFasterNoquit };
+    return tr(w[r]);
+}
+W faster_page_desc(int r) {
+    static const W w[kFRows] = { W::ReplayDescFasterIntros, W::ReplayDescFasterRounds, W::ReplayDescFasterKo, W::ReplayDescFasterDemos, W::ReplayDescFasterWinner, W::ReplayDescFasterNoquit };
+    return w[r];
+}
+std::string faster_page_value(int r) { return game((g_faster & kFasterBitOf[r]) ? G::On : G::Off); }   // the game's own words
+// The summary's line: Off, or how many of the 6 are On
+std::string faster_row_value() {
+    return g_faster == 0 ? game(G::Off) : trf(W::ReplayFasterCount, { std::to_string(faster_count(g_faster)), std::to_string(kFasterBits) });
+}
+std::string autoplay_value() { return game(g_autoplay ? G::On : G::Off); }   // the game's own words
 std::string force_value() { return g_force == 0 ? game(G::Off) : tr(g_force == 1 ? W::ReplayForceSet : W::ReplayForceLost); }
 // A cell's name, always as text: the banner's name has one writer mode (a message id there left its id behind under a
 // written text, and the core's compare then skipped the next stage's id: Wael 05/11, "moving keeps the old name")
@@ -1079,6 +1124,17 @@ void input() {
             }
             return;
         }
+        if (g_list_row == kAutoRow) {              // its value, Off / On; nothing to enter
+            const bool l = k_left.step(k.left), r = k_right.step(k.right);
+            if (l || r) {
+                g_autoplay = autoplay_cycle(g_autoplay, r ? 1 : -1);
+                save_choices();
+                g_dirty = true;
+                sound(Snd::Cursor);
+                logf("replay tab: AutoPlay -> %s", autoplay_value_english(g_autoplay));
+            }
+            return;
+        }
         if (g_list_row == kForceRow) {             // its value, Off / after every set / after every lost set; nothing to enter
             const bool l = k_left.step(k.left), r = k_right.step(k.right);
             if (l || r) {
@@ -1108,6 +1164,12 @@ void input() {
             return;
         }
         if (ok && g_list_row == 0 && f) { g_level.store(kLevelGrid); g_dirty = true; sound(Snd::Decide); }
+        if (ok && g_list_row == kFasterRow) {      // its page: Up / Down a row, Left / Right its value, Back to the rows
+            g_level.store(kLevelFaster);
+            g_frow = 0;
+            g_dirty = true;
+            sound(Snd::Decide);
+        }
         if (ok && g_list_row == 1) {
             g_level.store(kLevelStage);
             g_stage_cursor = stage_cell_of_choice();
@@ -1165,6 +1227,24 @@ void input() {
                      next.entry.empty() ? "" : (" (" + next.entry + ")").c_str());
             }
             g_dirty = true;
+        }
+        return;
+    }
+    if (level == kLevelFaster) {                   // the Faster Replay page (the tab keys: nothing, as the character's page)
+        if (esc) { g_level.store(kLevelList); g_dirty = true; sound(Snd::Cancel); return; }
+        const int row_before = g_frow;
+        if (k_up.step(k.up)) { g_frow = (g_frow + kFRows - 1) % kFRows; g_dirty = true; }
+        if (k_down.step(k.down)) { g_frow = (g_frow + 1) % kFRows; g_dirty = true; }
+        if (g_frow != row_before) sound(Snd::Cursor);
+        const bool l = k_left.step(k.left), r = k_right.step(k.right);
+        if (l || r) {
+            const int bit = kFasterBitOf[g_frow];
+            g_faster = (g_faster & bit) ? (g_faster & ~bit) : (g_faster | bit);   // either key turns it
+            save_choices();
+            replayfaster::set(g_faster);
+            g_dirty = true;
+            sound(Snd::Cursor);
+            logf("replay tab: Faster Replay > row %d -> %s", g_frow, faster_value_english(g_faster, bit));
         }
         return;
     }
@@ -1475,15 +1555,17 @@ void put_label(void* title, const std::string& name, const std::string& text, fl
 }
 // The character's page's row r: SELECT on the focused row, DEFAULT; texts and arrows coloured as the game's (the value
 // under the row's darken, the label and arrows over it); a disabled row darker, without arrows
-void put_row(void* title, int r, const std::string& label, const std::string& value, bool on, bool sel, bool disabled) {
-    void* row = copy_of(title, cname("row", r));
+// `faster`: the Faster Replay page's row (its own copies, on the right of the divider), otherwise the character page's
+void put_row(void* title, int r, const std::string& label, const std::string& value, bool on, bool sel, bool disabled, bool faster = false) {
+    void* row = copy_of(title, cname(faster ? "frow" : "row", r));
     if (!row) return;
-    const float y = kRowY + r * kRowStep;
+    const float rx = faster ? kFastX : kRowX;
+    const float y = (faster ? kFastY : kRowY) + r * kRowStep;
     const uint32_t over = sel ? kColRowTextSel : disabled ? kColRowTextOff : kColRowTextDim;
     if (on) {
         style_row(row, kRowW, true);
         row_state(row, sel ? "SELECT" : "DEFAULT");
-        place(row, kRowX, y);
+        place(row, rx, y);
         if (void* t = A()->ui_find_cached(row, "e_text_detail")) {
             A()->ui_set_text(C(), t, value.c_str());
             A()->ui_set_color(C(), t, sel ? kColRowTextSel : kColRowText);
@@ -1491,18 +1573,23 @@ void put_row(void* title, int r, const std::string& label, const std::string& va
         row_darken(row, sel, disabled);
     }
     show(row, on);
-    put_label(title, cname("rlbl", r), label, kRowX, y, over, on, sel, kArrowL - kLabelX - kLabelArrowGap);
+    put_label(title, cname(faster ? "frlbl" : "rlbl", r), label, rx, y, over, on, sel, kArrowL - kLabelX - kLabelArrowGap);
     for (int s = 0; s < 2; ++s) {
-        void* a = copy_of(title, cname(s ? "arr" : "arl", r));
+        void* a = copy_of(title, cname(faster ? (s ? "farr" : "farl") : (s ? "arr" : "arl"), r));
         if (!a) continue;
         const bool vis = on && !disabled;
         if (vis) {
             if (g_styled.insert(reinterpret_cast<uintptr_t>(a)).second) set_priority(a, kPrioImage);
-            place(a, kRowX + (s ? kArrowR : kArrowL), y + kMidY);   // its centre (the template's ControlPoint)
+            place(a, rx + (s ? kArrowR : kArrowL), y + kMidY);   // its centre (the template's ControlPoint)
             A()->ui_set_color(C(), a, over);
         }
         show(a, vis);
     }
+}
+// The Faster Replay page: dimmed (rows without arrows, darker) while the option rows have the focus, live on its own level
+void render_faster(void* title, bool on, bool focused) {
+    for (int r = 0; r < kFRows; ++r)
+        put_row(title, r, faster_page_label(r), faster_page_value(r), on, focused && r == g_frow, !focused, true);
 }
 
 // The option rows, the divider and the grid's panel (on: the option rows' level or one of their grids is up; row: the
@@ -1532,7 +1619,7 @@ void render_list(void* title, bool on, int focus, bool entered, bool side) {
                 row_darken(row, sel || ent, false);
                 if (value_row(r))
                     if (void* t = el("e_text_detail")) {
-                        A()->ui_set_text(C(), t, (r == kBgmRow ? bgm_value() : r == kForceRow ? force_value() : damage_value()).c_str());
+                        A()->ui_set_text(C(), t, (r == kBgmRow ? bgm_value() : r == kForceRow ? force_value() : r == kAutoRow ? autoplay_value() : damage_value()).c_str());
                         A()->ui_set_color(C(), t, sel ? kColRowTextSel : kColRowText);
                     }
             }
@@ -1544,6 +1631,7 @@ void render_list(void* title, bool on, int focus, bool entered, bool side) {
         if (value_row(r))
             for (int s = 0; s < 2; ++s) {
                 void* a = copy_of(title, r == kBgmRow ? (s ? "e_ro_larr" : "e_ro_larl") : r == kForceRow ? (s ? "e_ro_fdarr" : "e_ro_fdarl")
+                                                                                           : r == kAutoRow ? (s ? "e_ro_apdarr" : "e_ro_apdarl")
                                                                                            : (s ? "e_ro_ldarr" : "e_ro_ldarl"));
                 if (!a) continue;
                 if (on) {
@@ -1929,6 +2017,10 @@ std::vector<SumItem> grid_summary() {
     v.push_back({ SumKind::Line, damage_value() });
     v.push_back({ SumKind::Name, list_label(kForceRow) });
     v.push_back({ SumKind::Line, force_value() });
+    v.push_back({ SumKind::Name, list_label(kAutoRow) });
+    v.push_back({ SumKind::Line, autoplay_value() });
+    v.push_back({ SumKind::Name, list_label(kFasterRow) });
+    v.push_back({ SumKind::Line, faster_row_value() });
     return v;
 }
 
@@ -2040,13 +2132,16 @@ void render(Obj* main) {
     const bool bgm = level == kLevelList && g_list_row == kBgmRow;   // nothing on the right, as the game's value rows
     const bool damage = level == kLevelList && g_list_row == kDamageRow;
     const bool force = level == kLevelList && g_list_row == kForceRow;
-    const int row = level == kLevelStage ? 1 : level == kLevelGrid ? 0 : g_list_row;
+    const bool autoplay = level == kLevelList && g_list_row == kAutoRow;
+    const bool faster = level == kLevelFaster || (level == kLevelList && g_list_row == kFasterRow);   // its page on the right
+    const int row = level == kLevelStage ? 1 : level == kLevelGrid ? 0 : level == kLevelFaster ? kFasterRow : g_list_row;
     header(main, f != nullptr);
-    set_desc(tr(f ? W::ReplayDescPage : stage ? W::ReplayDescStage : bgm ? W::ReplayDescMusic : damage ? W::ReplayDescDamage
-                                                                                                      : force ? W::ReplayDescForce : W::ReplayDescGrid));
-    render_list(title, f == nullptr, row, level == kLevelGrid || level == kLevelStage, !bgm && !damage && !force);
-    render_grid(title, f == nullptr && !stage && !bgm && !damage && !force, level == kLevelGrid);
+    set_desc(tr(level == kLevelFaster ? faster_page_desc(g_frow) : f ? W::ReplayDescPage : stage ? W::ReplayDescStage : bgm ? W::ReplayDescMusic : damage ? W::ReplayDescDamage
+                                                                                                      : force ? W::ReplayDescForce : autoplay ? W::ReplayDescAutoplay : faster ? W::ReplayDescFaster : W::ReplayDescGrid));
+    render_list(title, f == nullptr, row, level == kLevelGrid || level == kLevelStage || level == kLevelFaster, !bgm && !damage && !force && !autoplay);
+    render_grid(title, f == nullptr && !stage && !bgm && !damage && !force && !autoplay && !faster, level == kLevelGrid);
     render_stage(title, f == nullptr && stage, level == kLevelStage);
+    render_faster(title, f == nullptr && faster, level == kLevelFaster);
     render_page(title, f);
     if (!f) render_summary(title, true, tr(W::ReplaySumGrid), grid_summary());   // the page draws its own
     g_copies_shown = true;
@@ -2166,6 +2261,10 @@ void init() {
     if (TD* cp = api().tdb()->find_type("via.gui.ControlPoint"))
         if (auto* fld = cp->find_field("LeftTop")) g_cp_lefttop = fld->get_data<int32_t>(nullptr);
     g_ok = true;
+    load_choices();                               // AutoPlay works from the start, before the tab is ever opened (04/12)
+    logf("replay tab: AutoPlay %s at start", g_autoplay ? "On" : "Off");
+    replayfaster::set(g_faster);                  // Faster Replay too: its hooks go in at the first On
+    logf("replay tab: Faster Replay %s at start", g_faster ? "On" : "Off");
     logf("replay tab: on (hooks InputTab %d, InputTabNext %d, InputTabBack %d; pad bits %u %u %u %u a %u b %u l1 %u; LeftTop %lld)",
          h1, h2, h3, b_up, b_down, b_left, b_right, b_a, b_b, b_l1, static_cast<long long>(g_cp_lefttop));
 }
@@ -2269,13 +2368,582 @@ void tick() {
     }
 }
 
+// ---- AutoPlay driver (Wael 04/12) -----------------------------------------------------------------------------------------
+// At a replay's end the UI flow stack (app.UIFlowManager._Handles, each item's <Param>) holds app.esports.UIReplayResultMenu.Param.
+// With AutoPlay On and IsNextReplay true: the menu's agent ("ReplayResultMenu") and the app.UIEnjoy agent over it are hidden
+// (ForceInvisible through the core) from the first frame, then, once the agent is shown and takes input, the focus is moved to the
+// "Play Next Replay" item (FuncType 10) with InputDown / InputUp (app.InputDigitalFlag 2, as a key) and InputDecide is sent once.
+// One decide per Param object; at most kApMaxMoves moves, then it gives up (the menu is shown again). No timer, no hook.
+constexpr int kApNextReplay = 10, kApMaxMoves = 8;
+uintptr_t g_ap_param = 0;                         // the Param being handled (its address)
+bool g_ap_done = false;                           // that Param is decided (or given up): never twice
+int g_ap_moves = 0;
+bool g_ap_hidden = false;
+std::vector<uintptr_t> g_ap_hid;                  // the agents whose main control we made invisible
+// The inputs are given from UpdateBehavior (update_input), not from LateUpdate: LateUpdate (autoplay_tick) decides the one next
+// step and the other callback gives it (the project's rule: the game's own screens are driven from its own update).
+enum ApStep { kApNone = 0, kApDown = 1, kApUp = 2, kApDecide = 3 };
+std::atomic<int> g_ap_step{ kApNone };
+std::atomic<uint32_t> g_ap_given_at{ 0 };         // the frame the last step was given: the next decision waits 2 frames
+
+// The game clears ForceInvisible itself when an agent starts its fade-in (04/12 watch: the menu's c_main fi true at its Hide
+// state, false 2 frames later at FadeIn, then shown ~16 frames): every hidden agent is hidden again on every frame (ap_keep).
+// The shared key guide (agent "InputGuide", the menu's "Confirm" line) is hidden with the menu and given back once the game has
+// put it away (its agent's state Hide), at most kApGuideMax frames after the menu went.
+constexpr uint32_t kApGuideMax = 60;
+uintptr_t g_ap_guide = 0;                         // the key guide's agent, when we hid it
+uint32_t g_ap_went_at = 0;                        // the frame the decided menu's Param went
+int g_ap_again = 0;                               // times the game showed a hidden agent again (this menu)
+// The hidden menu's own sounds (Wael 04/12: the cursor and the decide were heard while it was hidden): app.UIAgent's own
+// TriggerSoundCursor / TriggerSoundDecide skipped for that one agent, only while AutoPlay hides it (pre-hooks, `this` compared).
+std::atomic<uintptr_t> g_ap_mute{ 0 };           // the hidden end menu's agent (0: none)
+std::atomic<int> g_ap_muted{ 0 };
+bool g_ap_snd_hooked = false;
+int pre_ap_sound(int argc, void** argv, REFrameworkTypeDefinitionHandle*, unsigned long long) {
+    const uintptr_t m = g_ap_mute.load(std::memory_order_relaxed);
+    if (!m || argc < 2 || reinterpret_cast<uintptr_t>(argv[1]) != m) return kCall;
+    g_ap_muted.fetch_add(1, std::memory_order_relaxed);
+    return kSkip;
+}
+void ap_hook_sounds() {                          // once, the first time AutoPlay drives a menu
+    g_ap_snd_hooked = true;
+    TD* td = api().tdb()->find_type("app.UIAgent");
+    for (const char* name : { "TriggerSoundCursor", "TriggerSoundDecide" }) {
+        Method* m = td ? method_of(td, name, 0) : nullptr;
+        const bool own = m && m->get_function_raw() && m->get_declaring_type() == td;
+        const bool ok = own && m->add_hook(pre_ap_sound, post_none, false);
+        logf("(autoplay) app.UIAgent.%s %p: %s", name, m ? m->get_function_raw() : nullptr,
+             ok ? "its own, hooked (muted for the hidden end menu only)" : own ? "the hook was refused" : "not app.UIAgent's own: not hooked, its sound stays");
+    }
+}
+
+std::string ap_state(Obj* ag) {
+    Obj* sm = get_obj(ag, "_StateManager");
+    Obj* cur = sm ? get_obj(sm, "_Curt") : nullptr;
+    return cur ? type_name(cur) : std::string();
+}
+void ap_restore(const char* why) {
+    if (!g_ap_hidden) return;
+    // Given back as the game wants it: the game hides an agent in its Hide state with the same ForceInvisible (04/12: the key
+    // guide given back at Hide with 0 stayed on screen, "F Confirm" over the next replay): Hide keeps it, any other state clears it.
+    int kept = 0;
+    for (uintptr_t a : g_ap_hid) {
+        Obj* ag = reinterpret_cast<Obj*>(a);
+        if (!alive(ag)) continue;
+        A()->ui_set_block_input(C(), ag, 0);
+        const bool game_hides = ap_state(ag).find("Hide") != std::string::npos;
+        if (Obj* cm = call_obj(ag, "get_ControlMain")) A()->ui_set_force_invisible(C(), cm, game_hides ? 1 : 0);
+        if (game_hides) ++kept;
+    }
+    g_ap_mute.store(0);
+    logf("(autoplay) end menu: given back to the game (%s; %d left invisible in their Hide state; hidden again %d time(s) after the game showed it; %d sound(s) muted)",
+         why, kept, g_ap_again, g_ap_muted.exchange(0));
+    g_ap_hid.clear();
+    g_ap_hidden = false;
+    g_ap_guide = 0;
+    g_ap_went_at = 0;
+    g_ap_again = 0;
+}
+// Faster Replay > Hide Win Banner (Wael 04/12: "RYU WINS" at a replay's end). The game's own announcement: the app.UIAgent of the
+// GameObject "BattleAnnounceHud_CharWin_FG" (read in game 04/12: c_main, e_text_name "RYU", e_text_result). While a replay runs and
+// the row is On, its ControlMain is ForceInvisible on every frame (the game clears it at the fade-in, as with the end menu); given
+// back once, as the game wants it (its Hide state keeps it), when the replay ends or the row goes Off. Looked up every 30 frames
+// until found, then kept while it lives.
+constexpr const char* kWinAgent = "BattleAnnounceHud_CharWin_FG";
+uintptr_t g_win_agent = 0;                        // the announcement's agent held hidden (0: none)
+int g_win_again = 0;                              // times the game showed it again (this replay)
+void win_restore(const char* why) {
+    Obj* ag = reinterpret_cast<Obj*>(g_win_agent);
+    g_win_agent = 0;
+    if (!ag || !alive(ag)) return;
+    const bool game_hides = ap_state(ag).find("Hide") != std::string::npos;
+    if (Obj* cm = call_obj(ag, "get_ControlMain")) A()->ui_set_force_invisible(C(), cm, game_hides ? 1 : 0);
+    logf("(faster replay) win banner given back to the game (%s; hidden again %d time(s) after the game showed it)", why, g_win_again);
+    g_win_again = 0;
+}
+void winner_tick() {
+    if (!((g_faster & kFasterWinner) && replay::in_replay_mode())) {
+        if (g_win_agent) win_restore((g_faster & kFasterWinner) ? "the replay ended" : "the row turned Off");
+        return;
+    }
+    Obj* ag = reinterpret_cast<Obj*>(g_win_agent);
+    if (!ag || !alive(ag)) {
+        g_win_agent = 0;
+        if (g_frame % 30 != 0) return;
+        void* buf[2] = {};
+        if (!A()->ui_agents(kWinAgent, buf, 2)) return;
+        ag = static_cast<Obj*>(buf[0]);
+        g_win_agent = reinterpret_cast<uintptr_t>(ag);
+        logf("(faster replay) win banner found (%s): held hidden during the replay", ap_state(ag).c_str());
+    }
+    Obj* cm = call_obj(ag, "get_ControlMain");
+    bool ok = false;
+    const bool fi = cm && call_bool(cm, "get_ForceInvisible", {}, &ok);
+    if (!cm || !ok || fi) return;
+    A()->ui_set_force_invisible(C(), cm, 1);
+    if (++g_win_again <= 4) logf("(faster replay) the game showed the win banner (%s): hidden again", ap_state(ag).c_str());
+}
+// Faster Replay > Hide Quit (Wael 04/12): in a replay's player control, the pause menu without its Quit Replay row. The game's
+// own menu (read in game 04/12): app.esports.UIReplayPauseMenu.Param on the flow stack, its _MenuItemList of (UIPartsSelectShow,
+// ReplayMenuItem); player control = an item HijackPlayerEnd (FuncType 14) in it; Quit Replay = Stop (FuncType 7), the last row. That
+// row's part is ForceInvisible on every frame the menu is up (the game may show it again), and the game's own selectability test
+// (Param.CanSelect(int), its group's _CanSelect predicate) answers false for its index, so the cursor never lands on it. Given
+// back (ForceInvisible 0) when the menu goes, the row turns Off or player control ends.
+constexpr int kFtStop = 7, kFtHijackPlayerEnd = 14;
+std::atomic<uintptr_t> g_nq_param{ 0 };          // the pause menu's Param whose Quit row is hidden (0: none)
+std::atomic<int> g_nq_index{ -1 };                // that row's index
+uintptr_t g_nq_part = 0;                          // its part (managed: checked alive), whose control is held ForceInvisible
+int g_nq_refused = 0;                             // CanSelect answers turned to false (this menu)
+bool g_nq_hooked = false;
+thread_local bool tl_nq_armed = false;
+int pre_nq_can_select(int argc, void** argv, REFrameworkTypeDefinitionHandle*, unsigned long long) {
+    tl_nq_armed = false;
+    const uintptr_t p = g_nq_param.load(std::memory_order_relaxed);
+    if (!p || argc < 3 || reinterpret_cast<uintptr_t>(argv[1]) != p) return kCall;
+    tl_nq_armed = static_cast<int32_t>(reinterpret_cast<intptr_t>(argv[2])) == g_nq_index.load(std::memory_order_relaxed);
+    return kCall;
+}
+void post_nq_can_select(void** ret_val, REFrameworkTypeDefinitionHandle, unsigned long long) {
+    if (!tl_nq_armed || !ret_val) return;
+    tl_nq_armed = false;
+    *ret_val = reinterpret_cast<void*>(reinterpret_cast<uintptr_t>(*ret_val) & ~static_cast<uintptr_t>(0xFF));   // a System.Boolean: false
+    ++g_nq_refused;
+}
+void nq_hook() {
+    g_nq_hooked = true;
+    TD* td = api().tdb()->find_type("app.esports.UIReplayPauseMenu.Param");
+    Method* m = td ? method_of(td, "CanSelect", 1) : nullptr;
+    const bool own = m && m->get_function_raw() && m->get_declaring_type() == td;
+    const bool ok = own && m->add_hook(pre_nq_can_select, post_nq_can_select, false);
+    logf("(faster replay) UIReplayPauseMenu.Param.CanSelect %p: %s", m ? m->get_function_raw() : nullptr,
+         ok ? "its own, hooked (Quit Replay unselectable in player control)" : own ? "the hook was refused" : "not found or not its own: Hide Quit only hides the row");
+}
+void nq_restore(const char* why) {
+    if (!g_nq_param.load()) return;
+    Obj* part = reinterpret_cast<Obj*>(g_nq_part);
+    Obj* c = part && alive(part) ? call_obj(part, "get_Control") : nullptr;   // the part reused for another row next time: shown again
+    if (c) A()->ui_set_force_invisible(C(), c, 0);
+    logf("(faster replay) Quit Replay given back to the pause menu (%s; CanSelect refused %d time(s))", why, g_nq_refused);
+    g_nq_param.store(0);
+    g_nq_index.store(-1);
+    g_nq_part = 0;
+    g_nq_refused = 0;
+}
+Obj* nq_find_param() {
+    auto* fm = api().get_managed_singleton("app.UIFlowManager");
+    Obj* handles = fm ? get_obj(fm, "_Handles") : nullptr;
+    for (int i = 0, n = list_count(handles); i < n; ++i) {
+        const Elem h = list_elem(handles, i);
+        Obj* p = h.ok ? h.obj_field("<Param>k__BackingField") : nullptr;
+        if (p && type_name(p) == "app.esports.UIReplayPauseMenu.Param") return p;
+    }
+    return nullptr;
+}
+void noquit_tick() {
+    if (!(g_faster & kFasterNoQuit)) { nq_restore("the row turned Off"); return; }
+    if (!g_nq_hooked) nq_hook();
+    Obj* p = nq_find_param();
+    if (!p) { nq_restore("the menu went"); return; }
+    if (reinterpret_cast<uintptr_t>(p) != g_nq_param.load()) {
+        nq_restore("another menu");
+        Obj* items = get_obj(p, "_MenuItemList");
+        int stop = -1;
+        bool control = false;
+        Obj* part = nullptr;
+        for (int i = 0, n = list_count(items); i < n; ++i) {
+            const Elem e = list_elem(items, i);
+            Obj* it = e.ok ? e.obj_field("Item2") : nullptr;
+            int32_t ft = -1;
+            if (!it || !get_i32(it, "FuncType", ft)) continue;
+            if (ft == kFtHijackPlayerEnd) control = true;
+            if (ft == kFtStop) { stop = i; part = e.obj_field("Item1"); }
+        }
+        if (!control || stop < 0) return;          // not player control: the game's menu as it is (looked at again next frame)
+        Obj* ctrl = part ? call_obj(part, "get_Control") : nullptr;
+        g_nq_part = ctrl ? reinterpret_cast<uintptr_t>(part) : 0;
+        g_nq_index.store(stop);
+        g_nq_param.store(reinterpret_cast<uintptr_t>(p));
+        logf("(faster replay) pause menu in player control: Quit Replay (row %d of %d) hidden%s", stop, list_count(items), ctrl ? "" : " (its control not found: unselectable only)");
+    }
+    Obj* part = reinterpret_cast<Obj*>(g_nq_part);
+    Obj* c = part && alive(part) ? call_obj(part, "get_Control") : nullptr;
+    bool ok = false;
+    const bool fi = c && call_bool(c, "get_ForceInvisible", {}, &ok);
+    if (c && ok && !fi) A()->ui_set_force_invisible(C(), c, 1);
+}
+void ap_keep() {
+    for (uintptr_t a : g_ap_hid) {
+        Obj* ag = reinterpret_cast<Obj*>(a);
+        if (!alive(ag)) continue;
+        Obj* cm = call_obj(ag, "get_ControlMain");
+        bool ok = false;
+        const bool fi = cm && call_bool(cm, "get_ForceInvisible", {}, &ok);
+        if (!cm || !ok || fi) continue;
+        A()->ui_set_force_invisible(C(), cm, 1);
+        if (++g_ap_again <= 4) logf("(autoplay) end menu: the game showed %s again (%s): hidden again", a == g_ap_guide ? "the key guide" : "an agent", ap_state(ag).c_str());
+    }
+}
+// hides the end menu's agent, the shared key guide and the app.UIEnjoy agent(s) (by GameObject name); `menu` is the end menu's agent
+void ap_hide(Obj* menu) {
+    auto hide = [](Obj* ag) {
+        const uintptr_t a = reinterpret_cast<uintptr_t>(ag);
+        if (std::find(g_ap_hid.begin(), g_ap_hid.end(), a) != g_ap_hid.end()) return false;
+        Obj* cm = call_obj(ag, "get_ControlMain");
+        if (!cm) return false;
+        A()->ui_set_force_invisible(C(), cm, 1);      // (its input is NOT blocked: the driver needs it)
+        g_ap_hid.push_back(a);
+        return true;
+    };
+    const size_t had = g_ap_hid.size();
+    hide(menu);
+    if (!g_ap_snd_hooked) ap_hook_sounds();
+    g_ap_mute.store(reinterpret_cast<uintptr_t>(menu));
+    if (!g_ap_guide) {
+        void* gb[2] = {};
+        if (A()->ui_agents("InputGuide", gb, 2) && hide(static_cast<Obj*>(gb[0]))) {
+            g_ap_guide = reinterpret_cast<uintptr_t>(gb[0]);
+            logf("(autoplay) end menu: the key guide hidden with it (%s)", ap_state(static_cast<Obj*>(gb[0])).c_str());
+        }
+    }
+    if (TD* td = api().tdb()->find_type("app.UIAgent")) {
+        Obj* list = find_components(td);
+        for (int i = 0, n = list_count(list); i < n; ++i) {
+            Obj* ag = list_item(list, i);
+            Obj* go = ag ? call_obj(ag, "get_GameObject") : nullptr;
+            const std::string nm = go ? str(call_obj(go, "get_Name")) : "";
+            if (nm.find("Enjoy") == std::string::npos) continue;
+            Obj* cm = call_obj(ag, "get_ControlMain");
+            if (!cm || !actual_visible(cm)) continue;
+            if (hide(ag)) logf("(autoplay) end menu: also hiding the agent %s", nm.c_str());
+        }
+    }
+    if (g_ap_hid.size() != had) { g_ap_hidden = true; logf("(autoplay) end menu: hidden (%zu agent(s))", g_ap_hid.size()); }
+}
+// the end menu's Param on the flow stack, or nullptr
+Obj* ap_find_param() {
+    auto* fm = api().get_managed_singleton("app.UIFlowManager");
+    Obj* handles = fm ? get_obj(fm, "_Handles") : nullptr;
+    for (int i = 0, n = list_count(handles); i < n; ++i) {
+        const Elem h = list_elem(handles, i);          // a class or a struct, whichever the list holds
+        Obj* p = h.ok ? h.obj_field("<Param>k__BackingField") : nullptr;
+        if (p && type_name(p) == "app.esports.UIReplayResultMenu.Param") return p;
+    }
+    return nullptr;
+}
+void autoplay_tick() {
+    Obj* param = g_autoplay || g_ap_hidden ? ap_find_param() : nullptr;
+    if (g_ap_hidden) ap_keep();                    // every frame: the game clears ForceInvisible at the fade-in
+    if (!param) {                                  // no end menu (any more): everything back
+        Obj* guide = reinterpret_cast<Obj*>(g_ap_guide);
+        if (g_ap_hidden && g_ap_done && g_autoplay && guide && alive(guide)) {   // our decide: the key guide until the game puts it away
+            if (!g_ap_went_at) g_ap_went_at = g_frame ? g_frame : 1;
+            const std::string st = ap_state(guide);
+            const bool away = st.find("Hide") != std::string::npos;
+            if (!away && g_frame - g_ap_went_at < kApGuideMax) return;
+            const std::string why = away ? "the menu went, the key guide put away by the game" : "the menu went, the key guide's safety limit (" + st + ")";
+            ap_restore(why.c_str());
+        } else {
+            ap_restore("the menu went");
+        }
+        g_ap_param = 0;
+        g_ap_done = false;
+        return;
+    }
+    const uintptr_t pa = reinterpret_cast<uintptr_t>(param);
+    if (pa != g_ap_param) {                        // a new menu
+        ap_restore("a new menu");
+        g_ap_param = pa;
+        g_ap_done = false;
+        g_ap_moves = 0;
+    }
+    if (g_ap_done) return;
+    if (g_ap_step.load() != kApNone || g_frame - g_ap_given_at.load() < 2) return;   // a step pending / just given: look again later
+    bool next = false;
+    if (!g_autoplay || !get_bool(param, "IsNextReplay", next) || !next) {   // Off, or no next replay: the player's menu, as the game's
+        if (g_ap_hidden) ap_restore(g_autoplay ? "no next replay" : "AutoPlay turned Off");
+        else if (g_autoplay) logf("(autoplay) end menu: no next replay, left to the player");
+        g_ap_done = true;
+        return;
+    }
+    void* buf[2] = {};
+    Obj* ag = A()->ui_agents("ReplayResultMenu", buf, 2) ? static_cast<Obj*>(buf[0]) : nullptr;
+    if (!ag) return;                               // not built yet: later
+    ap_hide(ag);                                   // from the first frame it exists
+    // the game's own signals: shown, takes input
+    Obj* sm = get_obj(ag, "_StateManager");
+    Obj* cur = sm ? get_obj(sm, "_Curt") : nullptr;
+    bool enable = false, block = true;
+    if (!cur || !get_bool(ag, "_IsEnableInput", enable) || !enable || !get_bool(ag, "<BlockInput>k__BackingField", block) || block) return;
+    if (type_name(cur).find("Show") == std::string::npos) return;   // (the state object's own name: app.UIAgent.State.Show)
+    int target = -1;
+    Obj* items = get_obj(param, "_MenuItemList");
+    for (int i = 0, n = list_count(items); i < n; ++i) {
+        int32_t ft = -1;
+        Obj* it = list_item(items, i);
+        if (it && get_i32(it, "FuncType", ft) && ft == kApNextReplay) { target = i; break; }
+    }
+    auto gi = call(param, "get_FocusIndex");
+    if (target < 0 || gi.exception_thrown) {
+        logf("(autoplay) end menu: no Play Next Replay item (target %d): left to the player", target);
+        ap_restore("no item");
+        g_ap_done = true;
+        return;
+    }
+    const int focus = static_cast<int32_t>(gi.dword);
+    if (focus == target) {
+        g_ap_step.store(kApDecide);
+        g_ap_done = true;
+        int32_t cnt = 0;
+        Obj* bm = api().get_managed_singleton("app.BattleReplayDataManager");
+        auto c = bm ? call(bm, "get_ReplayDataCount") : Ret{};
+        auto id = bm ? call(bm, "get_NextReplayID") : Ret{};
+        cnt = static_cast<int32_t>(c.dword);
+        logf("(autoplay) end menu: Play Next Replay chosen, InputDecide asked of UpdateBehavior (list of %d, next replay id %d)", cnt, static_cast<int32_t>(id.dword));
+        return;                                    // the menu goes with the replay starting; ap_restore runs when the Param goes
+    }
+    if (g_ap_moves >= kApMaxMoves) {
+        logf("(autoplay) end menu: gave up after %d moves (focus %d, target %d): left to the player", g_ap_moves, focus, target);
+        ap_restore("gave up");
+        g_ap_done = true;
+        return;
+    }
+    ++g_ap_moves;
+    g_ap_step.store(focus < target ? kApDown : kApUp);
+    logf("(autoplay) end menu: %s (focus %d -> target %d, move %d)", focus < target ? "InputDown" : "InputUp", focus, target, g_ap_moves);
+}
+
+// ---- Select All on Replays > Search > Results, in multi-select only (Wael 04/12) ----------------------------------------------
+// The pad's X (the keyboard key the module already uses for it: stages::replay_key_down) ticks every replay of the results list,
+// while the game's multi-select is on (FlowParam.get_IsMultiSelectMode: no hint and no key outside it; Y stays the game's way in
+// and out). The work cannot run from LateUpdate (the game's own banner setup crashed there, 04/12 09:40): LateUpdate (selectall_tick)
+// only reads the key, shows the hint and notes the frame of the press; the work is in a post-hook of
+// app.UICFNReplaySearchResult.MultiFlow.OnUpdate (the screen's own flow, run in multi-select only): the list's
+// MaxMultiSelectCount (100) raised to its length when kSelectAllRaiseLimit (the switch for the refill plan: false keeps the game's
+// limit), UIPartsReplayList.SelectMultiSelectAllItem, then FlowParam.UpdateDispItem. The limit is put back when multi-select
+// ends or the screen goes. Everything ticked: X does nothing (nothing is ever unticked here). One throw: Select All is off for
+// the session (g_sa_off), the limit put back.
+constexpr bool kSelectAllRaiseLimit = true;
+constexpr uint32_t kSaPressAge = 2;               // the hook acts on a press at most this many frames old
+constexpr int kSaForeignMax = 1000;               // calls of the hook whose `this` is not a MultiFlow, before it switches itself off
+std::atomic<uint32_t> g_sa_press{ 0 };            // the frame of the press not yet served (0: none)
+std::atomic<bool> g_sa_off{ false };
+std::atomic<int> g_sa_foreign{ 0 };
+std::atomic<bool> g_sa_hook_off{ false };
+uintptr_t g_sa_param = 0;                         // the FlowParam seen last
+bool g_sa_key_was = false;
+bool g_sa_inited = false;
+bool g_sa_raised = false;
+int32_t g_sa_max_orig = 0;
+const char* g_sa_max_field = nullptr;
+TD* g_sa_td = nullptr;                            // MultiFlow
+thread_local bool tl_sa_ours = false;
+
+const char* sa_max_field(Obj* list) {              // the limit's field: its name or its backing field
+    int32_t v = 0;
+    for (const char* n : { "MaxMultiSelectCount", "<MaxMultiSelectCount>k__BackingField" })
+        if (get_i32(list, n, v)) return n;
+    return nullptr;
+}
+void sa_restore_limit(Obj* param, const char* why) {
+    if (!g_sa_raised) return;
+    g_sa_raised = false;
+    Obj* list = param && alive(param) ? get_obj(param, "_ReplayList") : nullptr;
+    if (list && g_sa_max_field) set_i32(list, g_sa_max_field, g_sa_max_orig);
+    logf("(select all) the multi-select limit put back to %d (%s)", g_sa_max_orig, why);
+}
+Obj* sa_find_param() {
+    auto* fm = api().get_managed_singleton("app.UIFlowManager");
+    Obj* handles = fm ? get_obj(fm, "_Handles") : nullptr;
+    for (int i = 0, n = list_count(handles); i < n; ++i) {
+        const Elem h = list_elem(handles, i);
+        Obj* p = h.ok ? h.obj_field("<Param>k__BackingField") : nullptr;
+        if (p && type_name(p) == "app.UICFNReplaySearchResult.FlowParam") return p;
+    }
+    return nullptr;
+}
+bool sa_multi(Obj* param) {
+    const auto r = call(param, "get_IsMultiSelectMode");
+    return !r.exception_thrown && (r.dword & 0xff) != 0;
+}
+// in the hook (the game's own update of the screen)
+void sa_select_all(Obj* param) {
+    Obj* list = get_obj(param, "_ReplayList");
+    Obj* info = list ? get_obj(list, "_InfoList") : nullptr;
+    if (!list || !info) { logf("(select all) no _ReplayList / _InfoList: nothing done"); return; }
+    const auto len = call(info, "get_Length");
+    const int total = len.exception_thrown ? 0 : static_cast<int>(len.dword);
+    auto count = [&] { auto r = call(list, "GetMultiSelectCount"); return r.exception_thrown ? -1 : static_cast<int>(r.dword); };
+    const int before = count();
+    if (total > 0 && before >= total) {            // everything is ticked: X is the game's "Uncheck All" (Wael 04/12)
+        // With none ticked the game leaves multi-select by itself; the owner wants to stay in it: the replay under the cursor stays
+        // ticked, as the game does when multi-select starts (Y ticks the focused replay). Its entry: the one whose data is the
+        // list's GetFocusInfo, else the list's focus index.
+        Obj* focus_info = call_obj(list, "GetFocusInfo");
+        const auto fi = call(list, "get_FocusIndex");
+        const int focus_index = fi.exception_thrown ? -1 : static_cast<int>(fi.dword);
+        int keep = -1;
+        if (focus_info)
+            for (int i = 0; i < total && keep < 0; ++i) {
+                Obj* it = call_obj(info, "get_Item", { arg_i32(i) });
+                if (it && get_obj(it, "<Data>k__BackingField") == focus_info) keep = i;
+            }
+        if (keep < 0 && focus_index >= 0 && focus_index < total) keep = focus_index;
+        int cleared = 0;
+        for (int i = 0; i < total; ++i) {
+            if (i == keep) continue;
+            Obj* it = call_obj(info, "get_Item", { arg_i32(i) });
+            bool on = false;
+            if (it && get_bool(it, "<IsSelect>k__BackingField", on) && on && set_bool(it, "<IsSelect>k__BackingField", false)) ++cleared;
+        }
+        const bool bad = call(list, "UpdateScrollList").exception_thrown;
+        logf("(select all) Uncheck All: %d entries unticked, the one under the cursor kept (entry %d, focus index %d, by %s), the list counts %d%s",
+             cleared, keep, focus_index, focus_info ? "its data" : "the index", count(), bad ? " (the redraw threw)" : "");
+        if (bad) { g_sa_off.store(true); sa_restore_limit(param, "Select All off"); }
+        return;
+    }
+    if (kSelectAllRaiseLimit && total > 0 && !g_sa_raised) {
+        g_sa_max_field = sa_max_field(list);
+        int32_t cur = 0;
+        if (g_sa_max_field && get_i32(list, g_sa_max_field, cur) && cur < total) {
+            g_sa_max_orig = cur;
+            set_i32(list, g_sa_max_field, total);
+            g_sa_raised = true;
+            logf("(select all) the multi-select limit raised %d -> %d", cur, total);
+        }
+    }
+    // Every entry's own flag (MultiSelectItemData.<IsSelect>), never the game's SelectMultiSelectAllItem: that one is a check-all /
+    // uncheck-all toggle (as Battle Settings' stage selection) and left 0 ticked (04/12). Then the list's banners redrawn
+    // (UpdateScrollList, the game's own redraw, in this hook: never from LateUpdate, crash 04/12 09:40). Not FlowParam.UpdateDispItem:
+    // after it 0 were ticked and the game left multi-select (04/12 10:11).
+    int set = 0;
+    for (int i = 0; i < total; ++i) {
+        Obj* it = call_obj(info, "get_Item", { arg_i32(i) });
+        bool on = false;
+        if (!it || !get_bool(it, "<IsSelect>k__BackingField", on)) continue;
+        if (!on && set_bool(it, "<IsSelect>k__BackingField", true)) ++set;
+    }
+    const int mid = count();
+    const bool bad = call(list, "UpdateScrollList").exception_thrown;
+    logf("(select all) %d entries ticked by their flag: the list counts %d, after the redraw %d", set, mid, count());
+    if (bad) {
+        g_sa_off.store(true);
+        sa_restore_limit(param, "Select All off");
+        logf("(select all) a call threw: Select All is off for this session");
+        return;
+    }
+    logf("(select all) ticked: %d of %d (was %d, limit %s)", count(), total, before, g_sa_raised ? "raised" : "the game's");
+}
+int pre_multi_update(int, void** argv, REFrameworkTypeDefinitionHandle*, unsigned long long) {
+    tl_sa_ours = false;
+    if (g_sa_hook_off.load() || g_closing.load(std::memory_order_relaxed)) return kCall;
+    Obj* self = reinterpret_cast<Obj*>(argv[1]);
+    if (!self || self->get_type_definition() != g_sa_td) {
+        if (g_sa_foreign.fetch_add(1) + 1 == kSaForeignMax) {
+            g_sa_hook_off.store(true);        // (no unhook on plugin API 1.10: the hook stays and does nothing)
+            logf("(select all) MultiFlow.OnUpdate hook: %d calls on another type: switched off", kSaForeignMax);
+        }
+        return kCall;
+    }
+    tl_sa_ours = true;
+    return kCall;
+}
+void post_multi_update(void**, REFrameworkTypeDefinitionHandle, unsigned long long) {
+    if (!tl_sa_ours) return;
+    tl_sa_ours = false;
+    const uint32_t at = g_sa_press.load();
+    if (!at || g_sa_off.load()) return;
+    if (g_frame - at > kSaPressAge) { g_sa_press.store(0); return; }   // too old: not served
+    g_sa_press.store(0);                                           // one press, one run
+    Obj* param = sa_find_param();
+    if (param && sa_multi(param)) sa_select_all(param);
+}
+// Hooks MultiFlow.OnUpdate if it is the type's own function (compared with the parents' and the sibling flow's); once
+void selectall_init() {
+    TD* td = api().tdb()->find_type("app.UICFNReplaySearchResult.MultiFlow");
+    Method* m = td ? td->find_method("OnUpdate") : nullptr;
+    if (!m || !m->get_function_raw()) { logf("(select all) off: app.UICFNReplaySearchResult.MultiFlow.OnUpdate not found"); return; }
+    const uintptr_t mine = reinterpret_cast<uintptr_t>(m->get_function_raw());
+    uintptr_t base = 0, sib = 0;
+    for (TD* t = td->get_parent_type(); t && !base; t = t->get_parent_type())
+        if (Method* pm = t->find_method("OnUpdate")) base = reinterpret_cast<uintptr_t>(pm->get_function_raw());
+    if (TD* st = api().tdb()->find_type("app.UICFNReplaySearchResult.MultiMenuFlow"))
+        if (Method* sm = st->find_method("OnUpdate")) sib = reinterpret_cast<uintptr_t>(sm->get_function_raw());
+    const bool own = m->get_declaring_type() == td && mine != base && mine != sib;
+    logf("(select all) MultiFlow.OnUpdate %p, parent's %p, MultiMenuFlow's %p, declared by %s: %s", reinterpret_cast<void*>(mine),
+         reinterpret_cast<void*>(base), reinterpret_cast<void*>(sib), m->get_declaring_type() ? m->get_declaring_type()->get_full_name().c_str() : "?",
+         own ? "its own, hooked" : "SHARED, not hooked: Select All is off");
+    if (!own) return;
+    g_sa_td = td;
+    if (!m->add_hook(pre_multi_update, post_multi_update, false)) { g_sa_td = nullptr; logf("(select all) off: the hook was refused"); }
+}
+void selectall_tick() {
+    if (!g_sa_td) return;                          // no hook: no Select All
+    void* buf[2] = {};
+    Obj* ag = A()->ui_agents("CFNReplayChildSearchResult", buf, 2) ? static_cast<Obj*>(buf[0]) : nullptr;
+    Obj* main = ag ? call_obj(ag, "get_ControlMain") : nullptr;
+    Obj* param = main && actual_visible(main) ? sa_find_param() : nullptr;
+    if (param != reinterpret_cast<Obj*>(g_sa_param)) {   // the screen went or is another one: its limit is not ours to hold
+        if (g_sa_raised) logf("(select all) the screen went");
+        g_sa_raised = false;
+        g_sa_param = reinterpret_cast<uintptr_t>(param);
+        g_sa_press.store(0);
+    }
+    const bool multi = param && sa_multi(param);
+    if (g_sa_raised && !multi) sa_restore_limit(param, "multi-select ended");
+    if (!multi || g_sa_off.load()) { g_sa_key_was = false; return; }
+    bool all = false;                                           // every replay ticked: the key reads the game's "Uncheck All"
+    if (Obj* list = get_obj(param, "_ReplayList")) {
+        Obj* info = get_obj(list, "_InfoList");
+        const auto n = info ? call(info, "get_Length") : Ret{};
+        const auto c = call(list, "GetMultiSelectCount");
+        all = info && !n.exception_thrown && !c.exception_thrown && static_cast<int>(n.dword) > 0 &&
+              static_cast<int>(c.dword) >= static_cast<int>(n.dword);
+    }
+    static std::string uncheck;                                 // read again each time it comes (the game's language may have changed)
+    static bool was_all = false;
+    if (all && !was_all) uncheck = game(G::UncheckAll);
+    was_all = all;
+    stages::replay_guide_hint(all && !uncheck.empty() ? uncheck.c_str() : tr(W::ReplaySelectAll));   // every frame it is wanted
+    const bool down = stages::replay_key_down();
+    if (down && !g_sa_key_was) g_sa_press.store(g_frame ? g_frame : 1);   // served by the hook
+    g_sa_key_was = down;
+}
+
+// ---- UpdateBehavior: the AutoPlay step LateUpdate decided -----------------------------------------------------------------
+void update_input_impl() {
+    const int step = g_ap_step.exchange(kApNone);
+    if (step == kApNone) return;
+    void* buf[2] = {};
+    Obj* ag = A()->ui_agents("ReplayResultMenu", buf, 2) ? static_cast<Obj*>(buf[0]) : nullptr;
+    g_ap_given_at.store(g_frame);
+    if (!ag) { logf("(autoplay) end menu: the agent is gone, step dropped"); return; }
+    call(ag, step == kApDown ? "InputDown" : step == kApUp ? "InputUp" : "InputDecide", { arg_i32(2) });
+    logf("(autoplay) end menu: %s given from UpdateBehavior", step == kApDown ? "InputDown" : step == kApUp ? "InputUp" : "InputDecide");
+}
+
 }  // namespace
+
+void update_input() {
+    if (!g_ok || g_closing.load(std::memory_order_relaxed)) return;
+    try { update_input_impl(); } catch (...) { logf("(autoplay) EXCEPTION in UpdateBehavior"); }
+}
 
 void frame() {
     replaymusic::frame();                         // its hooks' check, whatever the screen: they must be in before a replay
     musicguard::frame();                          // the added music's online guard (music_guard.cpp; OFF for now)
     if (!g_init) { g_init = true; try { init(); } catch (...) { logf("replay tab: EXCEPTION at init"); } }
+    if (!g_sa_inited) { g_sa_inited = true; try { selectall_init(); } catch (...) { logf("(select all) EXCEPTION at init"); } }
     if (!g_ok) return;
+    if (g_autoplay || g_ap_hidden) {              // the end menu, whatever the screen
+        try { autoplay_tick(); } catch (...) { logf("(autoplay) EXCEPTION"); ap_restore("exception"); g_ap_done = true; }
+    }
+    try { selectall_tick(); } catch (...) { logf("(select all) EXCEPTION"); }
+    if ((g_faster & kFasterNoQuit) || g_nq_param.load()) {
+        try { noquit_tick(); } catch (...) { logf("(faster replay) EXCEPTION in Hide Quit"); g_nq_param.store(0); }
+    }
+    if ((g_faster & kFasterWinner) || g_win_agent) {
+        try { winner_tick(); } catch (...) { logf("(faster replay) EXCEPTION in the win banner"); g_win_agent = 0; }
+    }
     if (!g_up && !g_ours.load() && !g_leaving && (g_frame % kPollEvery) != 0) return;
     try {
         tick();
