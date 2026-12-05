@@ -2019,6 +2019,9 @@ static std::string mod_label(const std::string& id) {
     auto it = g_mod_names.find(id);
     return it == g_mod_names.end() ? id : it->second;
 }
+// What the game shows for a mod's outfit: its label, or the name the Slotsloader Manager gave it (manager_names.json,
+// load_manager_names). Display only: mod_label stays the outfit's identity (variants.json, the options' keys, the registry).
+static std::string shown_label(const std::string& id);
 // Where each mod comes from, for outfits.json: kind ("fluffy pak", "archive", "folder", "pak") and the
 // file or folder the user installed ("re_chunk_000.pak.patch_002.pak", "Ken/KenSFV.zip", "Ryu/Vagrant")
 // nsfw: read from costume_mods_nsfw, or a mod whose name has an NSFW keyword (its outfits shown in game only while the
@@ -2228,6 +2231,17 @@ static void sync_outfits_pak(const std::string& path, const std::string& pak_nam
     if (FILE* fw = fopen(path.c_str(), "wb")) { fwrite(js.data(), 1, js.size(), fw); fclose(fw); }
 }
 
+// Names the Slotsloader Manager gave to what the game shows of a mod (manager_names.json, load_manager_names): its outfits
+// (by variant label), its option rows (by group name) and its options (by id, else folder). Display only.
+struct ManagerNames {
+    std::string source;
+    std::map<std::string, std::string> outfits, groups, options;   // as the file gives them, and as the system's code page
+    std::vector<std::pair<std::string, std::string>> given;       // kind ("outfit", "row", "option") and key, as the file gives them
+    mutable std::set<std::string> used;                            // "<kind>\t<key>" a build found (the log)
+};
+static const ManagerNames* names_of(const std::string& source);
+static bool choice_source(const ModSource& ms);
+
 // outfits.json: every outfit of the last generation with the mod it comes from, read by the audit script
 static void write_outfits_json(const std::string& path, const std::vector<SlotInfo>& slots,
                                const std::string& pak_name) {
@@ -2248,7 +2262,7 @@ static void write_outfits_json(const std::string& path, const std::vector<SlotIn
                    "\"based_on\": %d, \"label\": \"%s\", \"kind\": \"%s\", \"source\": \"%s\"%s}",
                 first ? "" : ",", sl.fighter, sl.fighter_dir.c_str(), sl.new_costume_no,
                 json_escape(sl.outfit_name).c_str(), sl.original_costume_no,
-                json_escape(mod_label(sl.mod_id)).c_str(), json_escape(src.kind).c_str(), json_escape(src.source).c_str(),
+                json_escape(shown_label(sl.mod_id)).c_str(), json_escape(src.kind).c_str(), json_escape(src.source).c_str(),
                 sl.nsfw ? ", \"nsfw\": true" : "");
         first = false;
     }
@@ -2312,27 +2326,47 @@ static void write_options_json(const std::string& path, const std::vector<SlotIn
     std::vector<Out> outs;
     for (auto& sl : slots)
         if (has_out(sl))
-            outs.push_back({sl.fighter, sl.new_costume_no, sl.fighter_dir, sl.new_folder, sl.outfit_name, mod_label(sl.mod_id),
+            outs.push_back({sl.fighter, sl.new_costume_no, sl.fighter_dir, sl.new_folder, sl.outfit_name, shown_label(sl.mod_id),
                             key_of(sl.fighter_dir, *sl.mod_costume->rto, mod_in_nsfw_dir(sl.mod_id)), sl.mod_id,
                             &g_rto_slots.at({sl.fighter_dir, sl.new_costume_no}), false, sl.nsfw});
     for (auto& g : g_rto_game)
         if (g.stored && !g.out.files.empty())
             outs.push_back({g.fighter, g.costume_no, g.fighter_dir, g.folder, g.name, g.name, key_of(g.fighter_dir, *g.mod, false),
                             std::string(), &g.out, true, false});
-    struct ModOut { std::string key; const RtoMod* mod; bool nsfw; };
+    // Manager mode, one outfit per variant: the outfits made from one mod keep a choice each ("<key>#<variant label>",
+    // the label variants.json gives the variant, its path below costume_mods, lower case: the same through a mod update),
+    // so each starts on its own combination and a change on one never dresses the others. Each such key is a mod entry
+    // of its own (same groups and variants). Outside Manager mode, or with one outfit per mod, one choice per mod as before.
+    if (g_manager_mode && g_rto_layout != RtoLayout::One) {
+        std::map<std::string, int> per_key;
+        for (auto& o : outs) if (!o.game) ++per_key[o.key];
+        for (auto& o : outs)
+            if (!o.game && !o.mod_id.empty() && per_key[o.key] > 1) o.key += "#" + str_lower(mod_label(o.mod_id));
+    }
+    // source: the archive or folder of its first outfit (empty for a game outfit), to find the names the Manager gave its
+    // menu rows (manager_names.json); the manifest's "source" stays the mod's own
+    struct ModOut { std::string key; const RtoMod* mod; bool nsfw; std::string source; };
     std::vector<ModOut> mods;
     for (auto& o : outs)
-        if (std::none_of(mods.begin(), mods.end(), [&](auto& m) { return m.key == o.key; }))
-            mods.push_back({o.key, o.so->mod.get(), o.nsfw});
+        if (std::none_of(mods.begin(), mods.end(), [&](auto& m) { return m.key == o.key; })) {
+            auto ms = o.game ? g_mod_source.end() : g_mod_source.find(o.mod_id);
+            mods.push_back({o.key, o.so->mod.get(), o.nsfw,
+                            ms != g_mod_source.end() && choice_source(ms->second) ? ms->second.source : std::string()});
+        }
     bool first = true;
-    for (auto& [k, rm, mod_nsfw] : mods) {
+    for (auto& [k, rm, mod_nsfw, mod_src] : mods) {
+        const ManagerNames* mn = names_of(mod_src);
         fprintf(f, "%s\n    {\"key\": \"%s\", \"name\": \"%s\", \"source\": \"%s\", \"defaults_from\": \"%s\",%s \"groups\": [",
                 first ? "" : ",", json_escape(k).c_str(), json_escape(rm->name).c_str(),
                 json_escape(rm->source).c_str(), json_escape(rm->defaults_from).c_str(), mod_nsfw ? " \"nsfw\": true," : "");
         first = false;
         bool fg = true;
         for (auto& g : rm->groups) {
-            fprintf(f, "%s\n      {\"name\": \"%s\", \"options\": [", fg ? "" : ",", json_escape(g.name).c_str());
+            // "shown": the row title the Manager gave this group; "name" stays what saved choices and the Manager match
+            std::string g_shown;
+            if (mn) if (auto it = mn->groups.find(g.name); it != mn->groups.end()) { g_shown = it->second; mn->used.insert("row\t" + it->first); }
+            fprintf(f, "%s\n      {\"name\": \"%s\",%s%s%s \"options\": [", fg ? "" : ",", json_escape(g.name).c_str(),
+                    g_shown.empty() ? "" : " \"shown\": \"", json_escape(g_shown).c_str(), g_shown.empty() ? "" : "\",");
             fg = false;
             bool fo = true;
             for (auto oi : g.options) {
@@ -2344,9 +2378,17 @@ static void write_options_json(const std::string& path, const std::vector<SlotIn
                     std::string kd = rto_kind(str_lower(p));
                     if (kd == "other") other = true; else if (kd == "colour") colour = true;
                 }
-                fprintf(f, "%s\n        {\"id\": \"%s\", \"name\": \"%s\", \"folder\": \"%s\", \"mode\": \"%s\", \"apply\": \"%s\"%s}",
+                // "shown": the name the Manager gave this option (by its id, else its folder)
+                std::string o_shown;
+                if (mn) {
+                    auto it = mn->options.find(op.id);
+                    if (it == mn->options.end() && !op.folder.empty()) it = mn->options.find(op.folder);
+                    if (it != mn->options.end()) { o_shown = it->second; mn->used.insert("option\t" + it->first); }
+                }
+                fprintf(f, "%s\n        {\"id\": \"%s\", \"name\": \"%s\", \"folder\": \"%s\", \"mode\": \"%s\", \"apply\": \"%s\"%s%s%s%s}",
                         fo ? "" : ",", op.id.c_str(), json_escape(op.name).c_str(), json_escape(op.folder).c_str(),
-                        op.mode.c_str(), other ? "relaunch" : colour ? "colour" : "live", op.nsfw ? ", \"nsfw\": true" : "");
+                        op.mode.c_str(), other ? "relaunch" : colour ? "colour" : "live", op.nsfw ? ", \"nsfw\": true" : "",
+                        o_shown.empty() ? "" : ", \"shown\": \"", json_escape(o_shown).c_str(), o_shown.empty() ? "" : "\"");
                 fo = false;
             }
             fprintf(f, "\n      ]}");
@@ -9023,6 +9065,113 @@ static void load_manager_parts(const std::string& registry_dir) {
          n_parts == 1 ? "" : "s", g_manager_parts.size(), g_manager_parts.size() == 1 ? "" : "s");
 }
 
+// ============================================================================
+// Names given in the Slotsloader Manager (docs/MANAGER_CONTRACT.md, "names given in the Manager")
+// ============================================================================
+// Manager mode only, any layout. manager_names.json, beside the registry, written by the Manager and never by the loader,
+// gives for a mod (its source, as variant_choices.json names it) the names the game shows in place of its own: an outfit's
+// name in the costume lists (by its variant label, as variants.json lists it), the title of an option row of the in-game
+// menu (by group name) and an option's name there (by option id, else its folder). Display only: the outfit's id, number,
+// variant label, options key and option names stay what they are, and so do saved choices and variant choices.
+// Not there: nothing changes, nothing in the fingerprint. Not readable or another format: one WARN, as if not there.
+static const char* MANAGER_NAMES_FILE = "manager_names.json";
+static const char* MANAGER_NAMES_FORMAT = "sf6-manager-names-1";
+static std::vector<ManagerNames> g_manager_names;   // empty when the file is not read, not there or not readable
+static std::string g_manager_names_fp;              // its part of the fingerprint; empty when it names nothing
+
+static const ManagerNames* names_of(const std::string& source) {
+    if (source.empty() || g_manager_names.empty()) return nullptr;
+    const std::string key = choice_source_key(source);
+    for (auto& mn : g_manager_names)
+        if (choice_source_key(mn.source) == key) return &mn;
+    return nullptr;
+}
+
+static std::string shown_label(const std::string& id) {
+    if (!g_manager_names.empty())
+        if (auto ms = g_mod_source.find(id); ms != g_mod_source.end() && choice_source(ms->second))
+            if (const ManagerNames* mn = names_of(ms->second.source)) {
+                const std::string label = mod_label(id);
+                if (auto it = mn->outfits.find(label); it != mn->outfits.end()) {
+                    mn->used.insert("outfit\t" + label);
+                    return it->second;
+                }
+            }
+    return mod_label(id);
+}
+
+static void load_manager_names(const std::string& registry_dir) {
+    g_manager_names.clear();
+    g_manager_names_fp.clear();
+    const std::string path = registry_dir + "\\" + MANAGER_NAMES_FILE;
+    if (GetFileAttributesA(path.c_str()) == INVALID_FILE_ATTRIBUTES) return;
+    const std::string txt = read_file_text(path.c_str());
+    JsonValue v;
+    std::string why;
+    if (txt.empty()) why = "empty, or it cannot be opened";
+    else if (!json_parse_text(txt, v) || v.kind != JsonValue::Obj) why = "not a JSON object";
+    else if (v.str("format") != MANAGER_NAMES_FORMAT) why = "its format \"" + v.str("format") + "\" is not " + MANAGER_NAMES_FORMAT;
+    else if (const JsonValue* ss = v.get("sources"); !ss || ss->kind != JsonValue::Arr) why = "no \"sources\" list";
+    if (!why.empty()) {
+        logf("  WARN: %s cannot be read (%s): the game shows the mods' own names\n", MANAGER_NAMES_FILE, why.c_str());
+        return;
+    }
+    std::set<std::string> lines;   // what the file names, for the fingerprint (its order and spacing do not count)
+    size_t n[3] = {0, 0, 0};
+    static const char* const kinds[3] = {"outfits", "groups", "options"};
+    static const char* const said[3] = {"outfit", "row", "option"};
+    for (auto& js : v.arr("sources")) {
+        const std::string src = js.str("source");
+        if (js.kind != JsonValue::Obj || choice_source_key(src).empty()) continue;
+        // the Manager writes UTF-8; the loader names files in the system's code page
+        const std::string key = choice_source_key(utf8_to_acp(src));
+        auto mn = std::find_if(g_manager_names.begin(), g_manager_names.end(),
+                               [&](const ManagerNames& m) { return choice_source_key(m.source) == key; });
+        if (mn == g_manager_names.end()) {
+            g_manager_names.push_back({});
+            mn = g_manager_names.end() - 1;
+            mn->source = utf8_to_acp(src);
+        }
+        for (int k = 0; k < 3; ++k) {
+            const JsonValue* jm = js.get(kinds[k]);
+            if (!jm || jm->kind != JsonValue::Obj) continue;
+            auto& map = k == 0 ? mn->outfits : k == 1 ? mn->groups : mn->options;
+            for (auto& [from, jv] : jm->members) {
+                if (from.empty() || jv.kind != JsonValue::Str) continue;
+                const std::string to = outfit_display_detail::clean(jv.s, false);
+                if (to.empty()) continue;
+                if (!map.count(from)) { ++n[k]; mn->given.push_back({said[k], from}); }
+                map[from] = to;
+                // a label from a file name is in the code page, one from modinfo.ini as written: matched both ways
+                if (const std::string acp = utf8_to_acp(from); acp != from) map[acp] = to;
+                lines.insert(key + "\t" + kinds[k] + "\t" + from + "\t" + to + "\n");
+            }
+        }
+    }
+    g_manager_names.erase(std::remove_if(g_manager_names.begin(), g_manager_names.end(), [](const ManagerNames& m) {
+        return m.outfits.empty() && m.groups.empty() && m.options.empty(); }), g_manager_names.end());
+    if (lines.empty()) {
+        logf("  manager names: %s names nothing\n", MANAGER_NAMES_FILE);
+        return;
+    }
+    std::string all;
+    for (auto& l : lines) all += l;
+    char buf[64];
+    snprintf(buf, sizeof buf, ";names:%zu:%016llx", lines.size(), (unsigned long long)fnv1a64(all));
+    g_manager_names_fp = buf;
+    logf("  manager names: %zu outfit name%s, %zu row title%s, %zu option name%s (%s)\n", n[0], n[0] == 1 ? "" : "s", n[1],
+         n[1] == 1 ? "" : "s", n[2], n[2] == 1 ? "" : "s", MANAGER_NAMES_FILE);
+}
+
+// After a build: the names of manager_names.json that matched nothing it made (a renamed variant, a removed mod), in the log
+static void log_unmatched_names() {
+    for (auto& mn : g_manager_names)
+        for (auto& [kind, from] : mn.given)
+            if ((kind == "outfit" || g_rto_layout != RtoLayout::Off)   // no in-game options: no row or option to match
+                && !mn.used.count(kind + "\t" + from) && !mn.used.count(kind + "\t" + utf8_to_acp(from)))
+                logf("  manager names: %s \"%s\" of %s matches nothing in this build\n", kind.c_str(), from.c_str(), mn.source.c_str());
+}
+
 // An outfit with added parts, as units: `base` its own files without the parts (what the folder holds, the files of
 // the parts that are on taken out, the outfit's own files they replaced put back), `all` one unit per listed part in
 // the listed order, `on` those the outfit wears (the Manager's "on"), in that order
@@ -13737,6 +13886,10 @@ int costume_loader_run(const wchar_t* game_dir_w, const wchar_t* base_pak_overri
         g_manager_parts.clear();
         g_manager_parts_fp.clear();
         if (g_manager_mode && g_rto_layout == RtoLayout::Variants) load_manager_parts(registry_dir);
+        // Manager mode, any layout: the names the Manager gave its outfits, rows and options (manager_names.json)
+        g_manager_names.clear();
+        g_manager_names_fp.clear();
+        if (g_manager_mode) load_manager_names(registry_dir);
     }
     // NSFW keywords (docs/RUNTIME_OPTIONS.md, NSFW outfits): ZZtaii's list, or NsfwKeywords= (a comma list replacing it;
     // given empty: detection off). Manager mode: off (the Manager's Slotsloader hid nothing)
@@ -13867,6 +14020,7 @@ int costume_loader_run(const wchar_t* game_dir_w, const wchar_t* base_pak_overri
         new_fp += std::string(";options=") + RTO_FORMAT + (g_rto_layout == RtoLayout::One ? ":one" : ":variants");
     new_fp += variant_choices_fingerprint();   // empty while every variant is on
     new_fp += g_manager_parts_fp;              // empty unless manager_parts.json is read (Manager mode, options chosen in game) and there
+    new_fp += g_manager_names_fp;              // empty unless manager_names.json is read (Manager mode) and names something
     // A change of mode rebuilds (normal mode: unchanged). 2: a costume's add-ons in one sub-folder each give an outfit too; a pak
     // built before that (test packages of this branch only) is built again
     // 3: nothing written at the game's own paths, a mod's scene on another body followed whatever it names: a pak built in
@@ -14442,8 +14596,12 @@ int costume_loader_run(const wchar_t* game_dir_w, const wchar_t* base_pak_overri
         size_t no_label = 0;
         for (auto& sl : slots) {
             auto nm = g_mod_names.find(sl.mod_id);
-            const std::string text = nm == g_mod_names.end() || !g_outfit_labels ? std::string() : outfit_display_name(nm->second);
+            const std::string shown = nm == g_mod_names.end() || !g_outfit_labels ? std::string() : shown_label(sl.mod_id);
+            const std::string text = shown.empty() ? std::string() : outfit_display_name(shown);
             if (text.empty()) { ++no_label; continue; }
+            if (shown != nm->second)
+                logf("  name: %s %s shows \"%s\" (manager_names.json; label \"%s\")\n", sl.fighter_dir.c_str(), sl.outfit_name.c_str(),
+                     text.c_str(), nm->second.c_str());
             char g[64];
             const size_t at = names.size();
             snprintf(g, sizeof g, "a1b2c3d4-%04x-4000-8000-%012x", (unsigned)(at + 1), (unsigned)(STATIC_MSG_ID_BASE + at));
@@ -14706,6 +14864,7 @@ int costume_loader_run(const wchar_t* game_dir_w, const wchar_t* base_pak_overri
              [](const SlotInfo& sl) { return g_rto_slots.count({sl.fighter_dir, sl.new_costume_no}) > 0; }),
              (size_t)std::count_if(g_rto_game.begin(), g_rto_game.end(), [](const RtoGame& g) { return !g.out.files.empty(); }));
     }
+    log_unmatched_names();
 
     auto t1 = std::chrono::high_resolution_clock::now();
     double ms = std::chrono::duration<double, std::milli>(t1 - t0).count();

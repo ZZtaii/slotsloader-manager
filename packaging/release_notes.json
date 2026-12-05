@@ -2,6 +2,14 @@
   "format": "sf6suite-notes-1",
   "releases": [
     {
+      "version": "1.68.0",
+      "date": "2026-12-05",
+      "new": [
+        "[Slots Loader] Slotsloader Manager mode: the outfit, costume option row and option names given in the Manager are the names the game shows.",
+        "[Slots Loader] Slotsloader Manager mode: each outfit made from one mod's variants keeps its own costume options choice."
+      ]
+    },
+    {
       "version": "1.67.0",
       "date": "2026-12-04",
       "new": [
