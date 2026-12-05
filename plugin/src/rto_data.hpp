@@ -29,13 +29,18 @@ struct File {
 };
 struct Option {
     std::string id, name, folder, mode, apply;               // mode: base, pick, toggle
+    std::string shown;                                       // the name the Slotsloader Manager gave it (else name is shown)
     int group = -1;
     int rank = 0;                                            // layering order: a later option's file wins
     bool nsfw = false;                                       // its name has an NSFW keyword, or it comes from an NSFW
                                                              // mod (costume_mods_nsfw) put on this outfit (loader):
                                                              // hidden() while "Display NSFW Outfits" is off
 };
-struct Group { std::string name; std::vector<int> options; };
+struct Group {
+    std::string name;
+    std::string shown;                                       // the row title the Slotsloader Manager gave it (else name is shown)
+    std::vector<int> options;
+};
 struct Variant { std::string label; std::vector<std::string> ids; };
 struct Mod {
     std::string key, name, source, defaults_from;
@@ -91,6 +96,8 @@ std::string norm_path(const std::string& path);
 std::string clip_name(const std::string& s, size_t max_chars);
 // An option or group name as the menu shows it: no leading "!", "1)" or "addon -" (then first letter upper case)
 std::string display_name(const std::string& s);
+// What the menu shows for an option or group: the name the Slotsloader Manager gave it, else display_name(name)
+std::string shown_or(const std::string& name, const std::string& shown);
 constexpr size_t kTitleNameChars = 40;   // the outfit's name in the menu title, before "  -  P1"
 
 // ---- the user's choices ----
