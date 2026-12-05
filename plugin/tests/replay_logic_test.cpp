@@ -487,6 +487,55 @@ int main() {
               "damage: beside the music, both kept");
         check(damage_cycle(false, 1) && damage_cycle(false, -1) && !damage_cycle(true, 1) && !damage_cycle(true, -1), "damage: either key turns it");
     }
+    // ---- AutoPlay ("autoplay": 1) ----
+    {
+        const Choices nd;
+        Choices ac; bool av = true;
+        check(to_json(nd) == to_json(nd, StageChoice{}, OptionStore{}, BgmChoice{}, false, 0, false), "autoplay: Off writes the file as before");
+        check(to_json(nd).find("autoplay") == std::string::npos, "autoplay: Off, no key");
+        check(from_json(to_json(nd), ac, nullptr, nullptr, nullptr, nullptr, nullptr, &av) && !av, "autoplay: no key, Off");
+        const std::string js = to_json(nd, StageChoice{}, OptionStore{}, BgmChoice{}, false, 2, true);
+        av = false;
+        check(from_json(js, ac, nullptr, nullptr, nullptr, nullptr, nullptr, &av) && av, "autoplay: round trip, beside force_replay");
+        check(js.find("\"autoplay\": 1") != std::string::npos && js.find("\"force_replay\": 2") != std::string::npos, "autoplay: a plain integer next to force_replay");
+        for (const char* bad : { "0", "2", "-1", "\"1\"", "true", "1.5", "null" }) {
+            av = true;
+            const std::string bj = std::string("{\"version\":1,\"fighters\":{},\"autoplay\":") + bad + "}";
+            check(from_json(bj, ac, nullptr, nullptr, nullptr, nullptr, nullptr, &av) && !av, (std::string("autoplay: anything but 1 is Off: ") + bad).c_str());
+        }
+        check(autoplay_cycle(false, 1) && autoplay_cycle(false, -1) && !autoplay_cycle(true, 1) && !autoplay_cycle(true, -1), "autoplay: either key turns it");
+    }
+    // ---- Faster Replay ("faster_replay": a bit mask, 1 intros, 2 rounds, 4 K.O., 8 demos) ----
+    {
+        const Choices nd;
+        Choices fc; int fv = 7; bool av = false;
+        check(to_json(nd) == to_json(nd, StageChoice{}, OptionStore{}, BgmChoice{}, false, 0, false, 0), "faster: 0 writes the file as before");
+        check(to_json(nd).find("faster_replay") == std::string::npos, "faster: 0, no key");
+        check(from_json(to_json(nd), fc, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, &fv) && fv == 0, "faster: no key, 0");
+        for (int fm = 0; fm <= kFasterAll; ++fm) {
+            const std::string js = to_json(nd, StageChoice{}, OptionStore{}, BgmChoice{}, false, 0, false, fm);
+            fv = 7;
+            check(from_json(js, fc, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, &fv) && fv == fm, "faster: round trip of every mask");
+            if (fm) check(js.find("\"faster_replay\": " + std::to_string(fm)) != std::string::npos, "faster: a plain integer under \"faster_replay\"");
+        }
+        const std::string both = to_json(nd, StageChoice{}, OptionStore{}, BgmChoice{}, false, 2, true, 5);
+        fv = 0; av = false;
+        check(from_json(both, fc, nullptr, nullptr, nullptr, nullptr, nullptr, &av, &fv) && fv == 5 && av, "faster: beside autoplay, both kept");
+        check(to_json(nd, StageChoice{}, OptionStore{}, BgmChoice{}, false, 0, false, 99).find("faster_replay") == std::string::npos, "faster: out of range never written");
+        for (const char* bad : { "0", "64", "-1", "\"1\"", "true", "1.5", "null" }) {
+            fv = 7;
+            const std::string bj = std::string("{\"version\":1,\"fighters\":{},\"faster_replay\":") + bad + "}";
+            check(from_json(bj, fc, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, &fv) && fv == 0, (std::string("faster: out of range or not an integer is 0: ") + bad).c_str());
+        }
+        {   // a file written before the page: 1 meant "everything" and now reads as the intros only
+            fv = 0;
+            check(from_json("{\"version\":1,\"fighters\":{},\"faster_replay\":1}", fc, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, &fv) && fv == kFasterIntros,
+                  "faster: an old file's 1 is the intros");
+        }
+        check(faster_toggle(0, kFasterKo) == 4 && faster_toggle(5, kFasterIntros) == 4 && faster_toggle(15, kFasterDemos) == 7, "faster: a bit toggles alone");
+        check(faster_count(0) == 0 && faster_count(5) == 2 && faster_count(15) == 4 && faster_count(31) == 5 && faster_count(63) == 6, "faster: the count of bits On");
+        check(faster_toggle(15, kFasterWinner) == 31 && faster_toggle(31, kFasterWinner) == 15, "faster: the winner's banner bit");
+    }
     // ---- Force Replay Watching ("force_replay": 0 / 1 / 2) ----
     {
         const Choices nd;

@@ -472,7 +472,12 @@ typedef enum SF6CorePmChildKind {
                                       list (as X on a Reversal Settings slot: its Delay / Count Settings), not in a window. */
     SF6CORE_PM_CHILD_BUTTON = 3    /* core 0.9.52, a section page only (pm_tab): the game's button row (ItemType TEXT_ONLY, as Recording
                                       Settings > Replay's "Start Replay"); Confirm on it sends on_child CONFIRMED and closes the pause menu,
-                                      as the game's own button does. desc.confirm: the guide bar's word for Confirm. */
+                                      as the game's own button does. desc.confirm: the guide bar's word for Confirm.
+                                      Core 0.9.61: a section button with rows of its own (pm_child_row with the button as the parent:
+                                      NUMBER, VALUE or BUTTON rows) opens them in the game's framed window, titled with the button's
+                                      name, instead of closing the menu (on_child CONFIRMED, then OPENED / CLOSED with the button as the
+                                      parent); Back closes it. A BUTTON row there: Confirm sends CONFIRMED and closes what
+                                      pm_child_closes says (the window by default). */
 } SF6CorePmChildKind;
 
 typedef enum SF6CorePmChildEvent {
@@ -485,6 +490,13 @@ typedef enum SF6CorePmChildEvent {
     SF6CORE_PM_CHILD_Y         = 6    /* core 0.9.49: Y (pad Y / Triangle, keyboard T) on a SLOT child of the framed window (its switch:
                                          the client answers with pm_child_slot) */
 } SF6CorePmChildEvent;
+
+/* Core 0.9.61 (pm_child_closes): what Confirm on a BUTTON row of a section button's window closes */
+typedef enum SF6CorePmClose {
+    SF6CORE_PM_CLOSE_NONE   = 0,   /* nothing: on_child CONFIRMED only, the window stays */
+    SF6CORE_PM_CLOSE_WINDOW = 1,   /* the window, as its Back (the default): the section's page again */
+    SF6CORE_PM_CLOSE_MENU   = 2    /* the window and the pause menu, as Back then Start: the game runs again */
+} SF6CorePmClose;
 
 typedef struct SF6CorePmChildDesc {
     uint32_t    struct_size;
@@ -1185,6 +1197,13 @@ typedef struct SF6CoreAPI {
      * A child row's guide-bar word for Confirm changed (desc.confirm of pm_child_row: a language change); NULL or "" = none. Read by
      * the guide bar the next time it asks for the row. Any thread. */
     SF6CoreStatus (SF6CORE_CALL *pm_child_confirm)(SF6CoreClient* client, int64_t child, const char* word);
+
+    /* -- Core 0.9.61 (appended: probe with SF6CORE_HAS(api, pm_child_closes)) --
+     * What Confirm on the BUTTON row `child` of a section button's window (SF6CORE_PM_CHILD_BUTTON) closes, `what` an SF6CorePmClose:
+     * nothing, the window (the default) or the window and the pause menu. Closed inside the game's own decide of that row
+     * (TrainingManager.CloseMenu(ALL), then CloseMenu(MAIN)); on_child CONFIRMED arrives while they close. Any thread.
+     * ERR_NOT_FOUND: not a BUTTON child of the client; ERR_INVALID_ARG: `what` out of range. */
+    SF6CoreStatus (SF6CORE_CALL *pm_child_closes)(SF6CoreClient* client, int64_t child, int32_t what);
 
 } SF6CoreAPI;
 

@@ -2,6 +2,55 @@
   "format": "sf6suite-notes-1",
   "releases": [
     {
+      "version": "1.67.0",
+      "date": "2026-12-04",
+      "new": [
+        "[Training Lab] Training: a Show Ruler row in Screen Display Settings draws an HP ruler on the health bars (marks every 100, 500 and 1000 HP). It is placed for each of the game's HUD styles and follows the HUD position option."
+      ],
+      "fixed": [
+        "[Training Lab] Advanced Training modes show the trials left on the round timer with every HUD style, not only the default one."
+      ]
+    },
+    {
+      "version": "1.66.0",
+      "date": "2026-12-04",
+      "new": [
+        "[Training Lab] Advanced Training: two new modes after Hit Confirm. Post Guard: attack into the dummy's guard, then answer what it does after blocking (set its answer in the game's Reversal Settings): punish, parry, throw or counter its Drive Impact.",
+        "[Training Lab] Reaction Drills: the dummy plays your active recording slots and you interrupt each attack, with a success rate per slot. A Drive Impact against its Drive Impact succeeds; against any other attack it fails.",
+        "[Training Lab] Both modes show their verdicts in the Attack Data panel and the trials left on the round timer, offer a Reset choice (Off, On once the action ends, Instant), keep running through pause, and put every setting back on Stop."
+      ],
+      "fixed": [
+        "[Training Lab] Hit Confirm's stats file writes one line per session again."
+      ]
+    },
+    {
+      "version": "1.65.0",
+      "date": "2026-12-04",
+      "new": [
+        "[Training Lab] Training: a new pause-menu section, Advanced Training, after Basic Training. Its first mode, Hit Confirm: the dummy blocks the first hit at a chosen rate; continue the combo only when it hit, stop when it was blocked.",
+        "[Training Lab] Hit Confirm judges each attempt (six verdicts, Drive Rush blockstrings included) and shows the score, the hit and block rates and the verdict in the Attack Data panel, the trials left on the round timer. Pausing keeps the session; Stop ends it."
+      ]
+    },
+    {
+      "version": "1.64.1",
+      "date": "2026-12-04",
+      "fixed": [
+        "Minor Bug Fixes"
+      ]
+    },
+    {
+      "version": "1.64.0",
+      "date": "2026-12-04",
+      "new": [
+        "[Slots Loader] Replays > Settings > AutoPlay: when a replay ends, the next one of the list starts by itself, without its end menu (the last one keeps it).",
+        "[Slots Loader] Replays > Settings > Faster Replay: skip the intros, the round results, the K.O. scenes and the win poses in replays, hide the win banner, and hide Quit Replay in the pause menu in player control, each On or Off.",
+        "[Slots Loader] Replays > Search > Results, in multi-select: X (keyboard R) ticks every loaded replay, past the game's limit of 100; pressed again, it unticks all but the replay under the cursor.",
+        "[Slots Loader] Added music now matches the level of the game's character themes, measured on the level heard most of the time: quiet passages no longer sound too low. Tracks are converted again once at the next start.",
+        "[Training Lab] Replays: a Display Hitbox row in the Replay Menu's Display tab shows the hitboxes during a replay.",
+        "[Training Lab] Every Training Lab menu text is now in the game's 14 languages."
+      ]
+    },
+    {
       "version": "1.63.0",
       "date": "2026-12-03",
       "new": [

@@ -8,6 +8,7 @@ import re
 import sys
 
 from gen_plugin_words import generate, OUT
+import gen_traininglab_words
 import gen_updater_words
 from locale_common import GAME_WORDS, LANGS, MODULES, REPO, read_table, slots, tags, units
 
@@ -137,6 +138,30 @@ def updater_checks():
             check(w == "Count" or w in words, "updater: %s uses Word::%s: not in the table" % (os.path.basename(p), w))
 
 
+def traininglab_checks():
+    # the Training Lab's generated table (tl_words.inc, through ft_text.hpp) up to date; its {name} slots the same in every language;
+    # none of its player words written in its code (logs apart: they stay English)
+    cur = ""
+    if os.path.exists(gen_traininglab_words.OUT):
+        with open(gen_traininglab_words.OUT, encoding="utf-8", newline="") as f:
+            cur = f.read().replace("\r\n", "\n")
+    check(cur == gen_traininglab_words.generate(), "Training Lab: tl_words.inc is not up to date: run tools/localisation/gen_traininglab_words.py")
+    table = read_table(MODULES[5][1])
+    curly = re.compile(r"\{[a-z]+\}")
+    for lang in LANGS:
+        for k, text in table.get(lang, {}).items():
+            en = table["en"].get(k, "")
+            check(sorted(curly.findall(text)) == sorted(curly.findall(en)), "Training Lab: %s [%s]: {slots} differ from English" % (k, lang))
+    words = [table["en"][k] for k in ("hb", "pp", "dd", "zones_window", "place", "sc_zone") if k in table["en"]]
+    for p, text in source("traininglab/src/*.cpp").items():
+        for n, line in enumerate(text.split("\n"), 1):
+            code = line.split("//")[0]
+            if "logf(" in code or "log_kind(" in code:
+                continue
+            for w in words:
+                check('"' + w + '"' not in code, "Training Lab: %s:%d writes %s (use its key)" % (os.path.basename(p), n, w))
+
+
 def glyph_checks(game_dir):
     """Every character of ours appears in the game's own text in that language: its fonts for that language draw it (--game)."""
     import game_msgs
@@ -161,6 +186,7 @@ def main():
     report_keys_checks()
     plugin_checks()
     updater_checks()
+    traininglab_checks()
     for ok, what in __import__("gen_sorter_texts").checks():
         check(ok, "sorter: " + what)
     if "--game" in sys.argv:

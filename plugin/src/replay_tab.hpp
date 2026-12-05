@@ -8,5 +8,7 @@ namespace slots::replaytab {
 // Every LateUpdateBehavior after the closing guard, before the plugin's event gate: its own gate (one core counter read
 // every 15 frames while the Replays screen is not up, nothing else), installs its hooks on the first call.
 void frame();
+// UpdateBehavior: gives the AutoPlay input that LateUpdate (frame) decided.
+void update_input();
 
 }  // namespace slots::replaytab

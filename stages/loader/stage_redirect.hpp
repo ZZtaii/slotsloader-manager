@@ -18,6 +18,9 @@
 // Once installed, the hook is disarmed (original bytes back) whenever the selection is empty
 // again and armed again when a variant is selected. The detour itself is one bit test for any
 // path it does not serve (the engine hashes paths on many threads, all fight long).
+// The files a variant borrows from other stages (StageVariant::borrowed: a Training Room mod's copy of Metro City's spark
+// effect) are served only while the variant's own stage loads: the stage whose root level scene (stage_loader_roots) was
+// asked for last. Loaded on their own stage, those files stay the game's (or that stage's variant's).
 // Optional debug.txt in the same folder: "trace=<text>" logs every hashed path holding <text>.
 // Optional perf_on.txt in the same folder: a "perf:" line every 5 s (calls per second, threads,
 // sampled cycles of the original and of the detour's own work); no cost while absent.
