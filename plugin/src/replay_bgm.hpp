@@ -40,6 +40,7 @@ inline const char* bgm_value_guid(BgmMode m) {
     default:                 return "fa32e0d2-996e-4f4b-a183-7074d32bc72f";
     }
 }
+// English, for the log only: the player's words are in the table (replay_tab.cpp bgm_value)
 inline const char* bgm_value_english(BgmMode m) {
     switch (m) {
     case BgmMode::Character: return "Character";

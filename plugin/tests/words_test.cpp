@@ -89,7 +89,8 @@ int main() {
     // ---- the outfits ----
     check(words::outfit_name(0) == "Type 1" && words::outfit_name(4) == "V\xC3\xAAtements DriveTech" && words::outfit_name(7) == "Type 7", "the game's outfit names by costume number");
     check(words::outfit_label("Outfit 1") == "Type 1" && words::outfit_label("DriveTech") == "V\xC3\xAAtements DriveTech" && words::outfit_label("Drive Tech") == "V\xC3\xAAtements DriveTech" && words::outfit_label("Outfit 9") == "Type 9", "the loader's English label of a game outfit: the game's name");
-    check(words::outfit_label("Outfit VII") == "Outfit VII" && words::outfit_label("Aloha Ryu") == "Aloha Ryu" && words::outfit_label("Outfit") == "Outfit", "any other label stays as it is");
+    check(words::outfit_label("Outfit VII") == "Type VII", "the loader's placeholder for a slot with no mod label: the game's word with the roman number");
+    check(words::outfit_label("Outfit IIX") == "Outfit IIX" && words::outfit_label("Aloha Ryu") == "Aloha Ryu" && words::outfit_label("Outfit") == "Outfit", "any other label stays as it is");
     check(game_outfit_name(0) == "Type 1" && color_label(100) == "EX 1" && color_label(0) == "01", "the page's names");
 
     // ---- what the pure code writes, in French ----

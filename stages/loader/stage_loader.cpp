@@ -29,6 +29,7 @@
 #include "title_audio.hpp"
 #include "ui_slots.hpp"
 #include "pic_cache.hpp"
+#include "build_progress.hpp"
 
 namespace {
 
@@ -217,6 +218,10 @@ std::vector<PatchPak> classify_patch_paks(const std::wstring& game_dir) {
         int num = _wtoi(e.name.c_str() + 23);
         if (num <= 0) continue;
         std::wstring p = game_dir + L"\\" + e.name;
+        {   // an update in place of the costume pak cut short: the pak as it was, before it is read (pak.hpp)
+            const std::string ap = ascii_path(game_dir, e.name);
+            if (!ap.empty()) pak_undo_apply(ap.c_str());
+        }
         PakKind kind = PakKind::Mod;
         size_t entries = 0;
         FILE* f = nullptr;
@@ -2018,7 +2023,9 @@ void run(const std::wstring& game_dir, std::vector<StageVariant>& out) {
 
     // Options of every source
     std::vector<Option> options;
+    uint64_t scanned = 0;   // build_progress.hpp: a source each
     for (auto& s : sources) {
+        build_progress::report("stages.scan", scanned++, sources.size());
         std::string n = narrow(s.name);
         if (s.dir) {
             collect_options(s.path, n, n, true, 0, options);
@@ -2045,7 +2052,9 @@ void run(const std::wstring& game_dir, std::vector<StageVariant>& out) {
     // the title packs' movies are hundreds of MB: big data waits in a scratch file instead of memory (deleted with the writer)
     writer.spill_to(ascii_path(data_dir + L"\\loader", L"stage_spill.tmp").c_str(), 1 << 20, 64ull << 20);
     std::vector<StageVariant> vars;
+    uint64_t made = 0;   // build_progress.hpp: an option each
     for (auto& opt : options) {
+        build_progress::report("stages.variants", made++, options.size());
         check_textures(opt);
         std::map<std::string, std::vector<size_t>> by_ess, gui_by_ess;
         std::vector<size_t> shared, gui_shared;

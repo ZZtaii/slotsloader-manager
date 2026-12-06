@@ -394,6 +394,37 @@
     },
     "online.damage_desc": {
       "where": "Options: description of that row (it scrolls). The opponent's game is not changed: only this player's screen."
+    },
+    "music.volume_value": {
+      "where": "Music Player, right panel: one line while Y sets the focused track's volume (Left / Right by 5). First %s: the game's 'Music Volume' (game_words.json music.volume), second %s: the percent (0 to 100); %% is a percent sign. '-' and '+' say Left lowers it and Right raises it: the arrows the request showed are drawn by no game text (check_locale --game), and '<' '>' start the game's text tags. A long line slides (namescroll), never squeezed."
+    },
+    "music.volume_guide": {
+      "where": "Music Player, the guide bar at the bottom, All tab: the entry after the game's own ones, after the Y / T key's symbol (the core writes '<symbol> Volume'): Y sets the focused track's own volume. One short word, like the game's entries (Back, Play/Stop).",
+      "max": 16
+    },
+    "replay.bgm_character": {
+      "where": "Replays > Settings, Replay Music row: the value character. Only when the game's own message cannot be read (the plugin asks it by GUID first); the game's text, copied.",
+      "max": 24,
+      "game": "UIModeMenuMessage935",
+      "guid": "b7753bc3-dc3c-41d0-942d-413078de7f87"
+    },
+    "replay.bgm_opponent": {
+      "where": "Replays > Settings, Replay Music row: the value opponent. Only when the game's own message cannot be read (the plugin asks it by GUID first); the game's text, copied.",
+      "max": 24,
+      "game": "UIModeMenuMessage936",
+      "guid": "7a08b3b4-aa14-4857-b827-716af1438c91"
+    },
+    "replay.bgm_stage": {
+      "where": "Replays > Settings, Replay Music row: the value stage. Only when the game's own message cannot be read (the plugin asks it by GUID first); the game's text, copied.",
+      "max": 24,
+      "game": "CommonMessage948",
+      "guid": "300f754d-b308-4729-a60f-4783d57f2a94"
+    },
+    "title.press_any_button": {
+      "where": "Options > Interface > Title Screen: the preview picture's PRESS ANY BUTTON line, until the game's own message id is read from the title screen. The game's text (MultiplatformSteamMessage1), copied.",
+      "max": 28,
+      "game": "MultiplatformSteamMessage1",
+      "guid": "ca72e844-970d-4773-995e-049555704ca5"
     }
   },
   "en": {
@@ -502,7 +533,13 @@
     "ui.more_options": "Other Options",
     "camera.rotate": "Rotate",
     "online.damage": "%s Online",
-    "online.damage_desc": "Shows battle damage on the fighters in every online match, spectating included, on your screen only: your opponent sees what their own options say. Replays have their own row, in the Replays menu. Applies from the next match."
+    "online.damage_desc": "Shows battle damage on the fighters in every online match, spectating included, on your screen only: your opponent sees what their own options say. Replays have their own row, in the Replays menu. Applies from the next match.",
+    "music.volume_value": "%s  -  %s %%  +",
+    "music.volume_guide": "Volume",
+    "replay.bgm_character": "Your Character's",
+    "replay.bgm_opponent": "Opponent Character's",
+    "replay.bgm_stage": "Stage",
+    "title.press_any_button": "PRESS ANY BUTTON"
   },
   "fr": {
     "replay.tab": "Paramètres",
@@ -610,7 +647,13 @@
     "ui.more_options": "Autres options",
     "camera.rotate": "Tourner",
     "online.damage": "%s en ligne",
-    "online.damage_desc": "Affiche les dégâts sur les personnages dans tous les matchs en ligne, en spectateur aussi, sur votre écran seulement : votre adversaire voit ce que ses propres options indiquent. Les replays ont leur propre ligne, dans le menu Replays. S'applique dès le prochain match."
+    "online.damage_desc": "Affiche les dégâts sur les personnages dans tous les matchs en ligne, en spectateur aussi, sur votre écran seulement : votre adversaire voit ce que ses propres options indiquent. Les replays ont leur propre ligne, dans le menu Replays. S'applique dès le prochain match.",
+    "music.volume_value": "%s  -  %s %%  +",
+    "music.volume_guide": "Volume",
+    "replay.bgm_character": "Personnage",
+    "replay.bgm_opponent": "Adversaire",
+    "replay.bgm_stage": "Stage",
+    "title.press_any_button": "APPUYEZ SUR UNE TOUCHE"
   },
   "ja": {
     "replay.tab": "設定",
@@ -718,7 +761,13 @@
     "ui.more_options": "その他のオプション",
     "camera.rotate": "回転",
     "online.damage": "%s（オンライン）",
-    "online.damage_desc": "すべてのオンライン対戦（観戦を含む）でキャラクターのダメージ表現を表示します。表示はあなたの画面だけで、対戦相手には相手自身の設定どおりに表示されます。リプレイはリプレイメニューの専用項目で設定します。次の対戦から反映されます。"
+    "online.damage_desc": "すべてのオンライン対戦（観戦を含む）でキャラクターのダメージ表現を表示します。表示はあなたの画面だけで、対戦相手には相手自身の設定どおりに表示されます。リプレイはリプレイメニューの専用項目で設定します。次の対戦から反映されます。",
+    "music.volume_value": "%s  -  %s %%  +",
+    "music.volume_guide": "音量",
+    "replay.bgm_character": "自分のキャラクター",
+    "replay.bgm_opponent": "相手のキャラクター",
+    "replay.bgm_stage": "Stage",
+    "title.press_any_button": "PRESS ANY BUTTON"
   },
   "zh-Hans": {
     "replay.tab": "设置",
@@ -826,7 +875,13 @@
     "ui.more_options": "其他选项",
     "camera.rotate": "旋转",
     "online.damage": "%s（线上对战）",
-    "online.damage_desc": "在所有线上对战（包括观战）中显示角色的伤害效果，仅显示在你的画面上：对手看到的由其自己的设置决定。回放在回放菜单中有单独的选项。从下一场对战开始生效。"
+    "online.damage_desc": "在所有线上对战（包括观战）中显示角色的伤害效果，仅显示在你的画面上：对手看到的由其自己的设置决定。回放在回放菜单中有单独的选项。从下一场对战开始生效。",
+    "music.volume_value": "%s  -  %s %%  +",
+    "music.volume_guide": "音量",
+    "replay.bgm_character": "我",
+    "replay.bgm_opponent": "我的对手",
+    "replay.bgm_stage": "场景",
+    "title.press_any_button": "请按任意按键"
   },
   "it": {
     "replay.tab": "Impostazioni",
@@ -934,7 +989,13 @@
     "ui.more_options": "Altre opzioni",
     "camera.rotate": "Ruota",
     "online.damage": "%s online",
-    "online.damage_desc": "Mostra le ferite sui personaggi in tutti i match online, anche da spettatore, solo sul tuo schermo: l'avversario vede ciò che indicano le sue opzioni. I replay hanno una loro riga, nel menu Replay. Si applica dal prossimo match."
+    "online.damage_desc": "Mostra le ferite sui personaggi in tutti i match online, anche da spettatore, solo sul tuo schermo: l'avversario vede ciò che indicano le sue opzioni. I replay hanno una loro riga, nel menu Replay. Si applica dal prossimo match.",
+    "music.volume_value": "%s  -  %s %%  +",
+    "music.volume_guide": "Volume",
+    "replay.bgm_character": "Il tuo personaggio",
+    "replay.bgm_opponent": "Il tuo avversario",
+    "replay.bgm_stage": "Arena",
+    "title.press_any_button": "PREMI UN TASTO"
   },
   "de": {
     "replay.tab": "Einstellungen",
@@ -1042,7 +1103,13 @@
     "ui.more_options": "Weitere Optionen",
     "camera.rotate": "Drehen",
     "online.damage": "%s online",
-    "online.damage_desc": "Zeigt in allen Online-Kämpfen, auch als Zuschauer, Schadenseffekte an den Charakteren an, nur auf deinem Bildschirm: Dein Gegner sieht, was seine eigenen Optionen festlegen. Replays haben eine eigene Zeile im Replay-Menü. Gilt ab dem nächsten Kampf."
+    "online.damage_desc": "Zeigt in allen Online-Kämpfen, auch als Zuschauer, Schadenseffekte an den Charakteren an, nur auf deinem Bildschirm: Dein Gegner sieht, was seine eigenen Optionen festlegen. Replays haben eine eigene Zeile im Replay-Menü. Gilt ab dem nächsten Kampf.",
+    "music.volume_value": "%s  -  %s %%  +",
+    "music.volume_guide": "Lautstärke",
+    "replay.bgm_character": "Deines Charakters",
+    "replay.bgm_opponent": "Charakter deines Gegners",
+    "replay.bgm_stage": "Stage",
+    "title.press_any_button": "Taste drücken"
   },
   "es": {
     "replay.tab": "Ajustes",
@@ -1150,7 +1217,13 @@
     "ui.more_options": "Otras opciones",
     "camera.rotate": "Girar",
     "online.damage": "%s en línea",
-    "online.damage_desc": "Muestra el daño en los personajes en todas las partidas en línea, también como espectador, solo en tu pantalla: tu rival ve lo que indiquen sus propias opciones. Las repeticiones tienen su propia fila, en el menú de repeticiones. Se aplica desde la próxima partida."
+    "online.damage_desc": "Muestra el daño en los personajes en todas las partidas en línea, también como espectador, solo en tu pantalla: tu rival ve lo que indiquen sus propias opciones. Las repeticiones tienen su propia fila, en el menú de repeticiones. Se aplica desde la próxima partida.",
+    "music.volume_value": "%s  -  %s %%  +",
+    "music.volume_guide": "Volumen",
+    "replay.bgm_character": "Tu personaje",
+    "replay.bgm_opponent": "Personaje del rival",
+    "replay.bgm_stage": "Escenario",
+    "title.press_any_button": "Pulsa cualquier botón"
   },
   "es-419": {
     "replay.tab": "Ajustes",
@@ -1258,7 +1331,13 @@
     "ui.more_options": "Otras opciones",
     "camera.rotate": "Girar",
     "online.damage": "%s en línea",
-    "online.damage_desc": "Muestra el daño en los personajes en todas las partidas en línea, también como espectador, solo en tu pantalla: tu rival ve lo que indiquen sus propias opciones. Las repeticiones tienen su propia fila, en el menú de repeticiones. Se aplica desde la próxima partida."
+    "online.damage_desc": "Muestra el daño en los personajes en todas las partidas en línea, también como espectador, solo en tu pantalla: tu rival ve lo que indiquen sus propias opciones. Las repeticiones tienen su propia fila, en el menú de repeticiones. Se aplica desde la próxima partida.",
+    "music.volume_value": "%s  -  %s %%  +",
+    "music.volume_guide": "Volumen",
+    "replay.bgm_character": "Tu personaje",
+    "replay.bgm_opponent": "Personaje del rival",
+    "replay.bgm_stage": "Escenario",
+    "title.press_any_button": "Oprime cualquier botón"
   },
   "ru": {
     "replay.tab": "Настройки",
@@ -1275,7 +1354,7 @@
     "replay.desc_damage": "Включите или отключите повреждения персонажей в повторах.",
     "replay.row_force": "Принудительный просмотр повтора",
     "replay.force_set": "После каждого сета",
-    "replay.force_lost": "После каждого проигранного сета",
+    "replay.force_lost": "После каждого поражения",
     "replay.desc_force": "Рейтинговые матчи: по окончании сета в меню результатов остаётся только «Смотреть повтор», и запускается первая игра сета. Выкл.: обычное меню игры.",
     "replay.row_autoplay": "Автовоспроизведение",
     "replay.desc_autoplay": "По окончании повтора следующий повтор из списка запускается сам.",
@@ -1366,7 +1445,13 @@
     "ui.more_options": "Другие параметры",
     "camera.rotate": "Вращать",
     "online.damage": "%s (онлайн)",
-    "online.damage_desc": "Показывает повреждения персонажей во всех онлайн-матчах, в том числе при просмотре, только на вашем экране: соперник видит то, что задано в его настройках. Для повторов есть своя строка в меню повторов. Применяется со следующего матча."
+    "online.damage_desc": "Показывает повреждения персонажей во всех онлайн-матчах, в том числе при просмотре, только на вашем экране: соперник видит то, что задано в его настройках. Для повторов есть своя строка в меню повторов. Применяется со следующего матча.",
+    "music.volume_value": "%s  -  %s %%  +",
+    "music.volume_guide": "Громкость",
+    "replay.bgm_character": "Вашего персонажа",
+    "replay.bgm_opponent": "Персонажа соперника",
+    "replay.bgm_stage": "АРЕНА",
+    "title.press_any_button": "Нажмите любую кнопку"
   },
   "pl": {
     "replay.tab": "Ustawienia",
@@ -1474,7 +1559,13 @@
     "ui.more_options": "Inne opcje",
     "camera.rotate": "Obróć",
     "online.damage": "%s online",
-    "online.damage_desc": "Pokazuje obrażenia postaci we wszystkich walkach online, także podczas oglądania, tylko na twoim ekranie: przeciwnik widzi to, co ustawił we własnych opcjach. Powtórki mają własny wiersz w menu powtórek. Działa od następnej walki."
+    "online.damage_desc": "Pokazuje obrażenia postaci we wszystkich walkach online, także podczas oglądania, tylko na twoim ekranie: przeciwnik widzi to, co ustawił we własnych opcjach. Powtórki mają własny wiersz w menu powtórek. Działa od następnej walki.",
+    "music.volume_value": "%s  -  %s %%  +",
+    "music.volume_guide": "Głośność",
+    "replay.bgm_character": "Twojej postaci",
+    "replay.bgm_opponent": "Postaci przeciwnika",
+    "replay.bgm_stage": "ARENA",
+    "title.press_any_button": "Naciśnij dowolny przycisk"
   },
   "pt": {
     "replay.tab": "Configurações",
@@ -1582,7 +1673,13 @@
     "ui.more_options": "Outras opções",
     "camera.rotate": "Rodar",
     "online.damage": "%s online",
-    "online.damage_desc": "Mostra o dano de batalha nos personagens em todas as partidas online, também como espectador, apenas na sua tela: o oponente vê o que as opções dele definem. Os replays têm sua própria linha, no menu de replays. Vale a partir da próxima partida."
+    "online.damage_desc": "Mostra o dano de batalha nos personagens em todas as partidas online, também como espectador, apenas na sua tela: o oponente vê o que as opções dele definem. Os replays têm sua própria linha, no menu de replays. Vale a partir da próxima partida.",
+    "music.volume_value": "%s  -  %s %%  +",
+    "music.volume_guide": "Volume",
+    "replay.bgm_character": "Seu Personagem",
+    "replay.bgm_opponent": "Personagem Oponente",
+    "replay.bgm_stage": "Estágio",
+    "title.press_any_button": "Pressione qualquer botão"
   },
   "ko": {
     "replay.tab": "설정",
@@ -1690,7 +1787,13 @@
     "ui.more_options": "기타 옵션",
     "camera.rotate": "회전",
     "online.damage": "%s (온라인)",
-    "online.damage_desc": "모든 온라인 대전(관전 포함)에서 캐릭터의 대미지 표현을 표시합니다. 내 화면에만 표시되며, 상대에게는 상대의 설정대로 표시됩니다. 리플레이는 리플레이 메뉴의 별도 항목에서 설정합니다. 다음 대전부터 적용됩니다."
+    "online.damage_desc": "모든 온라인 대전(관전 포함)에서 캐릭터의 대미지 표현을 표시합니다. 내 화면에만 표시되며, 상대에게는 상대의 설정대로 표시됩니다. 리플레이는 리플레이 메뉴의 별도 항목에서 설정합니다. 다음 대전부터 적용됩니다.",
+    "music.volume_value": "%s  -  %s %%  +",
+    "music.volume_guide": "음량",
+    "replay.bgm_character": "내 캐릭터",
+    "replay.bgm_opponent": "상대 캐릭터",
+    "replay.bgm_stage": "Stage",
+    "title.press_any_button": "아무 버튼이나 누르세요"
   },
   "zh-Hant": {
     "replay.tab": "設定",
@@ -1798,7 +1901,13 @@
     "ui.more_options": "其他選項",
     "camera.rotate": "旋轉",
     "online.damage": "%s（線上對戰）",
-    "online.damage_desc": "在所有線上對戰（包括觀戰）中顯示角色的傷害效果，僅顯示在你的畫面上：對手看到的由其自己的設定決定。重播在重播選單中有獨立的選項。從下一場對戰開始生效。"
+    "online.damage_desc": "在所有線上對戰（包括觀戰）中顯示角色的傷害效果，僅顯示在你的畫面上：對手看到的由其自己的設定決定。重播在重播選單中有獨立的選項。從下一場對戰開始生效。",
+    "music.volume_value": "%s  -  %s %%  +",
+    "music.volume_guide": "音量",
+    "replay.bgm_character": "自己的角色",
+    "replay.bgm_opponent": "對手的角色",
+    "replay.bgm_stage": "擂台",
+    "title.press_any_button": "按任何按鈕"
   },
   "ar": {
     "replay.tab": "الإعدادات",
@@ -1906,6 +2015,12 @@
     "ui.more_options": "خيارات أخرى",
     "camera.rotate": "تدوير",
     "online.damage": "%s عبر الإنترنت",
-    "online.damage_desc": "يُظهر ضرر القتال على الشخصيات في كل مباريات الإنترنت، بما فيها المشاهدة، على شاشتك فقط: يرى خصمك ما تحدده إعداداته الخاصة. للإعادات سطرها الخاص في قائمة الإعادات. يُطبَّق بدءًا من المباراة التالية."
+    "online.damage_desc": "يُظهر ضرر القتال على الشخصيات في كل مباريات الإنترنت، بما فيها المشاهدة، على شاشتك فقط: يرى خصمك ما تحدده إعداداته الخاصة. للإعادات سطرها الخاص في قائمة الإعادات. يُطبَّق بدءًا من المباراة التالية.",
+    "music.volume_value": "%s  -  %s %%  +",
+    "music.volume_guide": "مستوى الصوت",
+    "replay.bgm_character": "شخصيتك",
+    "replay.bgm_opponent": "شخصية الخصم",
+    "replay.bgm_stage": "الحلبة",
+    "title.press_any_button": "اضغط على أي زر"
   }
 }

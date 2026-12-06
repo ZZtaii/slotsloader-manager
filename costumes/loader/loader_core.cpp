@@ -17,6 +17,7 @@
 #include "outfit_display.hpp"
 #include "swap_repairs.hpp"
 #include "colour_follow.hpp"
+#include "build_progress.hpp"
 #include <climits>
 
 #include <cstdio>
@@ -44,6 +45,8 @@
 #include <psapi.h>
 #pragma comment(lib, "bcrypt.lib")
 #include "cache_dirs.hpp"
+#include "hollow_file.hpp"
+#include <io.h>
 
 // ============================================================================
 // Logging
@@ -87,6 +90,7 @@ static void log_step(const char* what) {
              pmc.PeakWorkingSetSize / 1048576.0, pmc.PeakPagefileUsage / 1048576.0);
     else
         logf("  [%6.1f s] %s\n", s, what);
+    build_progress::report(what, 0, 0);   // a build outside the game: this step has ended (build_progress.hpp)
 }
 
 static std::string w2a(const wchar_t* w) {
@@ -126,6 +130,40 @@ static std::string int_to_roman(int n) {
         while (n >= vals[i]) { s += syms[i]; n -= vals[i]; }
     return s;
 }
+// The game's "Outfit {0}" per via.Language (CommonMessage1013, copied from its message files on 06/12, as tools/localisation/game_msgs.py reads
+// them): the placeholder name of a slot with no mod label ("Outfit VII"), {0} being the roman number. A language not listed keeps the English text.
+static const std::map<uint32_t, std::string>& outfit_n_words() {
+    static const std::map<uint32_t, std::string> w = {
+        { 0, "\343\202\263\343\202\271\343\203\201\343\203\245\343\203\274\343\203\240{0}" }, // ja
+        { 1, "Outfit {0}" },                  // en
+        { 2, "Type {0}" },                    // fr
+        { 3, "Costume {0}" },                 // it
+        { 4, "Outfit {0}" },                  // de
+        { 5, "Atuendo {0}" },                 // es
+        { 6, "\320\232\320\276\321\201\321\202\321\216\320\274 {0}" }, // ru
+        { 7, "Str\303\263j {0}" },            // pl
+        { 10, "Traje {0}" },                   // pt
+        { 11, "\354\275\224\354\212\244\355\212\254 {0}" }, // ko
+        { 12, "\346\234\215\350\243\235{0}" }, // zh-Hant
+        { 13, "\346\234\215\350\243\205{0}" }, // zh-Hans
+        { 21, "\330\247\331\204\330\243\330\262\331\212\330\247\330\241 {0}" }, // ar
+        { 32, "Atuendo {0}" },                 // es-419
+    };
+    return w;
+}
+// "Outfit VII" for every language: the game's word for Outfit, the roman number in its place
+static MsgEntry outfit_name_entry(const std::string& guid, const std::string& name, int n) {
+    const std::string roman = int_to_roman(n);
+    MsgEntry me{ guid, name, "Outfit " + roman };
+    for (const auto& [lang, pattern] : outfit_n_words()) {
+        std::string t = pattern;
+        const size_t at = t.find("{0}");
+        if (at != std::string::npos) t.replace(at, 3, roman);
+        me.texts[lang] = t;
+    }
+    return me;
+}
+
 static const char* OLD_TEX_SUFFIXES[] = { "143230113" }; // known old tex versions
 static const int   N_OLD_TEX = 1;
 
@@ -141,7 +179,7 @@ static const int   N_OLD_TEX = 1;
 // (apply_outfit_labels), "Outfit VII" when it has none. Id of the static table's first name message ("Outfit I"),
 // static_meta.json msg_id_base.
 static const uint32_t STATIC_MSG_ID_BASE = 5000;
-static const char* LOADER_PAK_ID = "2026-11-28-own-material";   // was "2026-11-10-random-outfit"; PR #5: extra outfits under replacements, borrowed parts
+static const char* LOADER_PAK_ID = "2026-12-06-outfit-words";   // was "2026-11-28-own-material"; the slots' placeholder names in the game's word for Outfit, per language
 static const char* LOADER_META_ID = "2026-11-27-swatch-area";   // was "2026-10-20-fastpak"; swatches weigh by triangles
 // The rules of game_swatches.json, in its key after the meta id: another value makes it again at the next launch, the pak
 // kept ("|ccvd|": a game outfit's colours in its colour list's order, Ex / Dx files included, 27/11)
@@ -751,17 +789,54 @@ static std::wstring make_wide_path(const std::string& path) {
     return wp;
 }
 
+// A file under costume_mods\.cache that was emptied after a build (hollow_cache_files) is filled again from its archive
+// before anyone reads it: false when it cannot be (the read then finds nothing, never zeros). Defined with the cache code.
+static bool cache_guard(const std::string& path);
+// True while put_mod_raw / put_mod_data read a file to put it in the pak: that read is the one the pak keeps, not a need of the scan
+static bool g_put_reading = false;
+static bool cache_virtual(const std::string& path, std::vector<uint8_t>& out);   // a hollow file of a hollow archive, from the previous pak
+static std::set<std::string> g_noted_ids;   // files (ids) put in the pak by this build
+// A read of a file under costume_mods\.cache that failed (its archive could not give it back, the previous pak does not hold it,
+// a short read): never an empty entry in the pak. The folder is noted, the build leaves its archive out and starts again
+// (costume_loader_run). False for any other path.
+static std::set<std::string> g_read_failed_folders;   // cache folders (lower case)
+static bool cache_read_failed(const std::string& path);
+static bool file_stat_long(const std::string& path, uint64_t& size, uint64_t& mtime);
+// "<path lower>|<size>|<date>" of the file a lasting key names ("raw|d|<path>|<size>|<date>|..."), "" for any other key
+static std::string key_file_id(const std::string& key, std::string* path = nullptr) {
+    size_t a = key.compare(0, 6, "raw|d|") == 0 ? 6 : key.compare(0, 7, "data|d|") == 0 ? 7 : 0;
+    if (!a) return {};
+    const size_t b = key.find('|', a), c = b == std::string::npos ? b : key.find('|', b + 1);
+    if (c == std::string::npos) return {};
+    const size_t d = key.find('|', c + 1);
+    if (path) *path = key.substr(a, b - a);
+    return key.substr(a, d == std::string::npos ? std::string::npos : d - a);
+}
+
+struct PutReading {
+    bool before;
+    PutReading() : before(g_put_reading) { g_put_reading = true; }
+    ~PutReading() { g_put_reading = before; }
+};
+
 static std::vector<uint8_t> read_file_long(const std::string& path) {
+    { std::vector<uint8_t> v; if (cache_virtual(path, v)) { if (v.empty()) cache_read_failed(path); return v; } }
+    if (!cache_guard(path)) { cache_read_failed(path); return {}; }
     auto wp = make_wide_path(path);
     HANDLE h = CreateFileW(wp.c_str(), GENERIC_READ, FILE_SHARE_READ,
                            nullptr, OPEN_EXISTING, 0, nullptr);
-    if (h == INVALID_HANDLE_VALUE) return {};
+    if (h == INVALID_HANDLE_VALUE) {   // (a name the ANSI scan lost, "?": a file that is not there, read as nothing as it always was)
+        uint64_t sz = 0, mt = 0;
+        if (file_stat_long(path, sz, mt)) cache_read_failed(path);
+        return {};
+    }
     LARGE_INTEGER li;
     GetFileSizeEx(h, &li);
     std::vector<uint8_t> data((size_t)li.QuadPart);
-    DWORD rd;
-    ReadFile(h, data.data(), (DWORD)data.size(), &rd, nullptr);
+    DWORD rd = 0;
+    const BOOL rok = ReadFile(h, data.data(), (DWORD)data.size(), &rd, nullptr);
     CloseHandle(h);
+    if ((!rok || rd != data.size()) && cache_read_failed(path)) data.clear();   // a short read of an unpacked file: not a file
     return data;
 }
 
@@ -1294,6 +1369,21 @@ struct ModFileRef {
         return d;
     }
 
+    // The first n bytes of the file as it is (no repairs): for a header look (a texture's size). A hollow file keeps its
+    // first hollow::kKeepHead bytes, so a look within them fills nothing again; a longer one does (cache_guard).
+    std::vector<uint8_t> read_head(size_t n) const {
+        if (disk_path.empty()) { auto d = read_data(); if (d.size() > n) d.resize(n); return d; }
+        if (n > hollow::kKeepHead && !cache_guard(disk_path)) { cache_read_failed(disk_path); return {}; }
+        HANDLE h = CreateFileW(make_wide_path(disk_path).c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+        if (h == INVALID_HANDLE_VALUE) return {};
+        std::vector<uint8_t> d(n);
+        DWORD rd = 0;
+        if (!ReadFile(h, d.data(), (DWORD)n, &rd, nullptr)) rd = 0;
+        CloseHandle(h);
+        d.resize(rd);
+        return d;
+    }
+
     // Read raw: returns (blob, attrib, decompressed_size). A change to which entries come back decompressed (or to what
     // read_data does beyond the repairs) changes PAK_SOURCES_FORMAT: the previous pak's data would not be what this reads.
     // Disk files -> attrib=0, blob=file content (uncompressed).
@@ -1345,6 +1435,8 @@ static void note_pak_ident(const PakReader* r, const std::string& path) {
 // lasting key of the files it can touch: change an id when its code changes what it writes, and the next build reads
 // again only those files (the pak id no longer decides it). A rule whose reach a file's path cannot tell: change
 // PAK_SOURCES_FORMAT, every entry is read again.
+// (A hollow archive's files come from the previous pak as the rules of THEIR build made them: a fix to a rule reaches such an
+// archive only when it is installed again.)
 static const char* RULES_TEX = "tex1";    // upgrade_mod_user: a texture's mip table (texture_mip_check)
 static const char* RULES_USER = "usr1";   // upgrade_mod_user: colour files' type signatures and 2023 layout
 static const char* RULES_SWAP = "swp1";   // repair_mod_swap (swap_repairs.cpp), only while the swap repairs are on
@@ -1387,22 +1479,25 @@ static void put_mod_raw(PakWriter& w, uint64_t h, const ModFileRef& mf) {
     std::string lasting = lasting_key("raw", mf);
     if (!w.add_previous(h, lasting)) {
         std::vector<uint8_t> raw; int64_t att, ds;
-        mf.read_raw(raw, att, ds);
+        { PutReading pr; mf.read_raw(raw, att, ds); }
         if ((att & 0xFF) == 0 && !rules_cover(lasting, raw)) lasting.clear();
         w.add_raw(h, std::move(raw), att, ds);
     }
     w.note_source(key, lasting);
+    g_noted_ids.insert(key_file_id(lasting));
 }
 static void put_mod_data(PakWriter& w, uint64_t h, const ModFileRef& mf) {
     const std::string key = source_key("data", mf);
     if (w.add_same_source(h, key)) return;
     std::string lasting = lasting_key("data", mf);
     if (!w.add_previous(h, lasting)) {
-        auto d = mf.read_data();
+        std::vector<uint8_t> d;
+        { PutReading pr; d = mf.read_data(); }
         if (!rules_cover(lasting, d)) lasting.clear();
         w.add_uncompressed(h, std::move(d));
     }
     w.note_source(key, lasting);
+    g_noted_ids.insert(key_file_id(lasting));
 }
 // The game's paks are named in the header of pak_sources.tsv: an entry by its pak (base pak, DLC paks
 // in order) and place
@@ -1559,7 +1654,7 @@ static bool retire_pak(const PakInfo& op, int top_foreign, bool* kept_as_stub = 
 // 28/11): what a crash or a power cut left of them is removed. The stage loader, which runs before, has finished
 // with its own .tmp files by then.
 static void drop_temp_paks(const std::string& pak_dir) {
-    for (const char* ext : {".pak.tmp", ".pak.tmp.copy", ".pak.spill"}) {
+    for (const char* ext : {".pak.tmp", ".pak.tmp.copy", ".pak.spill", ".pak.undo.tmp"}) {   // (<pak>.undo itself stays: pak_undo_apply)
         WIN32_FIND_DATAA fd;
         HANDLE h = FindFirstFileA((pak_dir + "\\re_chunk_000.pak.patch_*" + ext).c_str(), &fd);
         if (h == INVALID_HANDLE_VALUE) continue;
@@ -5377,7 +5472,7 @@ static void add_slot_files(PakWriter& writer,
                 const RtoOption* own = own_of(p);
                 uint32_t w0 = 0, h0 = 0, w1 = 0, h1 = 0;
                 std::string why;
-                if (!own || !dims(own->files.at(p).read_data(), w0, h0)) why = "the slot's texture is not readable";
+                if (!own || !dims(own->files.at(p).read_head(16), w0, h0)) why = "the slot's texture is not readable";
                 else if (!dims(game_file(p), w1, h1)) why = "it is not readable";
                 else if (uint64_t(w0) * h1 != uint64_t(w1) * h0)
                     why = std::to_string(w1) + "x" + std::to_string(h1) + " against the slot's " + std::to_string(w0) + "x" + std::to_string(h0);
@@ -7247,6 +7342,15 @@ static std::string identify_folder_mod(
 
 static std::string g_archive_cache_root;
 static std::set<std::string> g_archive_cache_used;
+static std::map<std::string, std::string> g_cache_archive;   // cache folder (lower case) -> the archive it was unpacked from
+struct ReinstallItem { std::string rel, why; };
+static std::vector<ReinstallItem> g_reinstall;               // installed archives left out of this build (overdrive_needs_reinstall.json)
+static bool archive_is_hollow(const std::string& archive_path);
+static bool archive_is_managed(const std::string& archive_path);
+static bool hollow_archive_buildable(const std::string& folder);
+static std::set<std::string> g_excluded_archives;            // archives (lower case) this run leaves out: their files could not be read
+static std::string rel_under_reframework(const std::string& full);
+static std::string rel_original(const std::string& full);   // the same in the case the file has, "costume_mods/Ryu/x.zip"
 
 static bool is_archive_name(const std::string& name) {
     auto l = str_lower(name);
@@ -7297,22 +7401,58 @@ static bool delete_tree_w(const std::wstring& dir, cache_dirs::Failure* fail = n
     return cache_dirs::remove_tree(dir, nullptr, fail);
 }
 
+// The cache folder's name: the archive's name, size and date. "v2": bump when the extraction filter changes, so older cache
+// folders are not reused. WARNING (hollow archives): a new value makes every hollow folder "gone" (it cannot be unpacked again,
+// its archive holds zeros): a migration of those folders must come with it.
+static std::string cache_key_for(const std::string& fname, uint64_t sz, uint64_t mt) {
+    char idbuf[64], key[96];
+    snprintf(idbuf, sizeof(idbuf), ":%llu:%llu", (unsigned long long)sz, (unsigned long long)mt);
+    snprintf(key, sizeof(key), "%s_%08x", cache_safe_name(fname).c_str(), fnv1a32(std::string("v2:") + fname + idbuf));
+    return key;
+}
+
+// A finished extraction carries ".complete"; a folder with emptied files carries ".hcomplete" in its place, so that a loader
+// that knows nothing of hollow files (v1.68.0, older ones, another fork) finds no finished folder and unpacks the archive
+// again instead of reading zeros (hollow_marker).
+static bool cache_complete(const std::string& dir) {
+    return GetFileAttributesW(long_w(a2w_path(dir + "\\.complete")).c_str()) != INVALID_FILE_ATTRIBUTES
+        || GetFileAttributesW(long_w(a2w_path(dir + "\\.hcomplete")).c_str()) != INVALID_FILE_ATTRIBUTES;
+}
+static bool cache_hollow_marked(const std::string& dir) {
+    return GetFileAttributesW(long_w(a2w_path(dir + "\\.hcomplete")).c_str()) != INVALID_FILE_ATTRIBUTES;
+}
+
 // Returns the folder holding the archive's content, or "" when the archive cannot be used.
 static std::string ensure_archive_extracted(const std::string& archive_path) {
     uint64_t sz = 0, mt = 0;
     if (!file_stat_long(archive_path, sz, mt)) return {};
     auto sl = archive_path.rfind('\\');
     std::string fname = (sl != std::string::npos) ? archive_path.substr(sl + 1) : archive_path;
-    char idbuf[64], key[96];
-    snprintf(idbuf, sizeof(idbuf), ":%llu:%llu", (unsigned long long)sz, (unsigned long long)mt);
-    // "v2": bump when the extraction filter changes, so older cache folders are not reused
-    snprintf(key, sizeof(key), "%s_%08x", cache_safe_name(fname).c_str(),
-             fnv1a32(std::string("v2:") + fname + idbuf));
+    const std::string key = cache_key_for(fname, sz, mt);
     g_archive_cache_used.insert(key);
     std::string final_dir = g_archive_cache_root + "\\" + key;
-    if (GetFileAttributesW(long_w(a2w_path(final_dir + "\\.complete")).c_str()) != INVALID_FILE_ATTRIBUTES) {
+    g_cache_archive[str_lower(final_dir)] = archive_path;   // where to fill its hollow files from (cache_guard)
+    if (g_excluded_archives.count(str_lower(archive_path))) {   // its files could not be read in the first pass of this run
+        printf("  WARN: %s: left out of this build (its files could not be read; its folder and its bytes in the pak stay)\n", fname.c_str());
+        if (archive_is_managed(archive_path) || archive_is_hollow(archive_path))
+            g_reinstall.push_back({ rel_original(archive_path), "its files could not be read" });
+        return {};
+    }
+    const bool hollow_archive = archive_is_hollow(archive_path);
+    if (cache_complete(final_dir)) {
+        if (hollow_archive && !hollow_archive_buildable(final_dir)) {
+            printf("  WARN: %s: an installed archive whose files are no longer on this PC (the pak that held them is gone or "
+                   "another one): left out, install it again with the Manager\n", fname.c_str());
+            g_reinstall.push_back({ rel_original(archive_path), "hollow files not in the previous pak" });
+            return {};
+        }
         printf("    archive: %s (already extracted)\n", fname.c_str());
         return final_dir;
+    }
+    if (hollow_archive) {   // its bytes are no longer in the archive: nothing to unpack again
+        printf("  WARN: %s: an installed archive whose cache folder is gone: left out, install it again with the Manager\n", fname.c_str());
+        g_reinstall.push_back({ rel_original(archive_path), "cache folder gone" });
+        return {};
     }
     if (GetFileAttributesA(g_archive_cache_root.c_str()) == INVALID_FILE_ATTRIBUTES) {
         CreateDirectoryA(g_archive_cache_root.c_str(), nullptr);
@@ -7363,11 +7503,569 @@ static std::string ensure_archive_extracted(const std::string& archive_path) {
     return final_dir;
 }
 
+// ============================================================================
+// Hollow cache files (common/hollow_file.hpp)
+// ============================================================================
+// The extracted files of an archive are kept twice once a build has run: here, and in the pak built from them (the next
+// build takes the unchanged ones from the pak, pak_sources.tsv). After a build that wrote its pak and its list, the big
+// files whose lasting key the list holds are emptied on the disk (NTFS sparse, the first 64 KiB kept) with their size and
+// dates unchanged: the lasting key, the scan and the fingerprint see the same file. Whatever reads one goes through
+// cache_guard (read_file_long, the mesh head read): the archive's cache folder is unpacked again beside itself, the folder's
+// hollow files are replaced by the unpacked ones (renamed over them, their dates put back) and the read goes on. Never a
+// read of zeros: when the archive cannot give the file back, the read finds nothing, as for a missing file.
+// The files left alone: everything outside costume_mods\.cache (the owner's folders), paks, nested archives, modinfo.ini
+// and every file no key of the list names. HollowCache=off in costume_mods\settings.ini stops hollowing new files.
+// Each cache folder lists what was hollowed in ".hollow" (relative names, lower case), written before the first file is
+// emptied: a copy of the folder that lost the sparse flag still reads as hollow.
+
+static std::string read_text_file(const std::string& path);
+static bool g_hollow_on = true;
+struct HollowFolder { bool loaded = false; std::set<std::string> rel; };
+static std::map<std::string, HollowFolder> g_hollow;     // cache folder (lower case) -> its ".hollow" list
+static std::set<std::string> g_cache_read;               // cache files (lower case) the scan or the build read, apart from putting them in the pak
+static std::set<std::string> g_refill_failed;            // cache folders whose archive could not give its files back
+static struct { size_t files = 0, folders = 0; uint64_t bytes = 0; std::vector<std::string> first; } g_refilled;
+static struct { size_t files = 0, already = 0, failed = 0; uint64_t freed = 0; } g_hollowed;
+
+static std::wstring hollow_w(const std::string& p) { return long_w(a2w_path(p)); }
+
+static HollowFolder& hollow_folder(const std::string& folder_lower, const std::string& folder) {
+    HollowFolder& hf = g_hollow[folder_lower];
+    if (!hf.loaded) {
+        hf.loaded = true;
+        const std::string txt = read_text_file(folder + "\\.hollow");
+        for (size_t a = 0; a < txt.size();) {
+            size_t b = txt.find('\n', a);
+            if (b == std::string::npos) b = txt.size();
+            std::string l = txt.substr(a, b - a);
+            while (!l.empty() && (l.back() == '\r' || l.back() == ' ')) l.pop_back();
+            if (!l.empty()) hf.rel.insert(l);
+            a = b + 1;
+        }
+    }
+    return hf;
+}
+// ".complete" <-> ".hcomplete": the marker an older loader does not know while the folder holds emptied files
+static void hollow_marker(const std::string& folder, bool hollow) {
+    const std::wstring c = hollow_w(folder + "\\.complete"), h = hollow_w(folder + "\\.hcomplete");
+    if (hollow) { if (GetFileAttributesW(c.c_str()) != INVALID_FILE_ATTRIBUTES) MoveFileExW(c.c_str(), h.c_str(), MOVEFILE_REPLACE_EXISTING); }
+    else if (GetFileAttributesW(h.c_str()) != INVALID_FILE_ATTRIBUTES) MoveFileExW(h.c_str(), c.c_str(), MOVEFILE_REPLACE_EXISTING);
+}
+// The list is on the disk (flushed) before any file it names is emptied: a power cut cannot keep the emptying and lose the list
+static bool hollow_save(const std::string& folder, const HollowFolder& hf) {
+    const std::string file = folder + "\\.hollow";
+    if (hf.rel.empty()) { DeleteFileW(hollow_w(file).c_str()); hollow_marker(folder, false); return true; }
+    std::string txt;
+    for (auto& r : hf.rel) txt += r + "\n";
+    const std::wstring tmp = hollow_w(file + ".tmp");
+    HANDLE h = CreateFileW(tmp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (h == INVALID_HANDLE_VALUE) return false;
+    DWORD wr = 0;
+    const bool ok = WriteFile(h, txt.data(), (DWORD)txt.size(), &wr, nullptr) && wr == txt.size() && FlushFileBuffers(h);
+    CloseHandle(h);
+    if (!ok || !MoveFileExW(tmp.c_str(), hollow_w(file).c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) { DeleteFileW(tmp.c_str()); return false; }
+    hollow_marker(folder, true);
+    return true;
+}
+
+// path = <root>\<key>\<rest>: the cache folder and the rest (lower case, '\'); false for any other file
+static bool cache_split(const std::string& path, std::string& folder, std::string& rel_lower) {
+    const std::string& root = g_archive_cache_root;
+    if (root.empty() || path.size() <= root.size() + 1 || _strnicmp(path.c_str(), root.c_str(), root.size()) != 0
+        || path[root.size()] != '\\') return false;
+    const size_t e = path.find('\\', root.size() + 1);
+    if (e == std::string::npos) return false;
+    folder = path.substr(0, e);
+    rel_lower = str_lower(path.substr(e + 1));
+    for (auto& c : rel_lower) if (c == '/') c = '\\';
+    return true;
+}
+
+static bool cache_read_failed(const std::string& path) {
+    std::string folder, rel;
+    if (!cache_split(path, folder, rel)) return false;
+    if (g_read_failed_folders.insert(str_lower(folder)).second)
+        printf("  WARN: archive cache: %s could not be read (its archive or the previous pak cannot give it): its mod is left out of this build\n", path.c_str());
+    return true;
+}
+
+static std::set<std::wstring> g_refill_want;   // the entries (lower case, '/') the refill unpacks
+// A name as Win32 writes it: no trailing dot or space on any folder or file name (a short path is written without "\\?\\"), so the
+// name read back from the disk and the archive's entry name meet
+static std::wstring refill_norm(const std::wstring& p) {
+    std::wstring out, part;
+    auto flush = [&] { while (!part.empty() && (part.back() == L'.' || part.back() == L' ')) part.pop_back(); out += part; part.clear(); };
+    for (wchar_t c : p) {
+        if (c == L'/' || c == L'\\') { flush(); out += L'/'; }
+        else part += (wchar_t)towlower(c);
+    }
+    flush();
+    return out;
+}
+static bool refill_filter(const std::wstring& p) {
+    return g_refill_want.count(refill_norm(p)) > 0;
+}
+
+// Every file of the folder that is hollow (sparse flag or listed): relative name as unpacked, size
+static void hollow_list_files(const std::wstring& dir, const std::wstring& rel, const HollowFolder& hf,
+                              std::vector<std::pair<std::wstring, uint64_t>>& out) {
+    WIN32_FIND_DATAW fd;
+    HANDLE h = FindFirstFileW(long_w(dir + L"\\*").c_str(), &fd);
+    if (h == INVALID_HANDLE_VALUE) return;
+    do {
+        const std::wstring n = fd.cFileName;
+        if (n == L"." || n == L"..") continue;
+        if (fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) continue;
+        const std::wstring r = rel.empty() ? n : rel + L"\\" + n;
+        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) { hollow_list_files(dir + L"\\" + n, r, hf, out); continue; }
+        std::wstring rl(r);
+        for (auto& c : rl) c = (wchar_t)towlower(c);
+        const uint64_t sz = (uint64_t(fd.nFileSizeHigh) << 32) | fd.nFileSizeLow;
+        if (sz > hollow::kKeepHead && ((fd.dwFileAttributes & FILE_ATTRIBUTE_SPARSE_FILE) || hf.rel.count(w2a(rl.c_str()))))
+            out.push_back({ r, sz });
+    } while (FindNextFileW(h, &fd));
+    FindClose(h);
+}
+
+// Fills the hollow files of one cache folder again from its archive. True when the file `wanted` (lower case rel) is whole.
+static bool refill_folder(const std::string& folder, HollowFolder& hf, const std::string& wanted) {
+    const std::string fl = str_lower(folder);
+    auto ar = g_cache_archive.find(fl);
+    if (ar == g_cache_archive.end()) {
+        printf("  WARN: archive cache: %s holds hollow files and no archive of this scan unpacked it: they cannot be filled\n", folder.c_str());
+        g_refill_failed.insert(fl);
+        return false;
+    }
+    const auto t0 = std::chrono::high_resolution_clock::now();
+    const std::string fname = ar->second.substr(ar->second.find_last_of('\\') + 1);
+    std::vector<std::pair<std::wstring, uint64_t>> files;
+    hollow_list_files(a2w_path(folder), L"", hf, files);
+    g_refill_want.clear();
+    for (auto& f : files) g_refill_want.insert(refill_norm(f.first));
+    const std::wstring tmp_w = a2w_path(folder + ".refill");
+    delete_tree_w(tmp_w);
+    ArchiveResult r = archive_extract(a2w_path(ar->second), tmp_w, refill_filter);
+    size_t done = 0, bad = 0;
+    uint64_t bytes = 0;
+    if (r.ok) {
+        for (auto& f : files) {
+            const std::wstring dst = long_w(a2w_path(folder) + L"\\" + f.first), src = long_w(tmp_w + L"\\" + f.first);
+            uint64_t ssz = 0;
+            hollow::Times t;
+            if (!hollow::is_sparse(src, &ssz) && ssz == f.second && hollow::same_head(dst, src, (size_t)hollow::kKeepHead)
+                && hollow::get_times(dst, t) && MoveFileExW(src.c_str(), dst.c_str(), MOVEFILE_REPLACE_EXISTING)) {
+                hollow::set_times(dst, t);   // the dates the lasting key was made with
+                std::wstring rl(f.first);
+                for (auto& c : rl) c = (wchar_t)towlower(c);
+                hf.rel.erase(w2a(rl.c_str()));
+                done++; bytes += ssz;
+            } else bad++;
+        }
+    } else printf("  WARN: archive cache: %s cannot be unpacked again (%s)\n", fname.c_str(), r.error.c_str());
+    delete_tree_w(tmp_w);
+    hollow_save(folder, hf);
+    if (bad || !r.ok) {
+        printf("  WARN: archive cache: %s: %zu of %zu hollow files could not be filled again (the archive no longer holds them?)\n",
+               fname.c_str(), files.size() - done, files.size());
+        if (!r.ok || !done) g_refill_failed.insert(fl);
+    }
+    g_refilled.files += done; g_refilled.folders++; g_refilled.bytes += bytes;
+    if (g_refilled.first.size() < 8) g_refilled.first.push_back(fname + " (needed " + wanted + ")");
+    printf("  archive cache: %s filled again: %zu files (%.1f MB) in %.0f ms; needed: %s\n", fname.c_str(), done, bytes / 1048576.0,
+           std::chrono::duration<double, std::milli>(std::chrono::high_resolution_clock::now() - t0).count(), wanted.c_str());
+    return !hf.rel.count(wanted);
+}
+
+// The lowest read level: true when `path` may be read (it is whole, or was just filled again)
+static bool cache_guard(const std::string& path) {
+    std::string folder, rel;
+    if (!cache_split(path, folder, rel)) return true;
+    // A file the scan reads (a mesh's joints, a texture a material needs that the game lacks) is not worth emptying: it would be
+    // filled again at every build. It stays whole from this build on.
+    if (!g_put_reading) g_cache_read.insert(str_lower(path));
+    const std::string fl = str_lower(folder);
+    HollowFolder& hf = hollow_folder(fl, folder);
+    uint64_t sz = 0;
+    const bool sparse = hollow::is_sparse(hollow_w(path), &sz);
+    if (!hf.rel.count(rel) && !(sparse && sz > hollow::kKeepHead)) return true;
+    if (g_refill_failed.count(fl)) return false;
+    { auto ar = g_cache_archive.find(fl); if (ar != g_cache_archive.end() && archive_is_hollow(ar->second)) return false; }   // cache_virtual serves it
+    refill_folder(folder, hf, rel);
+    uint64_t sz2 = 0;
+    const bool still = hollow::is_sparse(hollow_w(path), &sz2) && sz2 > hollow::kKeepHead;
+    return !still && !hf.rel.count(rel);
+}
+
+// ----------------------------------------------------------------------------
+// Archives the Manager installed (reframework\data\SF6_Costumes_Data\overdrive_installed.json), hollowed too
+// ----------------------------------------------------------------------------
+// The owner's decision (06/12): an archive the SF6 OVERDRIVE Manager installed is emptied itself once the pak holds what the
+// loader built from it; the pak is then the only copy. Archives dropped in the folders by hand are never touched. Nothing
+// reads such an archive's bytes once its cache folder exists (the fingerprint and the scan look at its name, size and date;
+// ensure_archive_extracted only unpacks a folder that is not there). The rules:
+//  - hollowed (hollow_cache_files): the archive is in overdrive_installed.json with the size and date recorded, its cache
+//    folder is complete, and every file of that folder is whole or hollow with its file (path, size, date) in the NEW pak;
+//  - a hollow file of such a folder is read from the previous pak (cache_virtual), never from the archive;
+//  - a file of such a folder that the previous pak held and no game path uses in this build (a variant turned off, a slot
+//    moved) is written again under a private hash (add_kept_entries), so that the next build finds it;
+//  - an archive whose hollow files the previous pak cannot give back (no previous pak: the game was updated, the pak was
+//    deleted) is left out of the build like an absent one, its cache folder is kept, and it is listed in
+//    overdrive_needs_reinstall.json for the Manager.
+// hollow_archives.txt (beside the registry) lists what was hollowed: "<path under reframework>|<size>|<date>".
+
+struct ManagedArchive { std::string rel_lower, full; uint64_t size = 0, mtime = 0; };
+static std::vector<ManagedArchive> g_managed;                  // overdrive_installed.json
+static std::set<std::string> g_hollow_archives;                // "<rel lower>|<size>|<date>" of the hollow ones (hollow_archives.txt)
+static std::unordered_map<std::string, PakWriter::SourceData> g_prev_map;      // pak_sources.tsv of the previous pak, by key
+static std::unordered_map<std::string, PakWriter::SourceData> g_prev_file;     // the same by file ("<path lower>|<size>|<date>")
+static std::unique_ptr<PakReader> g_prev_pak;                  // the previous pak, for hollow files of hollow archives
+static bool g_prev_ok = false;
+static size_t g_kept_entries = 0; static uint64_t g_kept_bytes = 0;
+
+// The folder of a Manager record whose archive is emptied (listed, or its folder carries emptied files): kept whatever the scan saw
+static bool record_folder_hollow(const ManagedArchive& m, const std::string& folder) {
+    return g_hollow_archives.count(m.rel_lower + "|" + std::to_string(m.size) + "|" + std::to_string(m.mtime)) > 0
+        || cache_hollow_marked(folder);
+}
+
+static std::string rel_under_reframework(const std::string& full) {
+    const std::string l = str_lower(full);
+    const size_t p = l.find("\\reframework\\");
+    if (p == std::string::npos) return {};
+    std::string r = l.substr(p + 13);
+    for (auto& c : r) if (c == '\\') c = '/';
+    return r;
+}
+static std::string rel_original(const std::string& full) {
+    const std::string l = str_lower(full);
+    const size_t p = l.find("\\reframework\\");
+    if (p == std::string::npos) return {};
+    std::string r = full.substr(p + 13);
+    for (auto& c : r) if (c == '\\') c = '/';
+    return r;
+}
+static const ManagedArchive* managed_of(const std::string& archive_path);
+static std::map<std::string, bool> g_hollow_verdict;           // archive "<path lower>|<size>|<date>" -> hollow? (one look at its tail per run)
+static bool g_hollow_dirty = false;                            // hollow_archives.txt changed in memory
+// An archive is hollow when the list or the sparse flag of a Manager archive says so AND its bytes say so (past the head,
+// zeros up to its end: a zip, 7z or rar never ends with zeros). A real archive put at the same path with the same size and
+// date (the Manager's "Reinstall", a copy that keeps dates) is whole: its line is dropped.
+static bool archive_is_hollow(const std::string& archive_path) {
+    uint64_t sz = 0, mt = 0;
+    if (!file_stat_long(archive_path, sz, mt) || sz <= hollow::kKeepHead) return false;
+    if (g_managed.empty() && g_hollow_archives.empty()) return false;
+    const std::string rel = rel_under_reframework(archive_path);
+    const std::string id = rel + "|" + std::to_string(sz) + "|" + std::to_string(mt);
+    const std::string vk = str_lower(archive_path) + "|" + std::to_string(sz) + "|" + std::to_string(mt);
+    auto v = g_hollow_verdict.find(vk);
+    if (v != g_hollow_verdict.end()) return v->second;
+    // (an archive the Manager moved keeps its size and dates and its sparse flag, but not its line in hollow_archives.txt)
+    const bool listed = g_hollow_archives.count(id) > 0;
+    const bool flagged = !g_managed.empty() && hollow::is_sparse(hollow_w(archive_path)) && managed_of(archive_path);
+    bool hollow_now = false;
+    if (listed || flagged) {
+        hollow_now = hollow::tail_is_zero(hollow_w(archive_path));
+        if (!hollow_now && listed) {
+            g_hollow_archives.erase(id);
+            g_hollow_dirty = true;
+            printf("  archive cache: %s is a whole archive again (reinstalled): no longer listed as hollow\n", archive_path.c_str());
+        }
+    }
+    g_hollow_verdict[vk] = hollow_now;
+    return hollow_now;
+}
+static bool archive_is_managed(const std::string& archive_path) { return managed_of(archive_path) != nullptr; }
+static const ManagedArchive* managed_of(const std::string& archive_path) {
+    uint64_t sz = 0, mt = 0;
+    if (g_managed.empty() || !file_stat_long(archive_path, sz, mt)) return nullptr;
+    const std::string r = rel_under_reframework(archive_path);
+    for (auto& m : g_managed) if (m.rel_lower == r && m.size == sz && m.mtime == mt) return &m;
+    return nullptr;
+}
+
+static void load_managed_archives(const std::string& game_dir, const std::string& registry_dir) {
+    g_managed.clear(); g_hollow_archives.clear(); g_noted_ids.clear(); g_reinstall.clear(); g_hollow_verdict.clear(); g_hollow_dirty = false;
+    g_read_failed_folders.clear();
+    g_prev_map.clear(); g_prev_file.clear(); g_prev_pak.reset(); g_prev_ok = false; g_kept_entries = 0; g_kept_bytes = 0;
+    std::string txt = read_text_file(registry_dir + "\\overdrive_installed.json");
+    JsonValue j;
+    if (!txt.empty() && json_parse_text(txt, j) && j.kind == JsonValue::Obj) {
+        for (auto& a : j.arr("archives")) {
+            ManagedArchive m;
+            std::string rel = a.str("path");
+            for (auto& c : rel) if (c == '\\') c = '/';
+            m.rel_lower = str_lower(rel);
+            m.full = game_dir + "\\reframework\\" + rel;
+            for (auto& c : m.full) if (c == '/') c = '\\';
+            const JsonValue* sz = a.get("size");
+            if (sz && sz->kind == JsonValue::Num) m.size = (uint64_t)sz->n;
+            const std::string mt = a.str("mtime");
+            m.mtime = strtoull(mt.c_str(), nullptr, 10);
+            if (!m.rel_lower.empty() && m.size && m.mtime) g_managed.push_back(m);
+        }
+    }
+    const std::string hl = read_text_file(registry_dir + "\\hollow_archives.txt");
+    for (size_t a = 0; a < hl.size();) {
+        size_t b = hl.find('\n', a);
+        if (b == std::string::npos) b = hl.size();
+        std::string l = hl.substr(a, b - a);
+        while (!l.empty() && (l.back() == '\r' || l.back() == ' ')) l.pop_back();
+        if (!l.empty()) g_hollow_archives.insert(l);
+        a = b + 1;
+    }
+}
+static void save_hollow_archives(const std::string& registry_dir) {
+    // only what still names the file in place (an archive replaced or removed is no longer hollow)
+    std::string txt;
+    for (auto& l : g_hollow_archives) txt += l + "\n";
+    const std::string f = registry_dir + "\\hollow_archives.txt";
+    if (txt.empty()) { DeleteFileA(f.c_str()); return; }
+    FILE* fp = fopen((f + ".tmp").c_str(), "wb");
+    if (!fp) return;
+    bool ok = fwrite(txt.data(), 1, txt.size(), fp) == txt.size() && fflush(fp) == 0 && _commit(_fileno(fp)) == 0;   // on the disk before any zeroing
+    ok = (fclose(fp) == 0) && ok;
+    if (!ok || !MoveFileExA((f + ".tmp").c_str(), f.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) DeleteFileA((f + ".tmp").c_str());
+    g_hollow_dirty = false;
+}
+
+// A hollow file of a hollow archive: its bytes come from the previous pak. True when `path` is such a file (out may stay
+// empty when the pak cannot give it: a read of nothing, never of zeros).
+static bool cache_virtual(const std::string& path, std::vector<uint8_t>& out) {
+    if (g_hollow_archives.empty() && g_managed.empty()) return false;
+    std::string folder, rel;
+    if (!cache_split(path, folder, rel)) return false;
+    auto ar = g_cache_archive.find(str_lower(folder));
+    if (ar == g_cache_archive.end() || !archive_is_hollow(ar->second)) return false;
+    HollowFolder& hf = hollow_folder(str_lower(folder), folder);
+    uint64_t sz = 0, mt = 0;
+    if (!file_stat_long(path, sz, mt)) return false;
+    if (!hf.rel.count(rel) && !(hollow::is_sparse(hollow_w(path)) && sz > hollow::kKeepHead)) return false;
+    out.clear();
+    auto it = g_prev_file.find(str_lower(path) + "|" + std::to_string(sz) + "|" + std::to_string(mt));
+    if (!g_prev_pak || it == g_prev_file.end()) {
+        printf("  WARN: archive cache: %s is hollow and the previous pak does not hold it: read as missing\n", path.c_str());
+        return true;
+    }
+    PakEntry e{};
+    e.offset = (int64_t)it->second.offset; e.compressed_size = (int64_t)it->second.size;
+    e.decompressed_size = it->second.decompressed_size; e.attributes = it->second.attributes;
+    try { out = g_prev_pak->read(e); } catch (const std::exception&) { out.clear(); }
+    g_cache_read.insert(str_lower(path));
+    return true;
+}
+
+// Every hollow file of the cache folder has its file in the previous pak (and the pak is there): the archive can be left hollow
+static bool hollow_archive_buildable(const std::string& folder) {
+    HollowFolder& hf = hollow_folder(str_lower(folder), folder);
+    std::vector<std::pair<std::wstring, uint64_t>> files;
+    hollow_list_files(a2w_path(folder), L"", hf, files);
+    for (auto& f : files) {
+        if (!g_prev_ok) return false;
+        const std::string p = folder + "\\" + w2a(f.first.c_str());
+        uint64_t sz = 0, mt = 0;
+        if (!file_stat_long(p, sz, mt) || !g_prev_file.count(str_lower(p) + "|" + std::to_string(sz) + "|" + std::to_string(mt))) return false;
+    }
+    return true;
+}
+
+static void write_reinstall_list(const std::string& registry_dir) {
+    const std::string f = registry_dir + "\\overdrive_needs_reinstall.json";
+    if (g_reinstall.empty()) { DeleteFileA(f.c_str()); return; }
+    auto esc = [](const std::string& s) { std::string o; for (char c : s) { if (c == '"' || c == '\\') o += '\\'; if ((unsigned char)c >= 32) o += c; } return o; };
+    std::string txt = "{\"version\":1,\"mods\":[";
+    for (size_t i = 0; i < g_reinstall.size(); i++) {
+        const std::string& r = g_reinstall[i].rel;
+        const size_t sl = r.find_last_of('/');
+        txt += std::string(i ? "," : "") + "{\"archive\":\"" + esc(r) + "\",\"mod\":\"" + esc(sl == std::string::npos ? r : r.substr(sl + 1))
+             + "\",\"why\":\"" + esc(g_reinstall[i].why) + "\"}";
+    }
+    txt += "]}\n";
+    if (FILE* fp = fopen((f + ".tmp").c_str(), "wb")) {
+        const bool ok = fwrite(txt.data(), 1, txt.size(), fp) == txt.size();
+        fclose(fp);
+        if (!ok || !MoveFileExA((f + ".tmp").c_str(), f.c_str(), MOVEFILE_REPLACE_EXISTING)) DeleteFileA((f + ".tmp").c_str());
+    }
+}
+
+// The previous pak's files of the managed archives that no game path uses in this build: kept under a private hash
+static void add_kept_entries(PakWriter& w) {
+    if (!g_prev_ok || g_managed.empty()) return;
+    std::set<std::string> managed_folders;
+    for (auto& [folder_l, archive] : g_cache_archive) if (managed_of(archive)) managed_folders.insert(folder_l);
+    // The Manager's records this scan did not reach (the Undo window, costume_mods_nsfw in Manager mode, a renamed file): their
+    // folder is hollow, the pak holds their bytes, and they stay there
+    for (auto& m : g_managed) {
+        const size_t sl = m.full.find_last_of('\\');
+        const std::string folder = g_archive_cache_root + "\\" + cache_key_for(m.full.substr(sl + 1), m.size, m.mtime);
+        if (!g_archive_cache_root.empty() && record_folder_hollow(m, folder)
+            && GetFileAttributesW(hollow_w(folder).c_str()) != INVALID_FILE_ATTRIBUTES) managed_folders.insert(str_lower(folder));
+    }
+    if (managed_folders.empty()) return;
+    for (auto& [key, sd] : g_prev_map) {
+        std::string path;
+        const std::string id = key_file_id(key, &path);
+        if (id.empty() || g_noted_ids.count(id)) continue;
+        std::string folder, rel;
+        if (!cache_split(path, folder, rel) || !managed_folders.count(str_lower(folder))) continue;
+        uint64_t sz = 0, mt = 0;
+        if (!file_stat_long(path, sz, mt) || std::to_string(sz) + "|" + std::to_string(mt) != id.substr(id.find('|') + 1)) continue;
+        const uint64_t h = [&] { uint64_t x = 14695981039346656037ull; for (unsigned char c : "hollow-keep|" + key) { x ^= c; x *= 1099511628211ull; } return x; }();
+        if (w.find(h)) continue;
+        bool added = w.add_previous(h, key);
+        if (!added && g_prev_pak) {   // no previous pak for the writer (IncrementalPak=off, the game's fingerprint changed): copied from the one read here
+            try {
+                PakEntry e{};
+                e.offset = (int64_t)sd.offset; e.compressed_size = (int64_t)sd.size;
+                e.decompressed_size = sd.decompressed_size; e.attributes = sd.attributes;
+                std::vector<uint8_t> blob = g_prev_pak->read_raw(e);
+                if (blob.size() == sd.size) { w.add_raw(h, std::move(blob), sd.attributes, sd.decompressed_size); added = true; }
+            } catch (const std::exception&) {}
+        }
+        if (!added) continue;
+        w.note_source("keep|" + key, key);
+        g_noted_ids.insert(id);
+        g_kept_entries++; g_kept_bytes += sd.size;
+    }
+    if (g_kept_entries)
+        printf("  archive cache: %zu files of installed archives no game path uses now are kept in the pak (%.1f MB)\n",
+               g_kept_entries, g_kept_bytes / 1048576.0);
+}
+
+// What may be emptied: a natives file of a size worth it that this build did not read apart from putting it in the pak
+static bool hollow_kind_ok(const std::string& low_path, uint64_t size) {
+    if (size < hollow::kMinSize || g_cache_read.count(low_path)) return false;
+    return low_path.find("\\natives\\") != std::string::npos;
+}
+
+// The archives the Manager installed: hollow too once every hollow file of their cache folder is in the pak (`in_pak`: the id
+// "<path lower>|<size>|<date>" of a file the pak's list holds). Used after a build and, for what the Manager recorded since, at an
+// "Up to date" start (hollow_managed_up_to_date). Returns how many were emptied.
+static size_t hollow_managed_archives(const std::function<bool(const std::string&)>& in_pak, const std::string& registry_dir, uint64_t& arch_freed) {
+    size_t arch = 0;
+    if (!g_managed.empty() || g_hollow_dirty) {
+        for (auto& [folder_l, archive] : g_cache_archive) {
+            const ManagedArchive* m = managed_of(archive);
+            if (!m || !cache_complete(folder_l)) continue;
+            if (archive_is_hollow(archive)) {   // already emptied: its line is written again if it was lost (a moved archive)
+                const std::string l = m->rel_lower + "|" + std::to_string(m->size) + "|" + std::to_string(m->mtime);
+                if (g_hollow_archives.insert(l).second) g_hollow_dirty = true;
+                continue;
+            }
+            HollowFolder& hf = hollow_folder(folder_l, folder_l);
+            std::vector<std::pair<std::wstring, uint64_t>> hollows;
+            hollow_list_files(a2w_path(folder_l), L"", hf, hollows);
+            bool safe = true;
+            for (auto& f : hollows) {
+                const std::string p = folder_l + "\\" + w2a(f.first.c_str());
+                uint64_t sz = 0, mt = 0;
+                if (!file_stat_long(p, sz, mt) || !in_pak(str_lower(p) + "|" + std::to_string(sz) + "|" + std::to_string(mt))) { safe = false; break; }
+            }
+            if (!safe) { printf("  archive cache: %s: a hollow file is not in the new pak, the archive is left whole\n", archive.c_str()); continue; }
+            if (m->size < hollow::kMinSize) continue;
+            // Its line first, on the disk; the zeroing then; a crash in between leaves a whole archive with a line (not hollow: its bytes say so)
+            const std::string line = m->rel_lower + "|" + std::to_string(m->size) + "|" + std::to_string(m->mtime);
+            const bool had = g_hollow_archives.count(line) > 0;
+            g_hollow_archives.insert(line);
+            save_hollow_archives(registry_dir);
+            uint64_t freed = 0;
+            if (hollow::hollow_file(hollow_w(archive), freed)) { arch++; arch_freed += freed; }
+            else {
+                if (!had) g_hollow_archives.erase(line);
+                if (hollow::tail_is_zero(hollow_w(archive))) printf("  ERROR: archive cache: %s was emptied but its dates could not be put back\n", archive.c_str());
+                save_hollow_archives(registry_dir);
+            }
+        }
+        // what no longer names a file in place is forgotten
+        for (auto it = g_hollow_archives.begin(); it != g_hollow_archives.end();) {
+            const size_t a = it->find('|'), b = it->find('|', a + 1);
+            std::string full = g_game_dir + "\\reframework\\" + it->substr(0, a);
+            for (auto& c : full) if (c == '/') c = '\\';
+            uint64_t sz = 0, mt = 0;
+            if (!file_stat_long(full, sz, mt) || std::to_string(sz) != it->substr(a + 1, b - a - 1) || std::to_string(mt) != it->substr(b + 1)) it = g_hollow_archives.erase(it);
+            else ++it;
+        }
+        save_hollow_archives(registry_dir);
+    }
+    return arch;
+}
+
+// After a build that wrote its pak and pak_sources.tsv: the files of its list in the archive caches are emptied
+static void hollow_cache_files(const std::vector<std::pair<std::string, PakWriter::SourceData>>& sources, const std::string& registry_dir) {
+    if (!g_hollow_on || g_archive_cache_root.empty()) return;
+    if (GetFileAttributesW(hollow_w(g_archive_cache_root).c_str()) == INVALID_FILE_ATTRIBUTES) return;
+    if (!hollow::supported(hollow_w(g_archive_cache_root))) {
+        printf("  archive cache: the volume cannot make sparse files, nothing hollowed\n");
+        return;
+    }
+    const auto t0 = std::chrono::high_resolution_clock::now();
+    std::map<std::string, std::set<std::string>> todo;   // cache folder -> relative names (lower case)
+    std::set<std::string> new_ids;   // the files the new pak holds
+    for (auto& [key, sd] : sources) {
+        { const std::string id = key_file_id(key); if (!id.empty()) new_ids.insert(id); }
+        // "raw|d|<path>|<size>|<date>|..." : a disk file, by the key lasting_key made
+        if (key.compare(0, 4, "raw|") != 0 && key.compare(0, 5, "data|") != 0) continue;
+        const size_t a = key.find('|') + 1;
+        if (key.compare(a, 2, "d|") != 0) continue;
+        std::vector<std::string> f;
+        for (size_t p = a + 2; f.size() < 3;) {
+            const size_t q = key.find('|', p);
+            f.push_back(key.substr(p, q == std::string::npos ? std::string::npos : q - p));
+            if (q == std::string::npos) break;
+            p = q + 1;
+        }
+        if (f.size() < 3) continue;
+        std::string folder, rel;
+        if (!cache_split(f[0], folder, rel) || !g_cache_archive.count(str_lower(folder))) continue;
+        uint64_t sz = 0, mt = 0;
+        if (!file_stat_long(f[0], sz, mt) || std::to_string(sz) != f[1] || std::to_string(mt) != f[2] || !hollow_kind_ok(str_lower(f[0]), sz)) continue;
+        todo[folder].insert(rel);
+    }
+    for (auto& [folder, rels] : todo) {
+        HollowFolder& hf = hollow_folder(str_lower(folder), folder);
+        std::vector<std::string> now;
+        for (auto& r : rels) {
+            uint64_t sz = 0;
+            const bool sparse = hollow::is_sparse(hollow_w(folder + "\\" + r), &sz);
+            if (sparse || hf.rel.count(r)) { g_hollowed.already++; continue; }
+            now.push_back(r);
+        }
+        if (now.empty()) continue;
+        for (auto& r : now) hf.rel.insert(r);
+        if (!hollow_save(folder, hf)) {   // the list first: without it a copy of the folder could not be told hollow
+            for (auto& r : now) hf.rel.erase(r);
+            g_hollowed.failed += now.size();
+            continue;
+        }
+        for (auto& r : now) {
+            uint64_t freed = 0;
+            if (hollow::hollow_file(hollow_w(folder + "\\" + r), freed)) { g_hollowed.files++; g_hollowed.freed += freed; }
+            else { g_hollowed.failed++; hf.rel.erase(r); }
+        }
+        hollow_save(folder, hf);
+    }
+    // The archives the Manager installed: hollow too once every hollow file of their cache folder is in the new pak
+    uint64_t arch_freed = 0;
+    const size_t arch = hollow_managed_archives([&](const std::string& id) { return new_ids.count(id) > 0; }, registry_dir, arch_freed);
+    if (arch) printf("  archive cache: %zu installed archives hollowed too (%.1f MB given back to the disk)\n", arch, arch_freed / 1048576.0);
+    printf("  archive cache: %zu files hollowed (%.1f MB given back to the disk), %zu already hollow%s; this build filled again %zu files (%.1f MB) of %zu archives (%.0f ms)\n",
+           g_hollowed.files, g_hollowed.freed / 1048576.0, g_hollowed.already,
+           g_hollowed.failed ? (", " + std::to_string(g_hollowed.failed) + " could not be").c_str() : "",
+           g_refilled.files, g_refilled.bytes / 1048576.0, g_refilled.folders,
+           std::chrono::duration<double, std::milli>(std::chrono::high_resolution_clock::now() - t0).count());
+}
+
 // At the end of the scan (a rebuild): the cache folders no archive of this scan asked for go. Only folders, never a link
 // (common/cache_dirs.hpp). One that cannot be removed is said once, with what stayed and the Win32 error, and is tried again
 // at the next rebuild only: "removed" used to be logged whatever happened, and nothing said why a folder stayed.
 static void purge_stale_archive_cache() {
     if (g_archive_cache_root.empty()) { printf("  archive cache: not looked at (no costume_mods folder)\n"); return; }
+    // The folder of a hollow archive the Manager still records is never purged: it holds the placeholders and the only copy of
+    // its small files, and its archive may be out of the scan (the Undo window, costume_mods_nsfw in Manager mode, a renamed file)
+    for (auto& m : g_managed) {
+        const size_t sl = m.full.find_last_of('\\');
+        const std::string key = cache_key_for(m.full.substr(sl + 1), m.size, m.mtime);
+        if (record_folder_hollow(m, g_archive_cache_root + "\\" + key)) g_archive_cache_used.insert(key);
+    }
     const cache_dirs::Pruned r = cache_dirs::prune(a2w_path(g_archive_cache_root),
         [](const std::wstring&) { return true; },             // every folder there is an archive's, or an unfinished one's
         [](const std::wstring& n) { return g_archive_cache_used.count(w2a(n.c_str())) > 0; });
@@ -10278,7 +10976,9 @@ static Subset game_subset(const VanillaIndex& inv, const UnitFiles& u) {
         const ModFileRef& mf = u.files.at(p);
         std::vector<uint8_t> d;
         if (mf.is_disk()) {
-            HANDLE h = CreateFileW(make_wide_path(mf.disk_path).c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+            // (a hollow file, past its real head, is filled again first: cache_guard)
+            HANDLE h = cache_guard(mf.disk_path) ? CreateFileW(make_wide_path(mf.disk_path).c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr)
+                                                 : INVALID_HANDLE_VALUE;
             if (h != INVALID_HANDLE_VALUE) {
                 d.resize(8u << 20);
                 DWORD rd = 0;
@@ -12080,7 +12780,18 @@ static const char* kSettingsTemplate =
     ";\r\n"
     "; IncrementalPak: on (default): when mods change, the files of the others are taken from the costume pak\r\n"
     "; already built instead of being read again (the pak comes out the same). off: every file is read again.\r\n"
-    "IncrementalPak=on\r\n";
+    "IncrementalPak=on\r\n"
+    ";\r\n"
+    "; InPlacePak: on (default): when mods change, the costume pak is changed where it is: the new files are added at its end,\r\n"
+    "; its table is written again and the space of the files left out is given back to the disk (the file keeps its size).\r\n"
+    "; The pak is written anew only when it holds more unused room than files, or when the game or a backup holds it.\r\n"
+    "; off: the pak is written anew at every change.\r\n"
+    "InPlacePak=on\r\n"
+    ";\r\n"
+    "; HollowCache: on (default): once a build has put the files unpacked from your archives (costume_mods\\.cache) in the\r\n"
+    "; costume pak, their bytes are given back to the disk (the files keep their size and date); a build that needs one again\r\n"
+    "; unpacks its archive again. off: the unpacked files stay whole. Your own folders are never touched.\r\n"
+    "HollowCache=on\r\n";
 
 // A setting's value; *found: whether the key is there at all (a key given empty is not a key left out)
 static std::string read_setting(const std::string& path, const char* key, bool* found = nullptr) {
@@ -12697,8 +13408,11 @@ static void scan_mods_root(const std::string& base_dir, bool nsfw, ScanOutputs& 
     FindClose(hc);
     std::sort(char_dirs.begin(), char_dirs.end());
     std::sort(root_archives.begin(), root_archives.end());
+    const uint64_t scan_total = root_archives.size() + char_dirs.size();   // build_progress.hpp: an archive or a folder each
+    uint64_t scan_done = 0;
 
     for (auto& a : root_archives) {
+        build_progress::report("outfits.scan", scan_done++, scan_total);
         printf("\n  archive: %s\n", a.c_str());
         std::vector<ModUnit> units;
         std::string ex = ensure_archive_extracted(base_dir + "\\" + a);
@@ -12708,6 +13422,7 @@ static void scan_mods_root(const std::string& base_dir, bool nsfw, ScanOutputs& 
     }
 
     for (auto& [char_name, char_dir] : char_dirs) {
+        build_progress::report("outfits.scan", scan_done++, scan_total);
         WIN32_FIND_DATAA fd_cos;
         HANDLE hco = FindFirstFileA((char_dir + "\\*").c_str(), &fd_cos);
         if (hco == INVALID_HANDLE_VALUE) continue;
@@ -12783,6 +13498,8 @@ static void scan_costume_mods(
     if (GetFileAttributesA(base_dir.c_str()) == INVALID_FILE_ATTRIBUTES) return;
     g_archive_cache_root = base_dir + "\\.cache";
     g_archive_cache_used.clear();
+    g_cache_archive.clear(); g_cache_read.clear(); g_refill_failed.clear(); g_hollow.clear();
+    g_refilled = {}; g_hollowed = {};
     g_units.clear();
     g_menus.clear();
     g_pending_addons.clear();
@@ -13424,6 +14141,9 @@ static void log_asked_kept(const AskedJournal& then, const AskedJournal& now) {
 // (RULES_TEX / RULES_USER / RULES_SWAP, read_rules_tag); a header that does not match, or a list that does
 // not read, reads every source again.
 // 2 (28/11): no pak id in the header, the read rules in the keys (1: LOADER_PAK_ID after the format)
+// WARNING (hollow Manager archives): the pak is the only copy of their files. A new value of this format leaves the previous pak
+// unreadable by the next loader (load_previous_for_hollow reads only this format): every hollow archive is then "to install
+// again". Change it only together with a reader of the older format for the "|d|" keys.
 static const char* PAK_SOURCES_FORMAT = "sf6-pak-sources-2";   // change it when what a key means changes
 static const char* PAK_SOURCES_FILE = "pak_sources.tsv";
 
@@ -13469,13 +14189,89 @@ static void save_pak_sources(const std::string& file, const std::string& header,
             fprintf(f, "%s\t%llu\t%llu\t%lld\t%lld\t%llx\n", key.c_str(), (unsigned long long)s.offset,
                     (unsigned long long)s.size, (long long)s.attributes, (long long)s.decompressed_size,
                     (unsigned long long)s.sig);
-        ok = fclose(f) == 0;
+        ok = fflush(f) == 0 && _commit(_fileno(f)) == 0;   // on the disk before hollowing empties anything it lists
+        ok = (fclose(f) == 0) && ok;
     }
-    if (!ok || !MoveFileExA(tmp.c_str(), file.c_str(), MOVEFILE_REPLACE_EXISTING)) {
+    if (!ok || !MoveFileExA(tmp.c_str(), file.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
         DeleteFileA(tmp.c_str());
         DeleteFileA(file.c_str());   // an old list would not name this pak: never read anyway
     }
 }
+
+// The previous pak's list and the pak itself, before the scan (only when an archive is managed or hollow)
+static void load_previous_for_hollow(const std::string& game_dir, const std::string& base_path, const std::string& sources_path,
+                                     const std::vector<PakInfo>& our_paks) {
+    (void)game_dir; (void)base_path;
+    if (g_managed.empty() && g_hollow_archives.empty()) return;
+    // The previous pak is found by what it is (its size and date, written in the list's header), not by its name nor by the
+    // game's fingerprint: a game update, a DLC, Fluffy's changes to re_chunk_000.pak, a pak moved to another number or a game
+    // folder copied elsewhere leave the bytes of the "|d|" entries as they were (the mod files as read). Only the list's format
+    // must be the one this loader reads.
+    const std::string txt = read_text_file(sources_path);
+    const size_t nl = txt.find('\n');
+    if (nl == std::string::npos) return;
+    const std::string header = txt.substr(0, nl);
+    std::vector<std::string> f;
+    for (size_t a = 0;;) { const size_t b = header.find('\t', a); f.push_back(header.substr(a, b == std::string::npos ? b : b - a)); if (b == std::string::npos) break; a = b + 1; }
+    if (f.size() != 5 || f[0] != PAK_SOURCES_FORMAT) return;
+    const PakInfo* mine = nullptr;
+    for (auto& op : our_paks) {
+        uint64_t sz = 0, mt = 0;
+        if (file_stat_long(op.path, sz, mt) && std::to_string(sz) == f[3] && std::to_string(mt) == f[4]) { mine = &op; break; }
+    }
+    if (!mine) return;
+    std::unordered_map<std::string, PakWriter::SourceData> prev;
+    if (!load_pak_sources(sources_path, header, prev)) return;
+    for (auto it = prev.begin(); it != prev.end();) { if (key_file_id(it->first).empty()) it = prev.erase(it); else ++it; }
+    auto rd = std::make_unique<PakReader>();
+    if (!rd->open(mine->path.c_str())) return;
+    g_prev_pak = std::move(rd);
+    g_prev_map = std::move(prev);
+    for (auto& [k, sd] : g_prev_map) {
+        const std::string id = key_file_id(k);
+        if (!id.empty() && !g_prev_file.count(id)) g_prev_file[id] = sd;
+    }
+    g_prev_ok = true;
+}
+
+
+// "Up to date" start: the archives the Manager recorded since the last build (its "keep my mods already in the folders" button,
+// an install while the loader was not run) are emptied now, without a build: the pak in place already holds their files.
+// Same checks as after a build (hollow_managed_archives: the archive's size and date as recorded, its cache folder complete, every
+// hollow file of it in the pak's list). Cheap when nothing is new: overdrive_installed.json and one stat per record, the pak and
+// its list are not read. The pak, the registry and the fingerprint are not touched.
+static void hollow_managed_up_to_date(const std::string& game_dir, const std::string& base_path, const std::string& registry_dir,
+                                      const std::string& costume_mods_dir, const std::vector<PakInfo>& our_paks) {
+    const std::string hv = str_lower(read_setting(costume_mods_dir + "\\settings.ini", "hollowcache"));
+    if (hv == "off" || hv == "0") return;
+    load_managed_archives(game_dir, registry_dir);
+    if (g_managed.empty()) return;
+    g_archive_cache_root = costume_mods_dir + "\\.cache";
+    g_hollow_on = true;
+    std::vector<const ManagedArchive*> todo;
+    for (auto& m : g_managed) {
+        uint64_t sz = 0, mt = 0;
+        if (m.size < hollow::kMinSize || !file_stat_long(m.full, sz, mt) || sz != m.size || mt != m.mtime) continue;
+        if (archive_is_hollow(m.full)) continue;
+        todo.push_back(&m);
+    }
+    if (todo.empty()) return;
+    load_previous_for_hollow(game_dir, base_path, registry_dir + "\\" + PAK_SOURCES_FILE, our_paks);   // the list of the pak in place
+    if (!g_prev_ok) { printf("  archive cache: %zu installed archives not emptied: no list of the pak in place\n", todo.size()); return; }
+    if (!hollow::supported(hollow_w(g_archive_cache_root))) return;
+    g_cache_archive.clear();
+    for (auto* m : todo) {
+        const size_t sl = m->full.find_last_of('\\');
+        const std::string folder = g_archive_cache_root + "\\" + cache_key_for(m->full.substr(sl + 1), m->size, m->mtime);
+        if (GetFileAttributesW(hollow_w(folder).c_str()) == INVALID_FILE_ATTRIBUTES) continue;
+        g_cache_archive[str_lower(folder)] = m->full;
+    }
+    if (g_cache_archive.empty()) return;
+    uint64_t freed = 0;
+    const size_t n = hollow_managed_archives([](const std::string& id) { return g_prev_file.count(id) > 0; }, registry_dir, freed);
+    if (n) printf("  archive cache: %zu installed archives hollowed at an up-to-date start (%.1f MB given back to the disk)\n", n, freed / 1048576.0);
+}
+
 
 // ============================================================================
 // Structural files, built from the game's own
@@ -13578,7 +14374,7 @@ static StructuralFiles build_structural(PakReader& base_pak, int slot_min, int s
         char g[64];
         snprintf(g, sizeof g, "a1b2c3d4-%04x-4000-8000-%012x", so + 1, (unsigned)(STATIC_MSG_ID_BASE + so));
         guid_bytes(g, guids[so]);
-        names.push_back({ g, "FighterCostumeMessage" + std::to_string(6 + so), "Outfit " + int_to_roman(so + 1) });
+        names.push_back(outfit_name_entry(g, "FighterCostumeMessage" + std::to_string(6 + so), so + 1));
     }
     std::vector<CostumeSlotRecord> add;
     for (int f : fighters) {
@@ -13713,7 +14509,54 @@ static void complete_vanilla_index(VanillaIndex& inv, PakReader& base_pak, const
 // costume_loader_run  (entry point for exe and DLL)
 // ============================================================================
 
+static const int kRunAgainWithout = 0x5E57;   // costume_loader_run_once: leave the archives of g_excluded_archives out and run again
+static int costume_loader_run_once(const wchar_t* game_dir_w, const wchar_t* base_pak_override);
+
+// A read of an unpacked file that fails (the disk is full again, a lock, a hollow file nobody can give back) never becomes an
+// empty entry of the pak: the archive concerned is left out and the build starts again without it (twice at most), the rest
+// builds. "A mod that cannot be built" is listed in overdrive_needs_reinstall.json when the Manager installed it.
 int costume_loader_run(const wchar_t* game_dir_w, const wchar_t* base_pak_override) {
+    g_excluded_archives.clear();
+    int rc = 0;
+    for (int pass = 0; pass < 3; pass++) {
+        rc = costume_loader_run_once(game_dir_w, base_pak_override);
+        if (rc != kRunAgainWithout) break;
+    }
+    if (rc == kRunAgainWithout) rc = 1;
+    g_excluded_archives.clear();
+    return rc;
+}
+
+// True when emptied files are in the game's archive caches (or an emptied archive is listed): a build must not run without the
+// paks lock, because the Manager's build may be emptying or filling them at that moment.
+static bool hollow_present(const std::string& game_dir) {
+    if (GetFileAttributesA((game_dir + "\\reframework\\data\\SF6_Costumes_Data\\hollow_archives.txt").c_str()) != INVALID_FILE_ATTRIBUTES) return true;
+    const std::string root = game_dir + "\\reframework\\costume_mods\\.cache";
+    WIN32_FIND_DATAA fd;
+    HANDLE h = FindFirstFileA((root + "\\*").c_str(), &fd);
+    if (h == INVALID_HANDLE_VALUE) return false;
+    bool any = false;
+    do {
+        if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || fd.cFileName[0] == '.') continue;
+        if (GetFileAttributesA((root + "\\" + fd.cFileName + "\\.hollow").c_str()) != INVALID_FILE_ATTRIBUTES
+            || GetFileAttributesA((root + "\\" + fd.cFileName + "\\.hcomplete").c_str()) != INVALID_FILE_ATTRIBUTES) any = true;
+    } while (!any && FindNextFileA(h, &fd));
+    FindClose(h);
+    return any;
+}
+// The game's launch waited 10 minutes for the paks lock and did not get it: true (and a line in the log) when this start must
+// not build, the pak in place staying as it is
+bool costume_loader_skip_unlocked(const wchar_t* game_dir_w) {
+    const std::string gd = w2a(game_dir_w);
+    if (gd.empty() || !hollow_present(gd)) return false;
+    log_open(gd);
+    logf("The paks lock was not given in 10 minutes and the archive caches hold emptied files: no build at this start, the pak in place "
+         "stays (another build is still running); the next start builds\n");
+    log_close();
+    return true;
+}
+
+static int costume_loader_run_once(const wchar_t* game_dir_w, const wchar_t* base_pak_override) {
     auto t0 = std::chrono::high_resolution_clock::now();
     g_run_t0 = t0;
 
@@ -14121,6 +14964,7 @@ int costume_loader_run(const wchar_t* game_dir_w, const wchar_t* base_pak_overri
                 if (g_rto_layout != RtoLayout::Off) sync_outfits_pak(registry_dir + "\\" + RTO_FILE, target_name);   // same "pak" key
                 if (g_manager_mode) log_asked_kept(asked_then, asked_now);
                 auto t1 = std::chrono::high_resolution_clock::now();
+                hollow_managed_up_to_date(game_dir, base_path, registry_dir, costume_mods_dir, our_paks);
                 logf("Up to date (fingerprint match, %s exists) in %.1f ms\n",
                      target_name, std::chrono::duration<double,std::milli>(t1-t0).count());
                 log_close(); return 0;
@@ -14274,6 +15118,9 @@ int costume_loader_run(const wchar_t* game_dir_w, const wchar_t* base_pak_overri
         mod_pak_readers.push_back(std::move(reader));
     }
 
+    // The Manager's installed archives, the ones already hollow, and the previous pak (a hollow file is read from it)
+    load_managed_archives(game_dir, registry_dir);
+    load_previous_for_hollow(game_dir, base_path, registry_dir + "\\" + PAK_SOURCES_FILE, our_paks);
     // 5b. Scan costume_mods folders (merged after paks, alphabetical order), then natives
     if (has_costume_mods || has_nsfw_mods || has_loose || !g_fluffy.picks.empty()) {
         g_scan_base_pak = &base_pak;   // retouches are checked against the game's files
@@ -14284,10 +15131,18 @@ int costume_loader_run(const wchar_t* game_dir_w, const wchar_t* base_pak_overri
     // 5b'. Variants turned off in variant_choices.json are not built (before 5c: an identical variant
     // that stays on must not be dropped as a copy of one turned off)
     apply_variant_choices(mods_with_costumes, all_mod_files);
+    write_reinstall_list(registry_dir);
     log_step("mods scanned");
 
     if (mods_with_costumes.empty() || !std::any_of(mods_with_costumes.begin(),
             mods_with_costumes.end(), [](auto& p){ return !p.second.empty(); })) {
+        if (g_prev_ok && (!g_reinstall.empty() || !g_hollow_archives.empty())) {   // (the pak is the only copy of what they hold)
+            logf("No costume mod can be built, and the pak holds the files of installed archives that are emptied on the disk: "
+                 "the pak is kept as it is (install those archives again with the Manager)\n");
+            g_prev_pak.reset();
+            log_close(); return 0;
+        }
+        g_prev_pak.reset();   // (opened for the build: it would keep the pak from being retired)
         logf("No costume mods detected -- cleaning up\n");
         for (auto& op : our_paks) {
             bool stub = false;
@@ -14396,33 +15251,67 @@ int costume_loader_run(const wchar_t* game_dir_w, const wchar_t* base_pak_overri
         }
     }
     PakWriter writer;
-    // The big files go straight into the new pak (<pak>.tmp, step 8) as they come, written once, past what the free
-    // memory holds without paging (half of what is free beyond 4 GB, the game itself still to load; 8 GB at most)
-    {
-        MEMORYSTATUSEX ms{};
-        ms.dwLength = sizeof(ms);
-        const uint64_t gb = uint64_t(1) << 30;
-        uint64_t keep = 0;
-        if (GlobalMemoryStatusEx(&ms) && ms.ullAvailPhys > 4 * gb) keep = std::min((ms.ullAvailPhys - 4 * gb) / 2, 8 * gb);
-        if (writer.spill_into_pak((target_path + ".tmp").c_str(), 1 << 20, keep))
-            logf("  big files kept in memory up to %.1f GB (%.1f GB free), then written into %s.tmp as they come\n",
-                 keep / double(gb), ms.ullAvailPhys / double(gb), target_name);
-        else
-            logf("  WARN: cannot create %s.tmp, the pak is built in memory\n", target_path.c_str());
-    }
     // The files that did not change since the last build are taken from the pak in place
     const std::string game_fp = base_pak_fingerprint(base_path) + dlc_fingerprint(game_dir);
     const std::string sources_path = registry_dir + "\\" + PAK_SOURCES_FILE;
+    std::unordered_map<std::string, PakWriter::SourceData> prev_sources;
+    bool prev_loaded = false;
+    bool in_place_on = false;
     {
+        const std::string hv = str_lower(read_setting(costume_mods_dir + "\\settings.ini", "hollowcache"));
+        g_hollow_on = !(hv == "off" || hv == "0");
         const std::string v = str_lower(read_setting(costume_mods_dir + "\\settings.ini", "incrementalpak"));
-        std::unordered_map<std::string, PakWriter::SourceData> prev;
+        const std::string ip = str_lower(read_setting(costume_mods_dir + "\\settings.ini", "inplacepak"));
         if (v == "off" || v == "0")
             logf("  IncrementalPak=off: every file read from its source\n");
-        else if (our_paks.size() == 1
-                 && load_pak_sources(sources_path, pak_sources_header(game_fp, our_paks[0].path), prev)
-                 && writer.use_previous(our_paks[0].path.c_str(), std::move(prev)))
-            logf("  files unchanged since the last build taken from %s\n", our_paks[0].path.c_str());
+        else {
+            prev_loaded = our_paks.size() == 1
+                          && load_pak_sources(sources_path, pak_sources_header(game_fp, our_paks[0].path), prev_sources);
+            in_place_on = !(ip == "off" || ip == "0");
+        }
     }
+    MEMORYSTATUSEX memst{};
+    memst.dwLength = sizeof(memst);
+    const uint64_t gb = uint64_t(1) << 30;
+    uint64_t keep = 0;
+    if (GlobalMemoryStatusEx(&memst) && memst.ullAvailPhys > 4 * gb) keep = std::min((memst.ullAvailPhys - 4 * gb) / 2, 8 * gb);
+    // InPlacePak: the pak is changed where it is (the new files go at its end, the table is written again) instead of a new
+    // file being written; the previous pak's data is then not copied at all
+    bool in_place = false;
+    if (in_place_on && prev_loaded && _stricmp(our_paks[0].path.c_str(), target_path.c_str()) == 0) {
+        uint64_t live = 0;
+        {
+            std::unordered_map<uint64_t, uint64_t> blobs;
+            for (auto& kv : prev_sources) { auto& b = blobs[kv.second.offset]; b = std::max<uint64_t>(b, kv.second.size); }
+            for (auto& kv : blobs) live += kv.second;
+        }
+        // what is left out is given back to the disk at the end of the build: only the pak's logical growth counts
+        uint64_t max_dead = std::max<uint64_t>(8 * gb, live);
+        {   // tests only: a smaller limit, to see the pak written anew
+            char v[24];
+            const DWORD n = GetEnvironmentVariableA("SF6_COSTUME_TEST_MAX_DEAD", v, sizeof v);
+            if (n > 0 && n < sizeof v) max_dead = _strtoui64(v, nullptr, 10);
+        }
+        std::string why;
+        in_place = writer.update_in_place(target_path.c_str(), prev_sources, 1 << 20, keep, max_dead, &why);
+        if (in_place)
+            logf("  the pak is updated in place (%u rows free, %.1f MB unused in it)\n", writer.update_free_rows(),
+                 writer.update_unused_before() / 1048576.0);
+        else
+            logf("  the pak is written anew: %s\n", why.c_str());
+    }
+    if (!in_place) {
+        // The big files go straight into the new pak (<pak>.tmp, step 8) as they come, written once, past what the free
+        // memory holds without paging (half of what is free beyond 4 GB, the game itself still to load; 8 GB at most)
+        if (writer.spill_into_pak((target_path + ".tmp").c_str(), 1 << 20, keep))
+            logf("  big files kept in memory up to %.1f GB (%.1f GB free), then written into %s.tmp as they come\n",
+                 keep / double(gb), memst.ullAvailPhys / double(gb), target_name);
+        else
+            logf("  WARN: cannot create %s.tmp, the pak is built in memory\n", target_path.c_str());
+        if (prev_loaded && writer.use_previous(our_paks[0].path.c_str(), std::move(prev_sources)))
+            logf("  files unchanged since the last build taken from %s\n", our_paks[0].path.c_str());
+    } else
+        logf("  files unchanged since the last build taken from %s\n", our_paks[0].path.c_str());
     std::unordered_set<std::string> written_paths;
 
     g_relocated_mod_paths.clear();
@@ -14431,8 +15320,10 @@ int costume_loader_run(const wchar_t* game_dir_w, const wchar_t* base_pak_overri
               [](auto& a, auto& b) { return a.first > b.first; });
     slotcheck::g_game_patch_paks.clear();
     for (auto& [num, r] : game_patch_readers) slotcheck::g_game_patch_paks.push_back(r);
-    for (auto& sl : slots)
-        add_slot_files(writer, written_paths, sl, inv, base_pak, all_mod_files);
+    for (size_t si = 0; si < slots.size(); ++si) {
+        build_progress::report("outfits.assemble", si, slots.size());   // build_progress.hpp
+        add_slot_files(writer, written_paths, slots[si], inv, base_pak, all_mod_files);
+    }
 
     // Restorations
     add_restorations(writer, written_paths, slots, inv, base_pak, all_mod_files);
@@ -14753,7 +15644,26 @@ int costume_loader_run(const wchar_t* game_dir_w, const wchar_t* base_pak_overri
     // removed: a full disk, a crash or a power cut while writing leaves the previous pak and registry
     // as they were (the old pak used to be deleted first, and a write cut short left no costumes).
     // A pak kept (3d) is not written when it would come out with as many entries as it has.
+    if (!g_read_failed_folders.empty()) {   // a file could not be read: no pak is written from it
+        bool added = false;
+        for (auto& f : g_read_failed_folders) {
+            auto ar = g_cache_archive.find(f);
+            if (ar != g_cache_archive.end() && g_excluded_archives.insert(str_lower(ar->second)).second) added = true;
+        }
+        g_prev_pak.reset();
+        if (added) {
+            logf("  files of %zu archive(s) could not be read: they are left out and the build starts again without them\n",
+                 g_read_failed_folders.size());
+            log_close(); return kRunAgainWithout;
+        }
+        logf("ERROR: files of an archive cache could not be read and no archive can be left out: no pak is written, the pak in place and "
+             "the registry stay as they were, nothing is emptied.\n");
+        log_close(); return 1;
+    }
+    add_kept_entries(writer);
+    g_prev_pak.reset();   // the previous pak is replaced below
     const bool write_pak = !keep_pak || writer.entry_count() != keep_entries;
+    if (!write_pak) writer.cancel_update();   // InPlacePak: the pak is kept as it is, nothing of it changes
     const std::string tmp_path = target_path + ".tmp";
     if (write_pak && !writer.write(tmp_path.c_str(), true)) {
         DeleteFileA(tmp_path.c_str());
@@ -14789,8 +15699,8 @@ int costume_loader_run(const wchar_t* game_dir_w, const wchar_t* base_pak_overri
         warn_fluffy_archive_list(registry_dir, pak_names);
     }
 
-    // The registry is saved only once the new pak is in place
-    if (write_pak) {
+    // The registry is saved only once the new pak is in place (an update in place has nothing to move)
+    if (write_pak && !writer.updated_in_place()) {
         bool moved = false;
         for (int i = 0; i < 20 && !moved; i++) {
             moved = MoveFileExA(tmp_path.c_str(), target_path.c_str(),
@@ -14805,8 +15715,12 @@ int costume_loader_run(const wchar_t* game_dir_w, const wchar_t* base_pak_overri
             log_close(); return 1;
         }
     }
-    logf(write_pak ? "  wrote %s (%zu entries)\n" : "  kept %s (%zu entries, the pak this build makes)\n",
-         target_path.c_str(), writer.entry_count());
+    if (writer.updated_in_place())
+        logf("  updated %s in place (%zu entries, %.1f MB appended, %.1f MB unused in it)\n", target_path.c_str(),
+             writer.entry_count(), writer.update_appended() / 1048576.0, writer.update_unused_after() / 1048576.0);
+    else
+        logf(write_pak ? "  wrote %s (%zu entries)\n" : "  kept %s (%zu entries, the pak this build makes)\n",
+             target_path.c_str(), writer.entry_count());
     log_step("pak in place");
     if (writer.dedup_count())
         logf("  %zu entries share data with an identical one (%.1f MB not written twice)\n",
@@ -14814,7 +15728,7 @@ int costume_loader_run(const wchar_t* game_dir_w, const wchar_t* base_pak_overri
     if (writer.source_hits())
         logf("  %zu of them added again from the same file, not read twice (%.1f MB)\n",
              writer.source_hits(), writer.source_bytes() / 1048576.0);
-    if (writer.spilled_bytes())
+    if (writer.spilled_bytes() && !writer.updated_in_place())
         logf(writer.wrote_in_place() ? "  %.1f MB written into the pak as they came, not held in memory\n"
                                      : "  %.1f MB held in a scratch file while building, not in memory\n",
              writer.spilled_bytes() / 1048576.0);
@@ -14824,6 +15738,8 @@ int costume_loader_run(const wchar_t* game_dir_w, const wchar_t* base_pak_overri
         logf("  %zu entries taken from the previous pak, not read from their sources (%.1f MB)\n",
              writer.previous_hits(), writer.previous_bytes() / 1048576.0);
     if (write_pak) save_pak_sources(sources_path, pak_sources_header(game_fp, target_path), writer.lasting_sources());
+    // Hollowing waits for the end of the build: the pak, its list and the registry are in place (a failed build leaves every file whole)
+    const bool sources_saved = write_pak && GetFileAttributesA(sources_path.c_str()) != INVALID_FILE_ATTRIBUTES;
 
     // 10. Save registry with fingerprint (and the game files this build probed: probe_loose)
     if (!save_loose_probes(probes_path, g_loose_probes))
@@ -14865,6 +15781,24 @@ int costume_loader_run(const wchar_t* game_dir_w, const wchar_t* base_pak_overri
              (size_t)std::count_if(g_rto_game.begin(), g_rto_game.end(), [](const RtoGame& g) { return !g.out.files.empty(); }));
     }
     log_unmatched_names();
+    if (sources_saved) hollow_cache_files(writer.lasting_sources(), registry_dir);
+    // InPlacePak: the files left out are given back to the disk now that nothing names them any more (the undo is gone, the new
+    // pak_sources.tsv and the registry are saved)
+    if (writer.updated_in_place()) {
+        uint64_t freed = 0;
+        size_t nr = 0;
+        std::string why;
+        if (sources_saved && writer.give_back_unused(&freed, &nr, &why))
+            logf("  %.1f MB of files left out given back to the disk (%zu ranges)\n", freed / 1048576.0, nr);
+        else
+            logf("  WARN: the files left out stay on the disk: %s\n", sources_saved ? why.c_str() : "pak_sources.tsv not saved");
+        uint64_t lsz = 0, lmt = 0;
+        file_stat_long(target_path, lsz, lmt);
+        DWORD hi = 0;
+        const DWORD lo = GetCompressedFileSizeA(target_path.c_str(), &hi);
+        logf("  pak size: %.1f MB logical, %.1f MB on the disk\n", lsz / 1048576.0,
+             lo == INVALID_FILE_SIZE && GetLastError() != NO_ERROR ? -1.0 : ((uint64_t(hi) << 32) | lo) / 1048576.0);
+    }
 
     auto t1 = std::chrono::high_resolution_clock::now();
     double ms = std::chrono::duration<double, std::milli>(t1 - t0).count();

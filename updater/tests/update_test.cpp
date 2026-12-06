@@ -234,6 +234,36 @@ static void test_manifest() {
         check(parse_manifest(replace_once(good, "\"packages\": [", "\"tools\": [7, \"x\"], \"packages\": ["), &g, &why) &&
               g.packages.size() == 7 && g.tools.empty() && g.tool_notes.size() == 2, "tools that are no objects: left out");
     }
+    // "base" (REFramework, for the OVERDRIVE Manager's fresh installs, make_manifest.py): a key no updater reads. The game's
+    // updater reads the same manifest as without it: same packages, same tools, no note, nothing of REFramework anywhere
+    {
+        Manifest w = good_manifest();
+        ManifestTool t;
+        t.id = "mod_sorter"; t.name = "SF6 OVERDRIVE MANAGER"; t.version = "2.0.0"; t.asset = "SF6_OVERDRIVE_Manager_2.0.0.zip";
+        t.size = 4321; t.sha256 = std::string(64, 'b'); t.file = "SF6_OVERDRIVE_Manager.exe";
+        w.tools.push_back(t);
+        const std::string plain = manifest_json(w);
+        const std::string base = "\"base\": [{\"id\": \"reframework\", \"name\": \"REFramework\", \"version\": \"1.5.9.1\", "
+                                 "\"asset\": \"REFramework_SF6_v1.5.9.1.zip\", \"size\": 1234567, \"sha256\": \"" + std::string(64, 'c') +
+                                 "\", \"proof\": \"dinput8.dll\"}], ";
+        Manifest a, b, c;
+        std::string wa, wb;
+        check(parse_manifest(plain, &a, &wa), "base: the manifest without it read: " + wa);
+        check(parse_manifest(replace_once(plain, "\"packages\": [", base + "\"packages\": ["), &b, &wb) && wb.empty(),
+              "base before the packages: read, no word about it: " + wb);
+        check(manifest_json(b) == manifest_json(a) && b.package_notes.empty() && b.tool_notes.empty() && b.skipped.empty(),
+              "base before the packages: the same manifest as without it");
+        check(parse_manifest(replace_once(plain, "\"tools\": [", base + "\"tools\": ["), &c, &wb) && manifest_json(c) == manifest_json(a),
+              "base before the tools: the same manifest as without it");
+        const ManifestTool* mt = find_tool(b, "mod_sorter");
+        check(mt && mt->file == "SF6_OVERDRIVE_Manager.exe" && mt->asset == "SF6_OVERDRIVE_Manager_2.0.0.zip",
+              "the Manager's zip read as the mod_sorter tool (the Mod Sorters 1.1.0 - 1.2.0 update themselves into it)");
+        check(manifest_json(b).find("REFramework") == std::string::npos && manifest_json(b).find("dinput8") == std::string::npos,
+              "nothing of REFramework kept by the updater");
+        Manifest x;
+        check(parse_manifest(replace_once(plain, "\"packages\": [", "\"base\": \"spoilt\", \"packages\": ["), &x, &wb) &&
+              manifest_json(x) == manifest_json(a), "a base the Manager would refuse: the updater still reads the manifest");
+    }
 }
 
 // ---- detection and the plan ----
@@ -753,10 +783,10 @@ static void test_texts() {
     b.name = "SF6 Color Mod"; b.version = "0.27.0";
     plan.items = { { a, "1.26.1" }, { b, "0.26.1" } };
     const std::string en = text::offer("en", plan), fr = text::offer("fr", plan);
-    check(en.find("SF6 Mod Suite 1.31.0 is out") == 0, "English offer: " + en);
+    check(en.find("SF6 OVERDRIVE EDITION 1.31.0 is out") == 0, "English offer: " + en);
     check(en.find("SF6 Slots Loader 1.26.1 -> 1.27.0\nSF6 Color Mod 0.26.1 -> 0.27.0") != std::string::npos, "one line per package: " + en);
     check(en.find("(Ignore: never ask again for 1.31.0.)") != std::string::npos, "the release ignored is named, with the button that ignores it");
-    check(fr.find("SF6 Mod Suite 1.31.0 est sortie") == 0 && fr.find("SF6 Color Mod 0.26.1 -> 0.27.0") != std::string::npos, "French offer: " + fr);
+    check(fr.find("SF6 OVERDRIVE EDITION 1.31.0 est sortie") == 0 && fr.find("SF6 Color Mod 0.26.1 -> 0.27.0") != std::string::npos, "French offer: " + fr);
     check(text::offer("xx", plan) == en, "an unknown language: English");
     check(text::title("ja") != text::title("en") && !text::title("ja").empty(), "Japanese title");
     const std::string blocked = text::failed("en", Fail::Blocked, "SF6_ColorModNative.dll");
@@ -794,8 +824,8 @@ static void test_texts() {
         pr.reset();
         check(pr.step == Progress::Idle && pr.done == 0 && pr.total == 0, "progress: reset");
         const std::string d = text::downloading("en", "1.34.0", 42);
-        check(d == "Downloading SF6 Mod Suite 1.34.0: 42 %", "English download line: " + d);
-        check(text::installing("en", "1.34.0") == "Installing SF6 Mod Suite 1.34.0...", "English install line");
+        check(d == "Downloading SF6 OVERDRIVE EDITION 1.34.0: 42 %", "English download line: " + d);
+        check(text::installing("en", "1.34.0") == "Installing SF6 OVERDRIVE EDITION 1.34.0...", "English install line");
         for (const char* l : { "en", "fr", "ja", "zh-Hans", "it", "de", "es", "es-419", "ru", "pl", "pt", "ko", "zh-Hant", "ar" }) {
             const std::string dl = text::downloading(l, "1.34.0", 7), in = text::installing(l, "1.34.0");
             check(dl.find("1.34.0") != std::string::npos && dl.find("7") != std::string::npos && dl.find("%s") == std::string::npos &&

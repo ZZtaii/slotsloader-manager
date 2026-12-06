@@ -196,6 +196,13 @@
    "english": "Uncheck All",
    "msg": "UIOptionMenuMessage2815",
    "where": "Replays > Search > Results in multi-select: the guide bar's X entry while every replay is ticked (X unticks them all)"
+  },
+  {
+   "key": "music.volume",
+   "guid": "d241d69d-c7ea-48e3-8897-2fa15b2a16d4",
+   "english": "Music Volume",
+   "msg": "UIOptionMenuMessage1327",
+   "where": "Music Player: the right panel's line while Y sets the focused track's volume (the game's own Options > Audio row name), before the music.volume_value arrows"
   }
  ],
  "fighters": [

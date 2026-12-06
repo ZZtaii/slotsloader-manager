@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "archive.hpp"
+#include "keep_pak.hpp"
 #include "pictures.hpp"
 #include "sorter.hpp"
 
@@ -196,7 +197,7 @@ PlaceResult place_item(const std::wstring& game_dir, const Classification& c, bo
         if (ok && !MoveFileExW(long_path_w(inner).c_str(), long_path_w(tmp).c_str(), 0)) { cp.error = GetLastError(); ok = false; }
         if (!ok && !cp.error) {
             remove_any(raw);
-            r.error = {E_COPY, {ar.error.empty() ? std::string("nothing unpacked") : ar.error}};
+            r.error = {E_COPY, {cause(ar.error.empty() ? std::string("nothing unpacked") : ar.error)}};
             return r;
         }
         remove_any(raw);
@@ -226,6 +227,8 @@ PlaceResult place_item(const std::wstring& game_dir, const Classification& c, bo
         return r;
     }
     if (exists) remove_any(old);
+    // an archive of costume_mods / costume_mods_nsfw: listed for the Slots Loader (keep_pak.hpp), read AFTER it is in place
+    if (c.cat == Category::Costume && c.kind == ItemKind::Archive && !c.unpack && c.copy_root.empty()) keep_pak_installed(game_dir, rel);
     r.state = PlaceResult::Installed;
     return r;
 }
@@ -263,6 +266,7 @@ MoveResult move_costume_root(const std::wstring& game_dir, bool from_nsfw, const
     }
     // the character folder it left, when nothing else is in it (RemoveDirectoryW never removes a folder that holds anything)
     if (!folder.empty()) RemoveDirectoryW(long_path_w(from_dir).c_str());
+    keep_pak_renamed(game_dir, std::wstring(L"reframework\\") + (from_nsfw ? L"costume_mods_nsfw" : L"costume_mods") + sub + L"\\" + name, r.dest);
     r.ok = true;
     return r;
 }

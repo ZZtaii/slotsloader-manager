@@ -1,19 +1,24 @@
-# SF6 Mod Suite updater
+# SF6 OVERDRIVE EDITION updater
 
 When a newer release of the suite is out, the game says so once per launch, at the main menu, in its own Yes / No message box, and
 installs it on Yes: download, checks, swap of the files, then the game closes and Steam starts it again. No new DLL, no new EXE: the code
 here is compiled into the **Native Core** (`sf6core_native.dll`) and the **Slots Loader's plugin** (`SF6_CostumeSlotsNative.dll`).
 
-## Outside the game: the Mod Sorter
+## Outside the game: SF6 OVERDRIVE MANAGER
 
-`SF6_ModSorter.exe` (`tools/sorter/suite_update.cpp`) drives the same code with the game closed: the same manifest, checks, swap,
-`state.json` and `update.log` (its lines start with `mod sorter:`). Two differences. The installed versions are read from the DLLs'
+`SF6_OVERDRIVE_Manager.exe` (`tools/sorter/suite_update.cpp`; the Mod Sorter, `SF6_ModSorter.exe`, before 2.0.0) drives the same
+code with the game closed: the same manifest, checks, swap, `state.json` and `update.log` (its lines start with `overdrive manager:`,
+`mod sorter:` before 2.0.0). Two differences. The installed versions are read from the DLLs'
 files (`update_pe.cpp`: nothing is loaded or run). And nothing is installed while the game runs: the game's own box does that. A
 look at the latest release writes nothing where no package of the suite is installed. Its zip is no package: the game never installs
-it. `make_manifest.py` lists it apart, under `"tools"` (see The manifest), and the sorter (1.1.0 and later) updates itself from that
-entry: its zip downloaded, size and sha256 checked, the exe extracted next to the running one, checked against Smart App Control, then
-two renames (`SF6_ModSorter.exe` -> `.old`, the new one in its place; a running exe can be renamed) and the tool starts again; the
-`.old` copy is deleted at the next start. Its version is `tools/sorter/version.hpp` (`--version` prints it).
+it. `make_manifest.py` lists it apart, under `"tools"` (see The manifest), and the tool (Mod Sorter 1.1.0 and later, the Manager)
+updates itself from that entry: its zip downloaded, size and sha256 checked, the exe extracted next to the running one, checked against Smart App Control, then
+two renames (the running exe -> `.old`, the new one in its place under the running exe's name; a running exe can be renamed) and the
+tool starts again; the `.old` copy is deleted at the next start. Its version is `tools/sorter/version.hpp` (`--version` prints it).
+
+The Manager also installs what the game folder does not have yet (its Home page): the packages chosen, with the packages they need,
+and REFramework from the manifest's `"base"` entry, only where the game folder has no `dinput8.dll` (a REFramework already there is
+never touched). No updater reads `"base"`: the game never installs REFramework (see The manifest).
 
 ## Who runs it
 
@@ -43,7 +48,7 @@ A package whose main DLL is not in the game folder is left out (`make_plan`), un
 `SF6 Training Lab 1.0.0 (new)`, and installed exactly as an update is: the same download, size and sha256 checks, staging, Smart App
 Control, all-or-nothing swap (its files are "added"; an undone swap removes them), kept zip. It is not offered:
 
-- when no package of the suite is installed (the Mod Sorter's look at a folder without the suite);
+- when no package of the suite is installed (the Manager's look at a folder without the suite);
 - in Manager mode (the Slotsloader Manager installed the Slots Loader): the updater never adds a package to the Manager's install,
   even with `"check_in_manager_mode": true` (updates there follow the rules of The Slotsloader Manager's installs, unchanged);
 - once the player answered **Ignore** on a box that offered it: besides `ignored_suite_version`, its id goes to `declined_new` in
@@ -86,14 +91,25 @@ Read as hostile input (`update_logic.cpp`): 64 KiB and 8 levels at most, every f
 this code knows, an asset is a bare `.zip` name, a size 64 MiB at most; an unknown id is skipped (a later package), anything else refuses
 the manifest.
 
-A tool's zip (the Mod Sorter) is listed apart, never among the packages:
+A tool's zip (SF6 OVERDRIVE MANAGER, the Mod Sorter before it: same id) is listed apart, never among the packages:
 
 ```json
-  "tools": [ { "id": "mod_sorter", "name": "SF6 Mod Sorter", "version": "1.1.0", "asset": "SF6_ModSorter_1.1.0.zip",
-               "size": 1012345, "sha256": "5f0c...", "file": "SF6_ModSorter.exe" } ]
+  "tools": [ { "id": "mod_sorter", "name": "SF6 Mod Sorter", "version": "2.0.0", "asset": "SF6_OVERDRIVE_Manager_2.0.0.zip",
+               "size": 1412345, "sha256": "5f0c...", "file": "SF6_OVERDRIVE_Manager.exe" } ]
 ```
 
 The game reads the key and installs nothing from it; an updater older than 1.34.0 does not know it and ignores it.
+
+REFramework, for the Manager's fresh installs only, has a top-level key of its own (`make_manifest.py`, from the release's
+`REFramework_SF6_<version>.zip`):
+
+```json
+  "base": [ { "id": "reframework", "name": "REFramework", "version": "1.5.9.1", "asset": "REFramework_SF6_v1.5.9.1.zip",
+              "size": 5420568, "sha256": "0656...", "proof": "dinput8.dll" } ]
+```
+
+No updater reads it (they look up their keys by name): `updater/tests/update_test.cpp` checks that the manifest reads the same with
+or without it, and the parsers of 1.32.0, 1.37.0, 1.44.0, 1.51.2, 1.58.0 and 1.59.1 were run on a manifest with it (same packages).
 
 Two optional keys of a package (updater 10), each read on its own: `"offer_new": true` (anything but a boolean counts as false) and
 `"requires": { "<id>": "<least version>" }` (at most 8; one that is not as expected leaves that package out of the plan, with a
@@ -118,7 +134,7 @@ Core offered, `training_lab` skipped (4, 8) or left out as not installed (9).
    under a name of its own: error 4551 = blocked, the update stops and says which file); then the swap: each changed file of the game
    folder renamed `<name>.old-<installed version>`, the new one moved in its place (same volume: renames), all or nothing.
    While it lasts, the game's own ticker (the strip on the left side of the screen, the one of the Recording Manager's drill
-   downloads) says where it is: `Downloading SF6 Mod Suite 1.34.0: 42%`, then the install's line. One strip, kept on screen the whole
+   downloads) says where it is: `Downloading SF6 OVERDRIVE EDITION 1.34.0: 42%`, then the install's line. One strip, kept on screen the whole
    time: each frame the host puts the request's `ElapsedSecond` back to zero (the game takes a strip away at `DisplaySecond`) and
    rewrites the text of the strip's `via.gui.Text` when the percentage changes (`update_game.cpp`, `ticker_keep`); the strip leaves by
    itself 3 s after the install. All of it on the game thread: the same calls from the render thread crash the game. A ticker that
@@ -155,7 +171,7 @@ installed again by hand or by Fluffy Mod Manager over the Manager's is the playe
 installed by the Slotsloader Manager`, or `...: normal mode`). `"check_in_manager_mode": true` in `state.json` turns the check on for
 them; the module never writes that key. With the check on in that mode, a package whose main DLL the Manager's
 `manager_installs.json` lists at the size (and `sha256`, when given) it has on disk (the Native Core installed by the Manager, say)
-is left out like the Slots Loader: replacing it would leave the Manager's record of the file wrong. The Mod Sorter, outside the game, still looks
+is left out like the Slots Loader: replacing it would leave the Manager's record of the file wrong. The Manager, outside the game, still looks
 at the latest release, with the same rule for the Manager's packages. Outside Manager mode nothing of this applies: the check
 and the offers are what they were.
 

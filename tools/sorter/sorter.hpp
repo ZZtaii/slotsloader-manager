@@ -86,11 +86,14 @@ MoveResult move_costume_root(const std::wstring& game_dir, bool from_nsfw, const
 // ---- the game folder (gamedir.cpp) ----
 bool is_game_dir(const std::wstring& dir);
 bool game_process_running();                   // StreetFighter6.exe is running
+void* game_process_handle();                   // a handle on its process that can be waited on (SYNCHRONIZE), nullptr: none
 std::wstring detect_game_dir();                // the exe's own folder, else Steam's libraries (app 1364780); "" when none
 std::wstring settings_game_dir();              // the remembered one (settings.ini under %APPDATA%\SF6_ModSorter), "" when none
 void save_settings_game_dir(const std::wstring& dir);
 std::string settings_language();               // the language chosen on the Options page (a code of kLangCodes), "" when none
 void save_settings_language(const std::string& code);
+std::string settings_value(const char* key);      // another line of settings.ini ("" when none): tray_told, notified_*
+void save_settings_value(const char* key, const std::string& value);
 std::wstring pictures_cache_dir();             // the small pictures made of the mods' own (%LOCALAPPDATA%\SF6_ModSorter\thumbs)
 
 // ---- utilities ----

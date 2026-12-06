@@ -1,61 +1,95 @@
-// SF6_ModSorter -- the SF6 Mod Suite's own updates, looked up and installed from the sorter (the game closed). The updater's code
-// is the game's (updater/src): the same manifest of GitHub's latest release, the same checks (size, sha256, zip entries, Smart App
-// Control), the same all-or-nothing swap, the same state.json and update.log in reframework\data\SF6_Update_data. What differs:
-// the installed versions are read from the DLLs' files (update_pe.hpp: nothing is loaded), and nothing is installed while the
-// game runs (the game's own offer, at its main menu, does that).
+// SF6 OVERDRIVE MANAGER -- the SF6 OVERDRIVE EDITION suite installed and updated from the Manager (the game closed). The updater's
+// code is the game's (updater/src): the same manifest of GitHub's latest release, the same checks (size, sha256, zip entries, Smart
+// App Control), the same all-or-nothing swap, the same state.json and update.log in reframework\data\SF6_Update_data. What differs:
+// the installed versions are read from the DLLs' files (update_pe.hpp: nothing is loaded), nothing is installed while the game runs
+// (the game's own offer, at its main menu, does that), and the Manager also installs what the game folder does not have yet:
+//   - the packages the player chose on the Home page (all of them by default), with the packages they need;
+//   - REFramework, from the manifest's "base" entry (a key of its own: no updater reads it, the game never installs REFramework),
+//     only where the game folder has no dinput8.dll: a REFramework already there (a nightly, a fork) is never touched.
+// A Slots Loader the Slotsloader Manager installed is left to that Manager (its updates are its own), and no package is added to
+// such an install (the updater's own rule, update_logic.hpp make_plan).
 //
-// The sorter's own update rides on the same look-up: the manifest's "tools" entry "mod_sorter" (its version, its zip) against
-// version.hpp. Its install replaces the running exe: the zip downloaded and checked like a package's (size, sha256), the exe
-// taken out of it, checked by Smart App Control, then swapped in by two renames (the running exe becomes <exe>.old, deleted at
-// the next start); the window then starts the new exe and closes.
+// The Manager's own update rides on the same look-up: the manifest's "tools" entry "mod_sorter" (the id of the Mod Sorter it was
+// before 2.0.0: the Mod Sorters 1.1.0 to 1.2.0 update themselves into the Manager through it) against version.hpp. Its install
+// replaces the running exe: the zip downloaded and checked like a package's (size, sha256), the exe taken out of it, checked by
+// Smart App Control, then swapped in by two renames (the running exe becomes <exe>.old, deleted at the next start); the window
+// then starts the new exe and closes.
 #pragma once
 
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <vector>
 
 namespace sf6up { struct Progress; }                // updater/src/update_install.hpp: where a download is
 
-struct SuiteLine { std::string name, from, to; };   // "SF6 Color Mod", "0.26.1", "0.26.2"
-struct SuitePlan;                                    // what an install needs (the updater's plan), kept by the check
+inline constexpr const char* kBaseId = "reframework";   // REFramework's id: the manifest's "base", a choice of the Home's list
+
+struct SuiteLine { std::string name, from, to; };   // "SF6 Color Mod", "0.26.1", "0.26.2"; from "" for a package new here
+struct SuitePlan;                                    // the manifest the check read, kept for the install
+
+// A package of the latest release, as the Home's list shows it
+struct SuitePackage {
+    std::string id, name, version;   // the release's
+    int64_t size = 0;                // its zip
+    bool present = false;            // its main DLL is in the game folder
+    std::string installed;           // the version that DLL reports ("" when absent, or a DLL older than 1.32.0)
+    bool managed = false;            // left to the Slotsloader Manager: never updated nor added from here
+    std::vector<std::string> needs;  // the package ids it requires
+};
+
+// The release's REFramework ("base"), when the manifest has one
+struct SuiteBase {
+    std::string name, version, asset;
+    int64_t size = 0;
+};
 
 struct SuiteCheck {
     enum State {
         NoGame,          // no game folder
         Off,             // check_for_updates is false in state.json and nobody asked: nothing fetched
-        NotInstalled,    // none of the suite's packages is in the game folder: nothing fetched
+        NotInstalled,    // none of the suite's packages is in the game folder (packages: what the release has, nothing written)
         Failed,          // the latest release could not be read (no connection, a manifest refused): why
         Current,         // nothing newer than what is installed
-        Available        // lines: what an install would change
+        Available        // lines: what an update would change
     } state = NoGame;
-    std::string latest;              // the latest release (Current, Available)
+    std::string latest;              // the latest release (NotInstalled, Current, Available)
     std::vector<SuiteLine> lines;
     int installed = 0;               // packages in the game folder
     int unversioned = 0;             // of them, those whose DLL reports no version (older than 1.32.0): never offered
     bool ignored = false;            // Available, and Ignore was answered in game for that release
     std::string why;                 // Failed: the reason, in English (the log's)
-    std::shared_ptr<SuitePlan> plan;
+    std::vector<SuitePackage> packages;   // the release's packages (NotInstalled, Current, Available), in the manifest's order
+    bool has_base = false;           // the release ships REFramework ("base")
+    SuiteBase base;
+    bool base_present = false;       // the game folder has a dinput8.dll (any REFramework, any build): never touched
+    bool manager = false;            // the Slotsloader Manager installed the Slots Loader (Manager mode)
+    std::shared_ptr<SuitePlan> plan;      // the manifest read (NotInstalled, Current, Available)
 };
 
 struct SuiteInstall {
     bool ok = false;
     bool nothing = false;            // ok, and nothing was left to install (the game did it in between)
     std::string version;             // ok: the release now installed
+    int count = 0;                   // ok: the zips installed (REFramework's included)
+    std::vector<std::string> left_out;    // ok: what could not be installed with it, and why (English, the log's)
     std::string message;             // not ok: what to tell the player, in `lang` (the game's own sentences)
+    int fail = 0;                    // not ok: the updater's Fail kind and `what` of that sentence, to say it again in another language
+    std::string what;
     std::string why;                 // not ok: the log's reason, in English
 };
 
-// The sorter itself against the latest release
+// The Manager itself against the latest release
 struct SelfCheck {
     enum State {
         Unknown,         // not looked up yet
         Off,             // check_for_updates is false in the game folder's state.json and nobody asked
         Failed,          // the latest release could not be read: why
-        Current,         // the release ships this version, an older one, or no sorter at all
+        Current,         // the release ships this version, an older one, or no Manager at all
         Available        // latest: the version an install would bring
     } state = Unknown;
     std::string current;             // this exe's version (version.hpp)
-    std::string latest;              // Current, Available: the release's sorter version ("" when it ships none)
+    std::string latest;              // Current, Available: the release's version ("" when it ships none)
     std::string why;
     std::shared_ptr<SuitePlan> plan;
 };
@@ -64,18 +98,32 @@ struct SelfInstall {
     bool ok = false;
     std::string version;             // ok: the version now on disk (the exe to start again)
     std::string message;             // not ok: what to tell the player, in `lang`
+    int fail = 0;                    // not ok: the updater's Fail kind and `what` of that sentence (suite_fail_text)
+    std::string what;
     std::string why;                 // not ok: the reason, in English
 };
 
 // asked: the player pressed the key (looked up even when state.json turns the automatic check off).
-// manifest_file (tests): a manifest read from that file instead of GitHub's latest release; what it offers is never installed.
-// self: the sorter's own version looked up in the same manifest (one request for both). It is looked up without a game folder
-// too, and where no package of the suite is installed (nothing is written there then).
-SuiteCheck suite_check(const std::wstring& game_dir, bool asked, const std::wstring& manifest_file = L"", SelfCheck* self = nullptr);
-// Installs what `c` offers (looked at again first: only what is still older). Refused while the game runs (game_running: the
-// caller's look at it; the game's own offer, at its main menu, is the way then). progress: written while it downloads.
+// manifest_file (tests): a manifest read from that file instead of GitHub's latest release; what it offers is installed only from
+// an assets folder (suite_install). self: the Manager's own version looked up in the same manifest (one request for both). It is
+// looked up without a game folder too. Where no package of the suite is installed, nothing is written in the game folder.
+// tag (the server push, update_push.hpp): "1.69.0" reads that release's own manifest (releases/download/v1.69.0/manifest.json), never
+// "latest" (GitHub's latest lags a little after a publish); "" the latest release's. A manifest file (tests) wins over both.
+SuiteCheck suite_check(const std::wstring& game_dir, bool asked, const std::wstring& manifest_file = L"", SelfCheck* self = nullptr,
+                       const std::string& tag = "");
+// Installs, looked at again first (the game may have updated itself since the check). Refused while the game runs (game_running:
+// the caller's look at it). progress: written while it downloads.
+// chosen null: the update `c` offers (state Available), as the game's box installs it: the packages installed and older, the new
+// ones the release offers. chosen given (the Home's install): every package installed and older, plus the chosen ids the game
+// folder does not have ("reframework": REFramework, only where there is no dinput8.dll), plus the packages they need; one that
+// cannot be installed is left out and said in left_out.
+// assets (tests): the zips copied from that folder instead of GitHub (the only way a manifest read from a file is installed).
 SuiteInstall suite_install(const std::wstring& game_dir, const SuiteCheck& c, const std::string& lang, bool game_running,
-                           sf6up::Progress* progress = nullptr);
+                           sf6up::Progress* progress = nullptr, const std::vector<std::string>* chosen = nullptr,
+                           const std::wstring& assets = L"");
+// The ids a Home choice installs once its needs are added (the list's "required" rows): `on` plus what they need, REFramework
+// and the Native Core always. Only ids of c.packages (and kBaseId).
+std::vector<std::string> suite_choice_closure(const SuiteCheck& c, const std::vector<std::string>& on);
 // Replaces `exe` (default: the running one) by the release's. Tests: `assets`, a folder holding the release's zip, read instead
 // of GitHub (the only way a manifest read from a file is installed; the checks are the same).
 SelfInstall self_install(const SelfCheck& c, const std::string& lang, sf6up::Progress* progress = nullptr,
@@ -83,8 +131,13 @@ SelfInstall self_install(const SelfCheck& c, const std::string& lang, sf6up::Pro
 // The running exe's path; <exe>.old, left by a self-install, deleted (at start: the old process is gone by then, or next time)
 std::wstring self_exe_path();
 void self_cleanup();
+// One line in the game folder's update.log ("overdrive manager: " first): what the window does that no install says (a wait)
+void suite_log(const std::wstring& game_dir, const std::string& line);
 // A line of an offer as the game's box writes it: "SF6 Color Mod 0.26.1 -> 0.26.2"
 std::string suite_line_text(const SuiteLine& l, const std::string& lang);
-// One JSON line (--check-updates)
+// A failed install's sentence (SuiteInstall / SelfInstall fail + what) in a language: drawn in the language of the moment
+std::string suite_fail_text(int fail, const std::string& what, const std::string& lang);
+// One JSON line (--check-updates, --install-update)
 std::string suite_check_json(const SuiteCheck& c);
 std::string self_check_json(const SelfCheck& c);
+std::string suite_install_json(const SuiteInstall& r);

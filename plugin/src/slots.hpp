@@ -160,6 +160,7 @@ namespace menus {
         TitleScreen,        // Options > Interface: Title Screen Selection, Skip intro screens
         InterfacePacks,     // Options > Interface: a section per interface mod
         ReplaySettings,     // the Replays menu's Settings tab
+        MusicVolume,        // the Music Player: Y sets the focused track's volume (music_volume.cpp; the file applies either way)
         kItems
     };
     bool shown(Item item);

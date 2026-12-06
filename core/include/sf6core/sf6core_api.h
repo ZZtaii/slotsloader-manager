@@ -1205,6 +1205,18 @@ typedef struct SF6CoreAPI {
      * ERR_NOT_FOUND: not a BUTTON child of the client; ERR_INVALID_ARG: `what` out of range. */
     SF6CoreStatus (SF6CORE_CALL *pm_child_closes)(SF6CoreClient* client, int64_t child, int32_t what);
 
+    /* -- Core 0.9.65 (appended: probe with SF6CORE_HAS(api, guide_entry)) --
+     * An entry of the client's on the game's guide bar (the key guide at the bottom of the screen, the InputGuide on screen whose
+     * bar has entries): "<the key's symbol> <word>", drawn as the game's own entries (a copy of the bar's item template: its font,
+     * size, colour and icons), after the game's last entry, the game's gap away; several entries one after the other, in the order
+     * (client, id). ASK IT EVERY FRAME IT IS WANTED: an entry not asked again within 3 frames is hidden on every bar (the resident
+     * bar is shared by every screen). key: app.InputAssign.Digital.Id of the key (its symbol as the game writes it for the device
+     * in use, pad or keyboard), or -1: `word` alone (it may hold the game's <ICON ...> tags). word: UTF-8, the client's own text
+     * (translated by the client); NULL or "" takes the entry away at once. id: the client's number for the entry. Any thread; placed
+     * by the core's frame, the copy made inside the guide bar's own update (R19). ERR_DISABLED: the guide bar's hook is missing or
+     * was refused (logged once): no entry. See core/src/guide_entry.cpp. */
+    SF6CoreStatus (SF6CORE_CALL *guide_entry)(SF6CoreClient* client, int32_t id, int32_t key, const char* word);
+
 } SF6CoreAPI;
 
 #ifdef __cplusplus

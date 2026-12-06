@@ -126,7 +126,8 @@ int Progress::percent() const {
     return d >= t ? 100 : (int)(d * 100 / t);
 }
 
-InstallResult run_install(const Paths& p, const Plan& plan, const Fetch& fetch, const LogFn& log, int fail_at, Progress* progress) {
+InstallResult run_install(const Paths& p, const Plan& plan, const Fetch& fetch, const LogFn& log, int fail_at, Progress* progress,
+                          const Unpack& unpack) {
     InstallResult r;
     auto fail = [&](Fail f, const std::string& why) { r.fail = f; r.why = why; if (log) log("install failed: " + why); remove_tree(p.staging); return r; };
     if (plan.items.empty()) return fail(Fail::Package, "nothing to install");
@@ -155,7 +156,9 @@ InstallResult run_install(const Paths& p, const Plan& plan, const Fetch& fetch, 
     Staged staged;
     for (auto& it : plan.items) {
         std::string why;
-        if (!extract_zip(join(zips, it.pkg.asset), tree, it.pkg.id, it.from, &staged, &why)) return fail(Fail::Package, it.pkg.asset + ": " + why);
+        const std::wstring zip = join(zips, it.pkg.asset);
+        const bool ok = unpack ? unpack(it, zip, tree, &staged, &why) : extract_zip(zip, tree, it.pkg.id, it.from, &staged, &why);
+        if (!ok) return fail(Fail::Package, it.pkg.asset + ": " + why);
     }
     std::set<std::string> seen;
     for (auto& f : staged.files)

@@ -357,10 +357,10 @@ void setup() {
     if (!why && make_row(&why)) {
         std::string rows;                             // the rows made (Manager mode can leave some out)
         auto row = [&](int64_t entry, const char* name) { if (entry >= 0) rows += std::string(rows.empty() ? "" : ", ") + name; };
-        row(g_entry, "Display NSFW Outfits");
-        row(g_entry_outfit, "Outfit Others See");
-        row(g_entry_skip, "Skip Intro Screens");
-        if (!g_dmg_found) row(g_entry_dmg, "Character Damage Online");
+        row(g_entry, "nsfw");
+        row(g_entry_outfit, "outfit-others");
+        row(g_entry_skip, "skip-intro");
+        if (!g_dmg_found) row(g_entry_dmg, "damage-online");
         logf("nsfw option: rows placed in Interface > Other Settings (%s)%s%s", rows.empty() ? "none" : rows.c_str(),
              g_section >= 0 ? "; the Title Screen Selection section above it" : "",
              g_dmg_found && g_entry_dmg >= 0 ? "; Character Damage Online beside the game's Character Damage" : "");
