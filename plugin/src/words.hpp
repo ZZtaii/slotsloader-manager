@@ -160,16 +160,32 @@ inline std::string outfit_name(int costume) {
     if (costume == 4) return game(G::OutfitDrivetech);
     return game_arg(G::OutfitN, std::to_string(costume));
 }
+// The roman number I..C the loader writes in its placeholder names ("Outfit VII"), in its canonical form only; 0 for any other text
+inline int roman_1_to_100(const std::string& r) {
+    static const int vals[] = { 100, 90, 50, 40, 10, 9, 5, 4, 1 };
+    static const char* syms[] = { "C", "XC", "L", "XL", "X", "IX", "V", "IV", "I" };
+    for (int n = 1; n <= 100; ++n) {
+        std::string s;
+        int left = n;
+        for (int i = 0; i < 9; ++i)
+            while (left >= vals[i]) { s += syms[i]; left -= vals[i]; }
+        if (s == r) return n;
+    }
+    return 0;
+}
 // A label written in English by the loader's files for one of the game's outfits ("Outfit 2", "Drive Tech", "DriveTech"): the
-// game's name. Anything else (a mod's name, the loader's "Outfit VII"): as it is, a name is never translated.
+// game's name. The loader's own placeholder "Outfit VII" (a slot with no mod label): the game's word for Outfit with the roman number,
+// as the loader writes it in the game's name file. Anything else (a mod's name): as it is, a name is never translated.
 inline std::string outfit_label(const std::string& label) {
     if (label == "DriveTech" || label == "Drive Tech") return outfit_name(4);
     if (label.size() > 7 && label.compare(0, 7, "Outfit ") == 0) {
         int n = 0;
+        bool digits = true;
         for (size_t i = 7; i < label.size(); ++i) {
-            if (label[i] < '0' || label[i] > '9' || n > 999) return label;
+            if (label[i] < '0' || label[i] > '9' || n > 999) { digits = false; break; }
             n = n * 10 + (label[i] - '0');
         }
+        if (!digits) return roman_1_to_100(label.substr(7)) ? game_arg(G::OutfitN, label.substr(7)) : label;
         return n >= 1 && n <= 4 ? outfit_name(n - 1) : game_arg(G::OutfitN, std::to_string(n));
     }
     return label;

@@ -872,7 +872,13 @@ std::string bgm_value() {
     if (g_bgm.mode == BgmMode::Custom) return tr(W::ReplayCustom);
     uint8_t g[16];
     std::string m = parse_guid(bgm_value_guid(g_bgm.mode), g) ? game_message(g) : std::string();
-    return m.empty() ? bgm_value_english(g_bgm.mode) : m;
+    if (!m.empty()) return m;
+    switch (g_bgm.mode) {                          // the game's message could not be read: the table's copy of its word
+    case BgmMode::Character: return tr(W::ReplayBgmCharacter);
+    case BgmMode::Opponent:  return tr(W::ReplayBgmOpponent);
+    case BgmMode::Stage:     return tr(W::ReplayBgmStage);
+    default:                 return game(G::Random);
+    }
 }
 // The summary's line: the value, with Custom's number of tracks
 std::string bgm_summary_line() {

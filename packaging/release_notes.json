@@ -2,6 +2,21 @@
   "format": "sf6suite-notes-1",
   "releases": [
     {
+      "version": "1.69.0",
+      "date": "2026-12-06",
+      "new": [
+        "[Manager] SF6 OVERDRIVE MANAGER 2.0.0 replaces the Mod Sorter: one click installs the suite and REFramework, keeps them up to date, and adds, lists and removes your mods (with Undo and the Recycle Bin).",
+        "[Slots Loader] Music Player: each track has its own volume, set with Y on the All tab.",
+        "[Slots Loader] Less disk space: the archive cache is emptied once its files are in the pak. Mods installed through the Manager can stay in the game's pak only (an option, on by default).",
+        "[Slots Loader] Adding or removing a mod no longer rebuilds the whole costume pak: it is changed in place in about 30 seconds, and the space of a removed mod goes back to the disk.",
+        "[Manager] Options: a button keeps the mods already in your folders only in the game's pak too.",
+        "[Suite] The texts of every mod are in the game's 14 languages."
+      ],
+      "fixed": [
+        "[Profile Mod] Zen screen: it stays above the game's other screens, and the exercise box follows a language change."
+      ]
+    },
+    {
       "version": "1.68.0",
       "date": "2026-12-05",
       "new": [

@@ -376,7 +376,7 @@ MoveResult music_remove_series(const std::wstring& game_dir, const std::wstring&
     if (game_dir.empty() || folder.empty()) { r.error = {E_NO_GAME, {}}; return r; }
     const std::wstring dir = music_root(game_dir) + L"\\" + folder;
     for (auto& e : list_dir(dir))
-        if (!e.dir && !music_hidden_name(e.name) && music_audio_name(e.name)) { r.error = {T_NOTE_SERIES_FAILED, {"it holds tracks"}}; return r; }
+        if (!e.dir && !music_hidden_name(e.name) && music_audio_name(e.name)) { r.error = {T_NOTE_SERIES_FAILED, {cause("it holds tracks")}}; return r; }
     std::wstring from = dir;
     from.push_back(L'\0');   // SHFileOperation's list: double-null ended
     SHFILEOPSTRUCTW op{};

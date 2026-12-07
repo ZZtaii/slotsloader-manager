@@ -1,20 +1,26 @@
-"""Write manifest.json for a release folder: what the SF6 Mod Suite updater (updater/) reads from the latest GitHub release.
+"""Write manifest.json for a release folder: what the SF6 OVERDRIVE EDITION updater (updater/) and SF6 OVERDRIVE MANAGER read from
+the latest GitHub release.
 
   manifest.json   the suite version, its tag, and per package zip of the folder (the all-in-one left out): the package's id, name and
                   version (its modinfo.ini), the zip's name, size and sha256, and the file that proves the package is installed (its
                   main DLL). Upload it to the release WITH the zips: the game reads
                   https://github.com/Wael3rd/SF6-ModSuite/releases/latest/download/manifest.json
-                  A tool's zip (TOOLS: the Mod Sorter, make_sorter_package.py) is no package, the game never installs it:
-                  it is listed apart, under "tools" (id, name, version, zip, size, sha256, the program in the zip), where
-                  the tool itself reads whether a newer one is out (tools/sorter/suite_update.cpp). Older updaters ignore
-                  that key.
+                  A tool's zip (TOOLS: SF6 OVERDRIVE MANAGER, the Mod Sorter before 2.0.0, make_sorter_package.py) is no
+                  package, the game never installs it: it is listed apart, under "tools" (id, name, version, zip, size,
+                  sha256, the program in the zip), where the tool itself reads whether a newer one is out
+                  (tools/sorter/suite_update.cpp). Older updaters ignore that key. The Manager keeps the Mod Sorter's id
+                  "mod_sorter": a Mod Sorter 1.1.0 to 1.2.0 takes the zip's "file" out and writes it over its own exe, so it
+                  updates itself into the Manager (its file keeps the name the player has).
                   Updater 10 on (suite 1.52.0), two optional keys per package, ignored by older updaters:
                   "offer_new": true for the packages of OFFER_NEW (offered to players who do not have them, not only updated),
                   "requires": {"native_core": "<version>"} from the zip's modinfo.ini ("Requires SF6 Native Core X or newer",
                   the line make_suite_packages.py writes from its *_MIN_CORE): the updater plans the core with it, or leaves
                   the package out. A requirement the release's own core does not meet stops the script.
-                  REFramework's own zip (REFRAMEWORK_PREFIX, make_bundle.py --reframework) is no package either: left out,
-                  the in-game updater never installs REFramework.
+                  REFramework's own zip (REFRAMEWORK_PREFIX, make_bundle.py --reframework) is no package either: never among
+                  the packages, the in-game updater never installs REFramework. It is listed under "base" (id "reframework",
+                  name, version from the zip's name, zip, size, sha256, proof "dinput8.dll"), a key no updater and no Mod
+                  Sorter up to 1.2.0 reads (they look up "packages" and "tools" by name): only SF6 OVERDRIVE MANAGER 2.0.0 and
+                  later read it, and install that zip's dinput8.dll and licence where the game folder has no dinput8.dll.
 
 make_bundle.py calls it at its end, so every release folder gets one. Checked, the script stops: a zip that is no known package or two
 zips of one package; a package's modinfo.ini without a version; an entry the updater would refuse (the same rules as
@@ -28,10 +34,13 @@ import argparse, hashlib, json, os, re, sys, zipfile
 BUNDLE_PREFIX = "SF6_ModSuite_AllInOne_"
 # zips of a release that are no package (in the all-in-one, never among the manifest's packages): the zip's prefix, the tool's
 # id in the manifest (the tool looks itself up by it), its program at the zip's root
-TOOLS = [("SF6_ModSorter_", "mod_sorter", "SF6_ModSorter.exe")]
+# SF6 OVERDRIVE MANAGER (2.0.0 on) keeps the Mod Sorter's id; a folder holds the zip of one of them at most
+TOOLS = [("SF6_OVERDRIVE_Manager_", "mod_sorter", "SF6_OVERDRIVE_Manager.exe"), ("SF6_ModSorter_", "mod_sorter", "SF6_ModSorter.exe")]
 TOOL_PREFIXES = tuple(t[0] for t in TOOLS)
 # REFramework_SF6_<tag>.zip, the official REFramework build as its own asset (make_bundle.py --reframework): no package, not listed
 REFRAMEWORK_PREFIX = "REFramework_"
+REFRAMEWORK_NAME = re.compile(r"^REFramework_SF6_v?(\d{1,6}(?:\.\d{1,6}){0,3})\.zip$")
+REFRAMEWORK_PROOF = "dinput8.dll"       # at the zip's root: the file the Manager installs, and that proves REFramework is there
 FORMAT = "sf6suite-manifest-1"
 # The players' release notes (packaging/release_notes.json): the manifest carries them under "notes" (the updater gives them to
 # the Native Core's News tab and the update box's Details page; older updaters ignore the key). This release must have its own.
@@ -175,8 +184,32 @@ def build_manifest(release, version):
     tools = build_tools(release)
     if tools:
         m["tools"] = tools
+    base = build_base(release, packages, tools)
+    if base:
+        m["base"] = base
     m["notes"] = build_notes(version)
     return m
+
+
+def build_base(release, packages, tools):
+    """REFramework's zip of the folder, as SF6 OVERDRIVE MANAGER reads it ("base"): [] when the folder has none."""
+    names = sorted(n for n in os.listdir(release) if n.lower().endswith(".zip") and n.startswith(REFRAMEWORK_PREFIX))
+    if not names:
+        return []
+    if len(names) > 1:
+        sys.exit("make_manifest: %s are both REFramework" % " and ".join(names))
+    n = names[0]
+    m = REFRAMEWORK_NAME.match(n)
+    if not m or not ASSET.match(n):
+        sys.exit("make_manifest: %s: not REFramework_SF6_v<version>.zip" % n)
+    if n.lower() in {p["asset"].lower() for p in packages} | {t["asset"].lower() for t in tools}:
+        sys.exit("make_manifest: %s is a package's or a tool's zip too" % n)
+    path = os.path.join(release, n)
+    with zipfile.ZipFile(path) as z:
+        if REFRAMEWORK_PROOF not in z.namelist():
+            sys.exit("make_manifest: %s: no %s at its root" % (n, REFRAMEWORK_PROOF))
+    return [{"id": "reframework", "name": "REFramework", "version": m.group(1), "asset": n,
+             "size": os.path.getsize(path), "sha256": sha256(path), "proof": REFRAMEWORK_PROOF}]
 
 
 def build_notes(version):
@@ -227,13 +260,14 @@ def check_notes_file():
 def build_tools(release):
     """The tools' zips of the folder, as the manifest lists them (update_logic.cpp parse_manifest, "tools")."""
     tools = []
-    for prefix, tid, exe in TOOLS:
-        names = sorted(n for n in os.listdir(release) if n.lower().endswith(".zip") and n.startswith(prefix))
-        if not names:
+    for tid in dict.fromkeys(t[1] for t in TOOLS):
+        found = [(n, exe) for prefix, i, exe in TOOLS if i == tid
+                 for n in sorted(os.listdir(release)) if n.lower().endswith(".zip") and n.startswith(prefix)]
+        if not found:
             continue
-        if len(names) > 1:
-            sys.exit("make_manifest: %s are both %s" % (" and ".join(names), tid))
-        n = names[0]
+        if len(found) > 1:
+            sys.exit("make_manifest: %s are both %s" % (" and ".join(n for n, _ in found), tid))
+        n, exe = found[0]
         if not ASSET.match(n):
             sys.exit("make_manifest: %s: not a name the updater accepts" % n)
         path = os.path.join(release, n)
@@ -261,6 +295,8 @@ def write_manifest(release, version, out=None):
         print("  %-18s %-8s %-36s %9d %s%s" % (p["id"], p["version"], p["asset"], p["size"], p["sha256"][:16], extra))
     for p in m.get("tools", []):
         print("  %-18s %-8s %-36s %9d %s  (tool)" % (p["id"], p["version"], p["asset"], p["size"], p["sha256"][:16]))
+    for p in m.get("base", []):
+        print("  %-18s %-8s %-36s %9d %s  (base)" % (p["id"], p["version"], p["asset"], p["size"], p["sha256"][:16]))
     return out
 
 

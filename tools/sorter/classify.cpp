@@ -24,6 +24,7 @@
 #include <map>
 #include <set>
 
+#include "keep_pak.hpp"
 #include "archive.hpp"
 #include "colour_files.hpp"
 #include "fighter_names.hpp"
@@ -218,9 +219,9 @@ Materialised materialise(const std::wstring& archive, const std::wstring& dest) 
     }
     std::sort(g_real.begin(), g_real.end());
     m.names = names;
-    if (!make_dirs(dest)) { m.error = {R_ARCHIVE_UNPACK, {"cannot create a scratch folder"}}; return m; }
+    if (!make_dirs(dest)) { m.error = {R_ARCHIVE_UNPACK, {cause("cannot create a scratch folder")}}; return m; }
     const ArchiveResult r = archive_extract(archive, dest, keep_real);
-    if (!r.ok) { m.error = {R_ARCHIVE_UNPACK, {r.error}}; return m; }
+    if (!r.ok) { m.error = {R_ARCHIVE_UNPACK, {cause(r.error)}}; return m; }
     for (auto& n : empty) {
         std::wstring p = dest + L"\\" + n;
         for (auto& c : p) if (c == L'/') c = L'\\';
@@ -374,6 +375,7 @@ Classification classify(const std::wstring& path_in, const ClassifyContext& ctx,
         if (ak != ArchiveKind::None) {
             c.kind = ItemKind::Archive;
             c.archive_kind = archive_kind_name(ak);
+            if (keep_pak_is_hollow(L"", path)) { c.reason = {R_ARCHIVE_UNREADABLE, {}}; return c; }   // emptied by the Slots Loader: never opened
             tree = ctx.work_dir + L"\\item" + std::to_wstring(seq);
             delete_tree(tree);
             Materialised m = materialise(long_path_w(path), tree);

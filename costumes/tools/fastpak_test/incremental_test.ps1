@@ -76,8 +76,8 @@ function Same-Json([string]$a, [string]$b) {
     foreach ($f in Get-ChildItem $a -Filter *.json) {
         $o = Join-Path $b $f.Name
         if (-not (Test-Path $o)) { $ok = $false; continue }
-        $x = (Get-Content $f.FullName) -notmatch '"(generated|fingerprint)"'
-        $y = (Get-Content $o) -notmatch '"(generated|fingerprint)"'
+        $x = (Get-Content $f.FullName) -notmatch '"(generated|fingerprint|pak_id)"'
+        $y = (Get-Content $o) -notmatch '"(generated|fingerprint|pak_id)"'
         if (Compare-Object $x $y) { Write-Output "    $($f.Name) differs"; $ok = $false }
     }
     $ok

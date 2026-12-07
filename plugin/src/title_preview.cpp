@@ -501,7 +501,7 @@ void lay_out(void* cm, const Copies& c) {
     a->ui_set_color(cl, press, kPressRgba);
     place(press, kPressX, kPressY);
     if (g_press_known && SF6CORE_HAS(a, ui_set_message_id)) a->ui_set_message_id(cl, press, g_press_guid);
-    else a->ui_set_text(cl, press, "PRESS ANY BUTTON");
+    else a->ui_set_text(cl, press, words::tr(words::W::TitlePressAnyButton));
     style_rect(c.get(kBand), -20, -20, kScreenW + 40, kBandH + 20, kColBand, kPrioBand);
     style_rect(c.get(kBand2), -20, kBand2Y, kScreenW + 40, kScreenH - kBand2Y + 20, kColBand, kPrioBand);
     style_text(c.get(kName), kNameFont, kNameW, kTextH, kPrioText);

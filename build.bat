@@ -15,7 +15,7 @@ rem   colourtest.exe                  colourtest --selftest: the colours followi
 rem   SF6_SlotsClean.exe              removes the loader's runtime paks and state (shipped next to amd_ags_x64.dll)
 rem   stagepak.exe stagetest.exe textest.exe         stage tools
 rem   traininglab\SF6_TrainingLab.dll SF6 Training Lab: the hitbox display (traininglab\build.bat)
-rem   SF6_ModSorter.exe               drop a downloaded mod on it: it says what it is and copies it into the game's right folder (tools\sorter\build.bat)
+rem   SF6_OVERDRIVE_Manager.exe       SF6 OVERDRIVE MANAGER: installs and updates the suite, puts downloaded mods into the game (tools\sorter\build.bat)
 rem "build.bat deps" rebuilds the archive decoders (build\archive_deps.lib) first; "build.bat archive_deps" builds only them, when missing (the Color Mod needs them).
 rem "build.bat <module>" builds one module only: loader (amd_ags_x64.dll + tools), plugin, core, colormod, crsm, profile, report, combos, traininglab, sorter.
 rem Every compile runs on all cores (/MP). Build only what changed; the full build is for releases.
@@ -31,7 +31,7 @@ set CO=costumes\loader
 set ST=stages\loader
 set B=build
 set O=build\obj
-set CF=/nologo /MP /std:c++17 /O2 /MT /EHa /W3 /D_CRT_SECURE_NO_WARNINGS /I"%C%" /I"%C%\third_party" /I"%CO%" /I"%ST%" /I"proxy"
+set CF=/nologo /MP /bigobj /std:c++17 /O2 /MT /EHa /W3 /D_CRT_SECURE_NO_WARNINGS /I"%C%" /I"%C%\third_party" /I"%CO%" /I"%ST%" /I"proxy"
 set LK=/link /INCREMENTAL:NO
 rem Libraries the archive decoders may import. All of them are already loaded by the game's own
 rem executable, so importing them statically adds nothing at runtime.
@@ -125,7 +125,7 @@ rem updater\src: the SF6 Mod Suite updater, also in the core (updater\src\update
 cl /nologo /c /O2 /MT /W0 /TC %C%\third_party\miniz.c /Fo%O%\plugin\miniz.obj >nul
 if errorlevel 1 goto :failed
 set UPD=updater\src\update_host.cpp updater\src\update_game.cpp updater\src\update_install.cpp updater\src\update_logic.cpp updater\src\update_fs.cpp updater\src\update_net.cpp updater\src\update_sys.cpp updater\src\update_text.cpp
-cl /nologo /MP /std:c++20 /EHa /O2 /W4 /LD /DSLOTS_LEGACY_UI_FALLBACK /I plugin\include /I core\include /external:I colormod\third_party /external:W0 /Fo%O%\plugin\ %UPD% plugin\src\common.cpp plugin\src\json.cpp plugin\src\costumes.cpp plugin\src\rto_data.cpp plugin\src\rto.cpp plugin\src\rto_menu.cpp plugin\src\rto_select.cpp plugin\src\rto_camera.cpp plugin\src\nsfw_option.cpp plugin\src\title_preview.cpp plugin\src\options_page.cpp plugin\src\ui_packs.cpp plugin\src\ui_packs_grid.cpp plugin\src\game_cell.cpp plugin\src\true_owner.cpp plugin\src\fs_name.cpp plugin\src\opp_summary.cpp plugin\src\stages.cpp plugin\src\codecheck.cpp plugin\src\main.cpp plugin\src\slots_ui.cpp plugin\src\slots_ui_legacy.cpp plugin\src\perf.cpp plugin\src\wjournal.cpp plugin\src\replay_outfits.cpp plugin\src\replay_damage.cpp plugin\src\replay_faster.cpp plugin\src\replay_tab.cpp plugin\src\capture_preview.cpp plugin\src\popup_preview.cpp plugin\src\replay_music.cpp plugin\src\music_guard.cpp plugin\src\name_scroll.cpp plugin\src\music_titles.cpp plugin\src\ui_retexture.cpp /Fe%B%\SF6_CostumeSlotsNative.dll /link /opt:ref %O%\plugin\miniz.obj winhttp.lib bcrypt.lib user32.lib
+cl /nologo /MP /std:c++20 /EHa /O2 /W4 /LD /DSLOTS_LEGACY_UI_FALLBACK /I plugin\include /I core\include /external:I colormod\third_party /external:W0 /Fo%O%\plugin\ %UPD% plugin\src\common.cpp plugin\src\json.cpp plugin\src\costumes.cpp plugin\src\rto_data.cpp plugin\src\rto.cpp plugin\src\rto_menu.cpp plugin\src\rto_select.cpp plugin\src\rto_camera.cpp plugin\src\nsfw_option.cpp plugin\src\title_preview.cpp plugin\src\options_page.cpp plugin\src\ui_packs.cpp plugin\src\ui_packs_grid.cpp plugin\src\game_cell.cpp plugin\src\true_owner.cpp plugin\src\fs_name.cpp plugin\src\opp_summary.cpp plugin\src\stages.cpp plugin\src\codecheck.cpp plugin\src\main.cpp plugin\src\slots_ui.cpp plugin\src\slots_ui_legacy.cpp plugin\src\perf.cpp plugin\src\wjournal.cpp plugin\src\replay_outfits.cpp plugin\src\replay_damage.cpp plugin\src\replay_faster.cpp plugin\src\replay_tab.cpp plugin\src\capture_preview.cpp plugin\src\popup_preview.cpp plugin\src\replay_music.cpp plugin\src\music_guard.cpp plugin\src\name_scroll.cpp plugin\src\music_titles.cpp plugin\src\music_volume.cpp plugin\src\ui_retexture.cpp /Fe%B%\SF6_CostumeSlotsNative.dll /link /opt:ref %O%\plugin\miniz.obj winhttp.lib bcrypt.lib user32.lib
 if errorlevel 1 goto :failed
 
 if /i "%1"=="plugin" goto :done_one
@@ -151,7 +151,7 @@ if errorlevel 1 goto :failed
 echo === SF6 Training Lab (SF6_TrainingLab.dll) ===
 call traininglab\build.bat
 if errorlevel 1 goto :failed
-echo === SF6_ModSorter.exe ===
+echo === SF6_OVERDRIVE_Manager.exe ===
 call tools\sorter\build.bat
 if errorlevel 1 goto :failed
 
@@ -159,7 +159,7 @@ echo.
 echo All OK: build\amd_ags_x64.dll, build\costumes_only\amd_ags_x64.dll, build\SF6_CostumeSlotsNative.dll,
 echo         build\core\sf6core_native.dll, build\colormod\SF6_ColorModNative.dll, build\crsm\SF6_CRSMNative.dll, build\report_mod\report_mod.dll,
 echo         build\custom_combos\SF6_CustomCombos.dll, build\traininglab\SF6_TrainingLab.dll,
-echo         build\SF6_ModSorter.exe and the tools
+echo         build\SF6_OVERDRIVE_Manager.exe and the tools
 echo Replace the DLLs in the game folder only while the game is closed.
 exit /b 0
 

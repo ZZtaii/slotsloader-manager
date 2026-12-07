@@ -378,7 +378,7 @@ CrashReport crash_make(const std::wstring& game, bool with_dump_asked, const std
     r.ref_size = size_of(ref);
 
     std::wstring out = out_dir.empty() ? desktop_dir() : out_dir;
-    if (out.empty()) { r.error = {T_CR_FAILED, {"no Desktop folder"}}; return r; }
+    if (out.empty()) { r.error = {T_CR_FAILED, {cause("no Desktop folder")}}; return r; }
     for (size_t i = 3; i <= out.size(); ++i) if (i == out.size() || out[i] == L'\\') CreateDirectoryW(long_path_w(out.substr(0, i)).c_str(), nullptr);
     r.zip = out + L"\\SF6_CrashReport_" + from_utf8(now_text(true)) + L".zip";
     const std::wstring tmp = r.zip + L".part";
@@ -411,7 +411,7 @@ CrashReport crash_make(const std::wstring& game, bool with_dump_asked, const std
     fclose(zf);
     if (!ok || !MoveFileExW(long_path_w(tmp).c_str(), long_path_w(r.zip).c_str(), MOVEFILE_REPLACE_EXISTING)) {
         DeleteFileW(long_path_w(tmp).c_str());
-        r.error = {T_CR_FAILED, {zerr.empty() ? win_error(GetLastError()) : zerr}};
+        r.error = {T_CR_FAILED, {zerr.empty() ? win_error(GetLastError()) : cause("the zip file could not be written")}};
         r.files.clear();
         return r;
     }
@@ -582,7 +582,7 @@ CrashSent crash_send(const CrashReport& r, const CrashSignin& s) {
     wchar_t host[256] = {}, path[2048] = {};
     uc.lpszHostName = host; uc.dwHostNameLength = 256;
     uc.lpszUrlPath = path; uc.dwUrlPathLength = 2048;
-    if (!WinHttpCrackUrl(url.c_str(), 0, 0, &uc)) { out.why = {T_CR_WHY_UNREACHABLE, {"bad address"}}; return out; }
+    if (!WinHttpCrackUrl(url.c_str(), 0, 0, &uc)) { out.why = {T_CR_WHY_UNREACHABLE, {cause("bad address")}}; return out; }
     int status = 0;
     std::string resp, err;
     HINTERNET ses = WinHttpOpen(L"SF6-CrashReport/1", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);

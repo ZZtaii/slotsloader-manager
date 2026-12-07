@@ -8,6 +8,7 @@
 #include <windows.h>
 #include <cstdio>
 #include <cstring>
+#include <cstdlib>
 #include "loader_core.hpp"
 
 bool g_is_exe = true;
@@ -31,5 +32,7 @@ int main(int argc, char* argv[]) {
         }
     }
 
+    // Tests only: the game's launch that waited 10 minutes for the paks lock (proxy/slots_proxy.cpp)
+    if (getenv("SF6_COSTUME_TEST_SKIP_UNLOCKED") && costume_loader_skip_unlocked(game_dir)) return 0;
     return costume_loader_run(game_dir, base_pak[0] ? base_pak : nullptr);
 }

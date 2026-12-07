@@ -22,6 +22,7 @@
 
 #include "archive.hpp"
 #include "pictures.hpp"
+#include "keep_pak.hpp"
 #include "sorter.hpp"
 
 std::mutex& archive_mutex() {
@@ -337,6 +338,7 @@ bool PictureLoader::from_archive(const std::wstring& arc, int max_side, ModPictu
     bool none = false;
     if (cached(key, max_side, out, none)) return true;
     if (none) return false;
+    if (keep_pak_is_hollow(L"", arc)) return false;   // emptied on the disk by the Slots Loader (keep_pak.hpp): never read
 
     bool got = false;
     const std::wstring tmp = work_dir_ + L"\\pic" + std::to_wstring(GetCurrentThreadId()) + L"_" + std::to_wstring(++seq_);

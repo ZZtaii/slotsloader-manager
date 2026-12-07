@@ -2,8 +2,8 @@
 
   SF6_ModSuite_AllInOne_v<version>.zip   every file of every package zip found in the release folder, one modinfo.ini
                                          (carrying the Slots Loader's SlotsloaderContract), one README.txt (this
-                                         package's notice, then each package's README). The Mod Sorter's zip
-                                         (make_sorter_package.py) is one of them: SF6_ModSorter.exe lands in the game folder.
+                                         package's notice, then each package's README). SF6 OVERDRIVE MANAGER's zip
+                                         (make_sorter_package.py) is one of them: SF6_OVERDRIVE_Manager.exe lands in the game folder.
                                          --root-file adds a tool of the repository at its root (ROOT_TOOLS: SF6_CrashReport.bat),
                                          which lands in the game folder too; no package ships it, the in-game updater never
                                          installs or updates it (the all-in-one is no asset of the manifest).
