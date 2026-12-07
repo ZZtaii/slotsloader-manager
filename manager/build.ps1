@@ -21,6 +21,9 @@ if ($approved.format -ne 1 -or $approved.source -ne 'Wael3rd/SF6-ModSuite' -or -
 $brewedLogo = Join-Path $taskRoot 'assets\brewedvfx.png'
 # 1.0.11: the in-app Help (gear → Help, F1), read by HelpDocument.cs.
 $help = Join-Path $taskRoot 'docs\HELP.md'
+# 7 Dec 2026: per master shader, game material files for the outdated-material repair (MaterialUpdate.cs).
+$materialRefs = Join-Path $taskRoot 'assets\material-references.txt'
+if (-not (Test-Path -LiteralPath $materialRefs)) { throw "assets\material-references.txt is missing: $materialRefs" }
 # 2.4.0: the Assistant's knowledge pack, generated from the user-facing docs (deterministic; fails on excluded text).
 $knowledge = Join-Path $taskRoot 'obj\assistant-knowledge.md'
 & (Join-Path $taskRoot 'tools\Build-AssistantKnowledge.ps1') -Project $taskRoot -Output $knowledge
@@ -40,12 +43,12 @@ $sources = @(Get-ChildItem -LiteralPath (Join-Path $taskRoot 'src') -Filter '*.c
 if (-not $Checks) { $sources = @($sources | Where-Object { $_.Name -notlike '*Checks.cs' -and $checkSources -notcontains $_.Name }) }
 $sourceFiles = @($previews) + @($sources | ForEach-Object { $_.FullName })
 $define = if ($Checks) { 'CHECKS' } else { 'RELEASED' }   # RELEASED is not read by any source; it keeps the two command lines the same shape
-& $compiler /nologo /target:winexe "/define:$define" /main:SlotsInstaller.Program /platform:x64 /optimize+ "/out:$target" "/win32manifest:$(Join-Path $taskRoot 'src\app.manifest')" "/win32icon:$appIcon" "/resource:$appIcon,SlotsInstaller.AppIcon" "/resource:$knowledge,SlotsInstaller.AssistantKnowledge.md" "/resource:$loaderPin,SlotsInstaller.Dependencies.json" "/resource:$brewedLogo,SlotsInstaller.BrewedVfx.png" "/resource:$help,SlotsInstaller.Help.md" /r:Accessibility.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll /r:System.Web.Extensions.dll /r:System.Net.Http.dll /r:System.Security.dll /r:Microsoft.VisualBasic.dll $sourceFiles
+& $compiler /nologo /target:winexe "/define:$define" /main:SlotsInstaller.Program /platform:x64 /optimize+ "/out:$target" "/win32manifest:$(Join-Path $taskRoot 'src\app.manifest')" "/win32icon:$appIcon" "/resource:$appIcon,SlotsInstaller.AppIcon" "/resource:$knowledge,SlotsInstaller.AssistantKnowledge.md" "/resource:$loaderPin,SlotsInstaller.Dependencies.json" "/resource:$brewedLogo,SlotsInstaller.BrewedVfx.png" "/resource:$help,SlotsInstaller.Help.md" "/resource:$materialRefs,SlotsInstaller.MaterialReferences.txt" /r:Accessibility.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll /r:System.Web.Extensions.dll /r:System.Net.Http.dll /r:System.Security.dll /r:Microsoft.VisualBasic.dll $sourceFiles
 if ($LASTEXITCODE -ne 0) { throw 'Compilation failed.' }
 Copy-Item -LiteralPath (Join-Path $taskRoot 'src\app.config') -Destination ($target + '.config') -Force
 Write-Output "Built $target"
 $cliTarget = Join-Path $OutputDirectory 'Slotsloader CLI.exe'
-& $compiler /nologo /target:exe "/define:CLI;$define" /main:SlotsInstaller.CommandLineProgram /platform:x64 /optimize+ "/out:$cliTarget" "/win32manifest:$(Join-Path $taskRoot 'src\app.manifest')" "/win32icon:$appIcon" "/resource:$appIcon,SlotsInstaller.AppIcon" "/resource:$knowledge,SlotsInstaller.AssistantKnowledge.md" "/resource:$loaderPin,SlotsInstaller.Dependencies.json" "/resource:$brewedLogo,SlotsInstaller.BrewedVfx.png" "/resource:$help,SlotsInstaller.Help.md" /r:Accessibility.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll /r:System.Web.Extensions.dll /r:System.Net.Http.dll /r:System.Security.dll /r:Microsoft.VisualBasic.dll $sourceFiles
+& $compiler /nologo /target:exe "/define:CLI;$define" /main:SlotsInstaller.CommandLineProgram /platform:x64 /optimize+ "/out:$cliTarget" "/win32manifest:$(Join-Path $taskRoot 'src\app.manifest')" "/win32icon:$appIcon" "/resource:$appIcon,SlotsInstaller.AppIcon" "/resource:$knowledge,SlotsInstaller.AssistantKnowledge.md" "/resource:$loaderPin,SlotsInstaller.Dependencies.json" "/resource:$brewedLogo,SlotsInstaller.BrewedVfx.png" "/resource:$help,SlotsInstaller.Help.md" "/resource:$materialRefs,SlotsInstaller.MaterialReferences.txt" /r:Accessibility.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll /r:System.Web.Extensions.dll /r:System.Net.Http.dll /r:System.Security.dll /r:Microsoft.VisualBasic.dll $sourceFiles
 if ($LASTEXITCODE -ne 0) { throw 'CLI compilation failed.' }
 Copy-Item -LiteralPath (Join-Path $taskRoot 'src\app.config') -Destination ($cliTarget + '.config') -Force
 Write-Output "Built $cliTarget"

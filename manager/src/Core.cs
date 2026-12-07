@@ -990,7 +990,7 @@ namespace SlotsInstaller
             }
         }
     }
-    public sealed class InstallResult { public string Folder,Message; public int FileCount,SwatchFixes; public long Bytes; public string PartsNote=""; }   // 1.0.6: PartsNote = parts kept or dropped on a reinstall
+    public sealed class InstallResult { public string Folder,Message; public int FileCount,SwatchFixes,MaterialFixes; public long Bytes; public string PartsNote=""; }   // 7 Dec 2026: MaterialFixes   // 1.0.6: PartsNote = parts kept or dropped on a reinstall
     public sealed class InstalledOutfit
     {
         public string Name,Character,Folder,Id,SourcePath;
@@ -1023,6 +1023,7 @@ namespace SlotsInstaller
         // recipe act on the outfits that carry its id, never on one that only looks like it.
         public string RecipeId;
         public Dictionary<string,string> RebuiltSwatches;
+        public Dictionary<string,string> RebuiltMaterials;   // 7 Dec 2026: material files rebuilt for the current shader layouts (MaterialUpdate.cs), path -> SHA-256
         // 3 Dec 2026 (InGameChoices.cs): ticked options of the outfit's own mod (ids, in SelectedIds too) that ship a same
         // file as another one; ManagerParts offers them as the outfit's options in the game. Null = none.
         public List<string> MenuIds;
@@ -1096,7 +1097,7 @@ namespace SlotsInstaller
             try
             {
                 // Reinspect before writing: source options and asset sizes must still match the plan.
-                ModPackage fresh; CompositionPlan current; Dictionary<string,string> hashes;
+                ModPackage fresh; CompositionPlan current; Dictionary<string,string> hashes; Dictionary<string,string> ownHashes;
                 using (InstallMetrics.Measure("outfit reinspect and copy"))
                 using (var r=new SourceReader(plan.Package.SourcePath,sevenZipPath))
                 {
@@ -1104,6 +1105,7 @@ namespace SlotsInstaller
                 current=Composer.Plan(fresh,plan.Layers.Select(c=>c.Id));
                 if (!current.CanInstall || current.Files.Count!=plan.Files.Count || current.Files.Any(k=>!plan.Files.ContainsKey(k.Key) || plan.Files[k.Key].Asset.Size!=k.Value.Asset.Size || plan.Files[k.Key].Asset.EntryPath!=k.Value.Asset.EntryPath)) throw new IOException("The mod changed after preview. Reload it and review again.");
                 hashes=r.CopyFiles(current.Files.Values,stage,transaction);
+                ownHashes=new Dictionary<string,string>(hashes,StringComparer.OrdinalIgnoreCase);   // 7 Dec 2026: the own mod's files before parts go over them (FixMaterials)
                 }
                 // 1.0.6: parts added from other mods (InstallerParts.cs) stay when the same mod is reinstalled (Edit options,
                 // a changed source); another mod in this outfit's place starts without them.
@@ -1119,8 +1121,11 @@ namespace SlotsInstaller
                 List<PartGraft> addedParts=AddPartsLocked(addParts,stage,hashes,transaction,sevenZipPath,expected,keptParts);
                 var rebuiltSwatches = new Dictionary<string,string>();
                 int swatchFixes=FixSwatches(stage,hashes,root,rebuiltSwatches);   // 2.5.5: outdated select-screen swatches (ModFixes.UpgradeSwatches)
+                var rebuiltMaterials = new Dictionary<string,string>();
+                // 7 Dec 2026: outdated material files of the outfit's own mod (MaterialUpdate.cs): those still holding its bytes, not a part's
+                int materialFixes=FixMaterials(stage,hashes,root,rebuiltMaterials,current.Files.Keys.Where(k=>{ string a,b; return hashes.TryGetValue(k,out a) && ownHashes.TryGetValue(k,out b) && String.Equals(a,b,StringComparison.OrdinalIgnoreCase); }).ToList());
                 var manifest=new InstallManifest {Id=oldManifest==null ? Guid.NewGuid().ToString("N") : oldManifest.Id,Name=outfitName,Character=character,SourcePath=fresh.SourcePath,CreatedUtc=DateTime.UtcNow.ToString("o"),SelectedIds=current.Layers.Select(c=>c.Id).ToList()};
-                manifest.Sha256=hashes; if (rebuiltSwatches.Count > 0) manifest.RebuiltSwatches=rebuiltSwatches; if (keptParts.Count+addedParts.Count>0) manifest.Parts=keptParts.Concat(addedParts).ToList();
+                manifest.Sha256=hashes; if (rebuiltSwatches.Count > 0) manifest.RebuiltSwatches=rebuiltSwatches; if (rebuiltMaterials.Count > 0) manifest.RebuiltMaterials=rebuiltMaterials; if (keptParts.Count+addedParts.Count>0) manifest.Parts=keptParts.Concat(addedParts).ToList();
                 // 1.0.18: parts that are turned off stay remembered across a rebuild (Edit options, a changed part list).
                 // Not when another mod fills the outfit: it starts without the old one's parts, on or off.
                 if (oldManifest!=null && oldManifest.OffParts!=null && oldManifest.OffParts.Count>0 && String.Equals(oldManifest.SourcePath,fresh.SourcePath,StringComparison.OrdinalIgnoreCase)) manifest.OffParts=oldManifest.OffParts.Where(g=>g!=null).ToList();
@@ -1153,7 +1158,7 @@ namespace SlotsInstaller
                 // 1.0.1: the switched-out copy was only the rollback for this move; nothing is kept once it committed.
                 if (backup!=null) { try { Safety.DeleteGenerated(backup,Path.GetDirectoryName(backup)); backup=null; } catch (Exception ex) { if (ex is OutOfMemoryException) throw; Program.Log(ex); } }
                 string partsNote=(keptParts.Count>0 ? " · kept "+String.Join("; ",keptParts.Select(GraftText)) : "")+(droppedParts.Count>0 ? " · removed "+String.Join("; ",droppedParts) : "");
-                return new InstallResult {Folder=dest,FileCount=current.Files.Count,Bytes=current.TotalBytes,SwatchFixes=swatchFixes,PartsNote=partsNote,Message="Installed "+outfitName+" for "+character+(swatchFixes>0 ? " (outdated colour swatches rebuilt)" : "")+partsNote+". Restart SF6 to load it."};
+                return new InstallResult {Folder=dest,FileCount=current.Files.Count,Bytes=current.TotalBytes,SwatchFixes=swatchFixes,MaterialFixes=materialFixes,PartsNote=partsNote,Message="Installed "+outfitName+" for "+character+(swatchFixes>0 ? " (outdated colour swatches rebuilt)" : "")+(materialFixes>0 ? " (outdated materials updated)" : "")+partsNote+". Restart SF6 to load it."};
             }
             finally
             {
@@ -1293,6 +1298,11 @@ namespace SlotsInstaller
                         health.Applied.Add(file.Key + " · Uses the rebuilt select-screen colours.");
                         health.Unchanged.Remove(file.Key);
                     }
+                    else if (manifest.RebuiltMaterials != null && manifest.RebuiltMaterials.TryGetValue(file.Key, out recorded) && actual == recorded)
+                    {
+                        health.Applied.Add(file.Key + " · Uses the material layout of the current game.");   // 7 Dec 2026 (MaterialUpdate.cs)
+                        health.Unchanged.Remove(file.Key);
+                    }
                 }
                 catch (FileNotFoundException) { issues.Add("Missing · " + file.Key); }
                 catch (DirectoryNotFoundException) { issues.Add("Missing · " + file.Key); }
@@ -1383,6 +1393,48 @@ namespace SlotsInstaller
                 string file=Safety.Under(stage,key); byte[] data=File.ReadAllBytes(file);
                 FixResult fix=ModFixes.UpgradeSwatches(ref data,reference.ReadGameFile(ModFixes.NormalizeNativePath(key)));
                 if (fix==null || !fix.Changed) { if (fix!=null) Program.LogLine(key+": "+fix.Message); continue; }
+                File.WriteAllBytes(file,data); hashes[key]=ReplaceEngine.Sha(data); if (rebuilt!=null) rebuilt[key]=hashes[key]; fixedFiles++;
+            }
+            return fixedFiles;
+        }
+        // 7 Dec 2026: an extra outfit's copied material files saved for an older shader layout are rebuilt on the game's
+        // current one (MaterialUpdate.cs; the game is two folders up). The recorded hashes follow; the rest is untouched.
+        internal static Func<string,GameReference> MaterialReference;   // tests: a game reference for a costume root
+        // `own`: the files of the outfit's own mod; parts added from other mods are checked against their mods later, so they are not rewritten.
+        internal static int FixMaterials(string stage,Dictionary<string,string> hashes,string costumeRoot,Dictionary<string,string> rebuilt=null,IEnumerable<string> own=null)
+        {
+            var mine=own==null ? null : new HashSet<string>(own,StringComparer.OrdinalIgnoreCase);
+            var materials=hashes.Keys.Where(k=>MaterialUpdate.IsMaterial(k) && (mine==null || mine.Contains(k))).ToList();
+            if (materials.Count==0) return 0;
+            GameReference reference;
+            try
+            {
+                if (MaterialReference!=null) reference=MaterialReference(costumeRoot);
+                else
+                {
+                    string game=Path.GetDirectoryName(Path.GetDirectoryName(costumeRoot));
+                    GamePaks paks=GamePaks.Load(game); reference=GameReference.Tables(game); reference.UsePaks(paks.Base,paks.Dlc);
+                }
+            }
+            catch (Exception ex) { if (ex is OutOfMemoryException) throw; Program.Log(ex); return 0; }
+            if (reference==null || reference.GameFile==null) return 0;
+            reference.ModPaths=hashes.Keys.ToList();
+            int fixedFiles=0;
+            foreach (string key in materials)
+            {
+                OperationContext.ThrowIfCancellationRequested();
+                string file=Safety.Under(stage,key);
+                byte[] data; List<FixResult> fixes;
+                try
+                {
+                    if (new FileInfo(file).Length>256L*1024*1024) continue;
+                    data=File.ReadAllBytes(file);
+                    fixes=MaterialUpdate.Repair(ref data,reference,key,reference.ModPaths);
+                }
+                catch (Exception ex) { if (ex is OutOfMemoryException || ex is OperationCanceledException) throw; Program.Log(ex); continue; }   // never a reason an install fails
+                foreach (FixResult w in fixes.Where(x=>x.Warning)) Program.LogLine(key+": "+w.Message);
+                if (!fixes.Any(x=>x.Changed)) continue;
+                Program.LogLine(key+": "+String.Join("; ",fixes.Where(x=>x.Changed).Select(x=>x.Message)));
                 File.WriteAllBytes(file,data); hashes[key]=ReplaceEngine.Sha(data); if (rebuilt!=null) rebuilt[key]=hashes[key]; fixedFiles++;
             }
             return fixedFiles;
