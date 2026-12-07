@@ -677,8 +677,10 @@ namespace SlotsInstaller
             string p2 = GameFile(f, "re_chunk_000.pak.patch_002.pak"), p3 = GameFile(f, "re_chunk_000.pak.patch_003.pak");
             ReplacePlan plan = Check(f, "stagePak");
             Require(plan.CanInstall && plan.Kind == "Pak" && plan.Files.Count == 1 && plan.Files[0].Path == "re_chunk_000.pak.patch_002.pak" && plan.Items.Any(i => i.Text.Contains("NULSPACE.pak is added as re_chunk_000.pak.patch_002.pak")), "plan: " + plan.Kind + " / " + String.Join(" | ", plan.Files.Select(x => x.Path)) + " / " + String.Join(" | ", plan.Items.Select(i => i.Text)));
+            File.WriteAllBytes(p2 + ".undo", Bytes("a stale Slotsloader undo (a build cut short)"));   // 1.38.0's in-place build
             ReplaceMod a = Install(f, "stagePak", "Stage PAK");
             Require(a.Kind == "Pak" && File.ReadAllBytes(p2).SequenceEqual(stage) && File.ReadAllBytes(GameFile(f, "re_chunk_000.pak.patch_001.pak")).SequenceEqual(patch1), "first PAK mod is not patch_002");
+            Require(!File.Exists(p2 + ".undo"), "a stale loader undo file was left beside the new PAK mod's patch_002");
             // A pre-numbered name (Fluffy-style) gets the next free number, never its own.
             ReplaceMod b = Install(f, "badPak", "Numbered PAK");
             Require(b.Kind == "Pak" && File.ReadAllBytes(p3).SequenceEqual(Bytes("KPKA")) && File.ReadAllBytes(p2).SequenceEqual(stage), "second PAK mod is not patch_003");

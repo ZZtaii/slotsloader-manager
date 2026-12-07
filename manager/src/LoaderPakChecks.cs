@@ -167,8 +167,10 @@ namespace SlotsInstaller
             string mods = Path.Combine(f.Game, "reframework", "costume_mods", "C. Viper"); Directory.CreateDirectory(mods); File.WriteAllText(Path.Combine(mods, "Grace Noir.zip"), "zip");
             string flag = Path.Combine(f.Game, UnownedSlotsFlag.TargetFolder, "fixture-flag.bin"); Directory.CreateDirectory(Path.GetDirectoryName(flag)); File.WriteAllText(flag, "");
             Require(LoaderCostumePak.Scan(f.Game).Single().Kind == PatchPakKind.Costume && f.Engine.Status().OrphanCostumePaks.Count == 0, "with Slotsloader installed the pak is not an orphan");
+            File.WriteAllBytes(Pak(f, 1) + ".undo", Encoding.ASCII.GetBytes("in-place build cut short"));   // Slotsloader 1.38.0
             string message = f.Engine.Uninstall(loader.Id);
             Require(!File.Exists(Pak(f, 1)) && message.Contains("Removed Slotsloader's costume pak (re_chunk_000.pak.patch_001.pak)"), "sole pak: " + message);
+            Require(!File.Exists(Pak(f, 1) + ".undo"), "the loader's undo file stayed beside a removed costume pak");
             Require(Fingerprint(f) == "" && File.ReadAllText(Path.Combine(f.Game, LoaderCostumePak.RegistryRelative)).Contains("\"new_costume_no\": 10"), "registry: the stamp must be cleared, the slots kept");
             Require(File.Exists(Path.Combine(mods, "Grace Noir.zip")) && File.Exists(flag), "costume_mods or the opt-out file was touched");
             Require(File.ReadAllText(Path.Combine(f.Game, "amd_ags_x64.dll")) == "genuine AMD AGS library", "the genuine amd_ags_x64.dll was not restored");

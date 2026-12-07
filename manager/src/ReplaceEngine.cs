@@ -482,6 +482,7 @@ namespace SlotsInstaller
             string now = CurrentSha(relative, full);
             if (now == toSha) return;
             if (now != fromSha) throw new IOException(relative + " changed outside this operation; left as it is.");
+            if (IsPatchPakPath(relative)) DropLoaderUndo(full);   // ReplacePakMods.cs: never a stale loader undo over this PAK
             if (toSha == null)
             {
                 // 2.5.6: a PAK mod's patch PAK below another one becomes an empty placeholder: the game reads patch PAKs

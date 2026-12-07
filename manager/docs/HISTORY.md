@@ -2,6 +2,11 @@
 
 ## Next
 
+### Slotsloader 1.38.0; a stale loader undo file never reaches another PAK (7 Dec 2026, 1.0.29 package)
+
+- The 1.0.29 pre-release's package was rebuilt with Slotsloader 1.38.0 (sync PR #76), same version number.
+- Slotsloader 1.38.0 updates its costume pak in place and keeps `<pak>.undo` meanwhile; a build cut short leaves it, and the loader's next start writes that old table over whatever pak then has the name unless the pak is smaller. `ReplaceEngine.DropLoaderUndo` deletes it before the Manager writes, empties or removes a patch PAK (a PAK mod taking a number Slotsloader's pak used), and `LoaderCostumePak.Remove` deletes it with Slotsloader's pak. Checks in the PAK mods and Slotsloader costume pak groups.
+
 ### Outdated material files repaired on install; CLI install-extra (7 Dec 2026, 1.0.29)
 
 - The user: Bosch Over Luke (August 2023) showed red skin and glossy black cloth; "make it so we can automatically update" such mods, "and others if you find similar issues", in "the manager with all fixes", without regressions for mods that work today.
