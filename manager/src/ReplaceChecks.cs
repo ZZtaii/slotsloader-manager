@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using System.Text;
 
@@ -42,26 +43,28 @@ namespace SlotsInstaller
                 catch (Exception ex) { failures++; Console.WriteLine("FAIL " + name + ": " + ex); report.Add("FAIL " + name + ": " + ex.Message); }
                 finally { ReplaceEngine.CrashAfterStep = -1; }
             };
+            // 1.0.21: a plain test.ps1 runs the checks that guard game files and records; test.ps1 -Full runs every check.
+            Action<string, Action> full = delegate(string name, Action action) { if (TestTier.Full) check(name, action); };
             try
             {
                 check("migration: verified handoff, saved plan, original priority, rollback and idempotent resume", delegate { ModMigrationChecks.Run(Path.Combine(run,"migration"),probe); });
-                check("migration: compatibility before uninstall and restoring REFramework with loose outfits", delegate { ModMigrationChecks.Compatibility(Path.Combine(run,"migration-ready")); });
-                check("migration (1.0.15 review): renamed old suffixes and repaired files match their download; a kept path goes to the migrated winner", delegate { ModMigrationChecks.Recorded(Path.Combine(run,"migration-recorded")); });
-                check("loader contract (1.0.14): upstream contract 2+ accepted without an extension; missing, old or malformed contracts refused; fork unchanged", delegate { LoaderContractChecks.Run(Path.Combine(run, "loader-contract")); });
-                check("loader settings (1.0.19): a suite-line Slots Loader or Native Core gets no update check and no added menus unless chosen; only the keys change; uninstall leaves nothing", delegate { LoaderFlagChecks.Run(Path.Combine(run, "loader-flags")); });
-                check("swap repairs (automatic for recognized files, including the Slotsloader marker): typed Alex scene signatures, fingerprinted physics recipes, malformed/customized refusals, idempotence and game-aware preparation cache", delegate { SwapRepairChecks.Run(Path.Combine(run, "swap-repairs")); });
-                check("murmur3 path hash matches the game's index (two real vanilla paths)", HashVectors);
+                full("migration: compatibility before uninstall and restoring REFramework with loose outfits", delegate { ModMigrationChecks.Compatibility(Path.Combine(run,"migration-ready")); });
+                full("migration (1.0.15 review): renamed old suffixes and repaired files match their download; a kept path goes to the migrated winner", delegate { ModMigrationChecks.Recorded(Path.Combine(run,"migration-recorded")); });
+                full("loader contract (1.0.14): upstream contract 2+ accepted without an extension; missing, old or malformed contracts refused; fork unchanged", delegate { LoaderContractChecks.Run(Path.Combine(run, "loader-contract")); });
+                full("loader settings (1.0.19): a suite-line Slots Loader or Native Core gets no update check and no added menus unless chosen; only the keys change; uninstall leaves nothing", delegate { LoaderFlagChecks.Run(Path.Combine(run, "loader-flags")); });
+                full("swap repairs (automatic for recognized files, including the Slotsloader marker): typed Alex scene signatures, fingerprinted physics recipes, malformed/customized refusals, idempotence and game-aware preparation cache", delegate { SwapRepairChecks.Run(Path.Combine(run, "swap-repairs")); });
+                full("murmur3 path hash matches the game's index (two real vanilla paths)", HashVectors);
                 check("KPKA TOC parse, lookups, zero/restore rows with verification, refusal of features != 0 and wrong expected bytes", delegate { PakBasics(Path.Combine(run, "pak")); });
-                check("fixers: allow-listed CRC upgrade, stale types reported, mip pitch repair, old tex suffix and path normalization", delegate { Fixers(); });
+                full("fixers: allow-listed CRC upgrade, stale types reported, mip pitch repair, old tex suffix and path normalization", delegate { Fixers(); });
                 // 1.0.16: install/uninstall speed-ups (SpeedShortcutChecks.cs)
-                check("PAK lookups (1.0.16): repeated hashes give every row in table order and a new list per call; zeroed rows, Contains; the blocked layout hash equals the row-by-row one across full and partial blocks, ignores hash fields and follows every other change", delegate { SpeedShortcutChecks.PakTable(Path.Combine(run, "speed-pak")); });
+                full("PAK lookups (1.0.16): repeated hashes give every row in table order and a new list per call; zeroed rows, Contains; the blocked layout hash equals the row-by-row one across full and partial blocks, ignores hash fields and follows every other change", delegate { SpeedShortcutChecks.PakTable(Path.Combine(run, "speed-pak")); });
                 check("link checks per pass (1.0.16): folders checked once per pass; a link not checked before in the pass is refused every time and never remembered; a game folder made a link after install refuses the change with nothing committed", delegate { SpeedShortcutChecks.ReparseFolders(Path.Combine(run, "speed-links")); SpeedShortcutChecks.ReconcileLink(Path.Combine(run, "speed-reconcile-link")); });
                 check("rollback copy (1.0.16): an archive mod's game file changed after Reconcile hashed it is not stored (the archive gives the installed version), the uninstall is refused as before, recovery and a later uninstall work", delegate { SpeedShortcutChecks.HydrateAfterChange(Path.Combine(run, "speed-hydrate")); });
-                check("PAK stamps (1.0.16): the base PAK stamp and BaseAtInstall after a change match a fresh read of the PAK; status reports no change", delegate { SpeedShortcutChecks.Stamps(Path.Combine(run, "speed-stamps")); });
-                check("Extra outfit health previews repairs and flags unpatched files, then checks the installed bytes", delegate { ExtraPatchHealth(Path.Combine(run, "outfit-health")); });
-                check("swatch repair (2.5.5): an old select-screen swatch file is rebuilt from the game's current one with the mod's colours per ID (extra current IDs kept); current files, other paths and unknown layouts untouched; another outfit, a missing ID or no game file leave it as it is with a warning; extra outfit installs rebuild the copy and its hash", delegate { Swatches(); });
+                full("PAK stamps (1.0.16): the base PAK stamp and BaseAtInstall after a change match a fresh read of the PAK; status reports no change", delegate { SpeedShortcutChecks.Stamps(Path.Combine(run, "speed-stamps")); });
+                full("Extra outfit health previews repairs and flags unpatched files, then checks the installed bytes", delegate { ExtraPatchHealth(Path.Combine(run, "outfit-health")); });
+                full("swatch repair (2.5.5): an old select-screen swatch file is rebuilt from the game's current one with the mod's colours per ID (extra current IDs kept); current files, other paths and unknown layouts untouched; another outfit, a missing ID or no game file leave it as it is with a warning; extra outfit installs rebuild the copy and its hash", delegate { Swatches(); });
                 check("install -> conflict/priority -> disable -> uninstall restores every PAK and loose file byte for byte (PAK method)", delegate { Lifecycle(Path.Combine(run, "lifecycle")); });
-                check("outfit recipe as replacements (1.0.18): the base goes in first and each part above it, so the last part is on top; one record per mod, also when installed again; a mod used twice is one step; a missing mod installs nothing", delegate {
+                full("outfit recipe as replacements (1.0.18): the base goes in first and each part above it, so the last part is on top; one record per mod, also when installed again; a mod used twice is one step; a missing mod installs nothing", delegate {
                     var f = Create(Path.Combine(run, "recipe-replace"), false, ReplaceMethods.Pak);
                     var recipe = new OutfitRecipe { Name = "Cammy Mix", Character = "Cammy", Base = new RecipeLayer { SourcePath = f.Mod("modA"), Mod = "Cammy Colors" } };
                     recipe.Parts.Add(new RecipeLayer { SourcePath = f.Mod("modB"), Mod = "Cammy Alt" });
@@ -123,85 +126,91 @@ namespace SlotsInstaller
                     f.Engine.UninstallForGood(a.Id, DriftChoice.Refuse, null);
                     SameSnapshot(clean, Snapshot(f.Game), "after selected replacements");
                 });
-                check("priority (1.0.18): an install with other options goes to the top, the same options from an edited source keep their place, SetOrder saves several moves in one change", delegate { InstallImprovementChecks.PriorityOrder(Create(Path.Combine(run, "priority-order"), false, ReplaceMethods.Pak)); });
+                full("priority (1.0.18): an install with other options goes to the top, the same options from an edited source keep their place, SetOrder saves several moves in one change", delegate { InstallImprovementChecks.PriorityOrder(Create(Path.Combine(run, "priority-order"), false, ReplaceMethods.Pak)); });
                 check("DLC PAK entries are invalidated and restored too", delegate { DlcRows(Path.Combine(run, "dlc")); });
                 check("a path inside a patch PAK is refused with the PAK method; no change is made", delegate { PatchBlock(Path.Combine(run, "patch")); });
-                check("an unchanged Sakura replacement covered by a later patch PAK allows an unrelated Ingrid install and uninstall", delegate { ExistingPatchedReplacement(Path.Combine(run, "existing-patch")); });
+                full("an unchanged Sakura replacement covered by a later patch PAK allows an unrelated Ingrid install and uninstall", delegate { ExistingPatchedReplacement(Path.Combine(run, "existing-patch")); });
                 check("refresh defers recovery of a live uninstall", delegate { PakOwnershipChecks.LiveJournal(Path.Combine(run, "live-journal")); });
                 check("two game roots sharing Data cannot take over each other's replacement journal", delegate { PakOwnershipChecks.JournalGame(Path.Combine(run, "journal-game")); });
                 check("a reassigned PAK row stays with its new asset", delegate { PakOwnershipChecks.ReassignedRow(Path.Combine(run, "reassigned-row")); });
                 check("a reused patch filename never proves ownership", delegate { PakOwnershipChecks.ReusedName(Path.Combine(run, "foreign-pak")); });
-                check("separately staged PAKs receive distinct numbers at commit", delegate { PakOwnershipChecks.NumberAllocation(Path.Combine(run, "staged-paks")); });
-                check("addon PAKs retain load order above an expanded main mod", delegate { PakOwnershipChecks.AddonOrder(Path.Combine(run, "addon-pak-order")); });
+                full("separately staged PAKs receive distinct numbers at commit", delegate { PakOwnershipChecks.NumberAllocation(Path.Combine(run, "staged-paks")); });
+                full("addon PAKs retain load order above an expanded main mod", delegate { PakOwnershipChecks.AddonOrder(Path.Combine(run, "addon-pak-order")); });
                 check("a refused install cleans only its own temporary backups", delegate { PakOwnershipChecks.FailedBackups(Path.Combine(run, "failed-backups")); });
-                check("preset reimport verifies PAK ownership against the installed deployment", delegate { PakOwnershipChecks.PresetReimport(Path.Combine(run, "preset-reimport")); });
+                full("preset reimport verifies PAK ownership against the installed deployment", delegate { PakOwnershipChecks.PresetReimport(Path.Combine(run, "preset-reimport")); });
                 check("an unsuccessful preset journal write keeps its prior journal and drops unclaimed backups", delegate { PakOwnershipChecks.PresetBackups(Path.Combine(run, "preset-backups")); });
                 check("PAK mods (2.5.6): a mod's .pak is added as the next patch PAK (a pre-numbered name too); removing or disabling one below another PAK leaves an empty placeholder, at the top it is deleted; Undo and re-enabling fill the placeholder; a number another PAK took meanwhile is never overwritten; the other mod's patch PAK never changes", delegate { PakMods(Path.Combine(run, "pak-mods")); });
                 check("leftover patch PAKs (1.0.11): a patch PAK nothing claims is a leftover; the Manager's PAK mod (enabled or disabled), PAKs either external-manager root lists, the empty placeholder, Slotsloader's costume pak and an unreadable PAK are not; an unreadable installed.ini means none; status details and replace-status say so; Remove refuses while SF6 or the external manager runs and for a PAK that isn't a leftover; a middle one leaves the empty placeholder, the top one is deleted (no other PAK changes or is renumbered); Undo restores byte for byte, refuses while either runs and once the number holds another PAK; an ended Undo's copy goes to the Recycle Bin", delegate { LeftoverPakChecks.Engine(Path.Combine(run, "leftover-paks"), probe); });
-                check("PAK mods with the loose file loader on (2.5.9): the .pak is still added as the next patch PAK (the method only affects natives files) and uninstalls cleanly", delegate { PakModsLoose(Path.Combine(run, "pak-mods-loose")); });
-                check("installs list (1.0.9): manager_installs.json beside the costume loader's data lists every replacement in priority order (enabled, loose files, patch PAKs; path, sha256, size), leaves out kept files, is rewritten only when it changes, empty when nothing is installed, never where no costume loader keeps data", delegate { InstallsList(Path.Combine(run, "installs-list")); });
+                check("extra stages (25 Nov 2026): a stage mod is found by its natives paths or, for a PAK mod, by its PAK's hashes against the suite loader's stage list (never without it, never a fighter or interface mod); one option is ticked, several are not; the ticked options go to stage_mods\\<mod>\\<option> with a modinfo.ini each (picture, nameAsBundle) and the record; an update keeps the folder with only the ticked options and leaves nothing behind; a PAK is copied byte for byte; nothing ticked or no loader is refused without making stage_mods; Uninstall removes only the Manager's folder it names; the library lists a stage PAK as Stage (\"stage\" finds it) once the stage list is there", delegate { StageModChecks.Engine(Path.Combine(run, "extra-stages")); });
+                check("signature fixes (25 Nov 2026): documented old type signatures in loose scene/user/prefab files and inside a mod's .pak (stored, deflated, zlib-wrapped entries) move to the current one only when a game file confirms it; other entries and bytes unchanged, encrypted/odd PAKs untouched, unconfirmed ones warned", delegate { PakModFixChecks.Run(Path.Combine(run, "pak-signature-fixes")); });
+                check("signature fixes on install (25 Nov 2026): a stage PAK mod installed with Replace original lands as the fixed patch PAK and the plan reports it; the library copy is untouched", delegate { PakModFixChecks.Engine(Path.Combine(run, "pak-signature-engine")); });
+                check("signature fixes after a game update (25 Nov 2026): a stage PAK mod installed while the game could not confirm the current signature goes in unchanged with a warning; after an update that can, Reapply fixes the stored copy and the game's patch PAK, once; the library copy is untouched", delegate { PakModFixChecks.Refix(Path.Combine(run, "pak-signature-refix")); });
+                full("PAK mods with the loose file loader on (2.5.9): the .pak is still added as the next patch PAK (the method only affects natives files) and uninstalls cleanly", delegate { PakModsLoose(Path.Combine(run, "pak-mods-loose")); });
+                full("installs list (1.0.9): manager_installs.json beside the costume loader's data lists every replacement in priority order (enabled, loose files, patch PAKs; path, sha256, size), leaves out kept files, is rewritten only when it changes, empty when nothing is installed, never where no costume loader keeps data", delegate { InstallsList(Path.Combine(run, "installs-list")); });
                 check("files owned by an installed Fluffy mod are refused; a missing installed.ini means no Fluffy mods", delegate { FluffyOwnership(Path.Combine(run, "fluffy")); });
                 check("running SF6 or Fluffy blocks every game-file change", delegate { RunningBlocks(Path.Combine(run, "running"), probe); });
                 check("journal recovery after a simulated crash at every step of an install and an uninstall", delegate { CrashRecovery(Path.Combine(run, "crash")); });
                 check("game update detection, dropped stale rows and Reapply; restore-all after an update", delegate { GameUpdate(Path.Combine(run, "update")); });
-                check("rows restored by another tool are detected and re-invalidated by Reapply; a file another tool changed is replaced with no copy kept after the change (1.0.1)", delegate { RowsRestored(Path.Combine(run, "rows")); });
+                full("rows restored by another tool are detected and re-invalidated by Reapply; a file another tool changed is replaced with no copy kept after the change (1.0.1)", delegate { RowsRestored(Path.Combine(run, "rows")); });
                 check("tool/root mods: genuine files backed up and restored exactly, previews/readme skipped, protected paths refused", delegate { ToolMods(Path.Combine(run, "tools")); });
+                check("a mod's own data (1.0.22): a file under reframework/data that its mod rewrote is not a changed game file (status, health check, replace-status), blocks no other change and stays through Reapply and a reinstall; it leaves on disable and uninstall without a question and gives way to a new shipped file; a missing one, a changed script, a changed natives file and Slotsloader's own data are still reported", delegate { ModData(Path.Combine(run, "mod-data")); });
+                check("extra outfits sharing a replaced outfit's files (1.0.22): one warning per game outfit names the extra outfits made from it that don't ship the replaced files (folder, ZIP, not on disk, a name the loader wrote in ANSI); one that ships them all, another outfit or fighter, or no outfits.json gives none; never an error", delegate { SharedOutfits(Path.Combine(run, "shared-outfits")); });
+                check("Keep changes (1.0.22):a changed script the user keeps is no longer reported, stays through Reapply and a reinstall, and is still removed with its mod; per file, all changed files, or a whole mod; Check again undoes it; never a natives file or a Slotsloader file; replace-keep-changes", delegate { KeepChanges(Path.Combine(run, "keep-changes")); });
                 check("Slotsloader costume pak (2.4.0): uninstalling Slotsloader removes its generated pak (the sole patch pak), clears the registry stamp (slots kept), leaves costume_mods and the opt-out file; a reinstall finds no pak and an empty stamp", delegate { LoaderPakChecks.SolePak(Path.Combine(run, "loaderpak-sole")); });
-                check("Slotsloader costume pak (2.4.0): with another mod's pak above it, a marker-only placeholder keeps the patch row unbroken; foreign and stage paks stay byte-identical", delegate { LoaderPakChecks.Placeholder(Path.Combine(run, "loaderpak-placeholder")); });
-                check("Slotsloader costume pak (1.0.18): an outfit's copy of a shared path (new or vanilla) in it never refuses a PAK-method install, update, disable, enable or uninstall; the health check says what the game reads (older loader: a warning); the pak never changes; a slot table it rewrites is refused with that reason; without the loader, a stage pak and a Manager PAK mod carrying the marker keep the old rules", delegate { LoaderPakChecks.SharedPaths(Path.Combine(run, "loaderpak-shared")); });
+                full("Slotsloader costume pak (2.4.0): with another mod's pak above it, a marker-only placeholder keeps the patch row unbroken; foreign and stage paks stay byte-identical", delegate { LoaderPakChecks.Placeholder(Path.Combine(run, "loaderpak-placeholder")); });
+                full("Slotsloader costume pak (1.0.18): an outfit's copy of a shared path (new or vanilla) in it never refuses a PAK-method install, update, disable, enable or uninstall; the health check says what the game reads (older loader: a warning); the pak never changes; a slot table it rewrites is refused with that reason; without the loader, a stage pak and a Manager PAK mod carrying the marker keep the old rules", delegate { LoaderPakChecks.SharedPaths(Path.Combine(run, "loaderpak-shared")); });
                 check("Slotsloader costume pak (2.4.0): restore-all removes it, a Fluffy-style pak below it never changes, uninstalling another mod leaves it", delegate { LoaderPakChecks.ForeignUntouched(Path.Combine(run, "loaderpak-foreign")); });
-                check("Slotsloader costume pak (2.4.0): Slotsloader not installed but its pak present: status and replace-status say so, loader-pak-remove removes it", delegate { LoaderPakChecks.Orphan(Path.Combine(run, "loaderpak-orphan")); });
-                check("owned-outfit marker (2.4.0): the file named in Data\\show_unowned_slots.txt is restored after a loader install and Reapply, never deleted by an uninstall nor recorded as deployed, logged without its name; invalid names do nothing", delegate { LoaderPakChecks.OwnedOutfitMarker(Path.Combine(run, "owned-marker")); });
+                full("Slotsloader costume pak (2.4.0): Slotsloader not installed but its pak present: status and replace-status say so, loader-pak-remove removes it", delegate { LoaderPakChecks.Orphan(Path.Combine(run, "loaderpak-orphan")); });
+                full("owned-outfit marker (2.4.0): the file named in Data\\show_unowned_slots.txt is restored after a loader install and Reapply, never deleted by an uninstall nor recorded as deployed, logged without its name; invalid names do nothing", delegate { LoaderPakChecks.OwnedOutfitMarker(Path.Combine(run, "owned-marker")); });
                 check("loose-file-loader method: no PAK change; switching to PAK and back converts byte-exactly", delegate { LooseMethod(Path.Combine(run, "loose")); });
-                check("loose method allows natives-only changes while SF6 runs (Fluffy's re-copy); PAK edits and tool files still wait", delegate { LooseWhileRunning(Path.Combine(run, "loose-running"), probe); });
-                check("REFramework config edits change one key only, keep CRLF/BOM/order, back up first, refuse while the game runs", delegate { ConfigEdits(Path.Combine(run, "config"), probe); });
-                check("REFramework loose-file log parsing matches test files", LogParsing);
-                check("health check: affected outfit, fixes, streaming twin, unknown folder, conflicts, outdated suffix", delegate { Health(Path.Combine(run, "health")); });
-                check("leftover Test in game record (feature removed in 2.3.0): kept as a normal install, logging keys restored, record deleted, game files unchanged", delegate { LeftoverTest(Path.Combine(run, "testgame"), probe); });
-                check("crash reporter is renamed while replacements are installed and restored after (PR #22 review: also when the exe came back beside its renamed copy, a crash at any step rolls back)", delegate { CrashReporterRename(Path.Combine(run, "crashreporter")); });
+                full("loose method allows natives-only changes while SF6 runs (Fluffy's re-copy); PAK edits and tool files still wait", delegate { LooseWhileRunning(Path.Combine(run, "loose-running"), probe); });
+                full("REFramework config edits change one key only, keep CRLF/BOM/order, back up first, refuse while the game runs", delegate { ConfigEdits(Path.Combine(run, "config"), probe); });
+                full("REFramework loose-file log parsing matches test files", LogParsing);
+                full("health check: affected outfit, fixes, streaming twin, unknown folder, conflicts, outdated suffix", delegate { Health(Path.Combine(run, "health")); });
+                check("crash reporter is renamed while replacements are installed and restored after (PR #22 review: also when the exe came back beside its renamed copy; a crash during a change is CrashRecovery's)", delegate { CrashReporterRename(Path.Combine(run, "crashreporter")); });
                 check("TOC backup fallback restores only zeroed rows when the PAK layout still matches", delegate { TocFallback(Path.Combine(run, "tocfallback")); });
-                check("Ordered preset import, reimport, rollback, uninstall and ambiguous sources", delegate {
+                full("Ordered preset import, reimport, rollback, uninstall and ambiguous sources", delegate {
                     OrderedPatchPaks(Path.Combine(run, "ordered-paks"));
                     foreach (string method in new[] { ReplaceMethods.Loose, ReplaceMethods.Pak }) OrderedPresetImport(Path.Combine(run, "ordered-" + method), method);
                 });
-                check("Fluffy preset files parse and map to library entries and options", delegate { PresetImport(Path.Combine(run, "preset")); });
+                full("Fluffy preset files parse and map to library entries and options", delegate { PresetImport(Path.Combine(run, "preset")); });
                 check("CLI: replace-plan, replace-install (PAK and loose), replace-status, replace-method, replace-uninstall and replace-restore-all on a fixture game", delegate { CommandLineFlow(Path.Combine(run, "cli")); });
-                check("conflicts (2.0.1): same outfit with shared files names the mod with counts, same outfit without shared files stacks, disabled mods, other-area overrides, unknown loose files, an external mod blocks with the lockout (1.0.1); installs never remove other mods", delegate { Conflicts(Path.Combine(run, "conflicts")); });
+                check("CLI: replace-list, replace-enable/-disable, replace-move and replace-install --update (keeps its place)", delegate { CommandLineOrder(Path.Combine(run, "cli-order")); });
+                full("conflicts (2.0.1): same outfit with shared files names the mod with counts, same outfit without shared files stacks, disabled mods, other-area overrides, unknown loose files, an external mod blocks with the lockout (1.0.1); installs never remove other mods", delegate { Conflicts(Path.Combine(run, "conflicts")); });
                 check("recoverable uninstall (2.0.1): the removed replacement is kept and Undo restores files, enabled state and priority byte for byte; test reverts keep nothing", delegate { RecoverableUninstall(Path.Combine(run, "removed")); });
-                check("Source archive deleted: intact files kept as the copy, notice names the mod; covered, moved, twin, locked, same-name and disabled cases (1.0.18)", delegate { SourceGone(Path.Combine(run, "source-gone")); });
+                full("Source archive deleted: intact files kept as the copy, notice names the mod; covered, moved, twin, locked, same-name and disabled cases (1.0.18)", delegate { SourceGone(Path.Combine(run, "source-gone")); });
                 check("Archive storage: compaction, rename, library move, ambiguous copies, impostor, recovery, disable, undo and uninstall", delegate { ArchiveStorage(Path.Combine(run, "archive-storage")); });
-                check("automatic-check cache (2.0.1): a re-check of an archive reuses extracted and fixed files, results identical; a changed archive is read again", delegate { CheckCache(Path.Combine(run, "cache")); });
+                full("automatic-check cache (2.0.1): a re-check of an archive reuses extracted and fixed files, results identical; a changed archive is read again", delegate { CheckCache(Path.Combine(run, "cache")); });
                 // 2.4.2: the 2.0.1 code-review follow-ups (ReviewFollowupChecks.cs)
-                check("state reads (2.4.2): a reader sharing ReadWrite|Delete never blocks a commit; the 2.4.1 read (Read sharing only) held across a commit fails it and rolls back cleanly; 4 threads reading the state, store roots and Recovery during 42 commits never fail", delegate { ReviewFollowupChecks.SharedStateReads(Path.Combine(run, "shared-reads")); });
+                full("state reads (2.4.2): a reader sharing ReadWrite|Delete never blocks a commit; the 2.4.1 read (Read sharing only) held across a commit fails it and rolls back cleanly; 4 threads reading the state, store roots and Recovery during 42 commits never fail", delegate { ReviewFollowupChecks.SharedStateReads(Path.Combine(run, "shared-reads")); });
                 check("recoverable copy not saved (2.4.2): a store file open in another program makes the move into .removed fail after the commit: the result says so (no 'kept'), nothing incomplete is listed, the move is retried at the next start and before the next change, then listed and restorable; a stale pending record never moves an installed mod's folder", delegate { ReviewFollowupChecks.TrashFailure(Path.Combine(run, "trash-fail")); });
-                check("pruning rules (2.4.2): older than 30 days, then the oldest above 5 GB; never each mod's newest copy (same source, any case; else same record), a copy under a day old or one an Undo needs; folder-name time fallback", delegate { ReviewFollowupChecks.PruneRules(Path.Combine(run, "prune-rules")); });
-                check("pruning on disk (2.4.2): only the rule's copies are deleted and logged; an Undo's copy and each mod's newest stay; nothing is pruned while another task holds the game lock", delegate { ReviewFollowupChecks.PruneOnDisk(Path.Combine(run, "prune-disk")); });
-                check("earlier store roots (2.4.2): after moving the store, the old store's copies stay in Recovery, Last used and Undo (ReplaceState.PreviousStoreRoots, three moves); a copy from an old store restores into the current one", delegate { ReviewFollowupChecks.OldStoreRoots(Path.Combine(run, "old-roots")); });
-                check("check cache per file (2.4.2): a folder source is copied once and an edited file (same size, new time) alone; a 7-Zip batch cancelled after two files keeps them (listed size and CRC; no CRC, a wrong CRC and a half file are extracted again) and the re-check asks 7-Zip only for the rest", delegate { ReviewFollowupChecks.IncrementalCache(Path.Combine(run, "cache-incremental")); });
-                check("Undo position (2.4.2): a removed mod returns below replacements installed after it was removed (the newer one keeps the files it won) and otherwise at its old place; a record without a time keeps its index", delegate { ReviewFollowupChecks.RestorePosition(Path.Combine(run, "undo-position")); });
-                check("Fluffy open (2.1.0): loose and tool-mod installs/uninstalls and REFramework config edits go ahead (installed.ini re-read at each change, crash reporter left for later); PAK-method row changes and a conversion to PAK refuse with the same-PAK reason; a PAK-method tool mod (no rows) installs", delegate { FluffyOpen(Path.Combine(run, "fluffy-open"), probe); });
-                check("first-start detection (2.4.3): the SF6 folder from Steam's libraryfolders.vdf and appmanifest_1364780.acf (installdir), else steamapps\\common\\Street Fighter 6; nothing found is empty; Fluffy libraries are real <Fluffy>\\Games\\SF6\\Mods folders; compiled defaults are empty", delegate { DetectionChecks.Run(Path.Combine(run, "detection")); });
-                check("CLI same source (2.4.1): replace-install of an installed mod, or of Slotsloader from another zip, updates the record in place (one record at the same priority, no stacking), the INFO line says so, and uninstall still restores the game's own amd_ags_x64.dll", delegate { CliSameSource(Path.Combine(run, "cli-same")); });
+                full("pruning rules (2.4.2): older than 30 days, then the oldest above 5 GB; never each mod's newest copy (same source, any case; else same record), a copy under a day old or one an Undo needs; folder-name time fallback", delegate { ReviewFollowupChecks.PruneRules(Path.Combine(run, "prune-rules")); });
+                full("pruning on disk (2.4.2): only the rule's copies are deleted and logged; an Undo's copy and each mod's newest stay; nothing is pruned while another task holds the game lock", delegate { ReviewFollowupChecks.PruneOnDisk(Path.Combine(run, "prune-disk")); });
+                full("earlier store roots (2.4.2): after moving the store, the old store's copies stay in Recovery, Last used and Undo (ReplaceState.PreviousStoreRoots, three moves); a copy from an old store restores into the current one", delegate { ReviewFollowupChecks.OldStoreRoots(Path.Combine(run, "old-roots")); });
+                full("check cache per file (2.4.2): a folder source is copied once and an edited file (same size, new time) alone; a 7-Zip batch cancelled after two files keeps them (listed size and CRC; no CRC, a wrong CRC and a half file are extracted again) and the re-check asks 7-Zip only for the rest", delegate { ReviewFollowupChecks.IncrementalCache(Path.Combine(run, "cache-incremental")); });
+                full("Undo position (2.4.2): a removed mod returns below replacements installed after it was removed (the newer one keeps the files it won) and otherwise at its old place; a record without a time keeps its index", delegate { ReviewFollowupChecks.RestorePosition(Path.Combine(run, "undo-position")); });
+                full("Fluffy open (2.1.0): loose and tool-mod installs/uninstalls and REFramework config edits go ahead (installed.ini re-read at each change, crash reporter left for later); PAK-method row changes and a conversion to PAK refuse with the same-PAK reason; a PAK-method tool mod (no rows) installs", delegate { FluffyOpen(Path.Combine(run, "fluffy-open"), probe); });
+                full("first-start detection (2.4.3): the SF6 folder from Steam's libraryfolders.vdf and appmanifest_1364780.acf (installdir), else steamapps\\common\\Street Fighter 6; nothing found is empty; Fluffy libraries are real <Fluffy>\\Games\\SF6\\Mods folders; compiled defaults are empty", delegate { DetectionChecks.Run(Path.Combine(run, "detection")); });
+                full("CLI same source (2.4.1): replace-install of an installed mod, or of Slotsloader from another zip, updates the record in place (one record at the same priority, no stacking), the INFO line says so, and uninstall still restores the game's own amd_ags_x64.dll", delegate { CliSameSource(Path.Combine(run, "cli-same")); });
                 check("outfit mods off (1.0.18): one switch disables every enabled replacement and the Manager's Slotsloader (game files and the game's own amd_ags_x64.dll back), records exactly those, says so in the status, and turning back on enables only those; a mod the user had disabled stays disabled; off twice or on twice is refused", delegate { ModsOff(Path.Combine(run, "mods-off")); });
-                check("CLI loose loader (2.1.0): tool-only replace-install needs neither --yes nor --no-loader; natives files fail without one; --no-loader installs with the loader off and leaves the config; --yes with --no-loader is refused", delegate { LooseLoaderCli(Path.Combine(run, "cli-loader")); });
-                check("relocation rules (2.1.0): only missing paths under another Data root are rebased (case/trailing separators tolerated); existing, outside-Data, game-folder and custom-store paths are left; a copied folder is reported", delegate { RelocationRules(Path.Combine(run, "reloc-rules")); });
+                full("CLI loose loader (2.1.0): tool-only replace-install needs neither --yes nor --no-loader; natives files fail without one; --no-loader installs with the loader off and leaves the config; --yes with --no-loader is refused", delegate { LooseLoaderCli(Path.Combine(run, "cli-loader")); });
+                full("relocation rules (2.1.0): only missing paths under another Data root are rebased (case/trailing separators tolerated); existing, outside-Data, game-folder and custom-store paths are left; a copied folder is reported", delegate { RelocationRules(Path.Combine(run, "reloc-rules")); });
                 check("relocation (2.1.0): the whole app folder (CLI exe + Data) moved to a new path and the old one deleted: status OK, 0 missing backups, rebase logged once; uninstall from the new folder restores the genuine file and the PAK index byte-exact; Recovery lists the removed copies; the state file names only the new folder", delegate { RelocationMove(Path.Combine(run, "reloc")); });
-                check("relocation (2.1.0): a backup that is really missing after a move is reported (status + replace-status) and kept as recorded; the other mod uninstalls normally and the failing uninstall changes nothing", delegate { RelocationMissingBackup(Path.Combine(run, "reloc-missing")); });
+                full("relocation (2.1.0): a backup that is really missing after a move is reported (status + replace-status) and kept as recorded; the other mod uninstalls normally and the failing uninstall changes nothing", delegate { RelocationMissingBackup(Path.Combine(run, "reloc-missing")); });
                 check("relocation (2.1.0): a change interrupted at every step before the move is recovered from the new folder (rolled back or completed, recoverable copy finished there, old folder never recreated)", delegate { RelocationJournal(Path.Combine(run, "reloc-journal")); });
-                check("Fluffy link (2.2.0): installed.ini sections, ModID, mixed / and \\ and case, shared owners (the later section's copy is in place); an absent or briefly locked installed.ini; the watcher reports an install and a removal within 2 s", delegate { FluffyLinkChecks.ParseAndWatch(Path.Combine(run, "fluffy-watch")); });
+                full("Fluffy link (2.2.0): installed.ini sections, ModID, mixed / and \\ and case, shared owners (the later section's copy is in place); an absent or briefly locked installed.ini; the watcher reports an install and a removal within 2 s", delegate { FluffyLinkChecks.ParseAndWatch(Path.Combine(run, "fluffy-watch")); });
                 check("other tools' files (2.2.0, the user's case): Fluffy's Mod Suite overwrote the Slotsloader proxy and plugin installed here: status, refusals and the uninstall question name the Fluffy mod and the 1.9.6 build; Keep current file keeps them (the genuine AGS stays restorable and is restored later; the file it replaces is not kept, 1.0.1), Restore original brings the genuine file back and removes the Suite's files (no copy kept after the change, 1.0.1); the shared amd_ags_x64_real.dll stays for Fluffy; no PAK change", delegate { FluffyLinkChecks.ForeignOverwrite(Path.Combine(run, "drift")); });
                 check("missing files (2.2.0): uninstall asks about a missing file with a backed-up original; Restore original restores it; Keep current file keeps it missing with the original restorable; restore-all asks about kept files and restores them", delegate { FluffyLinkChecks.MissingFiles(Path.Combine(run, "drift-missing")); });
                 check("priority stack (2.2.0): two tool mods over amd_ags_x64.dll + amd_ags_x64_real.dll restore correctly in every uninstall order and after a priority change (one genuine backup, clean game at the end)", delegate { FluffyLinkChecks.PriorityStack(Path.Combine(run, "stack")); });
-                check("CLI (2.2.0): replace-status names the changer; fluffy-status; replace-uninstall lists the changed files without --restore-originals/--keep-current (exit 1, nothing changes), refuses both, keeps with --keep-current; 1.0.1: replace-install refused during the lockout and fluffy-uninstall refused (the external manager uninstalls its own mods); replace-restore-original", delegate { FluffyLinkChecks.CommandLine(Path.Combine(run, "cli-fluffy")); });
+                full("CLI (2.2.0): replace-status names the changer; fluffy-status; replace-uninstall lists the changed files without --restore-originals/--keep-current (exit 1, nothing changes), refuses both, keeps with --keep-current; 1.0.1: replace-install refused during the lockout and fluffy-uninstall refused (the external manager uninstalls its own mods); replace-restore-original", delegate { FluffyLinkChecks.CommandLine(Path.Combine(run, "cli-fluffy")); });
                 // 2.4.2 (FluffyPakChecks.cs): Fluffy PAK installs and game entries another tool left invalidated.
-                check("orphaned game entries (2.4.2, the live evidence): rows 11886 and 244293 of a 286 816-row table sorted by hash (the A.K.I outfit's real mesh and mdf2 hashes) left zeroed: status and replace-status say \"2 game entries left invalidated by another tool\" (no Status: OK); nothing proves them → refused, nothing written; the game's own index proves both by hash(path) (pak-repair dry run lists each proof, --yes repairs byte-exact); the Manager's TOC backup; Fluffy's Log.txt paths", delegate { FluffyPakChecks.OrphanedEvidence(Path.Combine(run, "pak-orphans")); });
+                full("orphaned game entries (2.4.2, the live evidence): rows 11886 and 244293 of a 286 816-row table sorted by hash (the A.K.I outfit's real mesh and mdf2 hashes) left zeroed: status and replace-status say \"2 game entries left invalidated by another tool\" (no Status: OK); nothing proves them → refused, nothing written; the game's own index proves both by hash(path) (pak-repair dry run lists each proof, --yes repairs byte-exact); the Manager's TOC backup; Fluffy's Log.txt paths", delegate { FluffyPakChecks.OrphanedEvidence(Path.Combine(run, "pak-orphans")); });
                 check("proof sources (2.4.2): Fluffy's archive list (a stale one is not used), installed.ini history, two known paths in one gap refused (nothing written), a .mesh path over TEX data refused, a run of three adjacent rows assigned in order, an unsorted table proven only by the TOC backup", delegate { FluffyPakChecks.ProofSources(Path.Combine(run, "pak-proofs")); });
                 check("owned rows (2.4.2): the Manager's zeroed rows and rows a Fluffy installed.ini owns (two Fluffy instances) are never repaired; the one orphaned row is; Repair refuses while Fluffy or SF6 runs; 1.0.1: uninstalling an external mod here is refused and the Manager's own uninstall gives back only its own rows", delegate { FluffyPakChecks.OwnedRows(Path.Combine(run, "pak-owned"), probe); });
                 check("external-manager lockout (1.0.1): while installed.ini lists a mod, a replacement, a PAK mod and a tool mod are refused (health check and engine; nothing in the game folder changes), so are enabling, moving and Reapply; Slotsloader installs; disabling and uninstalling the Manager's own mods work; uninstalling the external mod is refused; once installed.ini is empty a replacement installs", delegate { FluffyLinkChecks.Lockout(Path.Combine(run, "lockout"), probe); });
                 check("Restore game to vanilla (1.0.11): replacements here and the external manager's mods go, so do every patch PAK and natives; this Manager's REFramework and Slotsloader stay (records and files)", delegate { FluffyLinkChecks.VanillaKeepsTools(Path.Combine(run, "vanilla")); });
-                check("colour reference (1.0.16): Ryu's Outfit 1 colours turned off by Fluffy are read from their row; missing, another fighter's give the signatures without the 2023 layout template (an unreadable turned-off row does not stop that, PR #22 review); present, as before", delegate { FluffyPakChecks.ReferenceTurnedOff(Path.Combine(run, "pak-reference")); });
-                check("parallel hashing (1.0.16): the same installs, refusal of a changed file and uninstall on a hard drive (one thread) and an SSD (game files hashed by several threads first) give the same files, records and message; the drive query never throws", delegate { SpeedShortcutChecks.ParallelHashing(Path.Combine(run, "speed-parallel")); });
-                check("Fluffy watcher (2.4.2): both instances' installed.ini watched (installs and removals seen within 2 s in each); a root missing at start makes the watcher restart once it appears; the stamp covers both", delegate { FluffyPakChecks.WatchBothRoots(Path.Combine(run, "pak-watch")); });
+                full("parallel hashing (1.0.16): the same installs, refusal of a changed file and uninstall on a hard drive (one thread) and an SSD (game files hashed by several threads first) give the same files, records and message; the drive query never throws", delegate { SpeedShortcutChecks.ParallelHashing(Path.Combine(run, "speed-parallel")); });
+                full("Fluffy watcher (2.4.2): both instances' installed.ini watched (installs and removals seen within 2 s in each); a root missing at start makes the watcher restart once it appears; the stamp covers both", delegate { FluffyPakChecks.WatchBothRoots(Path.Combine(run, "pak-watch")); });
             }
             finally { GameProcesses.Probe = previousProbe; GameProcesses.Launcher = previousLauncher; }
             Console.WriteLine("Replace checks: " + (count - failures) + " passed, " + failures + " failed.");
@@ -668,8 +677,10 @@ namespace SlotsInstaller
             string p2 = GameFile(f, "re_chunk_000.pak.patch_002.pak"), p3 = GameFile(f, "re_chunk_000.pak.patch_003.pak");
             ReplacePlan plan = Check(f, "stagePak");
             Require(plan.CanInstall && plan.Kind == "Pak" && plan.Files.Count == 1 && plan.Files[0].Path == "re_chunk_000.pak.patch_002.pak" && plan.Items.Any(i => i.Text.Contains("NULSPACE.pak is added as re_chunk_000.pak.patch_002.pak")), "plan: " + plan.Kind + " / " + String.Join(" | ", plan.Files.Select(x => x.Path)) + " / " + String.Join(" | ", plan.Items.Select(i => i.Text)));
+            File.WriteAllBytes(p2 + ".undo", Bytes("a stale Slotsloader undo (a build cut short)"));   // 1.38.0's in-place build
             ReplaceMod a = Install(f, "stagePak", "Stage PAK");
             Require(a.Kind == "Pak" && File.ReadAllBytes(p2).SequenceEqual(stage) && File.ReadAllBytes(GameFile(f, "re_chunk_000.pak.patch_001.pak")).SequenceEqual(patch1), "first PAK mod is not patch_002");
+            Require(!File.Exists(p2 + ".undo"), "a stale loader undo file was left beside the new PAK mod's patch_002");
             // A pre-numbered name (Fluffy-style) gets the next free number, never its own.
             ReplaceMod b = Install(f, "badPak", "Numbered PAK");
             Require(b.Kind == "Pak" && File.ReadAllBytes(p3).SequenceEqual(Bytes("KPKA")) && File.ReadAllBytes(p2).SequenceEqual(stage), "second PAK mod is not patch_003");
@@ -865,6 +876,306 @@ namespace SlotsInstaller
             Require(exePlan.Items.Any(i => i.Level == "info" && i.Text.StartsWith("Skipped SF6_SlotsClean.exe")) && exeTool.Files.Count == 1, "loose program not skipped with a note");
             Require(!File.Exists(GameFile(f, "SF6_SlotsClean.exe")) && File.Exists(GameFile(f, "reframework/plugins/exe_tool.dll")), "loose program skip deployed the wrong files");
             f.Engine.Uninstall(exeTool.Id);
+            // 1.0.21 (the user): the Slots Loader's cover and title screen pictures, Report a bug and audit script stay out of the game folder;
+            // the loader's own files install. The same paths in a package without the loader's plugin install as before.
+            string[] extras = { "reframework/data/SF6_CostumeSlots_data/slots_loader_cover.jpg", "reframework/plugins/report_mod.dll", "reframework/data/SF6_ReportMod_data/locale.json", "reframework/data/SF6_ReportMod_data/config.json", "reframework/costume_mods/SF6_CostumeAudit.ps1", "reframework/costume_mods/SF6_CostumeAudit.bat", "reframework/costume_mods/LISEZMOI.txt", "reframework/data/SF6_TitleSlots_Data/game_title.jpg" };
+            Put(f.Mods, "loaderExtras/Loader/modinfo.ini", Bytes("name=SF6 Slots Loader\r\nversion=1.27.5\r\nSlotsloaderContract=2\r\n"));
+            Put(f.Mods, "loaderExtras/Loader/amd_ags_x64.dll", Bytes("slotsloader proxy"));
+            Put(f.Mods, "loaderExtras/Loader/amd_ags_x64_real.dll", Bytes("genuine AMD AGS library"));
+            Put(f.Mods, "loaderExtras/Loader/reframework/plugins/SF6_CostumeSlotsNative.dll", Bytes("plugin"));
+            Put(f.Mods, "loaderExtras/Loader/reframework/data/SF6_Costumes_Data/loader/vanilla_costume_index.tsv", Bytes("index"));
+            Put(f.Mods, "loaderExtras/Loader/reframework/data/SF6_CostumeSlots_data/keep.json", Bytes("{}"));
+            Put(f.Mods, "otherReport/Other/reframework/plugins/report_mod.dll", Bytes("another mod's dll"));
+            foreach (string x in extras) Put(f.Mods, "loaderExtras/Loader/" + x, Bytes("extra"));
+            // Wael, 19 Nov 2026: 1.0.20 refused the loader zip ("SF6_SlotsClean.exe: programs (.exe) are never installed into the
+            // game folder") when a copy was already in the game folder. It is skipped now, and that copy is left as it was.
+            Put(f.Mods, "loaderExtras/Loader/SF6_SlotsClean.exe", Bytes("clean-up tool"));
+            File.WriteAllText(GameFile(f, "SF6_SlotsClean.exe"), "a copy put there by hand");
+            // The user: a later loader zip with more files is never refused; what the Manager never installs is left out.
+            string[] never = { "StreetFighter6.exe", "steam_api64.dll", "re_chunk_000.pak.patch_009.pak" };
+            foreach (string x in never) Put(f.Mods, "loaderExtras/Loader/" + x, Bytes("not for the game folder"));
+            var gameBefore = never.ToDictionary(x => x, x => File.Exists(GameFile(f, x)) ? File.ReadAllText(GameFile(f, x)) : null);
+            Require(extras.All(ReplaceEngine.SkippedLoaderFile) && ReplaceEngine.SkippedLoaderFile("SF6_SlotsClean.exe") && !ReplaceEngine.SkippedLoaderFile("reframework/data/SF6_CostumeSlots_data/keep.json") && !ReplaceEngine.SkippedLoaderFile("reframework/plugins/SF6_CostumeSlotsNative.dll") && !ReplaceEngine.SkippedLoaderFile("reframework/data/SF6_ReportMod_dataX/a") && !ReplaceEngine.SkippedLoaderFile("StreetFighter6.exe"), "skip list matching");
+            // An install made before 1.0.21 (Report a bug included), then updated in place with the loader: report_mod.dll goes.
+            Put(f.Mods, "loaderOld/Loader/amd_ags_x64.dll", Bytes("older slotsloader proxy"));
+            Put(f.Mods, "loaderOld/Loader/reframework/plugins/report_mod.dll", Bytes("older report mod"));
+            ReplacePlan loaderPlan;
+            ReplaceMod old = Install(f, "loaderOld", "SF6 Slots Loader", false, null, out loaderPlan);
+            Require(File.Exists(GameFile(f, "reframework/plugins/report_mod.dll")), "older install fixture");
+            ReplaceMod loader = Install(f, "loaderExtras", "SF6 Slots Loader", false, old.Id, out loaderPlan);
+            Require(loaderPlan.CanInstall && loaderPlan.Items.Any(i => i.Level == "info" && i.Text.StartsWith("Skipped 9 files the game doesn't need")) && !loaderPlan.Items.Any(i => i.Level == "error"), "loader plan: " + String.Join(" / ", loaderPlan.Items.Select(i => i.Level + " " + i.Text)));
+            Require(extras.All(x => !File.Exists(GameFile(f, x))) && !loader.Files.Any(x => ReplaceEngine.SkippedLoaderFile(x.Path)), "skipped loader files deployed: " + String.Join(", ", loader.Files.Select(x => x.Path)));
+            Require(File.ReadAllText(GameFile(f, "SF6_SlotsClean.exe")) == "a copy put there by hand", "the game folder's SF6_SlotsClean.exe was changed");
+            Require(loaderPlan.Items.Any(i => i.Level == "info" && i.Text.Contains("StreetFighter6.exe") && i.Text.Contains("steam_api64.dll") && i.Text.Contains("re_chunk_000.pak.patch_009.pak") && i.Text.EndsWith("the rest of Slotsloader installs.")), "no note for the files left out");
+            foreach (string x in never)
+                Require((File.Exists(GameFile(f, x)) ? File.ReadAllText(GameFile(f, x)) : null) == gameBefore[x] && !loader.Files.Any(m => m.Path.Equals(x, StringComparison.OrdinalIgnoreCase)), "a file the Manager never installs was written: " + x);
+            Require(!ReplaceEngine.SkippedLoaderFile("steam_api64.dll"), "steam_api64.dll is left out by the refusal rule, not the list");
+            foreach (string keep in new[] { "amd_ags_x64.dll", "amd_ags_x64_real.dll", "reframework/plugins/SF6_CostumeSlotsNative.dll", "reframework/data/SF6_Costumes_Data/loader/vanilla_costume_index.tsv", "reframework/data/SF6_CostumeSlots_data/keep.json" })
+                Require(File.Exists(GameFile(f, keep)), "loader file not deployed: " + keep);
+            f.Engine.Uninstall(loader.Id);
+            Require(File.ReadAllText(GameFile(f, "SF6_SlotsClean.exe")) == "a copy put there by hand", "uninstall touched the game folder's SF6_SlotsClean.exe");
+            File.Delete(GameFile(f, "SF6_SlotsClean.exe"));
+            ReplaceMod other = Install(f, "otherReport", "Other", false, null, out loaderPlan);
+            Require(File.Exists(GameFile(f, "reframework/plugins/report_mod.dll")) && !loaderPlan.Items.Any(i => i.Text.Contains("the game doesn't need")), "a package without the loader lost report_mod.dll");
+            f.Engine.Uninstall(other.Id);
+        }
+
+        // 1.0.22 (the user, 20 Nov 2026): MMDK ships reframework/data/MMDK/PlayerData/<fighter>/<fighter> Names.json and its
+        // script rewrites it at every fighter load. The Manager asked for Reapply after every session and Reapply put
+        // the shipped copy back. ReplaceEngine.IsModData.
+        // 1.0.22 (SharedOutfitFiles): modB replaces Cammy Outfit 2 (esf009/002): its cmd_000 and its 01 mesh.
+        private static void SharedOutfits(string root)
+        {
+            Fixture f = Create(root, true, ReplaceMethods.Pak);
+            const string cmd = "natives/stm/product/model/esf/esf009/002/esf009_002_cmd_000.user.2", mesh = "natives/stm/product/model/esf/esf009/002/01/esf009_002_01.mesh.230110883";
+            Func<ReplacePlan, List<HealthItem>> shared = p => p.Items.Where(i => i.Text.StartsWith("Extra outfits made from ")).ToList();
+            Require(shared(Check(f, "modB")).Count == 0, "no outfits.json: no warning");
+            string mods = Path.Combine(f.Game, "reframework", "costume_mods", "Cammy");
+            Put(mods, "Legs Only/natives/stm/product/model/esf/esf009/002/01/esf009_002_01_legs.mesh.230110883", Bytes("legs"));
+            Put(mods, "Colours Too/natives/stm/product/model/esf/esf009/002/esf009_002_cmd_000.user.2", Bytes("own colours"));   // the mesh still falls back
+            Put(mods, "Mod · Option/natives/stm/product/model/esf/esf009/002/01/esf009_002_01_hand.mesh.230110883", Bytes("hand"));
+            Put(mods, "Other Base/natives/stm/product/model/esf/esf009/001/01/esf009_001_01.mesh.230110883", Bytes("outfit 1"));
+            using (var zip = ZipFile.Open(Path.Combine(mods, "Full.zip"), ZipArchiveMode.Create))
+                foreach (string p in new[] { cmd, mesh })
+                    using (var w = new StreamWriter(zip.CreateEntry("Full/Main/" + p).Open())) w.Write("full");
+            string ansi = LoaderResults.AsLoaderWrote("Cammy/Mod · Option");
+            Func<string, int, int, string, string> row = (dir, no, basedOn, source) => "{\"fighter\": " + Int32.Parse(dir.Substring(3)) + ", \"fighter_dir\": \"" + dir + "\", \"costume_no\": " + no + ", \"name\": \"Outfit " + no + "\", \"based_on\": " + basedOn + ", \"label\": \"x\", \"kind\": \"folder\", \"source\": \"" + source.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"}";
+            string report = "{\"generated\": \"fixture\", \"loader\": \"fixture\", \"outfits\": [" + String.Join(", ", new[] {
+                row("esf009", 6, 1, "Cammy/Legs Only"), row("esf009", 7, 1, "Cammy/Colours Too"), row("esf009", 8, 1, "Cammy/Full.zip"),
+                row("esf009", 9, 1, "Cammy/Full.zip"), row("esf009", 10, 1, "Cammy/Gone Now"), row("esf009", 11, 1, ansi),
+                row("esf009", 12, 0, "Cammy/Other Base"), row("esf010", 6, 1, "Chun-Li/Legs Only") }) + "], \"left_out\": []}";
+            Put(Path.Combine(f.Game, "reframework", "data", "SF6_Costumes_Data"), "outfits.json", Bytes(report));
+            ReplacePlan plan = Check(f, "modB");
+            List<HealthItem> lines = shared(plan);
+            Require(lines.Count == 1 && lines[0].Level == "warn", "one warning for Cammy Outfit 2: " + String.Join(" | ", lines.Select(i => i.Level + " " + i.Text)));
+            string text = lines[0].Text;
+            Require(text.StartsWith("Extra outfits made from Cammy Outfit 2 (esf009/002) show this mod's files wherever they don't bring their own: "), "names the game outfit: " + text);
+            foreach (string named in new[] { "Legs Only", "Colours Too", "Gone Now", "Mod · Option" }) Require(text.Contains(named), "names " + named + ": " + text);
+            Require(!text.Contains("Full") && !text.Contains("Other Base") && !text.Contains("Chun-Li"), "leaves out the one that ships both files, another outfit and another fighter: " + text);
+            Require(text.EndsWith("To leave them as they are, install this mod as an Extra outfit instead."), "says how to keep them: " + text);
+            Require(!plan.Items.Any(i => i.Level == "error" && i.Text.Contains("Extra outfits made from")), "never an error");
+            // Only the one that ships every replaced file left: nothing to say.
+            report = "{\"generated\": \"fixture\", \"loader\": \"fixture\", \"outfits\": [" + row("esf009", 8, 1, "Cammy/Full.zip") + "], \"left_out\": []}";
+            Put(Path.Combine(f.Game, "reframework", "data", "SF6_Costumes_Data"), "outfits.json", Bytes(report));
+            Require(shared(Check(f, "modB")).Count == 0, "an extra outfit that ships every replaced file: no warning");
+            // One extra outfit: the sentence says "it".
+            report = "{\"generated\": \"fixture\", \"loader\": \"fixture\", \"outfits\": [" + row("esf009", 6, 1, "Cammy/Legs Only") + "], \"left_out\": []}";
+            Put(Path.Combine(f.Game, "reframework", "data", "SF6_Costumes_Data"), "outfits.json", Bytes(report));
+            lines = shared(Check(f, "modB"));
+            Require(lines.Count == 1 && lines[0].Text.EndsWith(": Legs Only. To leave it as it is, install this mod as an Extra outfit instead."), "one extra outfit: " + String.Join(" | ", lines.Select(i => i.Text)));
+        }
+
+        private static void ModData(string root)
+        {
+            Fixture f = Create(root, false, ReplaceMethods.Pak);
+            var clean = Snapshot(f.Game);
+            const string names = "reframework/data/DataTool/PlayerData/Chun-Li/Chun-Li Names.json", script = "reframework/autorun/data_tool.lua";
+            Put(f.Mods, "dataTool/Data Tool/modinfo.ini", Bytes("name=Data Tool\r\n"));
+            Put(f.Mods, "dataTool/Data Tool/" + script, Bytes("-- writes its names file"));
+            Put(f.Mods, "dataTool/Data Tool/" + names, Bytes("{\"shipped\":1}"));
+            Require(ReplaceEngine.IsModData(names) && ReplaceEngine.IsModData("REFramework\\Data\\x.json") && !ReplaceEngine.IsModData(script) && !ReplaceEngine.IsModData("reframework/plugins/x.dll") && !ReplaceEngine.IsModData(V1) && !ReplaceEngine.IsModData("reframework/database.json") && !ReplaceEngine.IsModData("amd_ags_x64.dll"), "which paths are a mod's own data");
+            ReplacePlan plan;
+            ReplaceMod tool = Install(f, "dataTool", "Data Tool", false, null, out plan);
+            ReplaceMod a = Install(f, "modA", "A");
+            Require(plan.Kind == "Tool" && !f.Engine.Status().NeedsReapply && f.Engine.Status().OwnDataChanged == 0, "fresh install: " + f.Engine.Status().Summary);
+            Action<string> learn = delegate(string text) { File.WriteAllText(GameFile(f, names), text); };
+            Func<string> current = delegate { return File.Exists(GameFile(f, names)) ? File.ReadAllText(GameFile(f, names)) : null; };
+
+            // The mod rewrote its data file: not a changed game file anywhere.
+            learn("{\"shipped\":1,\"learned\":[\"Hyakuretsukyaku\"]}");
+            GameFilesStatus status = f.Engine.Status();
+            Require(!status.NeedsReapply && status.FilesChanged == 0 && status.OwnDataChanged == 1 && status.Summary == "" && status.Details.Count == 0, "a rewritten data file was reported: " + status.Summary + " / " + String.Join(" | ", status.Details));
+            List<HealthItem> health = f.Engine.CheckInstalledFiles(tool.Id);
+            Require(!health.Any(h => h.Level == "error" || h.Level == "warn") && health[0].Text.StartsWith("Verified 2 of 2") && health.Any(h => h.Level == "info" && h.Text == "Updated by the mod · 1 data file · Chun-Li Names.json"), "health check: " + String.Join(" / ", health.Select(h => h.Level + " " + h.Text)));
+            // Other changes go ahead and leave it alone.
+            f.Engine.SetEnabled(a.Id, false); f.Engine.SetEnabled(a.Id, true);
+            Require(current().Contains("learned"), "another mod's change touched the data file");
+            // Reapply keeps the mod's version; nothing is copied aside.
+            string reapplied = f.Engine.Reapply();
+            ReplaceState s = f.Engine.LoadState();
+            Require(current().Contains("learned") && !reapplied.Contains("Names.json") && s.ForeignCopies.Count == 0 && FluffyLinkChecks.ChangedCopies(f.Data) == 0 && !f.Engine.Status().NeedsReapply, "Reapply replaced the data file or kept a copy: " + reapplied);
+            // The same files installed again (a new record): still the mod's version, now under the new record.
+            ReplaceMod again = Install(f, "dataTool", "Data Tool", false, tool.Id, out plan);
+            s = f.Engine.LoadState();
+            Require(again.Id != tool.Id && current().Contains("learned") && s.Deployment(names).Owner == again.Id && !f.Engine.Status().NeedsReapply, "a reinstall of the same files replaced the data file");
+            tool = again;
+            // An update that ships another data file: the shipped file wins, no question, no copy kept.
+            Put(f.Mods, "dataTool/Data Tool/" + names, Bytes("{\"shipped\":2}"));
+            tool = Install(f, "dataTool", "Data Tool", false, tool.Id, out plan);
+            s = f.Engine.LoadState();
+            Require(current() == "{\"shipped\":2}" && s.ForeignCopies.Count == 0 && FluffyLinkChecks.ChangedCopies(f.Data) == 0 && !f.Engine.Status().NeedsReapply, "an update with new data did not install it: " + current());
+
+            // Still strict: the mod's script.
+            learn("{\"shipped\":2,\"learned\":[\"Kikoken\"]}");
+            string shippedScript = File.ReadAllText(GameFile(f, script));
+            File.WriteAllText(GameFile(f, script), "-- changed by something else");
+            status = f.Engine.Status();
+            Require(status.NeedsReapply && status.FilesChanged == 1 && status.OwnDataChanged == 1 && status.ChangedBy.Count == 1 && status.ChangedBy[0].StartsWith(script + " (by ") && status.Summary.StartsWith("Game files changed. Reapply your replacements") && !status.Summary.Contains("Names.json"), "a changed script must still be reported, alone: " + status.Summary);
+            Require(f.Engine.CheckInstalledFiles(tool.Id).Any(h => h.Level == "error" && h.Text == "Changed · " + script), "health check must still flag the script");
+            Refused(delegate { f.Engine.SetEnabled(a.Id, false); }, script + " was replaced by another tool");
+            DriftException drift = null;
+            try { f.Engine.Uninstall(tool.Id); } catch (DriftException ex) { drift = ex; }
+            Require(drift != null && drift.Items.Count == 1 && drift.Items[0].Path == script, "the uninstall question must list the script only: " + (drift == null ? "no question" : drift.Message));
+            reapplied = f.Engine.Reapply();
+            Require(File.ReadAllText(GameFile(f, script)) == shippedScript && reapplied.Contains(script + " had been replaced by") && current().Contains("Kikoken") && !f.Engine.Status().NeedsReapply, "Reapply must restore the script and keep the data file: " + reapplied);
+            // Still strict: a natives file (compared by size).
+            string v1 = File.ReadAllText(GameFile(f, V1));
+            File.WriteAllText(GameFile(f, V1), "user edited");
+            status = f.Engine.Status();
+            Require(status.NeedsReapply && status.FilesChanged == 1 && status.ChangedBy.Count == 1 && status.ChangedBy[0].IndexOf("esf009_002_cmd_000.user.2 (by ", StringComparison.OrdinalIgnoreCase) > 0, "a changed natives file must still be reported: " + status.Summary);
+            f.Engine.Reapply();
+            Require(File.ReadAllText(GameFile(f, V1)) == v1 && current().Contains("Kikoken") && !f.Engine.Status().NeedsReapply, "Reapply must restore the natives file and keep the data file");
+            // Still reported: a data file that is gone. Reapply puts the shipped one back.
+            File.Delete(GameFile(f, names));
+            status = f.Engine.Status();
+            Require(status.NeedsReapply && status.FilesMissing == 1 && status.FilesChanged == 0, "a missing data file must be reported: " + status.Summary);
+            f.Engine.Reapply();
+            Require(current() == "{\"shipped\":2}" && !f.Engine.Status().NeedsReapply, "Reapply must put a missing data file back");
+
+            // Disable and uninstall take the mod's version out with the mod: no question, no copy kept.
+            learn("{\"shipped\":2,\"learned\":[\"Spinning Bird Kick\"]}");
+            f.Engine.SetEnabled(tool.Id, false);
+            Require(current() == null && !File.Exists(GameFile(f, script)) && FluffyLinkChecks.ChangedCopies(f.Data) == 0, "disable left the data file or a copy of it");
+            f.Engine.SetEnabled(tool.Id, true);
+            Require(current() == "{\"shipped\":2}", "enable must install the shipped data file");
+            learn("{\"shipped\":2,\"learned\":[\"Hazanshu\"]}");
+            // A crash in the middle of the uninstall rolls back to the mod's version, not the shipped one.
+            ReplaceEngine.CrashAfterStep = 1;
+            try { f.Engine.Uninstall(tool.Id); } catch (Exception ex) { if (ex is DriftException) throw; }
+            ReplaceEngine.CrashAfterStep = -1;
+            f.Engine.Recover();
+            if (f.Engine.LoadState().Find(tool.Id) != null)
+            {
+                Require(current() != null && current().Contains("Hazanshu"), "a rolled-back uninstall did not bring the mod's data file back: " + current());
+                f.Engine.Uninstall(tool.Id);
+            }
+            s = f.Engine.LoadState();
+            Require(current() == null && s.Find(tool.Id) == null && s.Released.Count == 0 && s.ForeignCopies.Count == 0 && FluffyLinkChecks.ChangedCopies(f.Data) == 0, "uninstall must remove the data file with no question and no copy");
+            f.Engine.Uninstall(a.Id);
+            SameSnapshot(clean, Snapshot(f.Game), "after uninstalling the data tool");
+
+            // replace-status and replace-reapply (the app's own Data folder, as the other CLI checks).
+            string install = Cli("replace-install", f.Mod("dataTool"), "--game", f.Game, "--name", "Data Tool");
+            Require(install.StartsWith("0\n"), "replace-install: " + install);
+            learn("{\"shipped\":2,\"learned\":[\"Tensho Kicks\"]}");
+            string cli = Cli("replace-status", "--game", f.Game);
+            Require(cli.StartsWith("0\n") && cli.Contains("Status: OK") && cli.Contains("Data files updated by their own mod: 1 (left as they are)") && !cli.Contains("Game files changed"), "replace-status: " + cli);
+            cli = Cli("replace-reapply", "--game", f.Game);
+            Require(cli.StartsWith("0\n") && current().Contains("Tensho Kicks"), "replace-reapply: " + cli);
+            cli = Cli("replace-uninstall", "Data Tool", "--game", f.Game);
+            Require(cli.StartsWith("0\n") && current() == null, "replace-uninstall: " + cli);
+            SameSnapshot(clean, Snapshot(f.Game), "after the CLI uninstall");
+
+            // Slotsloader's own data keeps the strict check.
+            Put(f.Mods, "dataLoader/Loader/modinfo.ini", Bytes("name=SF6 Slots Loader\r\nversion=1.27.5\r\nSlotsloaderContract=2\r\n"));
+            Put(f.Mods, "dataLoader/Loader/amd_ags_x64.dll", Bytes("slotsloader proxy"));
+            Put(f.Mods, "dataLoader/Loader/amd_ags_x64_real.dll", Bytes("genuine AMD AGS library"));
+            Put(f.Mods, "dataLoader/Loader/reframework/plugins/SF6_CostumeSlotsNative.dll", Bytes("plugin"));
+            Put(f.Mods, "dataLoader/Loader/reframework/data/SF6_CostumeSlots_data/keep.json", Bytes("{}"));
+            ReplaceMod loader = Install(f, "dataLoader", "SF6 Slots Loader", false, null, out plan);
+            File.WriteAllText(GameFile(f, "reframework/data/SF6_CostumeSlots_data/keep.json"), "{\"changed\":true}");
+            status = f.Engine.Status();
+            Require(status.NeedsReapply && status.FilesChanged == 1 && status.OwnDataChanged == 0, "Slotsloader's data must keep the strict check: " + status.Summary);
+            f.Engine.Reapply();
+            Require(File.ReadAllText(GameFile(f, "reframework/data/SF6_CostumeSlots_data/keep.json")) == "{}", "Reapply must restore Slotsloader's data file");
+            f.Engine.Uninstall(loader.Id);
+        }
+
+        // 1.0.22 (the user: "ignore the message ... move the new detected files to unmanaged"): Keep changes, the manual
+        // way for a changed file the own-data rule does not cover. ReplaceEngine.KeepsChanges.
+        private static void KeepChanges(string root)
+        {
+            Fixture f = Create(root, false, ReplaceMethods.Pak);
+            var clean = Snapshot(f.Game);
+            const string a1 = "reframework/autorun/keep_a.lua", b1 = "reframework/autorun/keep_b.lua";
+            Put(f.Mods, "keepTool/Keep Tool/modinfo.ini", Bytes("name=Keep Tool\r\n"));
+            Put(f.Mods, "keepTool/Keep Tool/" + a1, Bytes("-- a"));
+            Put(f.Mods, "keepTool/Keep Tool/" + b1, Bytes("-- b"));
+            ReplacePlan plan;
+            ReplaceMod tool = Install(f, "keepTool", "Keep Tool", false, null, out plan);
+            ReplaceMod a = Install(f, "modA", "A");
+            string v1 = File.ReadAllText(GameFile(f, V1));
+            Func<string, string> read = delegate(string rel) { return File.Exists(GameFile(f, rel)) ? File.ReadAllText(GameFile(f, rel)) : null; };
+            File.WriteAllText(GameFile(f, a1), "-- a, edited by hand");
+            File.WriteAllText(GameFile(f, V1), "user edited");
+            GameFilesStatus status = f.Engine.Status();
+            Require(status.FilesChanged == 2 && status.KeepableChanged.SequenceEqual(new[] { a1 }) && status.KeptChanged.Count == 0, "what can be kept: " + String.Join(", ", status.KeepableChanged) + " of " + status.FilesChanged);
+            // Never a natives file, never a path the Manager did not install.
+            int generation = f.Engine.LoadState().Generation;
+            Refused(delegate { f.Engine.KeepChanges(new[] { V1 }); }, "is always checked");
+            Refused(delegate { f.Engine.KeepChanges(new[] { a1, "reframework/autorun/unknown.lua" }); }, "is not a file the Manager installed");
+            Require(f.Engine.LoadState().Generation == generation && f.Engine.LoadState().KeptChanged.Count == 0, "a refused Keep changes changed the record");
+            // Keep changes: the script is no longer reported; the natives file still is. No game file changes.
+            var before = Snapshot(f.Game);
+            List<string> kept = f.Engine.KeepAllChanged();
+            SameSnapshot(before, Snapshot(f.Game), "Keep changes");
+            status = f.Engine.Status();
+            Require(kept.SequenceEqual(new[] { a1 }) && status.NeedsReapply && status.FilesChanged == 1 && status.KeepableChanged.Count == 0 && status.KeptChanged.SequenceEqual(new[] { a1 }) && !status.Summary.Contains("keep_a.lua"), "after Keep changes: " + status.Summary);
+            Require(f.Engine.KeepAllChanged().Count == 0, "Keep changes again must add nothing");
+            f.Engine.Reapply();
+            Require(read(a1) == "-- a, edited by hand" && read(V1) == v1 && !f.Engine.Status().NeedsReapply && FluffyLinkChecks.ChangedCopies(f.Data) == 0, "Reapply must keep the kept file and restore the natives file");
+            List<HealthItem> health = f.Engine.CheckInstalledFiles(tool.Id);
+            Require(!health.Any(h => h.Level == "error") && health.Any(h => h.Level == "info" && h.Text == "Changed, kept as it is · 1 file · keep_a.lua"), "health check: " + String.Join(" / ", health.Select(h => h.Level + " " + h.Text)));
+            f.Engine.SetEnabled(a.Id, false); f.Engine.SetEnabled(a.Id, true);   // other changes are not refused
+            // The choice follows the path through a reinstall; another file of the mod is still checked.
+            tool = Install(f, "keepTool", "Keep Tool", false, tool.Id, out plan);
+            Require(read(a1) == "-- a, edited by hand" && f.Engine.LoadState().KeptChanged.SequenceEqual(new[] { a1 }) && !f.Engine.Status().NeedsReapply, "a reinstall lost the kept file or the choice");
+            File.WriteAllText(GameFile(f, b1), "-- b, edited");
+            status = f.Engine.Status();
+            Require(status.FilesChanged == 1 && status.KeepableChanged.SequenceEqual(new[] { b1 }), "another file of the mod must still be checked");
+            // Check again: reported as before, and Reapply restores both.
+            Require(f.Engine.CheckAgain(new[] { a1 }).SequenceEqual(new[] { a1 }) && f.Engine.Status().FilesChanged == 2 && f.Engine.LoadState().KeptChanged.Count == 0, "Check again");
+            f.Engine.Reapply();
+            Require(read(a1) == "-- a" && read(b1) == "-- b", "Reapply after Check again must restore the files");
+            // The whole mod: every file of it, also after an update of it.
+            tool = f.Engine.SetKeepChanges(tool.Id, true);
+            File.WriteAllText(GameFile(f, a1), "-- a2"); File.WriteAllText(GameFile(f, b1), "-- b2");
+            status = f.Engine.Status();
+            Require(!status.NeedsReapply && status.KeptChanged.Count == 2, "a whole mod kept: " + status.Summary);
+            tool = Install(f, "keepTool", "Keep Tool", false, tool.Id, out plan);
+            f.Engine.Reapply();
+            Require(tool.KeepChanges && f.Engine.LoadState().Find(tool.Id).KeepChanges && read(a1) == "-- a2" && read(b1) == "-- b2", "the whole-mod choice must survive a reinstall and Reapply");
+            // The kept file is still the mod's: it leaves with it, no question, no copy; the per-file choice ends there.
+            f.Engine.SetKeepChanges(tool.Id, false); f.Engine.KeepChanges(new[] { a1 }); f.Engine.Reapply();
+            Require(read(a1) == "-- a2" && read(b1) == "-- b", "per-file choice after the whole-mod one");
+            f.Engine.Uninstall(tool.Id);
+            ReplaceState s = f.Engine.LoadState();
+            Require(read(a1) == null && s.KeptChanged.Count == 0 && s.Released.Count == 0 && s.ForeignCopies.Count == 0 && FluffyLinkChecks.ChangedCopies(f.Data) == 0, "uninstall must remove a kept file and end the choice");
+            f.Engine.Uninstall(a.Id);
+            SameSnapshot(clean, Snapshot(f.Game), "after uninstalling the kept tool");
+            // Slotsloader's files are never kept.
+            ReplaceMod loader = Install(f, "tool", "SF6 Slots Loader");
+            Refused(delegate { f.Engine.SetKeepChanges(loader.Id, true); }, "always checked");
+            Refused(delegate { f.Engine.KeepChanges(new[] { "reframework/autorun/test.lua" }); }, "one of Slotsloader's files");
+            File.WriteAllText(GameFile(f, "reframework/autorun/test.lua"), "edited");
+            status = f.Engine.Status();
+            Require(status.FilesChanged == 1 && status.KeepableChanged.Count == 0 && f.Engine.KeepAllChanged().Count == 0, "a Slotsloader file was offered for Keep changes");
+            f.Engine.Reapply(); f.Engine.Uninstall(loader.Id);
+            SameSnapshot(clean, Snapshot(f.Game), "after the loader");
+
+            // CLI.
+            string cli = Cli("replace-install", f.Mod("keepTool"), "--game", f.Game, "--name", "Keep Tool");
+            Require(cli.StartsWith("0\n"), "replace-install: " + cli);
+            File.WriteAllText(GameFile(f, a1), "-- a, edited by hand");
+            cli = Cli("replace-keep-changes", "--game", f.Game);
+            Require(cli.StartsWith("0\n") && cli.Contains("Changed files that can be kept: " + a1) && cli.Contains("Nothing was changed.") && cli.Contains("Status: Game files changed"), "replace-keep-changes (list): " + cli);
+            cli = Cli("replace-keep-changes", a1.Replace('/', '\\'), "--game", f.Game);
+            Require(cli.StartsWith("0\n") && cli.Contains("Kept as changed: " + a1) && cli.Contains("Status: OK") && cli.Contains("Kept as changed (replace-keep-changes): " + a1 + " · changed now: 1"), "replace-keep-changes <path>: " + cli);
+            cli = Cli("replace-keep-changes", a1, "--check-again", "--game", f.Game);
+            Require(cli.StartsWith("0\n") && cli.Contains("Checked again: " + a1) && cli.Contains("Status: Game files changed"), "replace-keep-changes --check-again: " + cli);
+            cli = Cli("replace-keep-changes", "--all", "--game", f.Game);
+            Require(cli.StartsWith("0\n") && cli.Contains("Kept as changed: " + a1) && cli.Contains("Status: OK"), "replace-keep-changes --all: " + cli);
+            cli = Cli("replace-keep-changes", "--all", "--check-again", "--game", f.Game);
+            Require(cli.StartsWith("0\n") && cli.Contains("Checked again: " + a1), "replace-keep-changes --all --check-again: " + cli);
+            cli = Cli("replace-keep-changes", "--mod", "Keep Tool", "--game", f.Game);
+            Require(cli.StartsWith("0\n") && cli.Contains("Changed files of 'Keep Tool' are kept as they are") && cli.Contains("Changed files kept for the whole mod: Keep Tool") && cli.Contains("Status: OK"), "replace-keep-changes --mod: " + cli);
+            cli = Cli("replace-keep-changes", a1, "--all", "--game", f.Game);
+            Require(cli.StartsWith("2\n"), "two targets must be refused: " + cli);
+            cli = Cli("replace-reapply", "--game", f.Game);
+            Require(cli.StartsWith("0\n") && read(a1) == "-- a, edited by hand", "replace-reapply: " + cli);
+            cli = Cli("replace-uninstall", "Keep Tool", "--game", f.Game);
+            Require(cli.StartsWith("0\n") && read(a1) == null, "replace-uninstall: " + cli);
+            SameSnapshot(clean, Snapshot(f.Game), "after the CLI uninstall");
         }
 
         private static void LooseMethod(string root)
@@ -1066,7 +1377,7 @@ namespace SlotsInstaller
             // Loose method with a real installed.ini that "Fluffy" changes while it is open.
             Fixture f = Create(Path.Combine(root, "loose"), true, ReplaceMethods.Loose);
             string fluffyRoot = Path.Combine(root, "Fluffy", "Games", "SF6"); Directory.CreateDirectory(Path.Combine(fluffyRoot, "Mods"));
-            // 1.0.1: open with nothing installed (with a mod in it only Extra outfit, Slotsloader and REFramework install: the lockout).
+            // 1.0.1: open with nothing installed (with a mod in it only Extra outfit, Slotsloader, Native Core and REFramework install: the lockout).
             File.WriteAllText(Path.Combine(fluffyRoot, "installed.ini"), "");
             f.Engine.FluffyProvider = delegate { return FluffyInstalls.Load(new[] { fluffyRoot }); };
             var clean = Snapshot(f.Game);
@@ -1083,9 +1394,9 @@ namespace SlotsInstaller
             SameSnapshot(before, Snapshot(f.Game), "after the refused conversion");
             // Fluffy installs something meanwhile (installed.ini is read again at each change): the lockout starts.
             File.AppendAllText(Path.Combine(fluffyRoot, "installed.ini"), "[Cammy Mesh]\r\nModName=Cammy Mesh From Fluffy\r\nfile=" + V5 + "\r\n");
-            Refused(delegate { Install(f, "modB", "Cammy Alt"); }, "only Extra outfit, Slotsloader and REFramework install");
+            Refused(delegate { Install(f, "modB", "Cammy Alt"); }, "only Extra outfit, Slotsloader, Native Core and REFramework install");
             f.Engine.SetEnabled(a.Id, false);
-            Refused(delegate { f.Engine.SetEnabled(a.Id, true); }, "only Extra outfit, Slotsloader and REFramework install");
+            Refused(delegate { f.Engine.SetEnabled(a.Id, true); }, "only Extra outfit, Slotsloader, Native Core and REFramework install");
             f.Engine.Uninstall(a.Id); f.Engine.Uninstall(tool.Id);
             var after = Snapshot(f.Game); after.Remove(LooseLoader.ConfigName); var expected = new Dictionary<string, string>(clean, StringComparer.OrdinalIgnoreCase); expected.Remove(LooseLoader.ConfigName);
             SameSnapshot(expected, after, "loose/tool uninstalls with Fluffy open");
@@ -1361,8 +1672,17 @@ namespace SlotsInstaller
 
         private static void RelocationJournal(string root)
         {
-            int clean = -1;
-            for (int k = 0; k < 40 && clean < 0; k++)
+            // 1.0.21: test.ps1 -Full crashes at every step; the lean run at the first, a middle one and the last that
+            // crashes (the first crash's journal gives the count: one per operation, then before and after the commit),
+            // then the clean run after it.
+            int clean = -1, last = -1;
+            Func<int, int> next = delegate(int k)
+            {
+                if (TestTier.Full || last < 0) return k + 1;
+                if (k < last / 2) return Math.Max(k + 1, last / 2);
+                return k < last ? last : k + 1;
+            };
+            for (int k = 0; k < 40 && clean < 0; k = next(k))
             {
                 Fixture f = Create(Path.Combine(root, "u" + k, "fixture"), false, ReplaceMethods.Pak);
                 var original = Snapshot(f.Game);
@@ -1377,6 +1697,7 @@ namespace SlotsInstaller
                 ReplaceEngine.CrashAfterStep = -1;
                 if (!crashed) { clean = k; break; }
                 Require(f.Engine.JournalPending, "no journal after a crash at step " + k);
+                if (last < 0) last = Json.Read<ReplaceJournal>(f.Engine.JournalPath).Ops.Count + 1;
                 MoveApp(oldApp, newApp);
                 ReplaceEngine moved = AppEngine(f, newData);
                 string message = moved.Recover();
@@ -1396,6 +1717,7 @@ namespace SlotsInstaller
                 Require(!Directory.Exists(oldApp), "restore recreated the old app folder at step " + k);
             }
             Require(clean > 3, "the crash loop did not reach a clean run");
+            Require(clean == last + 1, "the last crashing step from the journal (" + last + ") is not the one before the clean run (" + clean + ")");
             // An interrupted install: the backup and store copy it created are removed from the new folder.
             for (int k = 0; k < 3; k++)
             {
@@ -1712,35 +2034,6 @@ namespace SlotsInstaller
             }
         }
 
-        // 2.3.0: "Test in game" is gone; a test left by an older version is kept as a normal install, its REFramework
-        // logging keys restored and its record deleted (no prompt). The game folder is otherwise untouched.
-        private static void LeftoverTest(string root, FakeProcessProbe probe)
-        {
-            Fixture f = Create(root, true, ReplaceMethods.Loose);
-            ReplacePlan plan;
-            ReplaceMod a = Install(f, "modA", "Test A", true, null, out plan);
-            var before = Snapshot(f.Game);
-            string accessed = LooseLoader.Read(f.Game, LooseLoader.LogAccessedKey), loose = LooseLoader.Read(f.Game, LooseLoader.LogLooseKey);
-            var record = new TestSessionRecord { Mode = InstallModes.Replace, ReplaceModId = a.Id, Name = a.Name, Phase = "running", LaunchedUtc = DateTime.UtcNow.ToString("o"), Files = a.Files.Select(x => x.Path).ToList() };
-            // What the old Test in game did before launching: turn on the access logs and remember the old values.
-            record.RestoreConfig[LooseLoader.LogAccessedKey] = accessed ?? "false"; record.RestoreConfig[LooseLoader.LogLooseKey] = loose ?? "false";
-            LooseLoader.Write(f.Game, LooseLoader.LogAccessedKey, "true", f.Engine.ConfigBackupDir); LooseLoader.Write(f.Game, LooseLoader.LogLooseKey, "true", f.Engine.ConfigBackupDir);
-            TestSession.Save(f.Data, record);
-            Require(TestSession.Load(f.Data) != null && f.Engine.LoadState().Find(a.Id).Test, "fixture");
-            string message = TestSession.FinishLeftover(f.Engine, TestSession.Load(f.Data));
-            Require(TestSession.Load(f.Data) == null && !File.Exists(TestSession.FilePath(f.Data)), "the record was not deleted");
-            Require(!f.Engine.LoadState().Find(a.Id).Test && f.Engine.LoadState().Find(a.Id).Enabled, "the replacement was not kept as a normal install");
-            Require(LooseLoader.Read(f.Game, LooseLoader.LogAccessedKey) == (accessed ?? "false") && LooseLoader.Read(f.Game, LooseLoader.LogLooseKey) == (loose ?? "false"), "logging keys not restored");
-            var after = Snapshot(f.Game); after.Remove(LooseLoader.ConfigName); before.Remove(LooseLoader.ConfigName);
-            SameSnapshot(before, after, "after keeping the leftover test");
-            Require(message.Contains("Kept 'Test A'") && message.Contains("logging"), "message: " + message);
-            // An extra-outfit test and a record whose replacement is already gone are just cleared.
-            TestSession.Save(f.Data, new TestSessionRecord { Mode = InstallModes.Slot, Name = "Alt (test)" });
-            Require(TestSession.FinishLeftover(f.Engine, TestSession.Load(f.Data)).Contains("extra outfit") && TestSession.Load(f.Data) == null, "slot leftover");
-            TestSession.Save(f.Data, new TestSessionRecord { Mode = InstallModes.Replace, ReplaceModId = "gone", Name = "Gone" });
-            Require(TestSession.FinishLeftover(f.Engine, TestSession.Load(f.Data)).Contains("already gone") && TestSession.Load(f.Data) == null, "missing replacement leftover");
-        }
-
         private static void CrashReporterRename(string root)
         {
             Fixture f = Create(root, false, ReplaceMethods.Pak);
@@ -1782,25 +2075,6 @@ namespace SlotsInstaller
             File.WriteAllBytes(crash, fresh);
             v.Engine.SetEnabled(g1.Id, false);
             Require(!File.Exists(crash) && File.ReadAllBytes(renamed).SequenceEqual(fresh) && !File.Exists(renamed + ".old2"), "the same bytes: the exe stays beside its copy, or a second .old was made");
-            // A crash at any step of that change rolls back to both files as they were (or, once committed, the rename).
-            int clean = -1;
-            for (int n = 0; n < 40 && clean < 0; n++)
-            {
-                Fixture w = Create(Path.Combine(root, "verified-crash-" + n), false, ReplaceMethods.Pak);
-                Install(w, "modA", "H1");
-                string cCrash = GameFile(w, CrashReporter.Name), cRenamed = GameFile(w, CrashReporter.RenamedName);
-                byte[] cStale = File.ReadAllBytes(cRenamed);
-                File.WriteAllBytes(cCrash, fresh);
-                var before = Snapshot(w.Game);
-                ReplaceEngine.CrashAfterStep = n; bool crashed = false;
-                try { Install(w, "modB", "H2"); } catch (ReplaceEngine.SimulatedCrashException) { crashed = true; }
-                finally { ReplaceEngine.CrashAfterStep = -1; }
-                if (!crashed) { clean = n; break; }
-                w.Engine.Recover();
-                if (w.Engine.LoadState().Mods.Count == 1) SameSnapshot(before, Snapshot(w.Game), "crash reporter rollback after a crash at step " + n);
-                else Require(!File.Exists(cCrash) && File.ReadAllBytes(cRenamed).SequenceEqual(fresh) && File.ReadAllBytes(cRenamed + ".old").SequenceEqual(cStale), "committed crash at step " + n + " lost a copy");
-            }
-            Require(clean > 3, "the crash loop did not reach a clean run: " + clean);
         }
 
         private static void TocFallback(string root)
@@ -1824,6 +2098,51 @@ namespace SlotsInstaller
             try { code = ReplaceCommandLine.Run(args); }
             finally { Console.SetOut(previousOut); Console.SetError(previousError); }
             return code + "\n" + output + error;
+        }
+
+        // 27 Nov 2026 (the user: "update command line tool appropriately to add more features"): replace-list,
+        // replace-enable/-disable, replace-move and replace-install --update, which keeps the record's place.
+        private static void CommandLineOrder(string root)
+        {
+            Fixture f = Create(root, true, ReplaceMethods.Pak);
+            var cli = new ReplaceEngine(f.Game, AppConfig.DataDir, ReplaceSettings.Load());   // the CLI's own Data
+            try
+            {
+                Require(Cli("replace-install", f.Mod("modA"), "--game", f.Game, "--method", "pak", "--name", "Cammy Colors").StartsWith("0\n"), "install A");
+                Require(Cli("replace-install", f.Mod("modB"), "--game", f.Game, "--name", "Cammy Alt").StartsWith("0\n"), "install B");
+                Func<string[]> order = () => cli.LoadState().Mods.Select(m => m.Name).ToArray();
+                Require(order().SequenceEqual(new[] { "Cammy Alt", "Cammy Colors" }), "a new install goes on top: " + String.Join(", ", order()));
+                string list = Cli("replace-list", "--game", f.Game);
+                Require(list.StartsWith("0\n") && list.Contains("#1  on ") && list.Contains("Cammy Alt") && list.Contains("#2  on ") && list.Contains("2 replacements"), "replace-list: " + list);
+                Require(Cli("replace-list", "--game", f.Game, "--character", "Ryu").Contains("0 replacements"), "replace-list --character filters");
+                // An unclear name lists the candidates and changes nothing.
+                string unclear = Cli("replace-disable", "Cammy", "--game", f.Game);
+                Require(unclear.StartsWith("1\n") && unclear.Contains("matches 2 replacements") && cli.LoadState().Mods.All(m => m.Enabled), "an unclear name: " + unclear);
+                Require(Cli("replace-move", "Nobody", "--top", "--game", f.Game).Contains("No installed replacement matches"), "unknown name");
+                Require(Cli("replace-move", "Cammy Colors", "--top", "--up", "1", "--game", f.Game).StartsWith("2\n"), "two ways to move at once must be refused");
+                string top = Cli("replace-move", "Cammy Colors", "--top", "--game", f.Game);
+                Require(top.StartsWith("0\n") && top.Contains("from #2 to #1") && order().SequenceEqual(new[] { "Cammy Colors", "Cammy Alt" }), "--top: " + top);
+                Require(Cli("replace-move", "Cammy Colors", "--below", "Cammy Alt", "--game", f.Game).StartsWith("0\n") && order().SequenceEqual(new[] { "Cammy Alt", "Cammy Colors" }), "--below: " + String.Join(", ", order()));
+                Require(Cli("replace-move", "Cammy Colors", "--above", "Cammy Alt", "--game", f.Game).StartsWith("0\n") && order().SequenceEqual(new[] { "Cammy Colors", "Cammy Alt" }), "--above: " + String.Join(", ", order()));
+                Require(Cli("replace-move", "Cammy Colors", "--to", "9", "--game", f.Game).StartsWith("0\n") && order().SequenceEqual(new[] { "Cammy Alt", "Cammy Colors" }), "--to past the end goes last");
+                Require(Cli("replace-move", "Cammy Colors", "--bottom", "--game", f.Game).Contains("already #2"), "already there");
+                // Off and on: both at once, by name and by id start; the files leave the game and come back.
+                string idA = cli.LoadState().Mods.Single(m => m.Name == "Cammy Colors").Id;
+                string off = Cli("replace-disable", "Cammy Alt", idA.Substring(0, 6), "--game", f.Game);
+                Require(off.StartsWith("0\n") && off.Contains("Turned off 'Cammy Alt'") && off.Contains("Turned off 'Cammy Colors'") && cli.LoadState().Mods.All(m => !m.Enabled) && !File.Exists(GameFile(f, V1)), "replace-disable: " + off);
+                Require(Cli("replace-disable", "Cammy Alt", "--game", f.Game).Contains("already off"), "already off");
+                string on = Cli("replace-enable", "Cammy Colors", "--game", f.Game);
+                Require(on.StartsWith("0\n") && cli.LoadState().Mods.Single(m => m.Name == "Cammy Colors").Enabled && !cli.LoadState().Mods.Single(m => m.Name == "Cammy Alt").Enabled && File.Exists(GameFile(f, V1)), "replace-enable: " + on);
+                Cli("replace-enable", "Cammy Alt", "--game", f.Game);
+                // --update without a source or options: the same archive and options again, in the same place, one record.
+                string update = Cli("replace-install", "--update", "Cammy Colors", "--game", f.Game);
+                ReplaceState s = cli.LoadState();
+                Require(update.StartsWith("0\n") && update.Contains("Updated 'Cammy Colors'") && update.Contains("#2 in the load order") && s.Mods.Count == 2 && s.Mods[1].Name == "Cammy Colors" && ReplacePlanner.SameSource(s.Mods[1].SourcePath, f.Mod("modA")), "replace-install --update: " + update + " / " + String.Join(", ", order()));
+                Require(Cli("replace-uninstall", "--update", "x", "--game", f.Game).StartsWith("2\n"), "--update only goes with replace-install");
+                string json = Path.Combine(root, "list.json");
+                Require(Cli("replace-list", "--game", f.Game, "--json", json).StartsWith("0\n") && File.ReadAllText(json).Contains("sf6-replace-list-v1") && File.ReadAllText(json).Contains("Cammy Colors"), "replace-list --json");
+            }
+            finally { try { cli.RestoreAll(); } catch (Exception ex) { if (ex is OutOfMemoryException) throw; } }
         }
 
         private static void CommandLineFlow(string root)

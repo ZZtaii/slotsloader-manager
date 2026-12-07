@@ -195,7 +195,7 @@ namespace SlotsInstaller
         // list shows file names.
         internal string ShownName(bool fileNames) { return fileNames ? Name : !String.IsNullOrWhiteSpace(CustomName) ? CustomName : String.IsNullOrWhiteSpace(DisplayName) ? Name : DisplayName; }
         // LibrarySearch's compact name/option texts, rebuilt when the strings they came from change.
-        internal sealed class SearchCache { internal string Name, DisplayName, CustomName, Source, Character; internal string[] Names, Options, NameTokens, OptionTokens; internal List<string> OptionIds, OptionNames; }
+        internal sealed class SearchCache { internal string Name, DisplayName, CustomName, Source, Character; internal string[] Names, Options, NameTokens, OptionTokens; internal bool[][] NameBounds, OptionBounds; internal List<string> OptionIds, OptionNames; }
         internal SearchCache Search;
     }
     public sealed class LibraryIdentityCache
@@ -230,6 +230,10 @@ namespace SlotsInstaller
         // without them is listed again once.
         public string DisplayName;
         public List<string> OptionNames;
+        // 25 Nov 2026 (still index v4, additive): the mod's .pak files were matched against the suite loader's stage path
+        // list (StageMods.PakStagesOf), so a stage mod shipped as a PAK is a Stage mod. Null = not yet (no list then, or
+        // a record from before): checked once in the background when the list is there.
+        public bool? PakStagesChecked;
     }
     public enum LibraryInstallState { None, Partial, Full, Disabled }
     public static class Library
@@ -417,12 +421,13 @@ namespace SlotsInstaller
             string tool = null;
             try { tool = ToolStamp(sevenZipPath); }
             catch (Exception ex) { if (!IsSourceError(ex)) throw; }
+            Dictionary<ulong, string> stages = StageMods.LibraryTable();
             foreach (LibraryEntry entry in result)
             {
                 OperationContext.ThrowIfCancellationRequested();
                 if (entry.Detection == "Error") continue;
                 if (!ApplyCached(entry, tool)) { MarkPending(entry); pending.Add(entry); }
-                else if (!entry.HasPakPayload.HasValue || entry.CodeKinds == null || entry.FileMix == null) pending.Add(entry); // retain identity while backfilling the payload fact (1.0.16: or the code kinds; 1.0.19: or the file mix)
+                else if (!entry.HasPakPayload.HasValue || entry.CodeKinds == null || entry.FileMix == null || PakStageCheckDue(entry.SourcePath, stages)) pending.Add(entry); // retain identity while backfilling the payload fact (1.0.16: or the code kinds; 1.0.19: or the file mix; 25 Nov 2026: or the PAK's stages)
                 else if (entry.NamesPending || entry.AddonFors == null) namesPending.Add(entry);   // 17 Nov 2026: or the AddonFors (the names stay shown meanwhile)
             }
             SaveIdentityCache();   // Added times filled in from this listing
@@ -457,6 +462,29 @@ namespace SlotsInstaller
         // review: one without natives options is read once, as an .asi or ReShade preset (ReShade.ini, reshade-shaders/)
         // is an injector with no DLL. Left: a natives mod that also ships one of those stays without the kind until its
         // archive changes.
+        // 25 Nov 2026: a PAK-only mod (no fighter files, no stage paths of its own) whose .pak files were never matched
+        // against the stage path list, while that list is there.
+        private static bool PakStageCheckDue(string source, Dictionary<ulong, string> stages)
+        {
+            if (stages == null || String.IsNullOrEmpty(source)) return false;
+            lock (CacheLock)
+            {
+                LibraryIdentityRecord r;
+                return IdentityCache.TryGetValue(source, out r) && PakStageCheckDue(r, stages);
+            }
+        }
+        private static bool PakStageCheckDue(LibraryIdentityRecord r, Dictionary<ulong, string> stages)
+        {
+            return stages != null && r != null && r.HasPakPayload == true && r.PakStagesChecked != true && (r.StageIds == null || r.StageIds.Count == 0) && (r.CharacterCodes == null || r.CharacterCodes.Count == 0);
+        }
+        // A PAK mod's stages: its stage numbers, and Misc kind Stage in place of "PAK only".
+        internal static void ApplyPakStages(LibraryEntry entry, List<string> keys)
+        {
+            if (keys == null || keys.Count == 0) return;
+            entry.StageIds = StageMods.Sorted((entry.StageIds ?? new List<string>()).Concat(keys));
+            if (entry.MiscAreas != null && entry.MiscAreas.Count > 0)
+                entry.MiscAreas = ModCategories.SortLabels(entry.MiscAreas.Where(l => l != ModCategories.LabelPak).Concat(new[] { ModCategories.LabelStage }));
+        }
         private static List<string> CachedCodeKinds(LibraryIdentityRecord cached)
         {
             if (cached.CodeKinds == null && cached.ToolKinds != null && cached.ToolKinds.Count == 0 && cached.OptionCount > 0) { cached.CodeKinds = new List<string>(); cacheDirty = true; }
@@ -707,9 +735,12 @@ namespace SlotsInstaller
                 List<string> codes;
                 if (cached != null) { codes = new List<string>(cached.CharacterCodes); entry.OptionCount = cached.OptionCount.Value; entry.OptionIds = new List<string>(cached.OptionIds); entry.CostumeKeys = new List<string>(cached.CostumeKeys); entry.ToolKinds = new List<string>(cached.ToolKinds); entry.StageIds = new List<string>(cached.StageIds); entry.MiscAreas = new List<string>(cached.MiscAreas); entry.HasPakPayload = cached.HasPakPayload;
                     lock (CacheLock) { entry.CodeKinds = CachedCodeKinds(cached); entry.FileMix = CachedFileMix(cached); }
-                    if (!entry.HasPakPayload.HasValue || entry.CodeKinds == null || entry.FileMix == null)
+                    Dictionary<ulong, string> stages = StageMods.LibraryTable(); bool pakStages;
+                    lock (CacheLock) pakStages = PakStageCheckDue(cached, stages);
+                    if (!entry.HasPakPayload.HasValue || entry.CodeKinds == null || entry.FileMix == null || pakStages)
                     {
                         bool pak = !entry.HasPakPayload.HasValue;   // 1.0.16: one listing backfills both
+                        List<string> pakKeys = null;
                         try
                         {
                             using (var reader = new SourceReader(entry.SourcePath, sevenZipPath))
@@ -717,10 +748,17 @@ namespace SlotsInstaller
                                 if (pak) entry.HasPakPayload = ReadPakPayload(entry.SourcePath, reader);
                                 if (entry.CodeKinds == null) entry.CodeKinds = LibraryCode.Classify(reader.Entries.Keys, entry.Name);
                                 if (entry.FileMix == null) entry.FileMix = CountFileMix(reader.Entries.Keys);   // 1.0.19
+                                if (pakStages) pakKeys = StageMods.PakStagesOf(reader, stages);   // 25 Nov 2026
                             }
                         }
                         catch (Exception ex) { if (ex is OutOfMemoryException || ex is OperationCanceledException) throw; Program.Log(ex); } // optional backfill cannot erase known identity
-                        lock (CacheLock) { if (pak) cached.HasPakPayload = entry.HasPakPayload; if (entry.CodeKinds != null) cached.CodeKinds = new List<string>(entry.CodeKinds); if (entry.FileMix != null) cached.FileMix = new List<int>(entry.FileMix); cacheDirty = true; }
+                        if (pakKeys != null) ApplyPakStages(entry, pakKeys);
+                        lock (CacheLock)
+                        {
+                            if (pak) cached.HasPakPayload = entry.HasPakPayload; if (entry.CodeKinds != null) cached.CodeKinds = new List<string>(entry.CodeKinds); if (entry.FileMix != null) cached.FileMix = new List<int>(entry.FileMix);
+                            if (pakKeys != null) { cached.PakStagesChecked = true; cached.StageIds = new List<string>(entry.StageIds); cached.MiscAreas = new List<string>(entry.MiscAreas); }
+                            cacheDirty = true;
+                        }
                     }
                     if (NamesKnown(cached)) { entry.Authors = new List<string>(cached.Authors); entry.DisplayName = cached.DisplayName; entry.OptionNames = new List<string>(cached.OptionNames); entry.AddonFors = cached.AddonFors == null ? null : new List<string>(cached.AddonFors); entry.NamesPending = false; }
                     else if (readNames) IndexNames(entry, sevenZipPath);   // a names failure costs only the names
@@ -735,6 +773,7 @@ namespace SlotsInstaller
                     var tools = new HashSet<string>(StringComparer.Ordinal);
                     var categories = new ModCategories.Collector();
                     var artFiles = new List<string>();
+                    List<string> pakStageKeys = null; bool? pakStagesChecked = null;
                     using (var reader = new SourceReader(entry.SourcePath, sevenZipPath))
                     {
                         foreach (string path in reader.Entries.Keys)
@@ -759,6 +798,12 @@ namespace SlotsInstaller
                             categories.AddNative(native, fileIdentity.Fighter);
                         }
                         entry.HasPakPayload = ReadPakPayload(entry.SourcePath, reader);
+                        // 25 Nov 2026: a PAK mod's stages, matched against the suite loader's stage path list when it is there.
+                        if (entry.HasPakPayload == true && categories.Stages.Count == 0 && !categories.AnyFighter)
+                        {
+                            Dictionary<ulong, string> stages = StageMods.LibraryTable();
+                            if (stages != null) { pakStageKeys = StageMods.PakStagesOf(reader, stages); pakStagesChecked = true; }
+                        }
                         entry.CodeKinds = LibraryCode.Classify(reader.Entries.Keys, entry.Name);   // 1.0.16
                         entry.FileMix = CountFileMix(reader.Entries.Keys);   // 1.0.19
                         if (readNames) { ModInfoSummary info = ReadModInfo(reader); entry.Authors = info.Authors; entry.DisplayName = info.DisplayName; entry.OptionNames = info.OptionNames; entry.AddonFors = info.AddonFors; entry.NamesPending = false; }
@@ -772,11 +817,12 @@ namespace SlotsInstaller
                     entry.ToolKinds = ToolKindOrder.Where(tools.Contains).ToList();
                     entry.StageIds = categories.StageList();
                     entry.MiscAreas = categories.MiscList(LibrarySearch.IsToolMod(entry));
+                    ApplyPakStages(entry, pakStageKeys);
                     if (!folder)
                     {
                         lock (CacheLock)
                         {
-                            IdentityCache[entry.SourcePath] = new LibraryIdentityRecord { SourcePath = entry.SourcePath, Stamp = stamp, HasPakPayload = entry.HasPakPayload, CharacterCodes = new List<string>(codes), OptionCount = entry.OptionCount, OptionIds = new List<string>(entry.OptionIds), CostumeKeys = new List<string>(entry.CostumeKeys), ToolKinds = new List<string>(entry.ToolKinds), CodeKinds = new List<string>(entry.CodeKinds), FileMix = new List<int>(entry.FileMix), StageIds = new List<string>(entry.StageIds), MiscAreas = new List<string>(entry.MiscAreas), AddedUtc = AddedStamp(entry.AddedUtc), Authors = readNames ? new List<string>(entry.Authors) : null, CodesVersion = CodesVersion, DisplayName = readNames ? entry.DisplayName ?? "" : null, OptionNames = readNames ? new List<string>(entry.OptionNames) : null, AddonFors = readNames && entry.AddonFors != null ? new List<string>(entry.AddonFors) : null };
+                            IdentityCache[entry.SourcePath] = new LibraryIdentityRecord { SourcePath = entry.SourcePath, Stamp = stamp, HasPakPayload = entry.HasPakPayload, CharacterCodes = new List<string>(codes), OptionCount = entry.OptionCount, OptionIds = new List<string>(entry.OptionIds), CostumeKeys = new List<string>(entry.CostumeKeys), ToolKinds = new List<string>(entry.ToolKinds), CodeKinds = new List<string>(entry.CodeKinds), FileMix = new List<int>(entry.FileMix), StageIds = new List<string>(entry.StageIds), MiscAreas = new List<string>(entry.MiscAreas), AddedUtc = AddedStamp(entry.AddedUtc), Authors = readNames ? new List<string>(entry.Authors) : null, CodesVersion = CodesVersion, DisplayName = readNames ? entry.DisplayName ?? "" : null, OptionNames = readNames ? new List<string>(entry.OptionNames) : null, AddonFors = readNames && entry.AddonFors != null ? new List<string>(entry.AddonFors) : null, PakStagesChecked = pakStagesChecked };
                             cacheDirty = true;
                         }
                     }
@@ -964,7 +1010,7 @@ namespace SlotsInstaller
             }
         }
     }
-    public sealed class InstallResult { public string Folder,Message; public int FileCount,SwatchFixes; public long Bytes; public string PartsNote=""; }   // 1.0.6: PartsNote = parts kept or dropped on a reinstall
+    public sealed class InstallResult { public string Folder,Message; public int FileCount,SwatchFixes,MaterialFixes; public long Bytes; public string PartsNote=""; }   // 7 Dec 2026: MaterialFixes   // 1.0.6: PartsNote = parts kept or dropped on a reinstall
     public sealed class InstalledOutfit
     {
         public string Name,Character,Folder,Id,SourcePath;
@@ -979,6 +1025,8 @@ namespace SlotsInstaller
         internal List<PartGraft> Parts;         // 1.0.16: the manifest's added parts (an addon archive's ticks come back from them)
         internal List<PartGraft> OffParts;      // 1.0.18: added parts that are turned off (InstallManifest.OffParts), or null
         internal string RecipeId;               // 1.0.18: the recipe it was installed from (InstallManifest.RecipeId), or null
+        internal List<string> MenuIds;          // 3 Dec 2026: options switched in the game (InstallManifest.MenuIds), or null
+        internal string GameName;               // 3 Dec 2026: the name typed for the game (InstallManifest.GameName), or null: the outfit name
         internal List<string> AddonSources;     // 1.0.18: a WholeArchive copy's combined addon archives (ArchiveInstalls/ArchiveCombine), or null
     }
     public sealed class InstallManifest
@@ -995,6 +1043,17 @@ namespace SlotsInstaller
         // recipe act on the outfits that carry its id, never on one that only looks like it.
         public string RecipeId;
         public Dictionary<string,string> RebuiltSwatches;
+        public Dictionary<string,string> RebuiltMaterials;   // 7 Dec 2026: material files rebuilt for the current shader layouts (MaterialUpdate.cs), path -> SHA-256
+        // 3 Dec 2026 (InGameChoices.cs): ticked options of the outfit's own mod (ids, in SelectedIds too) that ship a same
+        // file as another one; ManagerParts offers them as the outfit's options in the game. Null = none.
+        public List<string> MenuIds;
+        // 3 Dec 2026: installed with Install as one outfit: every option that is no main files is switched in the game,
+        // sharing a file or not (InGameChoices.Of every). Kept when the same mod is installed again (Edit options).
+        public bool EveryOptionInGame;
+        // 3 Dec 2026 (the user: "adjust the name that appears in-game ... shorter and meaningful ... rename/change it
+        // easily"): the name the game shows (the name= of the outfit's modinfo.ini, InGameNames.cs), or null: the outfit
+        // name. The folder keeps the outfit name. Kept through reinstalls of the same outfit (Edit options, Add to outfit).
+        public string GameName;
     }
     public static partial class Installer
     {
@@ -1058,7 +1117,7 @@ namespace SlotsInstaller
             try
             {
                 // Reinspect before writing: source options and asset sizes must still match the plan.
-                ModPackage fresh; CompositionPlan current; Dictionary<string,string> hashes;
+                ModPackage fresh; CompositionPlan current; Dictionary<string,string> hashes; Dictionary<string,string> ownHashes;
                 using (InstallMetrics.Measure("outfit reinspect and copy"))
                 using (var r=new SourceReader(plan.Package.SourcePath,sevenZipPath))
                 {
@@ -1066,6 +1125,7 @@ namespace SlotsInstaller
                 current=Composer.Plan(fresh,plan.Layers.Select(c=>c.Id));
                 if (!current.CanInstall || current.Files.Count!=plan.Files.Count || current.Files.Any(k=>!plan.Files.ContainsKey(k.Key) || plan.Files[k.Key].Asset.Size!=k.Value.Asset.Size || plan.Files[k.Key].Asset.EntryPath!=k.Value.Asset.EntryPath)) throw new IOException("The mod changed after preview. Reload it and review again.");
                 hashes=r.CopyFiles(current.Files.Values,stage,transaction);
+                ownHashes=new Dictionary<string,string>(hashes,StringComparer.OrdinalIgnoreCase);   // 7 Dec 2026: the own mod's files before parts go over them (FixMaterials)
                 }
                 // 1.0.6: parts added from other mods (InstallerParts.cs) stay when the same mod is reinstalled (Edit options,
                 // a changed source); another mod in this outfit's place starts without them.
@@ -1081,14 +1141,21 @@ namespace SlotsInstaller
                 List<PartGraft> addedParts=AddPartsLocked(addParts,stage,hashes,transaction,sevenZipPath,expected,keptParts);
                 var rebuiltSwatches = new Dictionary<string,string>();
                 int swatchFixes=FixSwatches(stage,hashes,root,rebuiltSwatches);   // 2.5.5: outdated select-screen swatches (ModFixes.UpgradeSwatches)
+                var rebuiltMaterials = new Dictionary<string,string>();
+                // 7 Dec 2026: outdated material files of the outfit's own mod (MaterialUpdate.cs): those still holding its bytes, not a part's
+                int materialFixes=FixMaterials(stage,hashes,root,rebuiltMaterials,current.Files.Keys.Where(k=>{ string a,b; return hashes.TryGetValue(k,out a) && ownHashes.TryGetValue(k,out b) && String.Equals(a,b,StringComparison.OrdinalIgnoreCase); }).ToList());
                 var manifest=new InstallManifest {Id=oldManifest==null ? Guid.NewGuid().ToString("N") : oldManifest.Id,Name=outfitName,Character=character,SourcePath=fresh.SourcePath,CreatedUtc=DateTime.UtcNow.ToString("o"),SelectedIds=current.Layers.Select(c=>c.Id).ToList()};
-                manifest.Sha256=hashes; if (rebuiltSwatches.Count > 0) manifest.RebuiltSwatches=rebuiltSwatches; if (keptParts.Count+addedParts.Count>0) manifest.Parts=keptParts.Concat(addedParts).ToList();
+                manifest.Sha256=hashes; if (rebuiltSwatches.Count > 0) manifest.RebuiltSwatches=rebuiltSwatches; if (rebuiltMaterials.Count > 0) manifest.RebuiltMaterials=rebuiltMaterials; if (keptParts.Count+addedParts.Count>0) manifest.Parts=keptParts.Concat(addedParts).ToList();
                 // 1.0.18: parts that are turned off stay remembered across a rebuild (Edit options, a changed part list).
                 // Not when another mod fills the outfit: it starts without the old one's parts, on or off.
                 if (oldManifest!=null && oldManifest.OffParts!=null && oldManifest.OffParts.Count>0 && String.Equals(oldManifest.SourcePath,fresh.SourcePath,StringComparison.OrdinalIgnoreCase)) manifest.OffParts=oldManifest.OffParts.Where(g=>g!=null).ToList();
                 // 1.0.18: the recipe an outfit was installed from stays its recipe across a rebuild (OutfitRecipes.Install sets it).
                 if (oldManifest!=null && !String.IsNullOrEmpty(oldManifest.RecipeId)) manifest.RecipeId=oldManifest.RecipeId;
-                File.WriteAllText(Path.Combine(stage,"modinfo.ini"),"name="+outfitName+"\r\nauthor="+CleanMetadata(String.Join(", ",current.Layers.Select(c=>c.Author).Where(s=>!String.IsNullOrWhiteSpace(s)).Distinct()))+"\r\ndescription="+CleanMetadata("Composed with Slotsloader Manager. "+String.Join(" + ",current.Layers.Select(c=>c.Name)))+"\r\nversion=1.0\r\n",new UTF8Encoding(false));
+                // 3 Dec 2026: ticked options that ship a same file are switched in the game; every option with Install as one outfit
+                manifest.EveryOptionInGame=InGameChoices.EveryOption || (oldManifest!=null && oldManifest.EveryOptionInGame && String.Equals(oldManifest.SourcePath,fresh.SourcePath,StringComparison.OrdinalIgnoreCase));
+                manifest.MenuIds=InGameChoices.Ids(current,manifest.EveryOptionInGame);
+                if (oldManifest!=null && !String.IsNullOrWhiteSpace(oldManifest.GameName)) manifest.GameName=oldManifest.GameName;   // 3 Dec 2026 (InGameNames.cs)
+                File.WriteAllText(Path.Combine(stage,"modinfo.ini"),"name="+(manifest.GameName==null ? outfitName : CleanMetadata(manifest.GameName))+"\r\nauthor="+CleanMetadata(String.Join(", ",current.Layers.Select(c=>c.Author).Where(s=>!String.IsNullOrWhiteSpace(s)).Distinct()))+"\r\ndescription="+CleanMetadata("Composed with Slotsloader Manager. "+String.Join(" + ",current.Layers.Select(c=>c.Name)))+"\r\nversion=1.0\r\n",new UTF8Encoding(false));
                 Json.Write(Path.Combine(stage,ManifestName),manifest);
                 OperationContext.ThrowIfCancellationRequested();
                 using (OperationContext.NonCancellable())
@@ -1111,7 +1178,7 @@ namespace SlotsInstaller
                 // 1.0.1: the switched-out copy was only the rollback for this move; nothing is kept once it committed.
                 if (backup!=null) { try { Safety.DeleteGenerated(backup,Path.GetDirectoryName(backup)); backup=null; } catch (Exception ex) { if (ex is OutOfMemoryException) throw; Program.Log(ex); } }
                 string partsNote=(keptParts.Count>0 ? " · kept "+String.Join("; ",keptParts.Select(GraftText)) : "")+(droppedParts.Count>0 ? " · removed "+String.Join("; ",droppedParts) : "");
-                return new InstallResult {Folder=dest,FileCount=current.Files.Count,Bytes=current.TotalBytes,SwatchFixes=swatchFixes,PartsNote=partsNote,Message="Installed "+outfitName+" for "+character+(swatchFixes>0 ? " (outdated colour swatches rebuilt)" : "")+partsNote+". Restart SF6 to load it."};
+                return new InstallResult {Folder=dest,FileCount=current.Files.Count,Bytes=current.TotalBytes,SwatchFixes=swatchFixes,MaterialFixes=materialFixes,PartsNote=partsNote,Message="Installed "+outfitName+" for "+character+(swatchFixes>0 ? " (outdated colour swatches rebuilt)" : "")+(materialFixes>0 ? " (outdated materials updated)" : "")+partsNote+". Restart SF6 to load it."};
             }
             finally
             {
@@ -1251,6 +1318,11 @@ namespace SlotsInstaller
                         health.Applied.Add(file.Key + " · Uses the rebuilt select-screen colours.");
                         health.Unchanged.Remove(file.Key);
                     }
+                    else if (manifest.RebuiltMaterials != null && manifest.RebuiltMaterials.TryGetValue(file.Key, out recorded) && actual == recorded)
+                    {
+                        health.Applied.Add(file.Key + " · Uses the material layout of the current game.");   // 7 Dec 2026 (MaterialUpdate.cs)
+                        health.Unchanged.Remove(file.Key);
+                    }
                 }
                 catch (FileNotFoundException) { issues.Add("Missing · " + file.Key); }
                 catch (DirectoryNotFoundException) { issues.Add("Missing · " + file.Key); }
@@ -1277,7 +1349,7 @@ namespace SlotsInstaller
         {
             DateTime created;
             if (m==null || !DateTime.TryParse(m.CreatedUtc,null,System.Globalization.DateTimeStyles.RoundtripKind,out created)) created=DateTime.MinValue;
-            return new InstalledOutfit {Folder=folder,Name=m==null ? Path.GetFileName(folder) : m.Name,Character=character,Enabled=enabled,Managed=m!=null,Id=m==null ? "" : m.Id,SourcePath=m==null ? "" : m.SourcePath,SelectedIds=m==null ? new List<string>() : m.SelectedIds,Parts=m==null ? null : m.Parts,OffParts=m==null ? null : m.OffParts,RecipeId=m==null ? null : m.RecipeId,InstalledUtc=created==DateTime.MinValue ? created : created.ToUniversalTime(),SnapshotStamp=OutfitSnapshotStamp(folder)};
+            return new InstalledOutfit {Folder=folder,Name=m==null ? Path.GetFileName(folder) : m.Name,Character=character,Enabled=enabled,Managed=m!=null,Id=m==null ? "" : m.Id,SourcePath=m==null ? "" : m.SourcePath,SelectedIds=m==null ? new List<string>() : m.SelectedIds,Parts=m==null ? null : m.Parts,OffParts=m==null ? null : m.OffParts,RecipeId=m==null ? null : m.RecipeId,MenuIds=m==null ? null : m.MenuIds,GameName=m==null ? null : m.GameName,InstalledUtc=created==DateTime.MinValue ? created : created.ToUniversalTime(),SnapshotStamp=OutfitSnapshotStamp(folder)};
         }
         internal static string OutfitSnapshotStamp(string path)
         {
@@ -1347,6 +1419,48 @@ namespace SlotsInstaller
                 string file=Safety.Under(stage,key); byte[] data=File.ReadAllBytes(file);
                 FixResult fix=ModFixes.UpgradeSwatches(ref data,reference.ReadGameFile(ModFixes.NormalizeNativePath(key)));
                 if (fix==null || !fix.Changed) { if (fix!=null) Program.LogLine(key+": "+fix.Message); continue; }
+                File.WriteAllBytes(file,data); hashes[key]=ReplaceEngine.Sha(data); if (rebuilt!=null) rebuilt[key]=hashes[key]; fixedFiles++;
+            }
+            return fixedFiles;
+        }
+        // 7 Dec 2026: an extra outfit's copied material files saved for an older shader layout are rebuilt on the game's
+        // current one (MaterialUpdate.cs; the game is two folders up). The recorded hashes follow; the rest is untouched.
+        internal static Func<string,GameReference> MaterialReference;   // tests: a game reference for a costume root
+        // `own`: the files of the outfit's own mod; parts added from other mods are checked against their mods later, so they are not rewritten.
+        internal static int FixMaterials(string stage,Dictionary<string,string> hashes,string costumeRoot,Dictionary<string,string> rebuilt=null,IEnumerable<string> own=null)
+        {
+            var mine=own==null ? null : new HashSet<string>(own,StringComparer.OrdinalIgnoreCase);
+            var materials=hashes.Keys.Where(k=>MaterialUpdate.IsMaterial(k) && (mine==null || mine.Contains(k))).ToList();
+            if (materials.Count==0) return 0;
+            GameReference reference;
+            try
+            {
+                if (MaterialReference!=null) reference=MaterialReference(costumeRoot);
+                else
+                {
+                    string game=Path.GetDirectoryName(Path.GetDirectoryName(costumeRoot));
+                    GamePaks paks=GamePaks.Load(game); reference=GameReference.Tables(game); reference.UsePaks(paks.Base,paks.Dlc);
+                }
+            }
+            catch (Exception ex) { if (ex is OutOfMemoryException) throw; Program.Log(ex); return 0; }
+            if (reference==null || reference.GameFile==null) return 0;
+            reference.ModPaths=hashes.Keys.ToList();
+            int fixedFiles=0;
+            foreach (string key in materials)
+            {
+                OperationContext.ThrowIfCancellationRequested();
+                string file=Safety.Under(stage,key);
+                byte[] data; List<FixResult> fixes;
+                try
+                {
+                    if (new FileInfo(file).Length>256L*1024*1024) continue;
+                    data=File.ReadAllBytes(file);
+                    fixes=MaterialUpdate.Repair(ref data,reference,key,reference.ModPaths);
+                }
+                catch (Exception ex) { if (ex is OutOfMemoryException || ex is OperationCanceledException) throw; Program.Log(ex); continue; }   // never a reason an install fails
+                foreach (FixResult w in fixes.Where(x=>x.Warning)) Program.LogLine(key+": "+w.Message);
+                if (!fixes.Any(x=>x.Changed)) continue;
+                Program.LogLine(key+": "+String.Join("; ",fixes.Where(x=>x.Changed).Select(x=>x.Message)));
                 File.WriteAllBytes(file,data); hashes[key]=ReplaceEngine.Sha(data); if (rebuilt!=null) rebuilt[key]=hashes[key]; fixedFiles++;
             }
             return fixedFiles;

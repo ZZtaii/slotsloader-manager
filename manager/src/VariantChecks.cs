@@ -35,7 +35,8 @@ namespace SlotsInstaller
                 check("Installed listing: a manual archive and a loose folder with several variants get them; a single variant, a Manager-composed outfit and a disabled outfit don't; no variants.json with several Slotsloader outfits = an older Slotsloader", delegate { Listing(Path.Combine(root, "listing")); });
                 check("CLI variants: lists archives, on/off and slots; --set off/on writes the file (also while SF6 runs, saying so); an unknown source or label is exit 1; bad arguments exit 2; no variants.json says Slotsloader is too old", delegate { CommandLineFlow(Path.Combine(root, "cli")); });
                 check("Assistant list_installed: variants read-only (label, on, slot, applies_next_launch); the too-old note; no write tool", delegate { Assistant(Path.Combine(root, "assistant")); });
-                check("Installed page: a dropped archive shows VARIANTS with its rows and slots; a click writes at once, the status says it applies at the next launch with Undo; Undo restores the file exactly; while SF6 runs it still writes and says it applies after a restart; a loose folder too; no toggles for a single variant or a managed outfit; an older Slotsloader shows one line; renders", delegate { Window(Path.Combine(root, "window"), probe); });
+                check("variant pictures (4 Dec 2026): a variant label finds its option by the name that ends it (the user's Ingrid C1 Bare Legs Bundle names)", VariantLabelRule);
+                check("Installed page: a dropped archive shows VARIANTS with its rows and slots; a click writes at once, the status says it applies at the next launch with Undo; Undo restores the file exactly; while SF6 runs it still writes and says it applies after a restart; a loose folder too; no toggles for a single variant or a managed outfit; an older Slotsloader shows one line; pictures (4 Dec 2026): the mod's picture beside the title, each variant's option picture in its row (none for a variant no option names), the header follows the hovered row, a toggle keeps them; renders", delegate { Window(Path.Combine(root, "window"), probe); });
             }
             finally { GameProcesses.Probe = previousProbe; }
             report.Add(failures == 0 ? "ALL PASS" : failures + " FAILED");
@@ -241,9 +242,26 @@ namespace SlotsInstaller
                         };
                         Func<string> status = delegate { return StatusText(form); };
                         select("Luke Pack.zip");
-                        Require(panel.Visible && caption("variantsCaption").Text == "VARIANTS · 2 OF 3 ON" && rows.Rows.Count == 3, "panel: " + caption("variantsCaption").Text);
+                        FlatButton variantsTab = Get<FlatButton>(form, "variantsTabButton"), runTab = Get<FlatButton>(form, "runTabButton"), sourceTab = Get<FlatButton>(form, "sourceTabButton");
+                        Require(panel.Visible && caption("variantsCaption").Text == "VARIANTS · 2 OF 3 ON" && variantsTab.Text == "Variants 2/3" && variantsTab.Active && rows.Rows.Count == 3, "panel: " + caption("variantsCaption").Text + " / tab " + variantsTab.Text);
                         Require(rows.Rows[0].Note == "Outfit V" && rows.Rows[1].Note == "Outfit VI" && rows.Rows[2].Note == "" && !rows.Rows[2].On, "rows: " + String.Join("|", rows.Rows.Select(r => r.Label + ":" + r.Note)));
-                        Require(panel.Height == DpiMetrics.Px(form, 34) + 3 * rows.RowHeight, "panel height " + panel.Height);
+                        // 3 Dec 2026 (layout A): the list fills its tab, the run card and About are tabs of their own
+                        Require(panel.Dock == DockStyle.Fill && rows.Height >= 3 * rows.RowHeight && !Get<Label>(form, "installedSectionCaption").Visible && !Get<Panel>(form, "detailHelpCard").Visible, "variants tab: list " + rows.Height);
+                        form.PickDetailTabForTest(MainForm.DetailTab.Run); Application.DoEvents();
+                        TextBox help = Get<TextBox>(form, "installedHelp");
+                        var lukePack = (InstalledOutfit)list.SelectedItems[0].Tag;
+                        // 4 Dec 2026 (the user: "just put the source info below the last run"): no Source tab beside Last run
+                        Require(!panel.Visible && runTab.Active && runTab.Text == "Last run" && Get<Panel>(form, "detailHelpCard").Visible
+                            && help.Text.StartsWith(MainForm.LastRunText(lukePack.LoaderGenerated, lukePack.LoaderOutfitDetails).Replace("\r\n", "\n").Replace("\n", Environment.NewLine) + "SOURCE" + Environment.NewLine)
+                            && help.Text.Contains("Uninstall") && !sourceTab.Visible, "Last run tab: " + help.Text);
+                        Render(form, Path.Combine(root, "installed-last-run-" + form.DeviceDpi + ".png"));
+                        Require(MainForm.LastRunText("2026-12-03 23:17", "esf032 · Outfit VI · Pack/Red").StartsWith("Slotsloader ran 2026-12-03 23:17.\r\n\r\nOutfit VI  ·  esf032\r\nPack/Red"), "Last run text: " + MainForm.LastRunText("2026-12-03 23:17", "esf032 · Outfit VI · Pack/Red"));
+                        form.PickDetailTabForTest(MainForm.DetailTab.Source); Application.DoEvents();
+                        Require(runTab.Active && !sourceTab.Active, "a Source tab could be picked");
+                        form.PickDetailTabForTest(MainForm.DetailTab.Variants); Application.DoEvents();
+                        Require(panel.Visible && variantsTab.Active, "back on Variants");
+                        Require(MainForm.ShortSlots("Outfit VI, Outfit VII, Outfit VIII") == "Outfits VI–VIII" && MainForm.ShortSlots("Outfit IX, Outfit XI, Outfit XII") == "Outfit IX + 2 more"
+                            && MainForm.ShortSlots("Outfit I, Outfit II") == "Outfit I, Outfit II" && MainForm.ShortSlots("Swimsuit, Outfit II, Outfit III") == "Swimsuit + 2 more" && MainForm.ShortSlots("Outfit XVII, Outfit XV, Outfit XVI") == "Outfits XV–XVII", "ShortSlots");
                         Require(UiAudit.ToolTipFindings(form).Count == 0, "a tooltip");
                         Render(form, Path.Combine(root, "installed-variants-" + form.DeviceDpi + ".png"));
                         // A click: written at once, inline status, Undo.
@@ -284,11 +302,72 @@ namespace SlotsInstaller
                         Require(panel.Visible && !rows.Visible && Get<Label>(form, "variantsNote").Visible && Get<Label>(form, "variantsNote").Text == MainForm.VariantsTooOld, "older Slotsloader line");
                         Render(form, Path.Combine(root, "installed-variants-old-loader-" + form.DeviceDpi + ".png"));
                         select("Loose Pack"); Require(!panel.Visible, "a folder Slotsloader didn't split shows the line");
+                        PicturesIn(form, root, game);   // 4 Dec 2026
+                        HealthReportChecks.Windows(form, root);   // 4 Dec 2026: one Report window for all four reports
                         form.Close();
                     }
                 }
             }
             finally { SynchronizationContext.SetSynchronizationContext(previous); WindowsFormsSynchronizationContext.AutoInstall = previousAuto; Program.Headless = previousHeadless; }
+        }
+        // ---- 4 Dec 2026: pictures in the Installed details (MainFormDetailPictures.cs)
+        private static byte[] Png(Color color)
+        {
+            using (var bitmap = new Bitmap(60, 80))
+            using (var stream = new MemoryStream())
+            {
+                using (Graphics g = Graphics.FromImage(bitmap)) g.Clear(color);
+                bitmap.Save(stream, ImageFormat.Png); return stream.ToArray();
+            }
+        }
+        private static void VariantLabelRule()
+        {
+            // The rule on the user's Ingrid C1 Bare Legs Bundle names
+            var bundle = new ModPackage();
+            foreach (var c in new[] { new { Id = "B/00 Menu - Ingrid C1 Bare Legs", Name = "Ingrid C1 Bare Legs Bundle" }, new { Id = "B/03 C1 Shoes - Ingrid C1 Bare Legs", Name = "03 C1 Shoes - Ingrid C1 Bare Legs" },
+                new { Id = "B/03A Hood - Full - C1 Shoes - Ingrid C1 Bare Legs", Name = "Hood - Full - C1 Shoes" }, new { Id = "B/04A Hood - Full - Barefoot - Ingrid C1 Bare Legs", Name = "Hood - Full - Barefoot" }, new { Id = "B/04 Barefoot - Ingrid C1 Bare Legs", Name = "04 Barefoot - Ingrid C1 Bare Legs" } })
+                bundle.Components.Add(new ModComponent { Id = c.Id, Name = c.Name });
+            Require(MainForm.VariantOptionId(bundle, "Ingrid C1 Bare Legs Bundle - 03 C1 Shoes - Ingrid C1 Bare Legs - Hood - Full - C1 Shoes") == "B/03A Hood - Full - C1 Shoes - Ingrid C1 Bare Legs"
+                && MainForm.VariantOptionId(bundle, "Ingrid C1 Bare Legs Bundle - 04 Barefoot - Ingrid C1 Bare Legs - Hood - Full - Barefoot") == "B/04A Hood - Full - Barefoot - Ingrid C1 Bare Legs"
+                && MainForm.VariantOptionId(bundle, "Something else") == null, "variant label to option");
+        }
+        // In the Installed page check's window (a second window in this process waits forever on its first refresh, with
+        // or without pictures): an archive whose options have pictures, and a variant that no option names.
+        private static void PicturesIn(MainForm form, string root, string game)
+        {
+            string costume = CostumeRoot(game), source = "Luke/Picture Pack.zip";
+            using (var zip = System.IO.Compression.ZipFile.Open(Path.Combine(costume, "Luke", "Picture Pack.zip"), System.IO.Compression.ZipArchiveMode.Create))
+            {
+                Action<string, byte[]> add = delegate(string name, byte[] bytes) { using (Stream s = zip.CreateEntry(name).Open()) s.Write(bytes, 0, bytes.Length); };
+                foreach (var o in new[] { new { Name = "Red", Color = Color.FromArgb(220, 30, 30) }, new { Name = "Blue", Color = Color.FromArgb(30, 40, 220) } })
+                {
+                    add("Picture Pack/" + o.Name + "/modinfo.ini", System.Text.Encoding.UTF8.GetBytes("name=" + o.Name + "\r\n"));
+                    add("Picture Pack/" + o.Name + "/natives/stm/product/model/esf/esf002/001/01/esf002_001_01.mesh.230110883", System.Text.Encoding.UTF8.GetBytes(o.Name + " body"));
+                    add("Picture Pack/" + o.Name + "/screenshot.png", Png(o.Color));
+                }
+            }
+            WriteReport(game, A(source, "esf002", V("Red", true, "Outfit V"), V("Blue", true, "Outfit VI"), V("Green", true, "Outfit VII")));
+                        Call(form, "RefreshInstalled", (string)null); WaitIdle(form);
+                        var list = Get<ListView>(form, "installedList"); VariantList rows = form.VariantListForTest;
+                        foreach (ListViewItem i in list.Items) i.Selected = false;
+                        list.Items.Cast<ListViewItem>().First(i => i.Tag is InstalledOutfit && Path.GetFileName(((InstalledOutfit)i.Tag).Folder) == "Picture Pack.zip").Selected = true;
+                        Application.DoEvents(); Call(form, "ShowInstalledSelection"); Application.DoEvents();
+                        form.WaitPicturesForTest(15000); Application.DoEvents();
+                        Func<Image, Color> middle = delegate(Image image) { return ((Bitmap)image).GetPixel(image.Width / 2, image.Height / 2); };
+                        Require(form.DetailPictureShownForTest && form.DetailPictureForTest != null && Get<Control>(form, "detailPicture").Visible, "no header picture");
+                        Require(rows.Pictures && rows.Rows.Count == 3 && rows.Rows[0].Picture != null && rows.Rows[1].Picture != null && rows.Rows[2].Picture == null
+                            && middle(rows.Rows[0].Picture).R > 180 && middle(rows.Rows[1].Picture).B > 180, "row pictures: " + String.Join(", ", rows.Rows.Select(r => r.Label + "=" + (r.Picture == null ? "none" : middle(r.Picture).ToString()))));
+                        Render(form, Path.Combine(root, "installed-pictures-" + form.DeviceDpi + ".png"));
+                        Image head = form.DetailPictureForTest;
+                        // 4 Dec 2026 (the user: "if one clicks that image, it opens up normally like it does in the library"): a click reads it at full size
+                        Require(Get<Control>(form, "detailPicture").Cursor == Cursors.Hand, "the picture has no hand cursor");
+                        using (Image full = form.FullModPicture()) Require(full != null && full.Width == 60 && full.Height == 80 && middle(full).ToArgb() == middle(head).ToArgb(), "full-size picture: " + (full == null ? "none" : full.Size.ToString()));
+                        Call(form, "ShowHoveredVariant", 1); Require(form.DetailPictureForTest == rows.Rows[1].Picture, "hover shows the row's picture");
+                        Call(form, "ShowHoveredVariant", 2); Require(form.DetailPictureForTest == head, "a row without a picture shows the mod's");
+                        Call(form, "ShowHoveredVariant", -1); Require(form.DetailPictureForTest == head, "leaving the list brings the mod's back");
+                        // A toggle rebuilds the rows: they keep their pictures
+                        rows.Toggle(0); Application.DoEvents();
+                        Require(rows.Rows[0].Picture != null && rows.Rows[1].Picture != null, "pictures lost on a toggle");
         }
         private static string StatusText(MainForm form) { object s = form.GetType().GetField("statusText", PrivateInstance).GetValue(form); return (string)s.GetType().GetProperty("Text").GetValue(s, null); }
 
@@ -303,11 +382,13 @@ namespace SlotsInstaller
         {
             DateTime deadline = DateTime.UtcNow.AddSeconds(60);
             do { Application.DoEvents(); Thread.Sleep(10); if (!form.Working) { Application.DoEvents(); if (!form.Working) return; } } while (DateTime.UtcNow < deadline);
-            throw new InvalidOperationException("Background work did not finish.");
+            Func<string, object> flag = delegate(string name) { PropertyInfo p = typeof(MainForm).GetProperty(name, PrivateInstance | BindingFlags.Public); FieldInfo f = typeof(MainForm).GetField(name, PrivateInstance); return p != null ? p.GetValue(form, null) : f != null ? f.GetValue(form) : "?"; };
+            throw new InvalidOperationException("Background work did not finish (busy " + flag("busy") + ", review " + flag("ReviewPending") + ", indexing " + flag("Indexing") + ").");
         }
         private static void Render(MainForm form, string file)
         {
             form.PerformLayout(); Application.DoEvents();
+            if (!TestTier.Render) return;   // 1.0.21: review PNGs only in a full run or with SLOTSLOADER_RENDER=1
             using (var bitmap = new Bitmap(form.ClientSize.Width, form.ClientSize.Height)) { form.DrawToBitmap(bitmap, new Rectangle(0, 0, bitmap.Width, bitmap.Height)); bitmap.Save(file, ImageFormat.Png); }
         }
         private static void Require(bool condition, string message) { if (!condition) throw new InvalidOperationException(message); }

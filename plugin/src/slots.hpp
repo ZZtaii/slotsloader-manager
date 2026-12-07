@@ -77,6 +77,7 @@ enum Event : uint32_t {
     EV_OPP_SUMMARY   = 1u << 14,  // Opponent Outfit Settings' summary drawn with a shorter outfit list (opp_summary.cpp)
     EV_RTO_REPLAY    = 1u << 16,  // Replays > Settings: a replay's forced options set, or its preview on (rto.cpp)
     EV_STAGE_GRID    = 1u << 15,  // a stage grid built, refreshed, focused, decided or a cycle key pressed (stages.cpp)
+    EV_REPLAY_DAMAGE = 1u << 17,  // a fighter built in a replay set up with Character Damage On (replay_damage.cpp)
     EV_DIAG          = 1u << 31,  // a method watched for the log was called
 };
 // Methods watched for the log only: which of them the game calls, and when
@@ -159,6 +160,7 @@ namespace menus {
         TitleScreen,        // Options > Interface: Title Screen Selection, Skip intro screens
         InterfacePacks,     // Options > Interface: a section per interface mod
         ReplaySettings,     // the Replays menu's Settings tab
+        MusicVolume,        // the Music Player: Y sets the focused track's volume (music_volume.cpp; the file applies either way)
         kItems
     };
     bool shown(Item item);
@@ -187,6 +189,7 @@ namespace costumes {
     int slot_by_name(int fighter, const std::string& name); // one of our outfits by its game name ("Outfit II"), else -1
     bool display_nsfw();              // settings.json "display_nsfw": NSFW outfits and options shown
     int random_outfit(int fighter);   // the fighter's Random outfit's costume number (registry "random": true), -1: none
+    bool registry_slot(int fighter, int costume);   // one of the loader's outfits (registry.json), not one of the game's
     void nsfw_row_present(bool on);   // the in-game row exists: settings.json is followed even with no NSFW content
     void set_display_nsfw(bool on);   // the row changed: settings.json written, applied on the next tick
     bool online_drivetech();          // settings.json "online_outfit": "DriveTech" (else Outfit 1) is the carrier
@@ -195,6 +198,8 @@ namespace costumes {
     bool skip_intro();                // settings.json "skip_intro"
     void set_title_pack(const std::string& key);   // the title rows changed: settings.json written (read by the loader at the next launch)
     void set_skip_intro(bool on);
+    bool online_damage();             // settings.json "online_damage": Options' Character Damage Online (Show)
+    void set_online_damage(bool on);  // the row changed: settings.json written
     // settings.json "title_random_pool": the backgrounds Random draws from ("game" the game's own, packs' keys). False: never set
     // (Random draws from every pack).
     bool random_pool(std::vector<std::string>& keys);
@@ -206,6 +211,9 @@ namespace costumes {
     // The slot the online alias dressed the player's fighter in: that FighterDesc's, else the last one dressed for `fid` still
     // alive (any thread); false: none
     bool dressed_slot(Obj* fd, int fid, int& slot, int& color);
+    // The Color Mod entry the player's fighter of `team` (0 / 1) wears with that outfit on colour 02: the one Random drew for
+    // this battle, else Fighter Settings' ("" none). known false: the Color Mod cannot say (none, or an older one)
+    std::string worn_entry(int team, int fid, int costume, int color, bool& known);
     // Replays > Settings: a replay fighter set to the character's Random outfit (`costume` its number) wears a draw of its pool,
     // the Random outfit's rules (random_logic.hpp: no repeat, never NSFW while hidden, the colour among the outfit's and the
     // Color Mod's entries). Any thread. The outfit and the game's colour drawn, the Color Mod's entry ("" a game colour);
@@ -217,7 +225,13 @@ namespace costumes {
 }
 // replay_outfits.cpp: Replay Outfits, what each fighter wears in a replay (rules: replay_outfits.hpp)
 namespace replay {
-    void install_hooks();             // first frame
+    void install_hooks();             // first frame (the damage's hooks too)
+    // replay_damage.cpp: the Character Damage row in the replay (rules: replay_damage.hpp)
+    void damage_install_hooks();
+    void damage_arm(uintptr_t map, bool on, int mode);   // setupDesc's post (any thread): on = the row On, the replay offline
+    void damage_tick(uint32_t ev);    // game thread, EV_REPLAY_DAMAGE: the fighters built since
+    bool in_replay_mode();            // the battle config's game mode is REPLAY (24), read now: raw memory, any thread
+    void damage_set_online(bool on);  // Options' Character Damage Online row: at start and at each change
 }
 // nsfw_option.cpp: the rows "Display NSFW Outfits" and "Outfit Others See" in Options > Interface > Other Settings
 // (core option service)
@@ -264,6 +278,9 @@ namespace fsname {
     void install_hooks();             // first frame (needs the core's ui_clone_control)
     bool busy();
     void tick(uint32_t events);
+    // The full name of a fighter's outfit (costume number), as Fighter Settings' name shows it uncut: the options manifest's
+    // label (else its name), else our outfits.json label, else `row_text` (what its Costume row shows). what: which, for the log
+    std::string outfit_name(int fid, int cos, const std::string& row_text, const char** what = nullptr);
 }
 // opp_summary.cpp: Battle Settings > Other > Opponent Outfit Settings, a fighter with more outfits than the summary's labels
 namespace oppsum {
@@ -277,6 +294,9 @@ namespace stages {
     void install_hooks();
     bool busy();
     void tick(uint32_t events);
+    // What tick was doing last (a fixed text, never null): the frame's guard names it when tick throws (main.cpp). 22/11: an
+    // access violation in tick at every frame of a Training stage reload, 273 lines "EXCEPTION (unknown)" with no word of where.
+    const char* step();
 }
 
 } // namespace slots

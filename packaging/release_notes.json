@@ -1,0 +1,679 @@
+{
+  "format": "sf6suite-notes-1",
+  "releases": [
+    {
+      "version": "1.69.0",
+      "date": "2026-12-06",
+      "new": [
+        "[Manager] SF6 OVERDRIVE MANAGER 2.0.0 replaces the Mod Sorter: one click installs the suite and REFramework, keeps them up to date, and adds, lists and removes your mods (with Undo and the Recycle Bin).",
+        "[Slots Loader] Music Player: each track has its own volume, set with Y on the All tab.",
+        "[Slots Loader] Less disk space: the archive cache is emptied once its files are in the pak. Mods installed through the Manager can stay in the game's pak only (an option, on by default).",
+        "[Slots Loader] Adding or removing a mod no longer rebuilds the whole costume pak: it is changed in place in about 30 seconds, and the space of a removed mod goes back to the disk.",
+        "[Manager] Options: a button keeps the mods already in your folders only in the game's pak too.",
+        "[Suite] The texts of every mod are in the game's 14 languages."
+      ],
+      "fixed": [
+        "[Profile Mod] Zen screen: it stays above the game's other screens, and the exercise box follows a language change."
+      ]
+    },
+    {
+      "version": "1.68.0",
+      "date": "2026-12-05",
+      "new": [
+        "[Slots Loader] Slotsloader Manager mode: the outfit, costume option row and option names given in the Manager are the names the game shows.",
+        "[Slots Loader] Slotsloader Manager mode: each outfit made from one mod's variants keeps its own costume options choice."
+      ]
+    },
+    {
+      "version": "1.67.0",
+      "date": "2026-12-04",
+      "new": [
+        "[Training Lab] Training: a Show Ruler row in Screen Display Settings draws an HP ruler on the health bars (marks every 100, 500 and 1000 HP). It is placed for each of the game's HUD styles and follows the HUD position option."
+      ],
+      "fixed": [
+        "[Training Lab] Advanced Training modes show the trials left on the round timer with every HUD style, not only the default one."
+      ]
+    },
+    {
+      "version": "1.66.0",
+      "date": "2026-12-04",
+      "new": [
+        "[Training Lab] Advanced Training: two new modes after Hit Confirm. Post Guard: attack into the dummy's guard, then answer what it does after blocking (set its answer in the game's Reversal Settings): punish, parry, throw or counter its Drive Impact.",
+        "[Training Lab] Reaction Drills: the dummy plays your active recording slots and you interrupt each attack, with a success rate per slot. A Drive Impact against its Drive Impact succeeds; against any other attack it fails.",
+        "[Training Lab] Both modes show their verdicts in the Attack Data panel and the trials left on the round timer, offer a Reset choice (Off, On once the action ends, Instant), keep running through pause, and put every setting back on Stop."
+      ],
+      "fixed": [
+        "[Training Lab] Hit Confirm's stats file writes one line per session again."
+      ]
+    },
+    {
+      "version": "1.65.0",
+      "date": "2026-12-04",
+      "new": [
+        "[Training Lab] Training: a new pause-menu section, Advanced Training, after Basic Training. Its first mode, Hit Confirm: the dummy blocks the first hit at a chosen rate; continue the combo only when it hit, stop when it was blocked.",
+        "[Training Lab] Hit Confirm judges each attempt (six verdicts, Drive Rush blockstrings included) and shows the score, the hit and block rates and the verdict in the Attack Data panel, the trials left on the round timer. Pausing keeps the session; Stop ends it."
+      ]
+    },
+    {
+      "version": "1.64.1",
+      "date": "2026-12-04",
+      "fixed": [
+        "Minor Bug Fixes"
+      ]
+    },
+    {
+      "version": "1.64.0",
+      "date": "2026-12-04",
+      "new": [
+        "[Slots Loader] Replays > Settings > AutoPlay: when a replay ends, the next one of the list starts by itself, without its end menu (the last one keeps it).",
+        "[Slots Loader] Replays > Settings > Faster Replay: skip the intros, the round results, the K.O. scenes and the win poses in replays, hide the win banner, and hide Quit Replay in the pause menu in player control, each On or Off.",
+        "[Slots Loader] Replays > Search > Results, in multi-select: X (keyboard R) ticks every loaded replay, past the game's limit of 100; pressed again, it unticks all but the replay under the cursor.",
+        "[Slots Loader] Added music now matches the level of the game's character themes, measured on the level heard most of the time: quiet passages no longer sound too low. Tracks are converted again once at the next start.",
+        "[Training Lab] Replays: a Display Hitbox row in the Replay Menu's Display tab shows the hitboxes during a replay.",
+        "[Training Lab] Every Training Lab menu text is now in the game's 14 languages."
+      ]
+    },
+    {
+      "version": "1.63.0",
+      "date": "2026-12-03",
+      "new": [
+        "[Slots Loader] Added music (reframework/music_mods) now plays at the game's own music level: each track is measured and levelled once. Tracks added before are converted again at the next start.",
+        "[Slots Loader] Replays > Settings plays the game's menu sounds (move, change, confirm, back, tab).",
+        "[Profile Mod] The end-of-set menu's single row (Start breathing exercise, Watch Replay) now sits in a one-row frame."
+      ],
+      "fixed": [
+        "[Slots Loader] Replays > Settings: a label too long for its row scrolls inside it instead of running past it."
+      ]
+    },
+    {
+      "version": "1.62.0",
+      "date": "2026-12-03",
+      "new": [
+        "[Slots Loader] Replays > Settings: Force Replay Watching (Off, After every set, After every lost set). At the end of a Ranked set the end-of-set menu shows Watch Replay alone and the set's first game plays (with Profile Mod 1.6.0).",
+        "[Profile Mod] Breathing: the exercise chosen on the end-of-set menu now runs over the result screen, then the menu comes back. When a replay is due too, the breathing comes first, then Watch Replay.",
+        "[Profile Mod] Breathing: Offer after sets played (Off, 1 to 10) beside Offer after lost sets; 1 and 2 minute exercises. The Sound row is gone: Chimes Volume at 0 silences the chimes."
+      ],
+      "fixed": [
+        "[Profile Mod] Breathing: the offer and the exercise also show when the search started from Training.",
+        "[Profile Mod] A Ranked set left before its end is counted when the game's end-of-set menu opens."
+      ]
+    },
+    {
+      "version": "1.61.1",
+      "date": "2026-12-03",
+      "fixed": [
+        "[Training Lab] Footsies, hitboxes and Display Distance no longer stop when matchmaking finds an opponent while you are still in Training: they go on until the match starts."
+      ]
+    },
+    {
+      "version": "1.61.0",
+      "date": "2026-12-03",
+      "new": [
+        "[Slots Loader] Options > Battle > Other: Character Damage Online (Off by default) shows the game's battle damage on the fighters in every online match, spectating included, on your screen only. Replays keep their own row."
+      ]
+    },
+    {
+      "version": "1.60.0",
+      "date": "2026-12-02",
+      "new": [
+        "[Profile Mod] Battle Settings > Breathing: a guided cardiac coherence exercise (3 to 5 minutes) on a calm full-screen page, with chimes in and out and the game's music muted; an optional matchmaking lock until it ends; Skip Intro.",
+        "[Profile Mod] Optional offer after lost Ranked sets (Off, 1 to 5): the second end-of-set menu then shows one row, Start breathing exercise.",
+        "[Profile Mod] Options > Audio > Detailed Sound Effects Volume Settings: Chimes Volume.",
+        "[Slots Loader] Loads the suite's own pictures (reframework/data/SF6_SuitePictures) with the stage files; the Breathing page uses them."
+      ]
+    },
+    {
+      "version": "1.59.1",
+      "date": "2026-12-01",
+      "fixed": [
+        "[Slots Loader] Outfit options with physics (such as a hair part) stay in place when Training is opened from the main menu's shortcut or reloaded for a stage change: their files are kept until the fighters are built."
+      ]
+    },
+    {
+      "version": "1.59.0",
+      "date": "2026-12-01",
+      "new": [
+        "[Training Lab] Footsies Settings, a Training pause menu section after Reversal Settings (it replaces Auto Activate): Start Footsies, and the dummy answers by itself when the player walks into its Main Slot's reach, with the game's PLAY icon.",
+        "[Training Lab] Its five slots as in Reversal Settings; X opens a slot's own list in place: Delay Min / Max, Random Selection Rate, the game's Do Nothing. Its texts follow the game's language.",
+        "[Training Lab] A Footwork shortcut (Off, Manual, Random); the Auto Activate shortcut becomes Footsies (On / Off).",
+        "[Native Core] FUNC ALT: a Function Button Settings 2 row under Function; FUNC ALT + a button can be bound on any shortcut row.",
+        "[Native Core] The section, button row and in-place lists Footsies uses (Training Lab 1.5.2 needs Native Core 0.9.52)."
+      ],
+      "fixed": [
+        "[Slots Loader] Title screen packs play their music: plain audio is converted to the game's format, and a pack whose sound bank cannot be used plays its movie's own audio (the Alpha 3 intro now has its music)."
+      ],
+      "modified": [
+        "[Training Lab] Player / Dummy instead of P1 / P2 in Display Hitbox, Display Distance, Perfect Parry, the zones and the messages.",
+        "[Native Core] Sliders: a held left / right steps the focused row, and every slider shows the value kept."
+      ]
+    },
+    {
+      "version": "1.58.0",
+      "date": "2026-12-01",
+      "new": [
+        "[Training Lab] Auto Activate, in Training > Screen Display Settings (Off / P1 / P2): the chosen side answers by itself when the opponent walks into the reach of its Main Slot's move, and can walk between answers (Footwork: Off / Manual / Random).",
+        "[Training Lab] X on the Auto Activate row opens its window: five slots laid out like the game's Reversal Settings (Y: On / Off, Confirm: the move, X: Delay Min / Max and Random Selection Rate). Moves are played the way Reversal Settings plays them.",
+        "[Training Lab] A fifth shortcut in Training > Shortcut Settings: Auto Activate (Off, P1, P2 in turn).",
+        "[Native Core] The slot rows and slot windows used by Auto Activate (Training Lab 1.5.0 needs Native Core 0.9.49)."
+      ],
+      "fixed": [],
+      "modified": [
+        "[Training Lab] While Auto Activate is on, that side's distance display shows its Main Slot's reach only (\"Out Of Range\" past it)."
+      ]
+    },
+    {
+      "version": "1.57.0",
+      "date": "2026-12-01",
+      "new": [
+        "[Slots Loader] Training > Character Select shows the fighter in 3D right of the window, with the chosen outfit, colour and costume options, and the outfit's name at the bottom right.",
+        "[Slots Loader] That 3D fighter can be turned, moved and zoomed (right stick, L3 + right stick, L2 / R2, or the mouse); the controls are shown at the bottom right.",
+        "[Profile Mod] Battle Hub: each player's name plate shows the game's connection icon (wired or wifi, signal bars) right of the name.",
+        "[Training Lab] Two more shortcuts in Training > Shortcut Settings: Display Hitbox and Display Distance (Off, P1, P2, P1/P2 in turn)."
+      ],
+      "fixed": [
+        "[Training Lab] Shortcut Settings lists every shortcut of the mod (the game's menu only had room for two more)."
+      ],
+      "modified": [
+        "[Training Lab] The shortcut messages name each side by its fighter, for example \"Switched to Ryu (P1) Red Zone\"."
+      ]
+    },
+    {
+      "version": "1.56.0",
+      "date": "2026-11-30",
+      "new": [
+        "[Training Lab] Two shortcuts in Training > Shortcut Settings, bound like the game's: Switch Distance Zone (P1 / P2 Red and Orange Zones in turn, shown in the game's shortcut message) and Place at Range (both fighters at the chosen zone's distance)."
+      ],
+      "fixed": [],
+      "modified": []
+    },
+    {
+      "version": "1.55.0",
+      "date": "2026-11-30",
+      "new": [
+        "[Training Lab] Distance Zones: X on a zone row (Red Zone, Orange Zone, Yellow Offset) places both fighters at that zone's distance, then the pause menu closes."
+      ],
+      "fixed": [],
+      "modified": [
+        "[Training Lab] The move list opened from Distance Zones opens on the zone's current move."
+      ]
+    },
+    {
+      "version": "1.54.0",
+      "date": "2026-11-30",
+      "new": [
+        "[Training Lab] Distance Zones: Special Moves, Super Arts and projectiles can now be chosen as zone moves, by strength. A projectile that crosses the whole screen gives a zone that covers every distance.",
+        "[Profile Mod] Battle Hub: MR, or LP for a player without MR, above each player's name, kept up to date while you are in the hub. Zen Mode's League Points / MR row hides it."
+      ],
+      "fixed": [
+        "[Training Lab] Distance Zones: no empty frame when the move list opens, and no frame in the game's own layout when the window comes back."
+      ],
+      "modified": [
+        "[Training Lab] The move list opened from Distance Zones only shows the tabs that hold a move with a known range."
+      ]
+    },
+    {
+      "version": "1.53.0",
+      "date": "2026-11-30",
+      "new": [
+        "[Training Lab] Display Distance, in Screen Display Settings: a line from the chosen side to the opponent's nearest hurtbox, with the distance, coloured by that side's red, orange and yellow zones.",
+        "[Training Lab] Distance Zones, with X on Display Distance: for each player, the move that ends the red zone and the one that ends the orange zone, chosen in the game's move list, and the extra distance of the yellow zone. Kept per character.",
+        "[Slots Loader] Replays > Settings: Character Damage, Show or Hide, for the fighters' battle damage in replays."
+      ],
+      "modified": [
+        "[Recording Manager] Compatible with the move choice of Training Lab's Distance Zones."
+      ]
+    },
+    {
+      "version": "1.52.4",
+      "date": "2026-11-29",
+      "new": [
+        "[Mod Sorter] Version 1.2.0: music files and music mods go to music_mods; series with a picture, with a crop tool for the series logo; a Crash report tab that makes the report and can send it.",
+        "[Recording Manager] An Edit Drill shortcut for an external drill editor, shown only when that editor is installed."
+      ],
+      "fixed": [
+        "[Custom Combos] Fixed a crash that could happen shortly after the example changed."
+      ],
+      "modified": [
+        "[Slots Loader] Added music: long titles are no longer shrunk in the music lists and the Character BGM screens; the focused title scrolls."
+      ]
+    },
+    {
+      "version": "1.52.3",
+      "date": "2026-11-29",
+      "new": [],
+      "fixed": [
+        "[Slots Loader] Renaming a file or a folder, or editing a tag, no longer changes a track's number: Character BGM choices are kept."
+      ],
+      "modified": [
+        "[Slots Loader] Added music shows the title stored in the file (MP3, OGG, FLAC and WAV tags); without a tag, the file name.",
+        "[Slots Loader] A number at the front of a file name only sets the order and is not shown (\"01 - My Track.mp3\", \"123.My Track.mp3\").",
+        "[Slots Loader] Tracks of a series follow the file name order."
+      ]
+    },
+    {
+      "version": "1.52.2",
+      "date": "2026-11-29",
+      "new": [],
+      "fixed": [
+        "[Slots Loader] Battle Hub spectating: a watched fighter whose character has an extra outfit chosen in Battle Settings now loads and wears it (before, no fighter could load)."
+      ],
+      "modified": []
+    },
+    {
+      "version": "1.52.1",
+      "date": "2026-11-29",
+      "new": [],
+      "fixed": [
+        "[Slots Loader] Training keeps the chosen extra stage after leaving Training or after an online match."
+      ],
+      "modified": [
+        "[Slots Loader] Random stage in Battle Settings now draws from every ticked stage, extra stages included, with a random variation of the stage drawn. Online, only the game's base stage is sent.",
+        "[Slots Loader] Costume pak rebuilds are much faster (about 3.5x), and a loader update no longer rewrites the entries that did not change.",
+        "[Training Lab] Display Hitbox and Perfect Parry values are now Off / P1 / P2 / P1/P2. Display Hitbox is Off by default."
+      ]
+    },
+    {
+      "version": "1.52.0",
+      "date": "2026-11-28",
+      "new": [
+        "[Training Lab] New package: hitboxes and hurtboxes drawn by the game's own interface, in Training only. Turn them on in the Training pause menu > Screen Display Settings > Display Hitbox (No / P1 / P2 / Both).",
+        "[Training Lab] Perfect Parry row on the same page: each parry of the chosen side is judged PERFECT, EARLY or LATE (in frames), or LOCKED when pressed again too soon.",
+        "[Slots Loader] Added music: put MP3, OGG, WAV or FLAC files, or music mods, in reframework\\music_mods. Each becomes a new track of the Music Player and the BGM settings; the game's own music is not replaced.",
+        "[Slots Loader] A folder in music_mods is a series named after it, its picture used as the series logo. Changes are taken at the next game start.",
+        "[Native Core] The in-game update can now install packages you do not have yet: after this update it offers Training Lab (Yes / No / Ignore). It is also in its own zip and the all-in-one."
+      ],
+      "fixed": [],
+      "modified": []
+    },
+    {
+      "version": "1.51.2",
+      "date": "2026-11-28",
+      "new": [],
+      "fixed": [
+        "[Slots Loader] An extra outfit made from a game outfit now keeps its own look when a Replace original mod is installed over that outfit: the textures it ships are used, and its parts no longer show black or take the replacement's material.",
+        "[Slots Loader] An extra outfit also takes the parts its outfit borrows from another outfit's folder (a hair, a head): the mod's version of them now shows instead of the game's."
+      ],
+      "modified": [
+        "[Slots Loader] Slotsloader Manager installs: extra outfits ignore the replacements installed over the game and keep the game's own files for everything their mod does not ship.",
+        "[Slots Loader] The first start after this update builds the extra outfits again, once. It can take a few minutes with many mods."
+      ]
+    },
+    {
+      "version": "1.51.1",
+      "date": "2026-11-27",
+      "new": [],
+      "fixed": [
+        "[Native Core] The game could close at the start of an update accepted in the game's offer box: nothing was installed and a second try worked. Fixed for the updates after this one; this update itself is still installed by the previous code.",
+        "[Slots Loader] The same fix, for an install without the Native Core.",
+        "[Recording Manager] The same fault is removed from its short on-screen messages."
+      ],
+      "modified": []
+    },
+    {
+      "version": "1.51.0",
+      "date": "2026-11-27",
+      "new": [
+        "[Slots Loader] Installed by the Slotsloader Manager: Random can follow your own list of outfits, repeats and colours, made in the Manager."
+      ],
+      "fixed": [
+        "[Slots Loader] A mod whose variants each need its main files (Requirement= in modinfo.ini) now gives every variant those files. Such an outfit could lack its textures."
+      ],
+      "modified": [
+        "[Slots Loader] The two colour squares of a mod outfit's colours are measured on the outfit's surface and on its textures. Outfits that had no squares now get them.",
+        "[Slots Loader] The first start after this update writes the loader's files again, once. It can take a minute or two with many mods."
+      ]
+    },
+    {
+      "version": "1.50.5",
+      "date": "2026-11-27",
+      "new": [],
+      "fixed": [],
+      "modified": [
+        "[Native Core] When the Slotsloader Manager installed the Slots Loader, the Core now only serves the Slots Loader (stage pictures, menu texts): no title line, no release number, no News tabs. Nothing changes for other installs."
+      ]
+    },
+    {
+      "version": "1.50.4",
+      "date": "2026-11-26",
+      "new": [],
+      "fixed": [
+        "[Recording Manager] Reversal Settings: rows 11 to 30 now play even when no row 1 to 10 is active in any of the three tabs.",
+        "[Recording Manager] Changing the dummy (P2) from the pause menu could move one character's reversal rows onto the other and lose them. Each character keeps its own rows."
+      ],
+      "modified": []
+    },
+    {
+      "version": "1.50.3",
+      "date": "2026-11-24",
+      "new": [],
+      "fixed": [
+        "[Custom Combos] Replay Menu: End Replay was missing from Playback Settings. Every row is there again, and the rows sit a little closer together so that all of them fit in the frame."
+      ],
+      "modified": []
+    },
+    {
+      "version": "1.50.2",
+      "date": "2026-11-24",
+      "new": [],
+      "fixed": [
+        "[Slots Loader] Online, the outfit and colour sent to the other players are now checked whatever your save holds. A choice made with an older version could go online as it was."
+      ],
+      "modified": [
+        "[Slots Loader] Online, an outfit or a colour your account really owns is sent as it is again: your opponent sees it. Everything else stays on your PC only, and the others see Outfit 1 or DriveTech in Color 1 or 2.",
+        "[Slots Loader] A mod outfit is offered when the game outfit it is made from is yours."
+      ]
+    },
+    {
+      "version": "1.50.1",
+      "date": "2026-11-23",
+      "new": [],
+      "fixed": [
+        "[Native Core] News > OverDrive Changelog: the tab could leave the News screen stuck when a release's notes were long, as 1.50.0's were. Close the game (Alt+F4) if it happened to you; this version fixes it."
+      ],
+      "modified": []
+    },
+    {
+      "version": "1.50.0",
+      "date": "2026-11-23",
+      "new": [
+        "[Slots Loader] Replays > Settings: a new Costume value, My Own, shows the outfit and colour you really wore in each of your online matches. A Color Mod colour (RW / MC) is shown for the matches played from this version on."
+      ],
+      "fixed": [
+        "[Slots Loader] Battle Hub, V-Rival: a fighter wearing a mod outfit was invisible and lost at once.",
+        "[Slots Loader] Random outfit and colour: several faults fixed, among them Random lost after an online set and colours that were never drawn.",
+        "[Slots Loader] Replays > Settings: some of your own matches were not recognised as yours.",
+        "[Slots Loader] Training: a mod stage or a variation of the stage already loaded now shows at once.",
+        "[Slots Loader] Outfit names: the mod outfits keep their names after another program rebuilt the costume file.",
+        "[Native Core] Options: the game could freeze when the pages were changed quickly (L2 / R2).",
+        "[Custom Combos] Rhythm mode follows the fight's own clock: Take Over, the first action, MISS and the game speeds."
+      ],
+      "modified": [
+        "[Slots Loader] Replays > Settings: a character left Off shows what the replay recorded. Your real outfit is the My Own value."
+      ]
+    },
+    {
+      "version": "1.49.0",
+      "date": "2026-11-21",
+      "new": [],
+      "fixed": [
+        "[Slots Loader] Online, other players now only ever see Outfit 1 or DriveTech (your Outfit Others See choice) in Color 1 or 2, whatever you wear: mod outfits, the game's other outfits, Color Mod colours, Random. You still see your real choice. This should end the 50301-30003 errors.",
+        "[Slots Loader] Your own replays show the game outfit and colour you really wore."
+      ],
+      "modified": [
+        "[Slots Loader] Outfit 1 or DriveTech in Color 3 or above shows Color 1 or 2 on the VS screen; the fight itself shows your colour."
+      ]
+    },
+    {
+      "version": "1.48.0",
+      "date": "2026-11-21",
+      "new": [
+        "[Custom Combos] Rhythm mode: Input History Display has a third value, Rhythm. The trial's inputs come down to a line like a rhythm game, each press judged Perfect, Marvelous, Early, Late or Miss, held buttons drawn as corridors. The recipe's asked strength wins over the example's button.",
+        "[Custom Combos] Watch Example has the replay's control bar: play / pause, one frame back or forward (across Drive Impacts and supers, down to the first frame), previous / next input (L1 / R1), previous / next recipe line (L2 / R2).",
+        "[Custom Combos] During an example, Up / Down and the pause menu's Game Speed set 50%, 80%, Standard or 150%; the speed icon under the Frame Meter shows play, pause and the speed.",
+        "[Suite] Each release's news can have its own picture, set on the community server."
+      ],
+      "fixed": [
+        "[Slots Loader] A title screen pack without its own loop or end movie kept the previous pack's movies after a switch: it now gets the game's own.",
+        "[Slots Loader] A title screen pack's music and narrator follow the pack chosen. A pack whose sounds the game cannot play keeps the game's own sounds instead of a silent title.",
+        "[Slots Loader] The unpacked copies of stage, title and UI mod archives no longer pile up: the ones no mod uses any more are removed.",
+        "[Suite] Starting an update could crash the game in rare cases (its progress strip)."
+      ],
+      "modified": []
+    },
+    {
+      "version": "1.47.0",
+      "date": "2026-11-20",
+      "new": [],
+      "fixed": [
+        "[Custom Combos] Doctor's Office: Send Symptoms refused your own replay on a PC where the Recording Manager had never linked to the Community, or had linked under another name. You are now recognised by your user code of the game, the number the replay holds for each player."
+      ],
+      "modified": [
+        "[Custom Combos] Doctor's Office: Send Symptoms needs the game connected to its network (your user code comes from it). Without it, a message says so."
+      ]
+    },
+    {
+      "version": "1.46.0",
+      "date": "2026-11-19",
+      "new": [
+        "[Profile Mod] Zen Mode now works with every REFramework, the public 1.5.8 included. It used to need a nightly build: on an older one it was switched off without a word. Nothing to set: the Native Core now hooks the game's interface drawing itself when REFramework cannot do it."
+      ],
+      "fixed": [
+        "[Recording Manager] Drive Rush moves in Reversal Settings: after a perfect parry taken when the player had jumped over the dummy, the dummy stayed in its parry and no rush came out. It now rushes on the 3rd frame, as when facing the player.",
+        "[Recording Manager] Drive Rush moves: the move after the rush was lost when the rush started a little late. Its button is now pressed inside the rush's window in every situation, Medium Punch and Medium Kick included.",
+        "[Recording Manager] Reversal Settings: pressing a row that holds a Drive Rush move opens the action list on Normal Moves, Drive Rush mode on, the cursor on that move. It used to open on Record, Slot 8."
+      ],
+      "modified": [
+        "[Recording Manager] Drive Rush moves come out as early as the game allows: on the frame after a normal parry (one frame earlier than before), on the 3rd frame after a block, a hit, a wake-up or a perfect parry. MP+MK stays held until the rush starts.",
+        "[Recording Manager] After a perfect parry the dummy lets the parry go for one frame and presses it again: the game then gives its usual invincibility, and the frame meter shows the first 2 frames of the rush as invincible.",
+        "[Recording Manager] A Reversal Settings row with a Delay keeps the game's own timing: its Drive Rush comes out that many frames later."
+      ]
+    },
+    {
+      "version": "1.45.0",
+      "date": "2026-11-19",
+      "new": [
+        "[Recording Manager] Training > Reversal Settings: a Drive Rush version of every normal move. In the action list's Normal Moves tab, press Y (keyboard: T): the twelve moves become their Drive Rush versions, Y again brings the normal moves back.",
+        "[Recording Manager] Choose one (Drive Rush Light Punch ... Drive Rush Crouching Heavy Kick): the dummy does a raw Drive Rush then that move, starting on its very first free frame (wake-up, after a block, after a hit)."
+      ],
+      "fixed": [],
+      "modified": []
+    },
+    {
+      "version": "1.44.0",
+      "date": "2026-11-18",
+      "new": [
+        "[Custom Combos] Doctor's Office: a case shows a picture of its moment (the frame its patient paused on), both players' names, when it was sent, and the best prescription so far with its sender's name.",
+        "[Suite] News: a red dot on every news of the suite not seen yet (a release's notes, a new case, a result that is out), a badge on its tab, and News' notification mark in the Multi Menu."
+      ],
+      "fixed": [
+        "[Custom Combos] Doctor's Office: treating a case of a second replay in the same session did not start by itself and could land on another case's moment.",
+        "[Custom Combos] Doctor's Office: the list could say \"No case yet\" the first time it was opened; a watch's message could show on the next replay."
+      ],
+      "modified": [
+        "[Custom Combos] Doctor's Office: symptoms can only be sent from your own replays (you are the patient), and one case at a time: the next one once yours is closed.",
+        "[Custom Combos] Doctor's Office: the time left reads HH:MM:SS, and dates come with their time."
+      ]
+    },
+    {
+      "version": "1.43.0",
+      "date": "2026-11-18",
+      "new": [
+        "[Custom Combos] Doctor's Office (Fighting Ground > Special Match). A patient pauses one of their replays (Multi Menu > Replays) and chooses Send Symptoms: that moment becomes a case, open to everyone for 24 hours.",
+        "[Custom Combos] A doctor picks a case in Doctor's Office: its replay opens on that very frame, Press Start, and you play the patient from there. The most damage for the fewest Drive and Super Art bars; Reset Battle starts again; one prescription per case, final.",
+        "[Custom Combos] Doctor's Office > Results: your place while a case is open, the podium once it is closed, and Watch replays a prescription from the case's moment."
+      ],
+      "fixed": [],
+      "modified": [
+        "[Suite] Doctor's Office needs the Recording Manager's community link (Steam verification) and an internet connection."
+      ]
+    },
+    {
+      "version": "1.42.1",
+      "date": "2026-11-18",
+      "new": [],
+      "fixed": [],
+      "modified": [
+        "[Suite] The OverDrive Changelog news show the Slots Loader's cover picture (needs an internet connection).",
+        "[Slots Loader] Its zip carries a cover picture for Fluffy Mod Manager and the Slotsloader Manager."
+      ]
+    },
+    {
+      "version": "1.42.0",
+      "date": "2026-11-18",
+      "new": [
+        "[Suite] News has a new tab, OverDrive Changelog: what each release of the suite brought, since 1.30.0.",
+        "[Suite] The update offer has a Details key (T / pad Y): what's new in every release since the one you have."
+      ],
+      "fixed": [],
+      "modified": []
+    },
+    {
+      "version": "1.41.0",
+      "date": "2026-11-17",
+      "new": [],
+      "fixed": [
+        "[Custom Combos] A custom trial is now marked cleared only when you clear that trial."
+      ],
+      "modified": [
+        "[Custom Combos] Clear marks show in the trial list, the pause menu and Uncleared only; official clears stay untouched."
+      ]
+    },
+    {
+      "version": "1.40.0",
+      "date": "2026-11-17",
+      "new": [
+        "[Profile Mod] The Battle Hub Player List shows each player's MR, or League Points if they have no MR.",
+        "[Profile Mod] The Player List SORT menu has a new MR row, ascending or descending."
+      ],
+      "fixed": [],
+      "modified": [
+        "[Profile Mod] The Player List keeps your chosen sort, even after a restart.",
+        "[Profile Mod] hub_rating=0 in profile_mod.ini turns off the MR column and sort.",
+        "[Profile Mod] Zen Mode does not hide the new MR column yet."
+      ]
+    },
+    {
+      "version": "1.39.0",
+      "date": "2026-11-17",
+      "new": [],
+      "fixed": [
+        "[Slots Loader] Random outfit in Arcade, Training and Versus now gives a real random outfit and colour.",
+        "[Custom Combos] Lists show only combos of their own control type (Classic or Modern)."
+      ],
+      "modified": [
+        "[Custom Combos] A fighter with no Modern combo shows only the [REC] row in Modern."
+      ]
+    },
+    {
+      "version": "1.38.0",
+      "date": "2026-11-16",
+      "new": [],
+      "fixed": [
+        "[Custom Combos] 34 Ryu combos start again on the Counter or Punish Counter they were recorded with."
+      ],
+      "modified": [
+        "[Custom Combos] 553 community combos for 31 fighters, 52 more, each validated by the game.",
+        "[Custom Combos] A dash, jump, parry or Drive Rush after the last hit is no longer judged.",
+        "[Suite] The title screen shows the suite's version."
+      ]
+    },
+    {
+      "version": "1.37.0",
+      "date": "2026-11-15",
+      "new": [
+        "[Custom Combos] New mod: your own combo trials in Fighting Ground > Practice > Custom Combos.",
+        "[Custom Combos] Record a combo with the [REC] row, or from a replay with Start Combo Recording.",
+        "[Custom Combos] 501 community combos for 31 fighters come with it, credited to their authors.",
+        "[Custom Combos] Rename, move or delete a trial with T (pad Y) in the list.",
+        "[Custom Combos] Auto Reset On Fail and the Frame Meter can be used inside a trial.",
+        "[Suite] SF6_CrashReport.bat gathers a crash into a zip and can send it to the mods' team."
+      ],
+      "fixed": [
+        "[Suite] Title screen left on Random could go black when the background changed; this is fixed.",
+        "[Custom Combos] Examples now play the same at Game Speed 50 percent and 100 percent.",
+        "[Custom Combos] Dash and jump steps are no longer wrongly judged as must-hit."
+      ],
+      "modified": [
+        "[Suite] The updater now also updates Custom Combos.",
+        "[Slots Loader] Better support for installs made with ZZtaii's Slotsloader Manager.",
+        "[Custom Combos] Trials that end on a Critical Art now start you at 20 percent life."
+      ]
+    },
+    {
+      "version": "1.36.0",
+      "date": "2026-11-12",
+      "new": [
+        "[Suite] The update box has a Show zip button that opens the folder with the downloaded zips."
+      ],
+      "fixed": [],
+      "modified": [
+        "[Suite] Updates keep the downloaded zips, so Fluffy Mod Manager users can replace them there."
+      ]
+    },
+    {
+      "version": "1.35.0",
+      "date": "2026-11-11",
+      "new": [
+        "[Slots Loader] Title screen packs shipped as a .pak file are now read."
+      ],
+      "fixed": [],
+      "modified": [
+        "[Slots Loader] Outfit names from archive files no longer show .rar, .zip or .7z.",
+        "[Mod Sorter] Recognizes title packs shipped as a .pak file."
+      ]
+    },
+    {
+      "version": "1.34.0",
+      "date": "2026-11-11",
+      "new": [
+        "[Mod Sorter] The tool now updates itself from its Options tab.",
+        "[Suite] The game's side message shows the download percentage during an update."
+      ],
+      "fixed": [],
+      "modified": []
+    },
+    {
+      "version": "1.33.0",
+      "date": "2026-11-11",
+      "new": [
+        "[Mod Sorter] New tool: drop downloaded mods on it and it installs each one where the game reads it.",
+        "[Mod Sorter] It checks for new suite releases and installs them with the game closed.",
+        "[Mod Sorter] An Installed tab lists your mods with pictures and can mark costumes as NSFW."
+      ],
+      "fixed": [],
+      "modified": []
+    },
+    {
+      "version": "1.32.0",
+      "date": "2026-11-11",
+      "new": [
+        "[Suite] The game now offers new suite releases at the main menu: Yes, No or Ignore.",
+        "[Suite] Updates are checked and installed all at once, then the game offers to restart."
+      ],
+      "fixed": [],
+      "modified": [
+        "[Suite] The update check can be turned off (check_for_updates false in its state.json)."
+      ]
+    },
+    {
+      "version": "1.31.0",
+      "date": "2026-11-11",
+      "new": [
+        "[Profile Mod] Zen Mode hides ranks, League Points / MR, win streaks, player names and player details.",
+        "[Profile Mod] A new Zen Mode tab in Battle Settings turns each group Hidden or Shown."
+      ],
+      "fixed": [],
+      "modified": [
+        "[Profile Mod] Zen Mode replaces ZenMode.lua and needs a recent REFramework nightly build."
+      ]
+    },
+    {
+      "version": "1.30.1",
+      "date": "2026-11-10",
+      "new": [],
+      "fixed": [
+        "[Color Mod] The Random value is back in Battle Settings > Fighter Settings.",
+        "[Color Mod] Each character keeps its own Random colour in Fighter Settings.",
+        "[Slots Loader] Every character set to Random keeps its Random colour in battle.",
+        "[Slots Loader] Confirming Random in the Training popup draws a colour at once."
+      ],
+      "modified": []
+    },
+    {
+      "version": "1.30.0",
+      "date": "2026-11-10",
+      "new": [
+        "[Slots Loader] Random colour at the end of every Color row, never repeating before all were worn.",
+        "[Slots Loader] Random outfit and Random colour in Replays > Settings.",
+        "[Slots Loader] In ranked matches, Random only draws outfits you really own."
+      ],
+      "fixed": [
+        "[Slots Loader] Tab back on Recommended Replays now opens Settings."
+      ],
+      "modified": [
+        "[Slots Loader] The Random outfit now draws RW and MC colours too.",
+        "[Slots Loader] Random is no longer offered in Opponent Outfit Settings."
+      ]
+    }
+  ]
+}

@@ -50,6 +50,7 @@ namespace SlotsInstaller
                 foreach (var member in members) member.ParentId = id;
             }
         }
+#if CHECKS   // --root-option-audit: reads the developer's libraries (tests.local.json)
         internal static int Audit(string output)
         {
             Directory.CreateDirectory(output);
@@ -74,5 +75,6 @@ namespace SlotsInstaller
             File.WriteAllLines(Path.Combine(output, "root-options-audit.txt"), lines);
             return errors == 0 ? 0 : 1;
         }
+#endif
     }
 }

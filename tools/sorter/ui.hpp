@@ -1,4 +1,4 @@
-// SF6_ModSorter -- the window (Direct2D + DirectWrite, frameless, per-monitor DPI aware) and its offscreen render (--shot).
+// SF6 OVERDRIVE MANAGER -- the window (Direct2D + DirectWrite, frameless, per-monitor DPI aware) and its offscreen render (--shot).
 #pragma once
 
 #include <string>
@@ -16,7 +16,12 @@ struct UiOptions {
     std::vector<int> replace;          // --replace N: Replace on item N (tests)
     float width = 1180, height = 720;  // the window's size in DIPs (--size WxH)
     int lang_step = 0;                 // --lang-step N (tests): the Options tab's Language row pressed N times before the render
-    int page = 0;                      // --page installed: 1, the Installed tab; --page options: 2, the Options tab
+    int page = -1;                     // --page: 0 To install (sort), 1 Installed, 2 Options, 3 Crash report, 4 Home; -1: the
+                                       // Home, or To install when files were given (--items, dropped on the exe's icon)
+    bool home_list = false;            // --home choose (tests): the Home's list of mods open
+    std::wstring choose;               // --choose all|<id>,<id>... (tests): the Home list's choice ("" : all of it)
+    bool wait_game = false;
+    bool tray = false;                 // --tray (Start with Windows): the window starts hidden, its icon near the clock            // --wait-game (tests): the Home's install asked while the game runs, waiting for it
     int category = 0;                  // --category N: the category selected there
     int running = -1;                  // --running 0|1|2: as if the game were not running / running / being started (tests); -1: look
     bool move = false;                 // --move (tests): N pressed on the Installed tab's selected picture before the render
@@ -27,7 +32,19 @@ struct UiOptions {
     std::wstring manifest;             // --manifest <file> (tests): the release's manifest read from a file, never installed
     std::wstring assets;               // --assets <folder> (tests, with --manifest): the sorter's own zip read there, which
                                        // is the one thing a manifest from a file installs (the exe that runs replaces itself)
+    std::wstring crop;                 // --crop <series> (tests): the crop tool open on that series of music_mods
+    std::wstring edit;                 // --edit <name> (tests): a new series' name being typed in the footer
+    std::vector<std::wstring> series;  // --series N <name> (tests): music track N goes into that series
+    bool send_after = false;           // --send (tests, with --make-report): the report sent once made (SF6CR_API / SF6CR_TOKEN)
+    std::wstring report_out;           // --make-report <folder> (tests): the Crash report tab makes its zip there at start (no Explorer)
+    bool drop_demo = false;            // --drop-demo (tests, with --items): the items placed and the Home's drop result shown
+    bool home_news = false;            // --home news (tests): the Home's What's new screen
+    std::wstring inst_demo;            // --inst-demo (tests, --shot): the Installed page's states, see ui.cpp
+    int more_msg = 0;                  // --more-msg ok|fail (tests): the More page's answer to Check for updates
+    double marquee = 0;                // --marquee S (tests, --shot): drawn S seconds after the cursor came (long names scrolled)
 };
 
 int run_window(const UiOptions& o);
+// --tray-test: the icon near the clock added and taken away at once (well under a second); 0 when both worked
+int run_tray_test();
 int run_shot(const UiOptions& o);

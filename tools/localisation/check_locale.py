@@ -8,6 +8,9 @@ import re
 import sys
 
 from gen_plugin_words import generate, OUT
+import gen_core_words
+import gen_combos_words
+import gen_traininglab_words
 import gen_updater_words
 from locale_common import GAME_WORDS, LANGS, MODULES, REPO, read_table, slots, tags, units
 
@@ -137,6 +140,83 @@ def updater_checks():
             check(w == "Count" or w in words, "updater: %s uses Word::%s: not in the table" % (os.path.basename(p), w))
 
 
+def traininglab_checks():
+    # the Training Lab's generated table (tl_words.inc, through ft_text.hpp) up to date; its {name} slots the same in every language;
+    # none of its player words written in its code (logs apart: they stay English)
+    cur = ""
+    if os.path.exists(gen_traininglab_words.OUT):
+        with open(gen_traininglab_words.OUT, encoding="utf-8", newline="") as f:
+            cur = f.read().replace("\r\n", "\n")
+    check(cur == gen_traininglab_words.generate(), "Training Lab: tl_words.inc is not up to date: run tools/localisation/gen_traininglab_words.py")
+    table = read_table(MODULES[5][1])
+    curly = re.compile(r"\{[a-z]+\}")
+    for lang in LANGS:
+        for k, text in table.get(lang, {}).items():
+            en = table["en"].get(k, "")
+            check(sorted(curly.findall(text)) == sorted(curly.findall(en)), "Training Lab: %s [%s]: {slots} differ from English" % (k, lang))
+    words = [table["en"][k] for k in ("hb", "pp", "dd", "zones_window", "place", "sc_zone") if k in table["en"]]
+    for p, text in source("traininglab/src/*.cpp").items():
+        for n, line in enumerate(text.split("\n"), 1):
+            code = line.split("//")[0]
+            if "logf(" in code or "log_kind(" in code:
+                continue
+            for w in words:
+                check('"' + w + '"' not in code, "Training Lab: %s:%d writes %s (use its key)" % (os.path.basename(p), n, w))
+
+
+def core_checks():
+    # the Native Core's generated table (core_words.inc, through core_text.hpp) up to date; its {name} slots the same in every language; the
+    # News screen's texts (core/src/news.cpp) none of them written in the code (logs apart: they stay English)
+    cur = ""
+    if os.path.exists(gen_core_words.OUT):
+        with open(gen_core_words.OUT, encoding="utf-8", newline="") as f:
+            cur = f.read().replace("\r\n", "\n")
+    check(cur == gen_core_words.generate(), "Native Core: core_words.inc is not up to date: run tools/localisation/gen_core_words.py")
+    table = read_table(next(p for m, p in MODULES if m == "Native Core"))
+    curly = re.compile(r"\{[a-z_]+\}")
+    for lang in LANGS:
+        for k, text in table.get(lang, {}).items():
+            en = table["en"].get(k, "")
+            check(sorted(curly.findall(text)) == sorted(curly.findall(en)), "Native Core: %s [%s]: {slots} differ from English" % (k, lang))
+            check(text.count("\n") == en.count("\n"), "Native Core: %s [%s]: lines differ from English" % (k, lang))
+    words = [table["en"][k] for k in ("gw_close", "gw_next", "gw_back", "head_new", "head_fixed", "head_modified", "box_treat_title", "box_watch_a_title", "w_ward", "how_head") if k in table["en"]]
+    for p, text in source("core/src/news.cpp").items():
+        for n, line in enumerate(text.split("\n"), 1):
+            code = line.split("//")[0]
+            if "log(" in code:
+                continue
+            for w in words:
+                check('"' + w + '"' not in code, "Native Core: %s:%d writes %s (use its key)" % (os.path.basename(p), n, w))
+            check("Signal Symptoms" not in code, "Native Core: %s:%d quotes Signal Symptoms (the row is Send Symptoms)" % (os.path.basename(p), n))
+def combos_checks():
+    # Custom Combos' generated table (cc_words.inc, through cc_text.hpp) up to date; its {name} slots the same in every language; none of
+    # its player words written in its code (logs apart: they stay English)
+    cur = ""
+    if os.path.exists(gen_combos_words.OUT):
+        with open(gen_combos_words.OUT, encoding="utf-8", newline="") as f:
+            cur = f.read().replace("\r\n", "\n")
+    check(cur == gen_combos_words.generate(), "Custom Combos: cc_words.inc is not up to date: run tools/localisation/gen_combos_words.py")
+    table = read_table(MODULES[6][1])
+    curly = re.compile(r"\{[a-z0-9]+\}")
+    for lang in LANGS:
+        for k, text in table.get(lang, {}).items():
+            en = table["en"].get(k, "")
+            check(sorted(curly.findall(text)) == sorted(curly.findall(en)), "Custom Combos: %s [%s]: {slots} differ from English" % (k, lang))
+            check(text.count("\n") == en.count("\n"), "Custom Combos: %s [%s]: the number of lines differs from English" % (k, lang))
+    # the long English sentences of the table must not come back as literals in the code
+    words = [table["en"][k] for k in ("sub_rename", "rec_slot_title", "row_send_prescription", "row_treat_case", "takeover_row", "rec_discard", "rp_start", "box_which_side_t",
+                                      "box_sent_t", "sub_rename_guide", "fg_combos_guide") if k in table["en"]]
+    for p, text in source("custom_combos/*.cpp", "custom_combos/*.hpp", "custom_combos/*.inl").items():
+        if os.path.basename(p) in ("logic_test.cpp", "cc_words.inc"):
+            continue
+        for n, line in enumerate(text.split("\n"), 1):
+            code = line.split("//")[0]
+            if "logf(" in code:
+                continue
+            for w in words:
+                check('"' + w + '"' not in code, "Custom Combos: %s:%d writes %s (use its key)" % (os.path.basename(p), n, w))
+
+
 def glyph_checks(game_dir):
     """Every character of ours appears in the game's own text in that language: its fonts for that language draw it (--game)."""
     import game_msgs
@@ -161,6 +241,9 @@ def main():
     report_keys_checks()
     plugin_checks()
     updater_checks()
+    traininglab_checks()
+    core_checks()
+    combos_checks()
     for ok, what in __import__("gen_sorter_texts").checks():
         check(ok, "sorter: " + what)
     if "--game" in sys.argv:

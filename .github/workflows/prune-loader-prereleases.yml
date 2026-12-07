@@ -1,0 +1,101 @@
+name: Delete old Slots Loader pre-releases
+
+# The sync workflow (sync-suite.yml) publishes each Slots Loader as a pre-release slotsloader-v<version> before its pull
+# request is merged. Once main's dependencies.json moves to a newer one, the older ones are not needed. This deletes
+# every slotsloader-v* pre-release (and its tag) except:
+# - the one main's dependencies.json names (what Managers are offered now);
+# - the one the Latest Manager release was built with (its embedded pin, in case its bundled zip is missing);
+# - any one an open sync pull request names (not merged yet).
+# It also deletes slotsloader-v* tags that have no release (left behind when a release is deleted by hand).
+# A deleted one can be made again: run "Sync with the SF6 Mod Suite" with that suite release tag.
+
+on:
+  push:
+    branches: [main]
+    paths: [dependencies.json]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Only list what would be deleted"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+  pull-requests: read
+
+concurrency:
+  group: sync-suite
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  prune:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Delete the old pre-releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run || false }}
+        run: |
+          set -euo pipefail
+          # The slim release a dependencies.json names, at a ref ("" when none).
+          pin_at() {
+            gh api -H "Accept: application/vnd.github.raw" "repos/$REPO/contents/dependencies.json?ref=$1" \
+              --jq '.packages.slots_loader.slim.release // ""' 2>/dev/null || true
+          }
+
+          keep=()
+          main_pin=$(pin_at main)
+          if [ -z "$main_pin" ]; then
+            echo "main's dependencies.json names no slotsloader-v* release: nothing deleted."
+            exit 0
+          fi
+          keep+=("$main_pin"); echo "Keep $main_pin (main's dependencies.json)"
+
+          latest=$(gh api "repos/$REPO/releases/latest" --jq '.tag_name' 2>/dev/null || true)
+          if [ -n "$latest" ]; then
+            p=$(pin_at "$latest")
+            if [ -n "$p" ]; then keep+=("$p"); echo "Keep $p (built into $latest)"; fi
+          fi
+
+          while read -r branch; do
+            [ -z "$branch" ] && continue
+            p=$(pin_at "$branch")
+            if [ -n "$p" ]; then keep+=("$p"); echo "Keep $p (open pull request from $branch)"; fi
+          done < <(gh pr list -R "$REPO" --state open --limit 200 --json headRefName,isCrossRepository \
+                     --jq '.[] | select(.isCrossRepository == false) | .headRefName')
+
+          gh api --paginate "repos/$REPO/releases?per_page=100" \
+            --jq '.[] | select(.prerelease and (.tag_name | startswith("slotsloader-v"))) | .tag_name' |
+          while read -r tag; do
+            skip=false
+            for k in "${keep[@]}"; do [ "$tag" = "$k" ] && skip=true; done
+            if $skip; then continue; fi
+            if [ "$DRY_RUN" = "true" ]; then
+              echo "Would delete $tag"
+            else
+              echo "Deleting $tag"
+              gh release delete "$tag" -R "$REPO" --yes --cleanup-tag
+            fi
+          done
+
+          # Tags left behind by a release deleted by hand on GitHub (that keeps the tag).
+          released=$(gh api --paginate "repos/$REPO/releases?per_page=100" --jq '.[].tag_name')
+          gh api --paginate "repos/$REPO/git/matching-refs/tags/slotsloader-v" --jq '.[].ref | ltrimstr("refs/tags/")' |
+          while read -r tag; do
+            skip=false
+            for k in "${keep[@]}"; do [ "$tag" = "$k" ] && skip=true; done
+            if grep -qxF -- "$tag" <<< "$released"; then skip=true; fi
+            if $skip; then continue; fi
+            if [ "$DRY_RUN" = "true" ]; then
+              echo "Would delete the tag $tag (no release)"
+            else
+              echo "Deleting the tag $tag (no release)"
+              gh api -X DELETE "repos/$REPO/git/refs/tags/$tag"
+            fi
+          done

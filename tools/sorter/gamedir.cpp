@@ -73,9 +73,103 @@ static std::string fill(std::string s, const std::vector<std::string>& args) {
     return s;
 }
 
+// A cause kept in an argument: "\x01" id ("\x03" argument)* "\x02"
+std::string cause_arg(TextId id, const std::vector<std::string>& args) {
+    std::string s = "\x01" + std::to_string((int)id);
+    for (const std::string& a : args) s += "\x03" + a;
+    return s + "\x02";
+}
+std::string cause_arg(const Msg& m) { return cause_arg(m.id, m.args); }
+
+static std::string resolve_one(const std::string& s, int lang) {
+    if (s.find('\x01') == std::string::npos) return s;
+    std::string out;
+    for (size_t i = 0; i < s.size(); ++i) {
+        const size_t end = s[i] == '\x01' ? s.find('\x02', i) : std::string::npos;
+        if (end == std::string::npos) { out += s[i]; continue; }
+        std::vector<std::string> parts;
+        for (size_t at = i + 1;;) {
+            const size_t cut = s.find('\x03', at);
+            parts.push_back(s.substr(at, (cut == std::string::npos || cut > end ? end : cut) - at));
+            if (cut == std::string::npos || cut > end) break;
+            at = cut + 1;
+        }
+        const int id = atoi(parts[0].c_str());
+        parts.erase(parts.begin());
+        out += id >= 0 && id < T__COUNT ? fill(text_of(lang, (TextId)id), parts) : std::string();
+        i = end;
+    }
+    return out;
+}
+
+std::vector<std::string> resolve_args(const std::vector<std::string>& args, int lang) {
+    std::vector<std::string> o;
+    for (const std::string& a : args) o.push_back(resolve_one(a, lang < 0 ? g_lang : lang));
+    return o;
+}
+
+// The causes the lower layers report in English (exact), or that start with a text followed by the cause's own argument
+struct CauseName { const char* en; TextId id; bool prefix; };
+static const CauseName kCauses[] = {
+    { "cannot open archive", E_CAUSE_OPEN, false },
+    { "unreadable zip", E_CAUSE_ZIP_UNREADABLE, false },
+    { "password-protected entry", E_CAUSE_PASSWORD, false },
+    { "password-protected archive", E_CAUSE_PASSWORD, false },
+    { "unsupported zip compression method ", E_CAUSE_ZIP_METHOD, true },
+    { "cannot create an output file", E_CAUSE_OUT_FILE, false },
+    { "cannot write an output file", E_CAUSE_OUT_FILE, false },
+    { "corrupted zip data", E_CAUSE_ZIP_DATA, false },
+    { "unsupported 7z method (encrypted or unusual codec)", E_CAUSE_7Z_METHOD, false },
+    { "not enough memory to unpack the 7z block", E_CAUSE_MEMORY, false },
+    { "not enough memory", E_CAUSE_MEMORY, false },
+    { "out of memory", E_CAUSE_MEMORY, false },
+    { "corrupted 7z archive (CRC)", E_CAUSE_7Z_CRC, false },
+    { "corrupted 7z archive (data)", E_CAUSE_7Z_DATA, false },
+    { "damaged 7z headers", E_CAUSE_7Z_HEADERS, false },
+    { "not a 7z archive", E_CAUSE_NOT_7Z, false },
+    { "cannot read the 7z archive", E_CAUSE_7Z_READ, false },
+    { "7z error", E_CAUSE_7Z_OTHER, false },
+    { "corrupted rar data", E_CAUSE_RAR_DATA, false },
+    { "damaged rar archive", E_CAUSE_RAR_DAMAGED, false },
+    { "unknown rar format", E_CAUSE_RAR_FORMAT, false },
+    { "cannot open the rar archive or one of its volumes", E_CAUSE_RAR_OPEN, false },
+    { "cannot read the rar archive", E_CAUSE_RAR_READ, false },
+    { "rar dictionary too large", E_CAUSE_RAR_DICT, false },
+    { "rar error", E_CAUSE_RAR_OTHER, false },
+    { "not the first volume of a multi-part rar", E_CAUSE_RAR_VOLUME, false },
+    { "cannot create the cache folder", E_CAUSE_TEMP_FOLDER, false },
+    { "cannot create a scratch folder", E_CAUSE_TEMP_FOLDER, false },
+    { "not a zip, 7z or rar archive", E_CAUSE_NOT_ARCHIVE, false },
+    { "nothing unpacked", E_CAUSE_NOTHING_UNPACKED, false },
+    { "it holds tracks", E_CAUSE_HOLDS_TRACKS, false },
+    { "the picture cannot be read", E_CAUSE_PIC_READ, false },
+    { "Windows Imaging Component unavailable", E_CAUSE_WIC, false },
+    { "not a picture Windows can read", E_CAUSE_NOT_PICTURE, false },
+    { "the PNG could not be written", E_CAUSE_PNG_WRITE, false },
+    { "no Desktop folder", E_CAUSE_NO_DESKTOP, false },
+    { "the zip file could not be written", E_CAUSE_ZIP_WRITE, false },
+    { "bad address", E_CAUSE_BAD_ADDRESS, false },
+    { "no shell link", E_CAUSE_SHORTCUT, true },        // this_pc.cpp: "no shell link (hr)", "shortcut not written: <path> (hr)"
+    { "shortcut not written", E_CAUSE_SHORTCUT, true },
+    { "no LocalAppData folder", E_CAUSE_NO_APPDATA, false },
+    { "copy: ", E_CAUSE_PC_COPY, true },
+    { "replace: ", E_CAUSE_PC_REPLACE, true },
+    { "the copy's delete helper: ", E_CAUSE_PC_HELPER, true },
+};
+
+std::string cause(const std::string& english) {
+    for (const CauseName& c : kCauses) {
+        const size_t n = strlen(c.en);
+        if (c.prefix ? english.compare(0, n, c.en) == 0 : english == c.en)
+            return c.prefix && (c.id == E_CAUSE_ZIP_METHOD || c.id == E_CAUSE_PC_COPY || c.id == E_CAUSE_PC_REPLACE || c.id == E_CAUSE_PC_HELPER)
+                       ? cause_arg(c.id, {english.substr(n)}) : cause_arg(c.id);
+    }
+    return english;
+}
+
 std::string tr(TextId id) { return text_of(g_lang, id); }
-std::string tr(TextId id, const std::vector<std::string>& args) { return fill(tr(id), args); }
-std::string tr_en(const Msg& m) { return m.id == T__COUNT ? std::string() : fill(text_of(0, m.id), m.args); }
+std::string tr(TextId id, const std::vector<std::string>& args) { return fill(tr(id), resolve_args(args)); }
+std::string tr_en(const Msg& m) { return m.id == T__COUNT ? std::string() : fill(text_of(0, m.id), resolve_args(m.args, 0)); }
 
 // ---------------------------------------------------------------------------------------------
 // The game folder
@@ -93,6 +187,21 @@ bool game_process_running() {
     }
     CloseHandle(s);
     return found;
+}
+
+HANDLE game_process_handle() {
+    HANDLE s = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (s == INVALID_HANDLE_VALUE) return nullptr;
+    PROCESSENTRY32W pe{};
+    pe.dwSize = sizeof(pe);
+    HANDLE h = nullptr;
+    if (Process32FirstW(s, &pe)) {
+        do {
+            if (_wcsicmp(pe.szExeFile, L"StreetFighter6.exe") == 0) h = OpenProcess(SYNCHRONIZE, FALSE, pe.th32ProcessID);
+        } while (!h && Process32NextW(s, &pe));
+    }
+    CloseHandle(s);
+    return h;
 }
 
 bool is_game_dir(const std::wstring& dir) {
@@ -244,4 +353,6 @@ static void save_setting(const char* key, const std::string& value) {
 std::wstring settings_game_dir() { return from_utf8(setting("game_dir")); }
 void save_settings_game_dir(const std::wstring& game_dir) { save_setting("game_dir", to_utf8(game_dir)); }
 std::string settings_language() { return setting("language"); }
+std::string settings_value(const char* key) { return setting(key); }
+void save_settings_value(const char* key, const std::string& value) { save_setting(key, value); }
 void save_settings_language(const std::string& code) { save_setting("language", code); }

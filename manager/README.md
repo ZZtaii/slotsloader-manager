@@ -1,4 +1,4 @@
-# Slotsloader Manager 1.0.20
+# Slotsloader Manager 1.0.22
 
 A Windows mod manager for Street Fighter 6. It installs mods from your ZIP, RAR, 7Z and folder libraries two ways:
 - as **extra outfits** through Slotsloader;
@@ -6,9 +6,65 @@ A Windows mod manager for Street Fighter 6. It installs mods from your ZIP, RAR,
 
 **Start:** unzip anywhere and open **Slotsloader Manager.exe** (keep the other files beside it). Windows already has what it needs (.NET Framework 4.8); 7-Zip for RAR/7Z is downloaded by itself if you don't have it. The game and your mod manager's libraries are found for you; change them in Settings.
 
+**Guide with pictures:** [zztaii.com/modmanager](https://zztaii.com/modmanager) shows what the Manager does and how to get started, with the latest downloads.
+
 **Keep the `Data` folder** when you update: it holds your settings and the backups of replaced game files. The whole app folder can be moved or renamed; see [Move the app folder](#move-the-app-folder).
 
 ## What changed
+
+- 1.0.29:
+  - Comes with Slotsloader 1.38.0: your Manager names show in the game; Replays AutoPlay, Faster Replay; outfit changes build faster, with less disk space.
+  - Older mods whose colours or shine look wrong today (materials made for an older game version, such as Bosch Over Luke) are updated on install and on Reapply. The mod's own settings stay as they are.
+
+- 1.0.28:
+  - Comes with Slotsloader 1.31.2: Training's Character Select shows the fighter in 3D with the chosen outfit, Replays > Settings can hide battle damage, added music shows the titles stored in the files.
+  - Options of one extra outfit that replace the same file are switched in the game's Costume options. Install all variants has a second way, Install as one outfit, and Add-on mode lifts the choose-one limits. Both ways leave out copies of one look made for other costumes (C1, C2, C3).
+  - Name in game (Installed page or Load order) gives an outfit a shorter name in the game's lists. Names for its variant copies and costume options, and the short names the Manager picks by default, show with a coming Slotsloader.
+  - Settings: smoother tab switches, one picture per Slotsloader option.
+
+- 1.0.27:
+  - Comes with Slotsloader 1.30.2: extra outfits keep their look under a Replace original mod and show borrowed parts (hair, head); music mods; faster outfit rebuilds.
+  - Mod library search lists the best matches first under every sort: the fighter's own mods, then names with the word, then partial matches. "ken" no longer finds "2K ENB".
+  - Installed page: a search from a scrolled list starts at the top, no rows hidden.
+
+- 1.0.26:
+  - Comes with Slotsloader 1.29.1 (a fix in its updater; the Manager keeps updating it as before).
+  - Ticking Settings > Slotsloader > "Settings tab in the Replays menu" sets every character to My Own: your replays show the outfit you really wore. Change any character in that tab in the game.
+  - Add to outfit and recipes accept parts an outfit borrows from another one: most Outfit 5s wear Outfit 1's hair, Ingrid Outfit 5 wears Outfit 2's head and hair. On extra outfits these parts show with the next Slotsloader.
+  - Bundles whose material is only in a Skin Options group: the Assistant asks for that group (or takes its Default) instead of leaving the outfit on the game's material.
+  - Command line: replace-list, replace-enable, replace-disable, replace-move and replace-install --update.
+
+- 1.0.25:
+  - Comes with Slotsloader 1.29.0: the Random list now works in game, variants that need their main files get them, and outfit colour squares match the outfit.
+  - Open folder on the Installed page opens the mod's archive in your library.
+
+- 1.0.24:
+  - Load order is back with Wael's Slotsloader: drag a fighter's extra outfits into the order you want.
+  - Random list (the dice icon on the Installed page): what a fighter's Random outfit picks, In order or Shuffled, how many times and in which colours, with colour previews. It takes effect with the next Slotsloader release.
+  - Drag rows by their grip in Load order, the recipe builder and Added parts; drag replacements on the Installed page into their priority order.
+  - Wide lists scroll sideways with the mouse's horizontal wheel or Shift + wheel; Refresh sits next to Clear.
+
+- 1.0.23:
+  - One click installs whatever is missing of REFramework, Slotsloader and SF6 Native Core: the line under INSTALL AS, or **Install dependencies** in Settings.
+  - Extra stage pictures: Native Core draws them; the Manager installs it, and later updates it when a newer one is approved.
+  - A banner says when your other mod manager keeps Replace original off, or must be closed first.
+  - Shorter tours; the welcome no longer reads like a mode to choose.
+
+- 1.0.22:
+  - Slotsloader 1.28.1: others see an outfit or colour online only if your account owns it; Replays has a My Own costume; V-Rival, Random and Training stage fixes.
+  - Extra stage: stage mods install as extra stages (UP / DOWN on stage select, original kept). Search "stage" finds `.pak` stage mods.
+  - Older stage mods load again: outdated signatures in their files are fixed on install and on Reapply.
+  - Description wording ("choose one") no longer makes a required choice or ticks options; only a bundle's own rules can.
+  - An add-on in several library copies is listed once.
+  - Replace original warns when the mod will also show on extra outfits made from the outfit it replaces.
+  - Turn outfit mods off puts the game's own amd_ags_x64.dll back after a takeover of a hand-installed Slotsloader.
+  - Data files a mod rewrites itself no longer say "Game files changed"; **Keep changes** leaves other changed files as they are.
+  - Slots with "·" or accents in their name show Loaded again.
+
+- 1.0.21:
+  - Slotsloader 1.27.5: Random outfit in Arcade, Training and Versus now gives a real random outfit and colour.
+  - Install Slotsloader no longer refuses the loader when SF6_SlotsClean.exe is already in the game folder.
+  - Slotsloader is a smaller download (3.1 MB instead of 5.6 MB) and installs without the files the game doesn't need (its cover picture, the preview picture of the game's own title screen, Report a bug, the clean-up and audit tools), also from a zip downloaded by hand. A file the Manager never puts in the game folder is left out with a note instead of stopping the install.
 
 - 1.0.20:
   - Settings > General > Convert RAR to ZIP: turns RAR and 7Z mods into ZIPs, which open and preview much faster. Each ZIP is checked file by file, installed copies, recipes and presets switch to it, and the originals can go to the Recycle Bin at the end. Mods your external mod manager has installed are left out.
@@ -53,7 +109,7 @@ A Windows mod manager for Street Fighter 6. It installs mods from your ZIP, RAR,
 
 - 1.0.15:
   - Edit a ZIP bundle in the Library to group its options and set selection rules. Suggest layout runs locally. Refine with Assistant is optional. Save ZIP writes the reviewed layout to the archive.
-  - Uninstall selected replacements from the Library or Installed tab. Health checks installed files, names the mods that supply shared files and shows recorded fixes; it changes nothing. Disable and Enable stay on the Installed page. Extra outfit previews group common colour repairs.
+  - Uninstall selected replacements from the Library or Installed tab. Report checks installed files, names the mods that supply shared files and shows recorded fixes; it changes nothing. Disable and Enable stay on the Installed page. Extra outfit previews group common colour repairs.
   - Presets install in entry order across archives. Each entry can be left out, and an entry several archives match is chosen in the review. Eligible archive installs can use their library source to save disk space.
   - **Migrate installed mods** in Settings moves your external mod manager's active mods here, in the same order.
   - Character-swap repairs now always run during installation (the Settings switch is gone).
@@ -177,7 +233,7 @@ For Goth Juri C1, Main files + Default skin + Regular full outfit barefoot yield
 ## Replace originals
 
 1. Choose a mod, then click **Replace original** under the preview (or press **Tab** in the Mod library to switch between Extra outfit and Replace original). PAK and tool mods switch to it automatically.
-2. The health check runs by itself. The inspector and footer show what the mod replaces and any other installed mod for the same outfit; **Health** shows everything, including the fixes it applies. Another variant of a mod you already installed replaces it in place.
+2. The health check runs by itself. The inspector and footer show what the mod replaces and any other installed mod for the same outfit; **Report** shows everything, including the fixes it applies. Another variant of a mod you already installed replaces it in place.
 3. Click **Install** (or press Space). Start SF6 with **Launch SF6**. With the replacement method on Automatic, the app uses REFramework's loose file loader when it is on and otherwise the PAK method, so the files always show in game.
 4. On **Installed**, set the type toggle to **Installed** (replacements and tool mods). From there you can disable, reorder, edit or uninstall it. Uninstall restores the original files exactly and keeps no copy: reinstall it from the Mod library. A mod whose source is gone from your libraries goes to the Recycle Bin instead.
 
@@ -187,8 +243,8 @@ If another tool replaced or deleted a file this app installed, the banner says w
 
 ## Switching from another mod manager
 
-- **While the external mod manager has any mod installed, only Extra outfit, Slotsloader and REFramework install here.** Replace original, PAK mods and other tool mods wait until it is empty, so two managers never change the same game files. REFramework that the external mod manager installed is updated there. Uninstalling, disabling and Restore original game files still work for this app's own mods.
-- **Moving over**: on Windows, **Migrate installed mods** (Settings → Game files & replacements) reviews that manager's mods, waits while you uninstall them there, then installs them here in the same order. On Linux, install them yourself with Replace original, or import its preset.
+- **While the external mod manager has any mod installed, only Extra outfit, Slotsloader, Native Core and REFramework install here.** Replace original, PAK mods and other tool mods wait until it is empty, so two managers never change the same game files. REFramework or Native Core that the external mod manager installed is updated there. Uninstalling, disabling and Restore original game files still work for this app's own mods.
+- **Moving over**: on Windows, **Migrate installed mods** (Settings → Game files & replacements) reviews that manager's mods, waits while you uninstall them there, then installs them here in the same order. Or install them yourself with Replace original, or import its preset (on Linux, these are the ways).
 - Close the external mod manager before changing game files here. Don't install the same mod in both managers.
 - External mod manager features this app does not reproduce:
   - the `pak_mods` folder (a PAK mod installs here as the next patch PAK instead);
@@ -258,6 +314,6 @@ Source: this folder (`src/`). Use `build.ps1` to build both executables and `tes
 
 ## License and third-party notices
 
-Slotsloader Manager is source-available for personal, non-commercial use: see [LICENSE](LICENSE). Parts adapted from other projects (code ported from Slotsloader, the bcdec texture decoder, the Octicons GitHub mark) keep their own licenses, listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). The `7-Zip` folder (downloaded when needed) holds unmodified 7-Zip by Igor Pavlov under the GNU LGPL with the unRAR license restriction; its license is `7-Zip\License.txt`, and its source is at [7-zip.org](https://www.7-zip.org).
+Slotsloader Manager is source-available for personal, non-commercial use: see [LICENSE](https://github.com/ZZtaii/slotsloader-manager/blob/main/manager/LICENSE). Linking to [zztaii.com/modmanager](https://zztaii.com/modmanager) or the releases page is always welcome; if you'd like to re-upload the app or include it in a pack, please ask first. Parts adapted from other projects (code ported from Slotsloader, the bcdec texture decoder, the Octicons GitHub mark) keep their own licenses, listed in [THIRD_PARTY_NOTICES.md](https://github.com/ZZtaii/slotsloader-manager/blob/main/manager/THIRD_PARTY_NOTICES.md). The `7-Zip` folder (downloaded when needed) holds unmodified 7-Zip by Igor Pavlov under the GNU LGPL with the unRAR license restriction; its license is `7-Zip\License.txt`, and its source is at [7-zip.org](https://www.7-zip.org).
 
 Fighter portraits and stage names are read at run time from your own installed game and cached in `Data\portraits`; they are not part of this app.

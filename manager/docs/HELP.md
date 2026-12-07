@@ -35,25 +35,25 @@ The Manager installs Street Fighter 6 mods from your own mod folders: ZIP, RAR a
 - Tick the options you want. Groups marked **Required** get one choice ticked for you.
 - **Main files** marks an option recognized by its name: ticked for you, but not required.
 - To mix and match, untick anything, also what the mod marks as required. A line under the preview picture says "May not work without" and names it, and **Install** still works.
-- Under **INSTALL AS**, choose **Extra outfit**. If the line under it says REFramework or Slotsloader is missing, click that line to install it. If your external mod manager installed REFramework, install or update it there.
+- Under **INSTALL AS**, choose **Extra outfit**. If the line under it says REFramework or Slotsloader is missing, click that line to install everything missing. If your external mod manager installed REFramework, install or update it there.
 - Check **CHARACTER** and **OUTFIT NAME**, then click **Install** (or press Space).
 - Click **Launch SF6**. New outfits show on the character select screen once SF6 has started.
 
 Using an external mod manager too? Read [[Using it with your mod manager]] next.
 
 ## Using it with your mod manager
-> Keep your external mod manager for replacements and use the Manager for extra outfits.
+> Keep your external mod manager if you like: the Manager works beside it.
 
-This is the "companion" setup from the welcome. The Manager works beside your external mod manager and leaves that manager's mods alone.
+The Manager leaves that manager's mods alone. Nothing to switch: Extra outfit and Replace original are picked per mod.
 
 ### While your mod manager has mods installed
 - **Extra outfit** installs work as usual.
-- Slotsloader and REFramework install here too. If your mod manager installed REFramework, update it there instead.
+- Slotsloader, Native Core and REFramework install here too. If your mod manager installed REFramework or Native Core, update it there instead.
 - **Replace original** is off. PAK mods and other tool mods wait too, so two managers never change the same game files. In Extra outfit mode, the **INSTALL AS** line says "Replace off" and how many mods your mod manager has.
 - The Installed page lists its mods as **External mod manager** rows, marked "uninstall it there". The Manager doesn't uninstall them one by one; use your mod manager for that. Only **Restore game to vanilla** removes them all.
 
 ### While your mod manager is open
-The header shows "● Mod manager running". While your replacements use the PAK method, PAK installs and every change on the Installed page wait until you close it ("Close the external mod manager first…"). Extra outfits, loose-file replacements and new tool-mod installs still go ahead. Removing a leftover PAK and Restore game to vanilla always wait.
+The header shows "● Mod manager running". While your replacements use the PAK method, PAK installs and every change on the Installed page wait until you close it; a banner at the top of the page says so. Extra outfits, loose-file replacements and new tool-mod installs still go ahead. Removing a leftover PAK and Restore game to vanilla always wait.
 
 ### Tips
 - Don't install the same mod in both managers.
@@ -80,23 +80,26 @@ Choose in **Settings → Game files & replacements → Replacement method**:
 
 Changing the method converts installed replacements; **Undo** converts them back.
 
+### Replace original and extra outfits
+An extra outfit is made from one of the fighter's outfits and uses that outfit's own files wherever it doesn't bring its own. A replacement over that outfit shows on those extra outfits too. The Report warns and names them; to leave them as they are, install the mod as an Extra outfit instead.
+
 ### Priority and conflicts
-- On the Installed page, the **Installed** type lists replacements and tool mods in priority order: **#1** is on top and wins files that several mods share, like the mod loaded last in other mod managers. What you install last goes to #1; **Move up** and **Move down** change the order (the row moves at once and the order is saved a moment after your last click).
+- On the Installed page, the **Installed** type lists replacements and tool mods in priority order: **#1** is on top and wins files that several mods share, like the mod loaded last in other mod managers. What you install last goes to #1; drag a row, or use **Move up** and **Move down** (the row moves at once and the order is saved a moment after your last click).
 - Before you install, **REPLACES** in the inspector and the footer name any installed mod for the same outfit. The link **Uninstall 'name'** removes that other mod.
 - The **N shared files** chip on the Installed page shows which mods share files and which one wins.
 - Installing another option set of a mod you already installed replaces it and puts it at the top. **Reinstall** after the source changed keeps its place.
 
-### The Health report
+### The Report
 
-For an **extra outfit**, Health inspects the selected files when you open the preview. **Would be patched** groups automatic repairs by type. The colour-file row counts affected files and outdated signatures. Expand a row for the exact paths and individual findings. Expand the file counts to see which files have no known patch and which are outside those checks. In **Installed**, Health reads the current outfit files, shows verified swatch rebuilds from newer installs, and flags missing or changed files. Slotsloader applies its own repairs when it builds the slot.
-The check runs by itself, and the footer says "Ready to install" or "Cannot install" with the first problem. Click **Health** for the full report: problems, other mods for the same outfit, warnings, fixes and notes. **Re-check** runs it again.
+For an **extra outfit**, Report inspects the selected files when you open the preview. **Fixed automatically** groups automatic repairs by type. The colour-file row counts affected files and outdated signatures. Expand a row for the exact paths and individual findings. Expand the file counts to see which files have no known patch and which are outside those checks. In **Installed**, Report reads the current outfit files, shows verified swatch rebuilds from newer installs, and flags missing or changed files. Slotsloader applies its own repairs when it builds the slot.
+The check runs by itself, and the footer says "Ready to install" or "Cannot install" with the first problem. Click **Report** for the full report: problems, other mods for the same outfit, warnings, fixes and notes. **Re-check** runs it again.
 
 ### Reapply and uninstall
 Archive installs keep one active extracted copy in the game. The Manager keeps disabled, overridden and repaired files in its replacement store. To convert older installs, open **Settings → Game files & replacements → Reclaim space**. It says how much it can free and asks first. The Manager checks the archive, installed file and stored copy before freeing space. This one-time option disappears after cleanup finishes successfully.
 
 You can rename an archive in the Mod library. If you move or rename it outside the Manager, add its destination library in Settings and refresh. The Manager reconnects a unique archive with the same contents. A repair can use any identical copy, but to reconnect the mod to one of two identical copies, keep only one in the configured libraries and refresh again. Deleting an archive leaves the installed mod playable. Repairing a lost game file may then require the original download.
 
-On the Installed tab, **Health** checks the selected replacement’s deployed files, names the mods higher in the list that supply some of its files, and shows fixes recorded at install. It changes nothing. **Disable** takes a mod out of the game and keeps it; a disabled mod shows **Enable**.
+On the Installed tab, **Report** checks the selected replacement’s deployed files, names the mods higher in the list that supply some of its files, and shows fixes recorded at install. It changes nothing. **Disable** takes a mod out of the game and keeps it; a disabled mod shows **Enable**.
 
 After an SF6 update or a Steam file check, the game-files warning offers **Reapply**. You can also use **Settings → Game files & replacements → Reapply all**. Uninstall restores the original files exactly and keeps no copy, so reinstall from the Mod library to get the mod back.
 
@@ -110,12 +113,13 @@ Mods are made for the game as it was on the day they were published. Every **Rep
 - Textures with the old `.tex.143230113` suffix, and meshes with an older suffix, are renamed to the current version.
 - Texture mip tables with a wrong row pitch are repaired.
 - Outdated select-screen colour swatch files are rebuilt from the game's current file, keeping the mod's colours.
+- Stage and scene files with a type signature from before a game update get the current one, inside the mod's `.pak` too, when the game's own files show the layout is unchanged. Extra stage installs get the same fix.
 
 ### Where you see them
-The footer counts them ("3 auto-fixed"). The Health report lists them under **Fixed automatically** and per file. On the Installed page, a replacement's details list each file with its fix.
+The footer counts them ("3 auto-fixed"). The Report lists them under **Fixed automatically** and per file. On the Installed page, a replacement's details list each file with its fix.
 
 ### When a file can't be fixed
-The Health report shows a warning instead, such as "Broken texture mip table…; could not be repaired, may not load" or "Older layout of … left as it is; its colours may not load". Warnings don't block the install. They tell you which part may not show in game.
+The Report shows a warning instead, such as "Broken texture mip table…; could not be repaired, may not load" or "Older layout of … left as it is; its colours may not load". Warnings don't block the install. They tell you which part may not show in game.
 
 ### Extra outfits
 Slotsloader repairs extra outfits itself, at every SF6 start where something changed, in the files it writes to its own PAK. The Manager also rebuilds outdated select-screen colour swatches in the copy it installs. The mod in your library is never changed.
@@ -129,7 +133,7 @@ The Manager automatically checks character swaps during installation and reinsta
 > New costume slots through Slotsloader, with the original outfits left as they are.
 
 ### Before you start
-Extra outfits need REFramework and Slotsloader in the game folder. In Extra outfit mode, the line under **INSTALL AS** says when either one is missing or out of date. Click the line to install it; if your external mod manager installed REFramework, the line says to install or update it there. **Settings → Game files & replacements → REFramework and Slotsloader** shows both as well.
+Extra outfits need REFramework and Slotsloader in the game folder. In Extra outfit mode, the line under **INSTALL AS** says when either one is missing or out of date. One click on the line installs whatever is missing of REFramework, Slotsloader and Native Core; if your external mod manager installed REFramework, the line says to update it there. **Settings → Game files & replacements → REFramework and Slotsloader** has the same button.
 
 ### Slots and the outfit name
 - **CHARACTER** is the fighter the mod is for. The Manager doesn't move a mod to another fighter.
@@ -144,14 +148,34 @@ Extra outfits need REFramework and Slotsloader in the game folder. In Extra outf
 For an archive with several options, **Install all variants** copies the whole archive into `reframework\costume_mods\<Character>\`, as if you dropped it there yourself. Slotsloader then builds usually one outfit per combination (up to 50 per mod). Mods made for an external mod manager get one per shape option.
 When a ZIP mod shows options from an add-on archive (marked **Add-on** in the list), the copy includes them, so their combinations are built too. Right-click an option to open its archive in Explorer.
 
+### Options to switch in the game
+Ticked options that replace the same file (several knives, for example) go into one extra outfit together, switched in the game's **Costume options** (also from matchmaking); the last one ticked is worn first, **None** gives the outfit's own. The footer counts the choices. **Costume options in the game** (Settings > Slotsloader) is always on: these outfits depend on it.
+- **Add-on mode** (beside **Reset options**): tick several options of a choose-one group; main files can be unticked too.
+- The arrow of **Install all variants**: **Install as one outfit**, every option switched in the game, with a preview. The button then does the way you picked last.
+- **Add to outfit** makes options that share a file one choice of that outfit.
+
+### Name in game
+Select an extra outfit on **Installed** (or a row in **Load order**) and click **Name in game** (or press **F2**). It sets short names for the outfit, its **Install all variants** copies and its costume options rows and options (with **Mod names in the costume lists** on), from the next SF6 start. Copies, rows and options get short names by default; an empty box keeps the name shown in grey.
+
+### Extra stage
+A stage mod opens with **INSTALL AS** showing **Extra stage** (needs Wael's Slots Loader) and **Replace original**.
+- Stage pictures need SF6 Native Core; without it stages load with the game's pictures. The line under **INSTALL AS** offers it.
+- Each ticked option becomes a variant of its stage: UP / DOWN on the stage select picks it, and the original stays a choice. A whole new stage gets its own cell in Battle Settings, Training and Replays.
+- One option starts ticked; with several, tick the variants you want (all of them if you like).
+- It goes to `reframework\stage_mods\<Mod name>\`; installing again updates it. The Installed page shows an **Extra stage** row whose **Uninstall** deletes it.
+- Stage mods that come as a `.pak` are found by the library search "stage" too.
+
 ### Add to outfit
 **Add to outfit** copies only the ticked options (one hair option of a bundle, for example) into an extra outfit the Manager already installed. Files with the same names are replaced and nothing else changes. Files made for another outfit slot can't go on it, so those outfits can't be picked. The Installed page shows what was added; **Added parts** reorders or removes them (the top one wins).
 
 ### Edit options
-On the Installed page, select an outfit and click **Edit options**. It opens in the Mod library with its options ticked. Change them and click **Install** to update that slot. Two or more slots from one mod show as one row with "N slots"; click its arrow to see each slot.
+On the Installed page, select an outfit or a replacement and click **Options**. Every option of its mod is listed, the installed ones marked "installed"; tick others and click **Use these**. Undo puts the earlier ones back. Shift+click opens the Mod library instead. Two or more slots from one mod show as one row with "N slots"; click its arrow to see each slot.
 
 ### Load order
 Select an extra outfit and click **Load order**. Drag the fighter's outfits into place and click **Save order**. It applies when SF6 starts next; close SF6 first. Outfits SF6 has not loaded yet get a slot after one start.
+
+### Random list
+The dice icon (**Random list**) sets what Random picks: **In order** or **Shuffled**, with repeats and the colours each outfit may wear (none ticked: any). Drag rows into order. **Random** keeps the usual draw.
 
 ### Outfit recipes
 A recipe writes down one outfit: its mod, its options and the parts added on top, in order. On the Installed page, the **Recipes** icon (or **Recipes** on an outfit) lists them: **Install as extra outfit** makes a new outfit from one, and **New recipe** opens the builder, filled with the selected outfit and its added parts. Searching "recipes" or "rc" finds outfits that match one.
@@ -211,6 +235,7 @@ At start and once a day the Manager checks GitHub for a new Manager or approved 
 
 - **Manager update:** downloads the release, checks its SHA-256, replaces the program files and restarts. Your settings and records in `Data` stay. The previous version is kept: with the Manager closed, run `& '.\Slotsloader Manager.exe' update-rollback` in PowerShell in its folder to put it back.
 - **Slotsloader update:** offered for a Slotsloader the Manager installed. It goes through the health check and installs over the old one at the same priority. Close SF6 first. An approval taken back offers **Go back**.
+- **Native Core update:** offered for a Native Core the Manager installed, when a newer one is approved.
 - **Slotsloader installed outside the Manager:** **Install** in the notice lets the Manager's settings apply. With another mod manager, turn off its Slotsloader entry first.
 
 **Settings → Slotsloader** has **Check automatically (daily)**, **Include test builds** (Manager pre-releases) and **Check now**.
@@ -253,7 +278,7 @@ This also removes REFramework and Slotsloader if the Manager installed them, so 
 - A PAK mod made for an older game version can stop SF6 from starting. Uninstalling it puts the game back.
 - A **Leftover PAK** row on the Installed page: a patch PAK no mod manager lists, which SF6 still loads. See [[Leftover PAKs]].
 - A missing number in the patch PAKs (`re_chunk_000.pak.patch_NNN.pak`) can stop the game at a black screen. The Manager fills such a gap with an empty placeholder at start-up and on refresh, while SF6 and the external mod manager are closed, and says so in the status line.
-- If loading stalls on the character select screen, an extra outfit may be the cause. Select it on the Installed page and click **Health** to check its installed files and last Slotsloader result, or **Disable outfit** to test without it. Check `SF6_CostumeLoader.log` in the game folder for loader warnings.
+- If loading stalls on the character select screen, an extra outfit may be the cause. Select it on the Installed page and click **Report** to check its installed files and last Slotsloader result, or **Disable outfit** to test without it. Check `SF6_CostumeLoader.log` in the game folder for loader warnings.
 - SF6 was just updated: see [[After an SF6 update]] first.
 
 ### Step 2: restore the game to vanilla
@@ -276,7 +301,7 @@ An SF6 update or a Steam file check puts the game's original files back, so your
 - Close SF6. While it runs, the notice says "Close SF6 to reapply your replacements…". With the PAK method, close your external mod manager too.
 - Click **Reapply**. It copies your replacements back into the game files.
 - Nothing is reapplied until you click.
-- If a mod looks wrong after the update, open it in the Mod library with **Replace original**: the [[Replace original#The Health report|health check]] runs again against the new game files.
+- If a mod looks wrong after the update, open it in the Mod library with **Replace original**: the [[Replace original#The Report|health check]] runs again against the new game files.
 
 ### Other notices
 - "N game entries left invalidated by another tool" with **Repair**: game entries that no installed mod owns were left invalidated. **Repair** restores the ones it can prove. For the rest, verify SF6's files in Steam.
@@ -287,7 +312,7 @@ An SF6 update or a Steam file check puts the game's original files back, so your
 > Why the Manager won't replace files right now, and how to turn it back on.
 
 ### Your external mod manager has mods installed
-The footer reads **Replace original is off**, with "The external mod manager has N mods installed · uninstall them there or use Extra outfit". The Health report adds "…so only Extra outfit, Slotsloader and REFramework install here." In Extra outfit mode, the **INSTALL AS** line shows "Replace off" before you even switch.
+A banner across the top says **Replace original is off** while it has mods installed; the footer says it too. The Report adds "…so only Extra outfit, Slotsloader, Native Core and REFramework install here." In Extra outfit mode, the **INSTALL AS** line shows "Replace off" before you even switch.
 
 This keeps two managers from changing the same game files. While it lasts:
 
@@ -377,7 +402,7 @@ Many actions happen at once and show **Undo** in the status bar: **Disable** and
 ### Restore game to vanilla
 **Gear → Restore → Restore game to vanilla** asks first and has no Undo. Close SF6 and your external mod manager first. It removes:
 
-- every mod this Manager installed, except its REFramework and Slotsloader;
+- every mod this Manager installed, except its REFramework, Slotsloader and Native Core;
 - every mod your external mod manager installed (its list is cleared);
 - all patch PAKs (`re_chunk_000.pak.patch_NNN.pak`) and the `natives` folder.
 
@@ -387,6 +412,10 @@ It then puts back the game entries mods invalidated. Your extra outfits stay, an
 
 ### When another tool changed a file
 If another tool replaced or deleted a file the Manager installed, uninstalling or restoring asks "Game files changed by another tool". **Restore original** brings the game's file back, **Keep current file** leaves the other tool's file, and **Cancel** changes nothing.
+
+A tool mod's own data is not part of this. Files a mod ships under `reframework/data` are that mod's settings and saved data, and the mod may rewrite them while SF6 runs. The Manager leaves them as the mod wrote them: no notice, and **Reapply** keeps them. Uninstalling or disabling the mod removes them with it. A missing one is still put back by **Reapply**.
+
+For any other changed file of a tool mod that you want to stay as it is (a script you edited, for example), click **Keep changes** on the "Game files changed" notice. The Manager then leaves that file alone: no notice, and **Reapply** keeps it. It is still the mod's file, so uninstalling or disabling the mod removes it, and an update that ships a new version of it replaces it. **Undo** reports it again. **Keep changes** is not offered for replaced game files (`natives`) or for Slotsloader's files: there, a change means another tool took the file, and **Reapply** or uninstalling decides.
 
 # Reference
 
@@ -450,7 +479,7 @@ Open it with **Settings → General → Open Data folder**.
 - What you did, what you expected, and the mod's download link.
 - The Manager's log, `Data\log.txt` (**Settings → General → Open Data folder**).
 - For extra outfits, Slotsloader's log: `SF6_CostumeLoader.log` in the game folder. Lines starting with `WARN` or `ERROR`, and the `check:` lines, show what it found and repaired.
-- For a replacement, the Health report (click **Health**) or a screenshot of it.
+- For a replacement, the Report (click **Report**) or a screenshot of it.
 - For a banner on the Installed page, click its text to see every detail. Ctrl+C copies them.
 
 Before you post, remove anything personal from paths, such as your Windows user name.

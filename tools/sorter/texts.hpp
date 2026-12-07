@@ -27,3 +27,12 @@ std::string tr(TextId id);                                         // UTF-8
 std::string tr(TextId id, const std::vector<std::string>& args);
 inline std::string tr(const Msg& m) { return m.id == T__COUNT ? std::string() : tr(m.id, m.args); }
 std::string tr_en(const Msg& m);                                    // English, for the JSON lines
+
+// A cause put in an argument of a Msg ("The archive cannot be unpacked: {0}"): the argument keeps the cause's text id (and its own
+// arguments) and is written in the language of the moment each time the Msg is shown, so a language change reaches it.
+// cause_arg: a cause of the table (the "cause" texts) or any Msg; cause: the English cause a lower layer (common/archive.cpp, this_pc.cpp, the
+// Windows calls...) reports, as the cause of the table that says it (a text it does not know, like Windows' own, is kept as it is)
+std::string cause_arg(const Msg& m);
+std::string cause_arg(TextId id, const std::vector<std::string>& args = {});
+std::string cause(const std::string& english);
+std::vector<std::string> resolve_args(const std::vector<std::string>& args, int lang = -1);   // -1: the language of the moment

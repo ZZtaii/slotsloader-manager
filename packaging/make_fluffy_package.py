@@ -145,11 +145,20 @@ README_TXT = CRLF.join([
     "(a mod that is another stage gets its own cell, a lighting mod is a variation cycled with X / R), and",
     "Replays has a Settings tab: the outfit and the stage shown in replays (this PC only).",
     "",
+    "Since 1.34: Replays > Settings > Force Replay Watching (Off, After every set, After every lost set), used by the",
+    "SF6 Profile Mod 1.6.0 or newer: at the end of a Ranked set, Watch Replay alone and the set's first game played.",
+    "",
+    "Since 1.35: music added in reframework/music_mods plays at the game's own music level (each track measured and",
+    "levelled once, when it is converted), and Replays > Settings plays the game's menu sounds.",
+    "",
+    "Since 1.36: Replays > Settings has AutoPlay and Faster Replay; Search > Results ticks every loaded replay with X;",
+    "added music matches the game's character themes.",
+    "",
     "Since 1.25: every character has a Random outfit (the last one, previewed as Outfit 1): each battle (each",
     "opponent online) wears an outfit drawn from the character's outfits, never twice before all were drawn, never an",
     "NSFW outfit while they are hidden. Colours made with the Color Mod stay on their outfit when its number changes.",
-    "Since 1.26: a Random colour at the end of every Color row, Random in Replays > Settings, and in ranked matches",
-    "Random draws only the outfits the player really owns (an unlock-all script or not).",
+    "Since 1.26: a Random colour at the end of every Color row, and Random in Replays > Settings. Random draws from",
+    "every outfit and colour of the character in every mode, ranked included (the online alias wears them on this PC).",
     "",
     "INSTALL (manual): copy the contents of this archive into the Street Fighter 6 folder,",
     "keeping the directory structure:",
@@ -179,7 +188,7 @@ README_TXT = CRLF.join([
     "it the choices already in settings.json still apply at launch).",
     "",
     "CONFLICTS: this DLL loads nothing else. If another tool wants the same entry point",
-    "(HARD READ, MatchScout, any amd_ags_x64.dll proxy), rename THAT one to amd_ags_x64_chain.dll",
+    "(any other amd_ags_x64.dll proxy), rename THAT one to amd_ags_x64_chain.dll",
     "and keep the genuine AMD library as amd_ags_x64_real.dll: both are then loaded, in that order.",
     "If the game already has an amd_ags_x64.dll from another tool, chain it instead of",
     "overwriting it: rename that one to amd_ags_x64_real.dll first.",
@@ -197,9 +206,9 @@ README_TXT = CRLF.join([
     "RuntimeOptions= setting of older versions is gone: a line left in settings.ini is ignored.",
     "",
     "OWNED OUTFITS ONLY (since 1.11): a mod made for a fighter's Outfit 2, 3 or 4 gets its slot only",
-    "when the game counts that outfit as yours (default, bought, or given by a DLC; an unlock-all",
-    "script counts too). Mods made for Outfit 1 or the Drive Tech outfit always show. Hidden slots are",
-    "listed in reframework/data/SF6_CostumeSlots_data/native_log.txt.",
+    "when the game counts that outfit as yours (default, bought, or given by a DLC). Mods made for",
+    "Outfit 1 or the Drive Tech outfit always show. Hidden slots are listed in",
+    "reframework/data/SF6_CostumeSlots_data/native_log.txt.",
     "",
     "GAME UPDATES (since 1.11): a fighter or an outfit added by an update is picked up from the game",
     "at the next launch, no new Slots Loader release needed. Do the PATCH DAY steps below first.",
@@ -329,13 +338,16 @@ def main():
         files.append((os.path.join(REPO, "report_mod", "data", "SF6_ReportMod_data", "locale.json"), "reframework/data/SF6_ReportMod_data/locale.json"))
     for src, _ in files:
         if not os.path.exists(src): sys.exit("manquant : " + src)
+    COVER_SRC = os.path.join(REPO, "packaging", "art", "slots_loader_cover.jpg")
+    COVER_DST = "reframework/data/SF6_CostumeSlots_data/slots_loader_cover.jpg"
     modinfo = (
         "name=SF6 Slots Loader\n"
         "version=%s\n"
         "description=Turns installed costume mods (Fluffy paks) into EXTRA outfit slots at game launch, keeping the original outfit. Costume mods can also be dropped as downloaded (.zip, .7z, .rar) in reframework/costume_mods/<Character>/. Experimental: stage mods dropped in reframework/stage_mods/ become variants of their stage, UP / DOWN on the stage select screen. Install once; then install mods as usual and restart the game.\n"
         "author=Wael\n"
         "NameAsBundle=SF6 Slots Loader\n"
-        "SlotsloaderContract=%d\n" % (a.version, manager_contract()))
+        "screenshot=%s\n"
+        "SlotsloaderContract=%d\n" % (a.version, COVER_DST, manager_contract()))
     readme = README_TXT % a.version
     if report_cfg:
         readme += REPORT_TXT
@@ -345,6 +357,11 @@ def main():
         for src, dst in files:
             z.write(src, dst)
             print("  %-70s %10d  %s" % (dst, os.path.getsize(src), sha(src)))
+        # the cover Fluffy Mod Manager shows (modinfo.ini "screenshot"): not at the zip's root, where every in-game updater
+        # since 1.32.0 refuses a file it does not know (update_logic.cpp classify_entry): in the loader's data folder
+        if not os.path.exists(COVER_SRC): sys.exit("manquant : " + COVER_SRC)
+        z.write(COVER_SRC, COVER_DST)
+        print("  %-70s %10d  %s" % (COVER_DST, os.path.getsize(COVER_SRC), sha(COVER_SRC)))
         if report_cfg:
             z.writestr(G_REPORT_CONFIG, report_cfg)
             print("  %-70s %10d  %s" % (G_REPORT_CONFIG, len(report_cfg), "the address alone"))
@@ -362,6 +379,9 @@ def main():
             # interface mods: the folder (its presence turns the interface packs on; empty, nothing is changed)
             z.writestr("reframework/ui_mods/README.txt", UI_MODS_TXT)
             print("  %-70s %10s  %s" % ("reframework/ui_mods/", "-", "structure"))
+            # added music: NOT in the zip. The in-game updaters (8 to 10) refuse any file under reframework/music_mods/ (not one
+            # of their mod folders), so the whole Slots Loader update would be refused; the stage loader makes the folder and
+            # its README.txt at every start when missing (stages/loader/music_slots.cpp, scan()).
             gt = os.path.join(REF, "data", "SF6_TitleSlots_Data", "game_title.jpg")
             if not os.path.exists(gt): sys.exit("manquant : " + gt)
             z.write(gt, "reframework/data/SF6_TitleSlots_Data/game_title.jpg")

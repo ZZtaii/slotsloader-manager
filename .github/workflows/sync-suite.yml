@@ -1,15 +1,20 @@
 name: Sync with the SF6 Mod Suite
 
 # Opens a pull request when Wael3rd/SF6-ModSuite publishes a release: the Slots Loader source
-# (.github/upstream-paths.txt) and dependencies.json move to it. Merging the pull request is the
-# approval; nothing reaches the Manager before that. See UPSTREAM.md.
+# (.github/upstream-paths.txt, read from the same tag in Wael3rd/SF6_ModSuite_Private) and
+# dependencies.json move to it. Merging the pull request is the approval; nothing reaches the
+# Manager before that. See UPSTREAM.md.
 #
-# Needs, once, in the repository settings: Actions > General > Workflow permissions >
-# "Allow GitHub Actions to create and approve pull requests".
+# Needs, once, in the repository settings:
+# - Actions > General > Workflow permissions > "Allow GitHub Actions to create and approve pull requests";
+# - the secret SUITE_SOURCE_TOKEN: a token of an account with read access to Wael3rd/SF6_ModSuite_Private
+#   (the workflow's own token cannot read another owner's private repository).
 
 on:
   schedule:
-    - cron: "17 6 * * *"
+    # Every 30 minutes (off the busy :00 and :30), so a new release is picked up soon after it is published. A run with
+    # nothing new stops after "Already synced", and one whose pull request already exists does nothing.
+    - cron: "7,37 * * * *"
   workflow_dispatch:
     inputs:
       release:
@@ -42,11 +47,32 @@ jobs:
         id: sync
         env:
           GH_TOKEN: ${{ github.token }}
+          SUITE_SOURCE_TOKEN: ${{ secrets.SUITE_SOURCE_TOKEN }}
           RELEASE: ${{ inputs.release }}
         run: |
           args=(--out "$RUNNER_TEMP/sync")
           if [ -n "$RELEASE" ]; then args+=(--release "$RELEASE" --allow-older); else args+=(--scheduled); fi
           python3 .github/scripts/sync_suite.py "${args[@]}"
+
+      # Manager 1.0.21: the slim Slots Loader zip the pull request names, on a pre-release of this repository (never
+      # Latest; the Manager's own update check reads manager-v* releases only). Before the pull request, so the list it
+      # proposes never names a file that is not there. Nothing reaches users until the pull request is merged.
+      - name: Publish the Manager's slim Slots Loader zip
+        if: steps.sync.outputs.changed == 'true' && steps.sync.outputs.slim_upload == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.sync.outputs.slim_tag }}
+          FILE: ${{ steps.sync.outputs.slim_path }}
+          VERSION: ${{ steps.sync.outputs.slim_version }}
+          FROM: ${{ steps.sync.outputs.slim_from }}
+          FROM_RELEASE: ${{ steps.sync.outputs.slim_source_release }}
+        run: |
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release upload "$TAG" "$FILE"
+          else
+            notes="The Slots Loader $VERSION as the Slotsloader Manager installs it: Wael3rd's $FROM (SF6 Mod Suite $FROM_RELEASE, https://github.com/Wael3rd/SF6-ModSuite/releases/tag/$FROM_RELEASE) without the files the game doesn't need (.github/loader-slim-skip.txt). The Manager downloads it by itself; players don't need it. MIT, by Wael3rd."
+            gh release create "$TAG" "$FILE" --prerelease --latest=false --target main --title "Slots Loader $VERSION for the Manager" --notes "$notes"
+          fi
 
       - name: Open the pull request
         if: steps.sync.outputs.changed == 'true'

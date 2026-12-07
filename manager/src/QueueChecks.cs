@@ -43,8 +43,11 @@ namespace SlotsInstaller
                 check("background index (1.0.6): the quick listing returns every mod at once (unread ones Pending, with their file-name fighter); reading one gives the same identity as a full scan; a 1.0.5 record (no names) keeps its identity without a relist and only its names are read; names fill the display name and option names", delegate { BackgroundIndex(root); });
                 check("queue defaults (1.0.6): alternative top-level variants keep the first (the Default one first); a required choose-one group gets its default/first option; optional add-ons stay off; the plan installs", delegate { QueueDefaults(root); });
                 check("outfit order (1.0.18): one fighter's extra outfits change places within the same slots (number, folder and scene move together), another fighter is untouched, the fingerprint is cleared, the report is renumbered and renamed, the equipped slot follows its outfit, Undo restores the files; a stale list and a running SF6 are refused; the window lists the slots and a moved row changes the order", delegate { OutfitOrderCheck(root); });
+                check("Random list (1.0.24): a fighter's outfits are its game outfits then its extra outfits (mod, swatches, NSFW; Random left out); a list saves in the plugin's format and reads back, other fighters' lists kept; a mod numbered again is found by its mod; removing the list and Undo; the same list writes nothing; the window reads the list, a colour click and the mode change it", delegate { RandomListCheck(root); });
                 check("add to outfit (1.0.6): exactly the ticked options' files go into the installed outfit (a lone hair option without main files is fine); nothing else is added or removed; recorded once; a reinstall of the same mod puts them back; files for another outfit slot are refused; the picker window renders", delegate { AddPart(root); });
+                check("shared outfit parts (1.0.25): a part or texture a game outfit takes from another outfit's folder fits it (Ingrid Outfit 5 wears Outfit 2's head and hair): the table from the game, the per-file check, recipes in either order, the extra outfit it installs, Add to outfit and its picker; the same files on an outfit that doesn't wear them are refused", delegate { SharedParts(root); });
                 check("added parts as in-game options (1.0.19): manager_parts.json and its folders for a suite-line loader with the costume options on: a part on, a part off, two parts on one path, base only where a part that is on took a file of the outfit; a part removed, an outfit disabled or uninstalled, the switch off or no such loader leave nothing; a mod that is gone or changed leaves its outfit out with one log line; a second sync changes no file date; a part keeps its id through a reorder and on another outfit", delegate { ManagerPartsChecks.Run(root); });
+                check("in-game choices (3 Dec 2026): ticked options of an Extra outfit that ship a same file are recorded and listed as the outfit's parts for the game's costume options (one choice, the others On / Off, none when nothing overlaps or in Replace original, the first kept as the outfit's own when nothing is main files); ids stay through Edit options; Add to outfit puts such options on as one part each; Name in game writes only the modinfo name= line and the record, kept through reinstalls and Add to outfit, empty gives the outfit name back, Install all variants copies refused", delegate { InGameChoicesChecks.Run(root); });
                 SynchronizationContext previous = SynchronizationContext.Current; bool previousAuto = WindowsFormsSynchronizationContext.AutoInstall;
                 WindowsFormsSynchronizationContext.AutoInstall = false;
                 IProcessProbe previousProbe = GameProcesses.Probe; GameProcesses.Probe = new FakeProcessProbe();
@@ -54,7 +57,7 @@ namespace SlotsInstaller
                     using (var ui = new WindowsFormsSynchronizationContext())
                     {
                         SynchronizationContext.SetSynchronizationContext(ui);
-                        check("library window (1.0.6): Name · File switch and Ctrl+Shift+N, Deep search box, filter change scrolls to the top, Ctrl+A / several rows open the queue, queue install then delete, Installed Refresh button; renders", delegate { Window(root); });
+                        if (TestTier.Full) check("library window (1.0.6): Name · File switch and Ctrl+Shift+N, Deep search box, filter change scrolls to the top, Ctrl+A / several rows open the queue, queue install then delete, Installed Refresh button; renders", delegate { Window(root); });
                     }
                 }
                 finally
@@ -230,6 +233,9 @@ namespace SlotsInstaller
                 { "Juri/Hair/Short/modinfo.ini", "name=Short\r\n" }, { "Juri/Hair/Short/natives/stm/product/model/esf/esf016/001/02/esf016_001_02.mesh.230110883", "short" },
                 { "Juri/Ribbon/modinfo.ini", "name=Ribbon\r\naddonfor=Main Files\r\n" }, { "Juri/Ribbon/natives/stm/product/model/esf/esf016/001/04/esf016_001_04.mesh.230110883", "ribbon" } });
             ModPackage g = PackageReader.Load(grouped, "");
+            // 2026-11-25: "Choose one hair" in the description ticks nothing; "Choose one" set in Reorder bundle does.
+            Require(BatchDefaults.Selection(g, false).All(id => g.Find(id).Name != "Long" && g.Find(id).Name != "Short"), "worded hair group was ticked");
+            g.Components.First(c => c.Name == "Hair").BundleRule = "Choose one"; g.PrepareChoices();
             List<string> gids = BatchDefaults.Selection(g, false);
             var gnames = gids.Select(id => g.Find(id).Name).ToList();
             Require(gnames.Contains("Main Files") && gnames.Count(n => n == "Long" || n == "Short") == 1 && !gnames.Contains("Ribbon"), "grouped: " + String.Join(", ", gnames));
@@ -238,14 +244,173 @@ namespace SlotsInstaller
         }
 
         // ---- Add a part ----------------------------------------------------------------------------------------------
+        private static void RandomListCheck(string root)
+        {
+            string game = Path.Combine(root, "random-game"), data = Path.Combine(game, OutfitOrder.DataRelative), listPath = RandomList.PathOf(game);
+            Directory.CreateDirectory(data); Directory.CreateDirectory(Path.GetDirectoryName(listPath));
+            Func<string, int, int, bool, string> slot = delegate(string mod, int no, int baseNo, bool nsfw)
+            { return "    {\n      \"mod_id\": \"" + mod + "\",\n      \"fighter\": 16,\n      \"fighter_dir\": \"esf016\",\n      \"original_costume_no\": " + baseNo + ",\n      \"original_folder\": \"001\",\n      \"new_costume_no\": " + no + ",\n      \"new_folder\": \"" + (no + 1).ToString("D3") + "\",\n      \"scene_name\": \"esf016v" + no.ToString("D2") + "\"" + (nsfw ? ",\n      \"nsfw\": true" : "") + "\n    }"; };
+            Func<string, string> registry = delegate(string cccNo)
+            {
+                return "{\n  \"version\": 1,\n  \"fingerprint\": \"x\",\n  \"slots\": [\n" + String.Join(",\n", new[] { slot("aaa", 5, 0, false), slot("bbb", 6, 1, true), slot("ccc", Int32.Parse(cccNo), 0, false) })
+                    + "\n  ],\n  \"next_ids\": {},\n  \"possession\": [\n    {\n      \"fighter\": 16,\n      \"fighter_dir\": \"esf016\",\n      \"costume_no\": 5,\n      \"record_id\": 5300,\n      \"manage_id\": 5300,\n      \"name\": \"Outfit I\",\n      \"swatches\": [[4292965206,4284772745],[4290954953,4283192677]]\n    },\n"
+                    + "    {\n      \"fighter\": 16,\n      \"fighter_dir\": \"esf016\",\n      \"costume_no\": 104,\n      \"record_id\": 5399,\n      \"manage_id\": 5399,\n      \"name\": \"Random\",\n      \"random\": true\n    }\n  ]\n}\n";
+            };
+            string report = "{\n  \"outfits\": [\n    {\"fighter\": 16, \"fighter_dir\": \"esf016\", \"costume_no\": 5, \"name\": \"Outfit I\", \"label\": \"Juri/Alpha\", \"source\": \"Juri/Alpha\"},\n"
+                + "    {\"fighter\": 16, \"fighter_dir\": \"esf016\", \"costume_no\": 6, \"name\": \"Outfit II\", \"label\": \"Juri/Beta\", \"source\": \"Juri/Beta\"},\n    {\"fighter\": 16, \"fighter_dir\": \"esf016\", \"costume_no\": 8, \"name\": \"Outfit III\", \"label\": \"Juri/Gamma\", \"source\": \"Juri/Gamma\"}\n  ]\n}\n";
+            File.WriteAllText(Path.Combine(data, "registry.json"), registry("8")); File.WriteAllText(Path.Combine(data, "outfits.json"), report);
+            // Another fighter's list, kept through every save
+            File.WriteAllText(listPath, "{\"format\":\"sf6-random-list-1\",\"fighters\":{\"1\":{\"mode\":\"shuffle\",\"outfits\":[{\"game\":0,\"repeat\":3}]}}}");
+            List<RandomOutfit> outfits = RandomList.Outfits(game, "esf016");
+            var extra = outfits.Where(o => !o.Game).ToList();
+            Require(outfits.First().Game && outfits.First().CostumeNo == 0 && outfits.First().Name == "Outfit 1" && outfits.TakeWhile(o => o.Game).Count() >= 2
+                && extra.Select(o => o.ModId).SequenceEqual(new[] { "aaa", "bbb", "ccc" }) && extra[0].Swatches != null && extra[0].Swatches.Length == 2 && extra[0].Swatches[0][0] == 4292965206u
+                && extra[1].Nsfw && extra[1].Base == 1 && extra[2].Swatches == null && extra[2].Label == "Juri/Gamma" && !outfits.Any(o => o.CostumeNo == 104),
+                "outfits: " + String.Join(", ", outfits.Select(o => o.Key + " " + o.Name)));
+            Require(RandomList.Load(game, "esf016", outfits) == null, "a fighter without a list read one");
+            var plan = new RandomPlan();
+            plan.Items.Add(new RandomListItem { Outfit = extra[2], Repeat = 2, Colours = new List<int> { 5, 2 } });
+            plan.Items.Add(new RandomListItem { Outfit = outfits[0], Repeat = 1 });
+            string undo = Path.Combine(root, "random-undo");
+            string backup = RandomList.Save(game, "esf016", plan, undo);
+            var file = (Dictionary<string, object>)new System.Web.Script.Serialization.JavaScriptSerializer().DeserializeObject(File.ReadAllText(listPath));
+            var fighters = (Dictionary<string, object>)file["fighters"];
+            var juri = (Dictionary<string, object>)fighters["16"]; var items = (object[])juri["outfits"]; var first = (Dictionary<string, object>)items[0]; var second = (Dictionary<string, object>)items[1];
+            Require((string)file["format"] == "sf6-random-list-1" && fighters.ContainsKey("1") && (string)juri["mode"] == "order" && items.Length == 2
+                && (string)first["mod_id"] == "ccc" && Convert.ToInt32(first["base"]) == 0 && Convert.ToInt32(first["costume"]) == 8 && Convert.ToInt32(first["repeat"]) == 2
+                && ((object[])first["colours"]).Select(c => Convert.ToInt32(c)).SequenceEqual(new[] { 2, 5 }) && Convert.ToInt32(second["game"]) == 0 && !second.ContainsKey("colours")
+                && !String.IsNullOrEmpty(backup) && File.Exists(Path.Combine(backup, "random_list.json")), "the saved list: " + File.ReadAllText(listPath));
+            Require(RandomList.Save(game, "esf016", RandomList.Load(game, "esf016", outfits), undo) == null, "the same list wrote the file again");
+            // EX colours (10 and up, a game outfit's extra colours) are saved and read back (PR #52 review: they were dropped)
+            string listBefore = File.ReadAllText(listPath);
+            var exPlan = new RandomPlan();
+            exPlan.Items.Add(new RandomListItem { Outfit = outfits[0], Repeat = 1, Colours = new List<int> { 3, 10, 18, 70 } });
+            RandomList.Save(game, "esf016", exPlan, undo);
+            RandomPlan exBack = RandomList.Load(game, "esf016", outfits);
+            Require(exBack != null && exBack.Items[0].Colours.SequenceEqual(new[] { 3, 10, 18 }) && File.ReadAllText(listPath).Contains("\"colours\":[3,10,18]"), "EX colours: " + File.ReadAllText(listPath));
+            File.WriteAllText(listPath, listBefore);
+            // A file it can't read as a Random list is refused, never replaced (it may hold other fighters' lists)
+            File.WriteAllText(listPath, "{\"format\":\"sf6-random-list-9\",\"fighters\":{}}");
+            bool refusedFile = false; try { RandomList.Save(game, "esf016", plan, undo); } catch (IOException) { refusedFile = true; }
+            Require(refusedFile && File.ReadAllText(listPath).Contains("list-9"), "a newer-format file was replaced");
+            File.WriteAllText(listPath, listBefore);
+            // The loader numbers Gamma again: its mod finds it
+            File.WriteAllText(Path.Combine(data, "registry.json"), registry("9"));
+            List<RandomOutfit> renumbered = RandomList.Outfits(game, "esf016");
+            RandomPlan back = RandomList.Load(game, "esf016", renumbered);
+            Require(back != null && !back.Shuffle && back.Items.Count == 2 && back.Items[0].Outfit.ModId == "ccc" && back.Items[0].Outfit.CostumeNo == 9 && back.Items[0].Repeat == 2
+                && back.Items[0].Colours.SequenceEqual(new[] { 2, 5 }) && back.Items[1].Outfit.Game, "the list after a renumbering: " + (back == null ? "none" : back.Signature));
+            // The window: the list's rows first, in its order; a colour click and the mode change it
+            // The game's own outfits' swatches the loader keeps (game_swatches.json): Outfit 2 has 20 colours, the second
+            // without a file of its own; a replaced Outfit 1 carries its mod's name
+            File.WriteAllText(Path.Combine(data, "game_swatches.json"), "{\"format\": \"sf6-game-swatches-1\", \"key\": \"k\", \"outfits\": [\n"
+                + " {\"fighter_dir\": \"esf016\", \"costume_no\": 1, \"swatches\": [[4281545523,4278190335],null," + String.Concat(Enumerable.Repeat("[1,2],", 17)) + "[3,4]]},\n"
+                + " {\"fighter_dir\": \"esf001\", \"costume_no\": 0, \"swatches\": [[5,6]]}]}");
+            List<RandomOutfit> withGame = RandomList.Outfits(game, "esf016", new Dictionary<int, string> { { 0, "Juri Hat zz" } });
+            RandomOutfit outfit2 = withGame.First(o => o.Game && o.CostumeNo == 1), outfit1 = withGame.First(o => o.Game && o.CostumeNo == 0);
+            Require(outfit2.ColourCount == 20 && outfit2.Swatches[0][0] == 4281545523u && outfit2.Swatches[1].Length == 0 && outfit1.Name == "Outfit 1 (Juri Hat zz)" && outfit1.Swatches == null && outfit1.ColourCount == 10
+                && withGame.Where(o => !o.Game).All(o => o.ColourCount == 10), "game outfits' swatches and names: " + String.Join(", ", withGame.Select(o => o.Name + " x" + o.ColourCount)));
+            // The window: the list's rows first, in its order; a colour click, + and a tick change it; a drag moves a row
+            using (var form = new RandomListForm(game, "Juri", new[] { new KeyValuePair<string, string>("016", "Juri") }, null, null, delegate(string dir) { return new Dictionary<int, string> { { 0, "Juri Hat zz" } }; }))
+            {
+                RandomRows rows = form.RowsForTest;
+                Require(form.FighterDir == "esf016" && form.Mode == 1 && !form.Changed && rows.Count == renumbered.Count
+                    && rows[0].Outfit.ModId == "ccc" && rows[0].InList && rows[1].Outfit.Game && !rows[2].InList && rows.Entries.Any(e => e.Outfit.Name == "Outfit 1 (Juri Hat zz)"), "window rows");
+                rows.ClickForTest(0, rows.ChipPointForTest(0, 7));
+                Require(form.Changed && form.CanSave && form.Plan.Items[0].Colours.SequenceEqual(new[] { 2, 5, 7 }), "a colour click: " + form.Plan.Signature);
+                rows.ClickForTest(0, rows.PlusPointForTest(0));
+                Require(form.Plan.Items[0].Repeat == 3, "the + button");
+                RandomEntry third = rows[2];
+                rows.ClickForTest(2, rows.TickPointForTest(2));
+                int rowPixels = rows.Height / rows.Count;
+                rows.DragForTest(2, rowPixels / 4);   // the third row dragged to the top
+                rows.SettleForTest();
+                Require(form.Plan.Items.Count == 3 && form.Plan.Items[0].Outfit == third.Outfit && form.Plan.Items[1].Outfit.ModId == "ccc" && !rows.Dragging, "a ticked row dragged to the top: " + form.Plan.Signature);
+                // An outfit with 20 colours: the rows are wider than the list, which scrolls sideways
+                RandomEntry wide = rows.Entries.First(e => e.Outfit.Game && e.Outfit.CostumeNo == 1);
+                Require(wide.ColourCount == 20 && rows.NeededWidth > rows.Parent.ClientSize.Width - 1 && rows.Width >= rows.NeededWidth, "20 colours: " + rows.NeededWidth + " in " + rows.Parent.ClientSize.Width);
+                Require(RandomRows.ChipLabel(0) == "1" && RandomRows.ChipLabel(9) == "10" && RandomRows.ChipLabel(10) == "EX1" && RandomRows.ChipLabel(18) == "EX9", "colour labels: 1-10, then EX1...");
+                // The window opens on the fighter it showed last, kept in view-settings.json (older files: none)
+                string viewFile = Path.Combine(root, "random-view", "view-settings.json");
+                new ViewPreferences { RandomListFighter = "Juri" }.Save(viewFile);
+                Require(ViewPreferences.Load(viewFile).RandomListFighter == "Juri" && new ViewPreferences().RandomListFighter == "" && form.FighterName == "Juri", "the last Random list fighter is not kept");
+                Require(!form.PickerOpenForTest, "the fighter picker opened over a fighter");
+                // The repeats are a count: in a row (In order), "2 of 6 picks" (Shuffled)
+                var twice = new RandomEntry { InList = true, Repeat = 2 };
+                Require(RandomRows.RepeatCaption(1, twice, 6) == "in a row" && RandomRows.RepeatCaption(2, twice, 6) == "2 of 6 picks" && RandomRows.RepeatCaption(2, new RandomEntry(), 6) == "per round",
+                    "repeat captions: " + RandomRows.RepeatCaption(2, twice, 6));
+                form.Mode = 2; Require(form.Plan.Shuffle, "Shuffled");
+                form.Mode = 0; Require(form.Plan == null && form.Changed && form.CanSave, "Random as before: no list");
+                using (Bitmap bmp = new Bitmap(form.Width, form.Height)) form.DrawToBitmap(bmp, new Rectangle(Point.Empty, form.Size));   // paints
+                // Another fighter shown: Juri's edits stay (also picking Juri again), and both lists are saved together (PR #52 review)
+                form.Mode = 1; string juriSig = form.Plan.Signature;
+                form.Load("esf001", "Ryu");
+                Require(form.FighterDir == "esf001" && form.Mode == 2 && form.Changed, "Ryu shown with his saved Shuffled list");
+                form.Mode = 1;   // Ryu's list In order now
+                form.Load("esf016", "Juri");
+                Require(form.Plan.Signature == juriSig && form.Mode == 1, "Juri's edits after showing Ryu: " + form.Plan.Signature);
+                form.Load("esf016", "Juri");
+                Require(form.Plan.Signature == juriSig, "picking Juri again lost the edits");
+                Dictionary<string, RandomPlan> plans = form.Plans;
+                Require(plans.Count == 2 && plans.ContainsKey("esf016") && plans.ContainsKey("esf001") && form.ChangedNames.SequenceEqual(new[] { "Juri", "Ryu" }) && form.CanSave,
+                    "changed fighters: " + String.Join(", ", form.ChangedNames));
+                RandomList.Save(game, plans, undo);
+                string both = File.ReadAllText(listPath);
+                Require(both.Contains("\"1\":{\"mode\":\"order\"") && both.Contains("\"16\":{\"mode\":\"order\""), "both fighters saved: " + both);
+            }
+            // A fighter In order with nothing ticked is left out and named in the note; another fighter's change still saves (re-review)
+            using (var form = new RandomListForm(game, "Juri", new[] { new KeyValuePair<string, string>("016", "Juri") }, null, null))
+            {
+                form.Load("esf001", "Ryu");
+                foreach (RandomEntry e in form.RowsForTest.Entries) e.InList = false;   // Ryu: In order, nothing ticked
+                form.Load("esf016", "Juri"); form.Mode = 2;                             // Juri: Shuffled now
+                Dictionary<string, RandomPlan> some = form.Plans;
+                Require(some.Count == 1 && some.ContainsKey("esf016") && form.CanSave && form.EmptyNames.SequenceEqual(new[] { "Ryu" }), "an empty list blocked the others: " + String.Join(", ", some.Keys) + " / empty " + String.Join(", ", form.EmptyNames));
+            }
+            // The last fighter kept by its folder opens on that fighter
+            using (var form = new RandomListForm(game, "esf016", new[] { new KeyValuePair<string, string>("016", "Juri") }, null, null))
+                Require(form.FighterDir == "esf016" && form.FighterName == "Juri", "the fighter by its folder: " + form.FighterDir + " / " + form.FighterName);
+            File.Delete(Path.Combine(data, "game_swatches.json"));
+            // No fighter to start on (none shown before): the fighter picker opens with the window
+            using (var form = new RandomListForm(game, "", new[] { new KeyValuePair<string, string>("016", "Juri") }, null, null))
+            {
+                form.StartPosition = FormStartPosition.Manual; form.Location = new Point(-4000, -4000); form.Show(); Application.DoEvents();
+                Require(form.FighterDir == "" && form.FighterName == "" && form.PickerOpenForTest, "no fighter: the picker did not open");
+                form.Close();
+            }
+            // Variants of one archive are told apart by what differs (the loader's labels as seen 27/11 for Chun-Li Sleeveless C2)
+            Func<string, RandomOutfit> variant = delegate(string option)
+            { return new RandomOutfit { ModId = option, Source = "Chun-Li/Sleeveless C2.zip", Label = "Chun-Li/Sleeveless C2.zip/Sleeveless C2/01 Main files - Sleeveless C2 - " + option + " - Sleeveless C2" }; };
+            var variants = new List<RandomOutfit> { variant("Main files"), variant("Torn Stockings"), variant("Barefoot"), new RandomOutfit { ModId = "solo", Source = "Chun-Li/Barelegs C2", Label = "Chun-Li/Barelegs C2" } };
+            Dictionary<RandomOutfit, string> shownLabels = RandomListForm.DisplayLabels(variants, "Chun-Li");
+            Require(shownLabels[variants[0]] == "Sleeveless C2.zip · Main files" && shownLabels[variants[1]] == "Sleeveless C2.zip · Torn Stockings" && shownLabels[variants[3]] == "Barelegs C2",
+                "variant labels: " + String.Join(" | ", variants.Select(o => shownLabels[o])));
+            // No list for Juri: the fighter leaves the file, the other stays; Undo puts it back
+            string removed = RandomList.Save(game, "esf016", null, undo);
+            string after = File.ReadAllText(listPath);
+            Require(!String.IsNullOrEmpty(removed) && !after.Contains("\"16\"") && after.Contains("\"1\""), "the list removed: " + after);
+            RandomList.Restore(game, removed);
+            Require(RandomList.Load(game, "esf016", renumbered) != null, "Undo did not put the list back");
+            // A file without lists left: removed; Undo of a first list: no file
+            File.Delete(listPath);
+            string firstSave = RandomList.Save(game, "esf016", plan, undo);
+            Require(firstSave == "" && File.Exists(listPath), "a first list: no copy, the file written");
+            RandomList.Restore(game, firstSave);
+            Require(!File.Exists(listPath), "Undo of a first list left the file");
+        }
+
         private static void OutfitOrderCheck(string root)
         {
             string game = Path.Combine(root, "order-game"), data = Path.Combine(game, OutfitOrder.DataRelative), statePath = Path.Combine(game, OutfitOrder.StateRelative);
             Directory.CreateDirectory(data); Directory.CreateDirectory(Path.GetDirectoryName(statePath));
             Func<string, int, string, int, string> slot = delegate(string mod, int fighter, string dir, int no)
             { return "    {\n      \"mod_id\": \"" + mod + "\",\n      \"fighter\": " + fighter + ",\n      \"fighter_dir\": \"" + dir + "\",\n      \"original_costume_no\": 0,\n      \"original_folder\": \"001\",\n      \"new_costume_no\": " + no + ",\n      \"new_folder\": \"" + (no + 1).ToString("D3") + "\",\n      \"scene_name\": \"" + dir + "v" + no.ToString("D2") + "\"\n    }"; };
-            string registry = "{\n  \"version\": 1,\n  \"fingerprint\": \"abc123\",\n  \"slots\": [\n" + String.Join(",\n", new[] { slot("ryu", 1, "esf001", 5), slot("aaa", 16, "esf016", 5), slot("bbb", 16, "esf016", 6), slot("ccc", 16, "esf016", 8) })
-                + "\n  ],\n  \"next_ids\": {},\n  \"possession\": [\n    {\n      \"fighter\": 16,\n      \"fighter_dir\": \"esf016\",\n      \"costume_no\": 5,\n      \"name\": \"Outfit I\",\n      \"swatches\": [[1,2],[3,4]]\n    }\n  ]\n}\n";
+            // The suite line's layout (1.0.24): pak_id, "nsfw": true closing an NSFW outfit's row, possession with record ids,
+            // swatches and the Random entry.
+            string nsfwSlot = slot("bbb", 16, "esf016", 6).Replace("\"esf016v06\"", "\"esf016v06\",\n      \"nsfw\": true");
+            string registry = "{\n  \"version\": 1,\n  \"fingerprint\": \"abc123\",\n  \"pak_id\": \"2026-11-10-random-outfit\",\n  \"slots\": [\n" + String.Join(",\n", new[] { slot("ryu", 1, "esf001", 5), slot("aaa", 16, "esf016", 5), nsfwSlot, slot("ccc", 16, "esf016", 8) })
+                + "\n  ],\n  \"next_ids\": {},\n  \"possession\": [\n    {\n      \"fighter\": 16,\n      \"fighter_dir\": \"esf016\",\n      \"costume_no\": 5,\n      \"record_id\": 5300,\n      \"manage_id\": 5300,\n      \"name\": \"Outfit I\",\n      \"swatches\": [[1,2],[3,4]]\n    },\n"
+                + "    {\n      \"fighter\": 16,\n      \"fighter_dir\": \"esf016\",\n      \"costume_no\": 104,\n      \"record_id\": 5399,\n      \"manage_id\": 5399,\n      \"name\": \"Random\",\n      \"random\": true\n    }\n  ]\n}\n";
             Func<int, string, int, string, string, string> row = delegate(int fighter, string dir, int no, string name, string source)
             { return "    {\"fighter\": " + fighter + ", \"fighter_dir\": \"" + dir + "\", \"costume_no\": " + no + ", \"name\": \"" + name + "\", \"based_on\": 0, \"label\": \"" + source + "\", \"kind\": \"folder\", \"source\": \"" + source + "\"}"; };
             string report = "{\n  \"generated\": \"2026-11-08 16:57\",\n  \"loader\": \"test\",\n  \"outfits\": [\n" + String.Join(",\n", new[] { row(1, "esf001", 5, "Outfit I", "Ryu/Gi"), row(16, "esf016", 5, "Outfit I", "Juri/Alpha"), row(16, "esf016", 6, "Outfit II", "Juri/Beta"), row(16, "esf016", 8, "Outfit III", "Juri/Gamma") })
@@ -262,7 +427,9 @@ namespace SlotsInstaller
             string next = File.ReadAllText(registryPath);
             Func<string, string> block = delegate(string mod) { int at = next.IndexOf("\"mod_id\": \"" + mod + "\""); return next.Substring(at, next.IndexOf('}', at) - at); };
             Require(block("ccc").Contains("\"new_costume_no\": 5,") && block("ccc").Contains("\"new_folder\": \"006\"") && block("ccc").Contains("\"scene_name\": \"esf016v05\"")
-                && block("aaa").Contains("\"new_costume_no\": 6,") && block("aaa").Contains("\"new_folder\": \"007\"") && block("bbb").Contains("\"new_costume_no\": 8,") && block("bbb").Contains("\"scene_name\": \"esf016v08\""), "the slots did not change places: " + next);
+                && block("aaa").Contains("\"new_costume_no\": 6,") && block("aaa").Contains("\"new_folder\": \"007\"") && block("bbb").Contains("\"new_costume_no\": 8,") && block("bbb").Contains("\"scene_name\": \"esf016v08\",\n      \"nsfw\": true")
+                && !block("aaa").Contains("nsfw") && !block("ccc").Contains("nsfw"), "the slots did not change places: " + next);
+            Require(next.Contains("\"pak_id\": \"2026-11-10-random-outfit\"") && next.Contains("\"costume_no\": 104,\n      \"record_id\": 5399") && next.Contains("\"costume_no\": 5,\n      \"record_id\": 5300"), "the suite line's possession or pak_id changed: " + next);
             Require(block("ryu").Contains("\"new_costume_no\": 5,") && block("ryu").Contains("\"scene_name\": \"esf001v05\"") && next.Contains("\"fingerprint\": \"\"") && next.Contains("\"swatches\": [[1,2],[3,4]]") && next.Contains("\"original_folder\": \"001\""), "another fighter, the fingerprint or the rest of the registry: " + next);
             List<OutfitSlot> after = OutfitOrder.Slots(game, "esf016");
             Require(after.Select(s => s.Source).SequenceEqual(new[] { "Juri/Gamma", "Juri/Alpha", "Juri/Beta" }) && after.Select(s => s.Name).SequenceEqual(new[] { "Outfit I", "Outfit II", "Outfit III" }) && File.ReadAllText(reportPath).Contains("\"left_out\"") && OutfitOrder.Slots(game, "esf001").Single().Source == "Ryu/Gi", "the report was not renumbered: " + File.ReadAllText(reportPath));
@@ -296,6 +463,124 @@ namespace SlotsInstaller
                 form.Load("esf001", "Ryu");
                 Require(form.RowsForTest.Count == 1 && !form.Changed && !form.RowsForTest.CanMove(1), "another fighter in the window");
             }
+        }
+
+        // 1.0.25: parts and textures a game outfit takes from another outfit's folder fit it (SharedOutfitParts, from the
+        // game's scenes: Ingrid Outfit 5 wears Outfit 2's head and hair and names Outfit 2's body textures).
+        private static void SharedParts(string root)
+        {
+            Func<string, string, bool> Tk = delegate(string o, string p) { return SharedOutfitParts.Takes(new SharedOutfitParts.Wear(System.Text.RegularExpressions.Regex.Match(p, @"/esf(\d{3})/").Groups[1].Value, o, null), p); };
+            const string i2 = "natives/stm/product/model/esf/esf032/002/", i5 = "natives/stm/product/model/esf/esf032/005/", i1 = "natives/stm/product/model/esf/esf032/001/";
+            Require(Tk("005", i2 + "02/esf032_002_02.mesh.230110883") && Tk("005", i2 + "02/esf032_002_02_v00.mdf2.31")
+                && Tk("005", "natives/stm/streaming/product/model/esf/esf032/002/02/esf032_002_02_hair_albd.tex.241101895")
+                && Tk("005", i2 + "02/esf032_002_02_new_albd.tex.241101895") && Tk("005", i2 + "esf032_002_02_chain.chain.52")
+                && Tk("005", i2 + "01/esf032_002_01_clotha_albd.tex.241101895"), "Ingrid Outfit 5 does not take Outfit 2's hair, its physics or a body texture");
+            Require(!Tk("005", i2 + "01/esf032_002_01.mesh.230110883") && !Tk("005", i2 + "01/esf032_002_01_v00.mdf2.31")
+                && !Tk("005", i2 + "esf032_002_01_chain.chain.52") && !Tk("005", "natives/stm/product/model/esf/esf032/003/02/esf032_003_02.mesh.230110883")
+                && !Tk("001", i2 + "02/esf032_002_02.mesh.230110883") && !Tk("005", "natives/stm/product/model/esf/esf032/000/02/x.mesh.230110883"),
+                "a part Ingrid Outfit 5 doesn't wear, another folder or another outfit fits");
+            Require(Tk("005", "natives/stm/product/model/esf/esf013/001/01/esf013_001_01_clotha_albd.tex.241101895") && Tk("001", "natives/stm/product/model/esf/esf006/002/02/esf006_002_02.mesh.230110883")
+                && SharedOutfitParts.TakesFrom("032", "005", "002") && !SharedOutfitParts.TakesFrom("032", "005", "003") && !SharedOutfitParts.TakesFrom("032", "001", "002"), "other fighters' shared parts");
+            // A.K.I Emily Hair "C1, C2": the hair in 000/02 (C1, C2 and C5 wear it), one chain per outfit that wears it, and
+            // its textures in a named folder: fits Outfits 1, 2 and 5, not Outfit 3 or 4 (their own hair, 003/02, 004/02).
+            const string a = "natives/stm/product/model/esf/esf013/";
+            var emily = new[] { a + "000/02/esf013_000_02.mesh.230110883", a + "000/02/esf013_000_02_v00.mdf2.31", a + "001/esf013_001_02_chain.chain.52",
+                a + "002/esf013_002_02_chain.chain.52", a + "005/esf013_005_02_chain.chain.52", a + "EHair/EHair_Albd.tex.241101895" };
+            Require(new[] { "001", "002", "005" }.All(o => Installer.SlotMismatch(emily, new[] { o }) == null) && Installer.SlotMismatch(emily, new[] { "003" }) == "Outfit 1, Outfit 2, Outfit 5 and the shared hair (this outfit wears its own)"
+                && Installer.SlotMismatch(emily, new[] { "004" }) != null && SharedOutfitParts.WornFolder("013", "002", "02") == "000" && SharedOutfitParts.WornFolder("013", "003", "02") == "003"
+                && !Tk("001", a + "002/esf013_002_01_chain.chain.52"), "A.K.I's shared hair with a chain per outfit: " + Installer.SlotMismatch(emily, new[] { "001" }) + " / " + Installer.SlotMismatch(emily, new[] { "003" }));
+            var hairFiles = new[] { i2 + "02/esf032_002_02.mesh.230110883", i2 + "02/esf032_002_02_v00.mdf2.31", i2 + "02/esf032_002_02_hair_albd.tex.241101895" };
+            Require(Installer.SlotMismatch(hairFiles, new[] { "005" }) == null && Installer.SlotMismatch(hairFiles, new[] { "001" }) == "Outfit 2"
+                && Installer.SlotMismatch(new[] { i2 + "01/esf032_002_01.mesh.230110883" }, new[] { "005" }) == "Outfit 2", "the per-file slot check");
+
+            string game = Path.Combine(root, "shared-game"), costumes = Path.Combine(game, "reframework", "costume_mods");
+            Directory.CreateDirectory(costumes);
+            string c5 = Path.Combine(root, "Ingrid C5 Dress.zip"), c1 = Path.Combine(root, "Ingrid C1 Dress.zip"), c2Hair = Path.Combine(root, "Ingrid C2 Hair.zip");
+            Zip(c5, new Dictionary<string, string> { { "D/modinfo.ini", "name=Ingrid C5 Dress\r\n" }, { "D/" + i5 + "01/esf032_005_01.mesh.230110883", "c5 body" }, { "D/" + i5 + "01/esf032_005_01_v00.mdf2.31", "c5 body material" } });
+            Zip(c1, new Dictionary<string, string> { { "D/modinfo.ini", "name=Ingrid C1 Dress\r\n" }, { "D/" + i1 + "01/esf032_001_01.mesh.230110883", "c1 body" }, { "D/" + i1 + "01/esf032_001_01_v00.mdf2.31", "c1 body material" } });
+            Zip(c2Hair, new Dictionary<string, string> { { "H/modinfo.ini", "name=Ingrid C2 Hair\r\n" }, { "H/" + hairFiles[0], "c2 hair" }, { "H/" + hairFiles[1], "c2 hair material" }, { "H/" + hairFiles[2], "c2 hair texture" } });
+            // The recipe builder: the C2 hair on the Outfit 5 body, in either order; not on the Outfit 1 body.
+            var onC5 = new RecipeDraft("Ingrid", "032", "");
+            string why = onC5.AddLayer(c5, "Ingrid C5 Dress", null); why = why ?? onC5.AddLayer(c2Hair, "Ingrid C2 Hair", null);
+            Require(why == null && onC5.Layers.Count == 2 && onC5.Slots().SequenceEqual(new[] { "005" }), "Outfit 2's hair on Outfit 5: " + why);
+            var hairFirst = new RecipeDraft("Ingrid", "032", "");
+            why = hairFirst.AddLayer(c2Hair, "Ingrid C2 Hair", null); why = why ?? hairFirst.AddLayer(c5, "Ingrid C5 Dress", null);
+            Require(why == null && hairFirst.Layers.Count == 2 && hairFirst.Slots().SequenceEqual(new[] { "005" }), "the Outfit 5 body under Outfit 2's hair: " + why);
+            var onC1 = new RecipeDraft("Ingrid", "032", "");
+            Require(onC1.AddLayer(c1, "Ingrid C1 Dress", null) == null, "the Outfit 1 body");
+            why = onC1.AddLayer(c2Hair, "Ingrid C2 Hair", null);
+            Require(why != null && why.Contains("made for Outfit 2") && onC1.Layers.Count == 1, "Outfit 2's hair on Outfit 1: " + why);
+            var c1UnderHair = new RecipeDraft("Ingrid", "032", "");
+            why = c1UnderHair.AddLayer(c2Hair, "Ingrid C2 Hair", null); why = why ?? c1UnderHair.AddLayer(c1, "Ingrid C1 Dress", null);
+            Require(why != null && why.Contains("doesn't wear") && c1UnderHair.Layers.Count == 1, "the Outfit 1 body under Outfit 2's hair: " + why);
+            ModPackage hairPkg = PackageReader.Load(c2Hair, "");
+            Require(onC5.Fits(hairPkg.Components.First(c => c.Assets.Count > 0)) && !onC1.Fits(hairPkg.Components.First(c => c.Assets.Count > 0)), "the option picker's filter");
+            // The recipe installs as an extra outfit with the hair in Outfit 2's folder (the loader moves it into the slot).
+            OutfitRecipes.Install(onC5.ToRecipe("Ingrid Mix"), costumes, "Ingrid Mix", "");
+            InstalledOutfit mix = Installer.ListInstalled(costumes).Single(o => o.Name == "Ingrid Mix");
+            Func<InstalledOutfit, string, string> read = delegate(InstalledOutfit o, string rel) { string f = Path.Combine(o.Folder, rel.Replace('/', '\\')); return File.Exists(f) ? File.ReadAllText(f) : null; };
+            Require(read(mix, i5 + "01/esf032_005_01.mesh.230110883") == "c5 body" && read(mix, hairFiles[0]) == "c2 hair" && read(mix, hairFiles[2]) == "c2 hair texture" && mix.Parts.Count == 1, "the recipe's extra outfit");
+            // Add to outfit: onto an Outfit 5 outfit, not onto an Outfit 1 one; the picker says why.
+            ModPackage c5Pkg = PackageReader.Load(c5, ""), c1Pkg = PackageReader.Load(c1, "");
+            Installer.Install(Composer.Plan(c5Pkg, Composer.DefaultSelection(c5Pkg)), costumes, "Ingrid", "C5 Slot", "", false);
+            Installer.Install(Composer.Plan(c1Pkg, Composer.DefaultSelection(c1Pkg)), costumes, "Ingrid", "C1 Slot", "", false);
+            List<InstalledOutfit> all = Installer.ListInstalled(costumes);
+            InstalledOutfit c5Slot = all.Single(o => o.Name == "C5 Slot"), c1Slot = all.Single(o => o.Name == "C1 Slot");
+            CompositionPlan hairSel = Installer.SelectionFiles(hairPkg, hairPkg.Components.Where(c => c.Assets.Count > 0).Select(c => c.Id));
+            Installer.AddToOutfit(c5Slot, costumes, hairSel, "");
+            Require(read(c5Slot, hairFiles[0]) == "c2 hair" && read(c5Slot, hairFiles[1]) == "c2 hair material", "Outfit 2's hair was not added to the Outfit 5 outfit");
+            bool refused = false; try { Installer.AddToOutfit(c1Slot, costumes, hairSel, ""); } catch (IOException ex) { refused = ex.Message.Contains("made for Outfit 2"); }
+            Require(refused && read(c1Slot, hairFiles[0]) == null, "Outfit 2's hair was added to the Outfit 1 outfit");
+            using (var form = new AddPartsForm("Ingrid C2 Hair", Installer.OptionText(hairSel), hairSel.Files.Count, "Ingrid", hairSel.Files.Keys.ToList(), Installer.ListInstalled(costumes).Where(o => o.Managed).ToList()))
+            {
+                var texts = Enumerable.Range(0, form.RowCountForTest).Select(form.RowTextForTest).ToList();
+                Require(texts.Any(t => t.StartsWith("C5 Slot") && !t.Contains("these files are for") && !t.EndsWith("muted")) && texts.Any(t => t.StartsWith("C1 Slot") && t.Contains("these files are for Outfit 2") && t.EndsWith("muted")), "the picker: " + String.Join(" / ", texts));
+            }
+            // An outfit whose mod ships its own costume scene wears what that scene names (A.K.I. WT Swimwear: Outfit 2's
+            // body with Outfit 4's head and hair): the shared 000/02 hair is refused on it with the reason, Outfit 4's hair
+            // fits; the same in Add to outfit, its picker and the recipe builder.
+            Func<string[], byte[]> scene = delegate(string[] refs)
+            {
+                var bytes = new List<byte>();
+                foreach (string r in refs) { bytes.AddRange(System.Text.Encoding.Unicode.GetBytes(r)); bytes.AddRange(new byte[4]); }
+                return bytes.ToArray();
+            };
+            byte[] wtScene = scene(new[] { "@Product/Model/esf/esf013/002/01/esf013_002_01.mesh", "Product/Model/esf/esf013/002/01/esf013_002_01_v00.mdf2",
+                "@Product/Model/esf/esf013/004/00/esf013_004_00.mesh", "@Product/Model/esf/esf013/004/02/esf013_004_02.mesh", "@Product/Model/esf/esf013/000/10/esf013_000_10.mesh" });
+            string sc, body;
+            Dictionary<string, List<string>> wtParts = SharedOutfitParts.ReadScene(wtScene, out sc, out body);
+            Require(sc == "013" && body == "002" && wtParts["02"].SequenceEqual(new[] { "004" }) && wtParts["00"].SequenceEqual(new[] { "004" }), "reading a scene: " + sc + " " + body);
+            string why2 = Installer.SlotMismatch(emily, new[] { "002" }, o => o == "002" ? wtParts : null);
+            Require(why2 == "Outfit 1, Outfit 2, Outfit 5 and the shared hair (this outfit's own scene uses Outfit 4's)" || why2 == "Outfit 1, Outfit 5 and the shared hair (this outfit's own scene uses Outfit 4's)", "the shared hair on an outfit whose scene uses Outfit 4's: " + why2);
+            var c4Hair = new[] { a + "004/02/esf013_004_02.mesh.230110883", a + "004/02/esf013_004_02_v00.mdf2.31", a + "004/esf013_004_02_chain.chain.52" };
+            Require(Installer.SlotMismatch(c4Hair, new[] { "002" }, o => wtParts) == null && Installer.SlotMismatch(c4Hair, new[] { "002" }) == "Outfit 4", "Outfit 4's hair on that outfit, and not on the game's Outfit 2");
+            const string scenePath = "natives/stm/product/charparam/esf/esf013/esf013v01.scn.20";
+            string wtMod = Path.Combine(root, "AKI WT Like.zip"), emilyMod = Path.Combine(root, "AKI Emily Like.zip");
+            Zip(wtMod, new Dictionary<string, string> { { "W/modinfo.ini", "name=AKI WT Like\r\n" }, { "W/" + a + "002/01/esf013_002_01.mesh.230110883", "wt body" }, { "W/" + a + "002/01/esf013_002_01_v00.mdf2.31", "wt body material" } },
+                new Dictionary<string, byte[]> { { "W/" + scenePath, wtScene } });
+            var emilyTexts = new Dictionary<string, string> { { "E/modinfo.ini", "name=AKI Emily Like\r\n" } };
+            foreach (string f in emily) emilyTexts["E/" + f] = "emily " + Path.GetFileName(f);
+            Zip(emilyMod, emilyTexts);
+            ModPackage wtPkg = PackageReader.Load(wtMod, ""), emilyPkg = PackageReader.Load(emilyMod, "");
+            Installer.Install(Composer.Plan(wtPkg, Composer.DefaultSelection(wtPkg)), costumes, "A.K.I", "WT Like", "", false);
+            InstalledOutfit wt = Installer.ListInstalled(costumes).Single(o => o.Name == "WT Like");
+            Require(File.Exists(Path.Combine(wt.Folder, scenePath.Replace('/', '\\'))) && SharedOutfitParts.OwnScene(wt.Folder, "002") != null, "the installed outfit's own scene");
+            CompositionPlan emilySel = Installer.SelectionFiles(emilyPkg, emilyPkg.Components.Where(c => c.Assets.Count > 0).Select(c => c.Id));
+            refused = false; string refusal = "";
+            try { Installer.AddToOutfit(wt, costumes, emilySel, ""); } catch (IOException ex) { refusal = ex.Message; refused = ex.Message.Contains("the shared hair (this outfit's own scene uses Outfit 4's)"); }
+            Require(refused && read(wt, a + "000/02/esf013_000_02.mesh.230110883") == null, "the shared hair was added to an outfit that wears Outfit 4's: " + refusal);
+            using (var form = new AddPartsForm("AKI Emily Like", Installer.OptionText(emilySel), emilySel.Files.Count, "A.K.I", emilySel.Files.Keys.ToList(), Installer.ListInstalled(costumes).Where(o => o.Managed && o.Character == "A.K.I").ToList()))
+            {
+                string row = form.RowTextForTest(0);
+                Require(row.StartsWith("WT Like") && row.Contains("own scene uses Outfit 4's") && row.EndsWith("muted"), "the picker for that outfit: " + row);
+            }
+            var wtRecipe = new RecipeDraft("A.K.I", "013", "");
+            Require(wtRecipe.AddLayer(wtMod, "AKI WT Like", null) == null, "the WT-like body");
+            why2 = wtRecipe.AddLayer(emilyMod, "AKI Emily Like", null);
+            Require(why2 != null && why2.Contains("own scene uses Outfit 4's") && wtRecipe.Layers.Count == 1, "the shared hair on the WT-like recipe: " + why2);
+            var emilyFirst = new RecipeDraft("A.K.I", "013", "");
+            why2 = emilyFirst.AddLayer(emilyMod, "AKI Emily Like", null); why2 = why2 ?? emilyFirst.AddLayer(wtMod, "AKI WT Like", null);
+            Require(why2 != null && why2.Contains("doesn't wear") && emilyFirst.Layers.Count == 1, "the WT-like body under the shared hair: " + why2);
         }
 
         private static void AddPart(string root)
@@ -648,6 +933,7 @@ namespace SlotsInstaller
                 return c;
             };
             var grouped = new ModPackage { Name = "Grouped", Components = new List<ModComponent> { part("", null, true), part("Main", "", false), part("Skins", "", true), part("Oily", "Skins", false), part("Dry", "Skins", false) } };
+            grouped.Components.First(c => c.Id == "Skins").BundleRule = "Choose one";   // 2026-11-25: wording alone is no rule
             grouped.PrepareChoices();
             string ruleSays = null;
             using (var pick = new OptionPickForm("Grouped", "hint", grouped, new[] { "Main", "Oily" }, "", delegate(List<string> ids) { return ruleSays; }))
@@ -660,7 +946,26 @@ namespace SlotsInstaller
                 Require(pick.Picked.Contains("Dry") && pick.CanAcceptForTest, "a required choice was emptied");
                 ruleSays = "Needs more."; pick.ToggleByName("Main");
                 Require(!pick.CanAcceptForTest && pick.StatusForTest == "Needs more.", "the mod's rules did not hold Use these back: " + pick.StatusForTest);
+                Require(pick.RowTagForTest(0) == "1 file", "no installed list, no installed tag: " + pick.RowTagForTest(0));
             }
+            // 4 Dec 2026 (the Installed page's Options): every option of the mod, the installed ones tagged
+            using (var pick = new OptionPickForm("Grouped", "hint", grouped, new[] { "Main", "Oily" }, "", null, null, new[] { "Main", "Oily" }))
+            {
+                var tags = Enumerable.Range(0, pick.RowCountForTest).Select(pick.RowTagForTest).ToList();
+                Require(pick.RowCountForTest == 4 && tags.SequenceEqual(new[] { "installed · 1 file", "Required · choose one", "installed · 1 file", "1 file" }), "installed tags: " + String.Join(" | ", tags));
+            }
+            // A replacement's options: one whose files all go to the game folder (a .pak) is listed and counted too
+            var pakOnly = new ModComponent { Id = "Pak", Name = "Pak", ParentId = "" };
+            pakOnly.RootAssets.Add(new NativeAsset { EntryPath = "Pak/re_chunk_000.pak.patch_002.pak", DestinationPath = "re_chunk_000.pak.patch_002.pak", Size = 1 });
+            grouped.Components.Add(pakOnly);
+            using (var pick = new OptionPickForm("Grouped", "hint", grouped, new[] { "Main", "Oily" }, "", null, null, new[] { "Main", "Oily", "Pak" }, true))
+            {
+                var texts = Enumerable.Range(0, pick.RowCountForTest).Select(pick.RowTextForTest).ToList();
+                Require(texts.Contains("[ ] Pak") && pick.RowTagForTest(texts.IndexOf("[ ] Pak")) == "installed · 1 file", "root-file option: " + String.Join(" | ", texts));
+            }
+            using (var pick = new OptionPickForm("Grouped", "hint", grouped, new[] { "Main" }, ""))
+                Require(!Enumerable.Range(0, pick.RowCountForTest).Select(pick.RowTextForTest).Contains("[ ] Pak"), "an extra outfit's picker lists a root-file option");
+            grouped.Components.Remove(pakOnly);
             // The same options again replace their entry instead of adding a second one.
             Installer.AddToOutfit(Installer.ListInstalled(costumes).Single(o => o.Name == "Goth Slot"), costumes, Installer.SelectionFiles(donor, new[] { hair.Id }), "");
             Require(Json.Read<InstallManifest>(Path.Combine(folder, ".slots-installer.json")).Parts.Count == 1, "added twice");
@@ -679,11 +984,11 @@ namespace SlotsInstaller
             var outfits = Installer.ListInstalled(costumes).Where(o => o.Managed).ToList();
             Installer.Install(Composer.Plan(other, Composer.DefaultSelection(other)), costumes, "Juri", "C2 Slot", "", false);
             outfits = Installer.ListInstalled(costumes).Where(o => o.Managed).ToList();
-            using (var form = new AddPartsForm("Juri Hair Bundle", Installer.OptionText(selection), selection.Files.Count, "Juri", Installer.SelectionFolders(selection), outfits))
+            using (var form = new AddPartsForm("Juri Hair Bundle", Installer.OptionText(selection), selection.Files.Count, "Juri", selection.Files.Keys.ToList(), outfits))
             {
                 form.ShowInTaskbar = false; form.Opacity = 0; form.StartPosition = FormStartPosition.Manual; form.Location = new Point(0, 0); form.Show(); Application.DoEvents();
                 Require(form.Target != null && form.Target.Name == "Goth Slot", "picker selection: " + (form.Target == null ? "none" : form.Target.Name));
-                using (var bitmap = new Bitmap(form.Width, form.Height)) { form.DrawToBitmap(bitmap, new Rectangle(0, 0, form.Width, form.Height)); bitmap.Save(Path.Combine(root, "add-to-outfit-window.png"), ImageFormat.Png); }
+                if (TestTier.Render) using (var bitmap = new Bitmap(form.Width, form.Height)) { form.DrawToBitmap(bitmap, new Rectangle(0, 0, form.Width, form.Height)); bitmap.Save(Path.Combine(root, "add-to-outfit-window.png"), ImageFormat.Png); }
                 form.Close();
             }
         }
@@ -903,6 +1208,7 @@ namespace SlotsInstaller
         private static void Render(MainForm form, string file)
         {
             form.PerformLayout(); Application.DoEvents();
+            if (!TestTier.Render) return;   // 1.0.21: review PNGs only in a full run or with SLOTSLOADER_RENDER=1
             using (var bitmap = new Bitmap(form.ClientSize.Width, form.ClientSize.Height)) { form.DrawToBitmap(bitmap, new Rectangle(0, 0, bitmap.Width, bitmap.Height)); bitmap.Save(file, ImageFormat.Png); }
         }
         private static void Require(bool condition, string message) { if (!condition) throw new InvalidOperationException(message); }

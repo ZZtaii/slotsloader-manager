@@ -49,7 +49,8 @@ struct CheckResult {
     std::string why;
     Plan plan;                    // plan.items empty: nothing to offer
 };
-// manifest_text: the manifest's text, as fetched (http in game, a file in the tests)
+// manifest_text: the manifest's text, as fetched (http in game, a file in the tests). The player's answers about new packages
+// (state.json declined_new / seen_installed) are read here; the packages installed and not yet in seen_installed are added to it.
 CheckResult run_check(const Paths& p, const VersionReader& version_of, const std::string& manifest_text, const std::string& ignored);
 
 // ---- the install ----
@@ -73,8 +74,11 @@ struct Progress {
 // Fetch one package's zip to `dest` (in game: https from the release; the tests: a local copy), telling `bytes` what it has
 // received so far. Its size and sha256 are checked after.
 using Fetch = std::function<bool(const PlanItem&, const std::wstring& dest, const BytesFn& bytes, std::string* why)>;
+// How a planned zip's files go into the staging tree. Empty (the game, the tests): extract_zip, every entry checked. The Manager
+// (tools/sorter) gives its own for a zip that is no package (REFramework's: two files of its root), extract_zip for the rest.
+using Unpack = std::function<bool(const PlanItem&, const std::wstring& zip, const std::wstring& tree, Staged* out, std::string* why)>;
 InstallResult run_install(const Paths& p, const Plan& plan, const Fetch& fetch, const LogFn& log, int fail_at = -1,
-                          Progress* progress = nullptr);
+                          Progress* progress = nullptr, const Unpack& unpack = nullptr);
 // After an install: its zips (in `from`) moved into downloads/; a zip of the same package already there (asset_family) goes to
 // downloads/previous_version/, in place of the one there. Never fails the install: what could not be kept is logged.
 // Returns the zips kept.

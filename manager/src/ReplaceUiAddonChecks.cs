@@ -72,18 +72,185 @@ namespace SlotsInstaller
             ModComponent outfit = merged.Components.Single(c => c.Name == "Outfit"), full = merged.Components.Single(c => c.Name == "Full"), bare = merged.Components.Single(c => c.Name == "Barefoot");
             Require(bare.ParentId == outfit.Id && merged.IsChoiceBranch(outfit, bare) && merged.IsChoiceBranch(outfit, full) && !merged.Components.Any(c => c.Id.StartsWith(LibraryAddons.PrefixHead) && c.IsDummy), "merged tree: Barefoot " + bare.ParentId);
             string mainFiles = merged.Components.Single(c => c.Name == "Main files").Id, shortHair = merged.Components.Single(c => c.Name == "Short").Id;
+            // 1.0.22 (guesses never block): "Outfit" is a choose-one only by its description, so nothing requires a choice
+            // there and the main record needs no fill-in; with an explicit "Choose one" (Reorder bundle) Full stands in.
             AddonSplit split = LibraryAddons.Split(merged, new[] { mainFiles, bare.Id, shortHair }, true);
-            Require(String.Join("|", split.MainIds) == mainFiles + "|" + full.Id + "|" + shortHair && split.Parts.Single().Value.SequenceEqual(new[] { "04 Barefoot" }) && split.Warnings.Count == 0 && split.Notes.Single() == "Also installs Barefoot from " + Path.GetFileName(addon) + " on top.",
+            Require(String.Join("|", split.MainIds) == mainFiles + "|" + shortHair && split.FillIns.Count == 0 && split.Parts.Single().Value.SequenceEqual(new[] { "04 Barefoot" }) && split.Warnings.Count == 0 && split.Notes.Single() == "Also installs Barefoot from " + Path.GetFileName(addon) + " on top.",
                 "split: main " + String.Join("|", split.MainIds) + " addon " + String.Join("|", split.Parts.Single().Value) + " warnings " + String.Join(" / ", split.Warnings));
             Require(Composer.Plan(m, split.MainIds, true).CanInstall && Composer.Plan(a, split.Parts.Single().Value, true).CanInstall, "a split record is not valid alone");
-            Require(Composer.Plan(merged, new[] { mainFiles, full.Id, bare.Id, shortHair }, true).Errors.Contains("Choose one option in 'Outfit'."), "two picks in Outfit were not an error");
+            Func<ModPackage, ModPackage> chooseOne = p => { p.Components.Single(c => c.Name == "Outfit").BundleRule = "Choose one"; p.PrepareChoices(); return p; };
+            ModPackage ruled = LibraryAddons.Merge(chooseOne(PackageReader.Load(main, "")), new List<ModPackage> { a });
+            AddonSplit ruledSplit = LibraryAddons.Split(ruled, new[] { mainFiles, ruled.Components.Single(c => c.Name == "Barefoot").Id, shortHair }, true);
+            Require(String.Join("|", ruledSplit.MainIds) == mainFiles + "|" + full.Id + "|" + shortHair && ruledSplit.FillIns.SequenceEqual(new[] { full.Id }) && ruledSplit.Warnings.Count == 0,
+                "split with an explicit Choose one: main " + String.Join("|", ruledSplit.MainIds) + " warnings " + String.Join(" / ", ruledSplit.Warnings));
+            Require(Composer.Plan(ruled.MergedFrom, ruledSplit.MainIds, true).CanInstall, "the main record with its fill-in is not valid alone");
+            // 2026-11-23: "Outfit" is a choose-one only by its description, a guess: two picks warn, never block.
+            CompositionPlan twoOutfits = Composer.Plan(merged, new[] { mainFiles, full.Id, bare.Id, shortHair }, true);
+            Require(twoOutfits.CanInstall && twoOutfits.Warnings.Any(w => w.StartsWith("'Outfit' looks like a choose-one group")), "two picks in a guessed Outfit group: " + String.Join(" / ", twoOutfits.Errors));
             List<string> restored = LibraryAddons.Restore(merged, new List<string> { mainFiles, full.Id, shortHair }, new[] { new KeyValuePair<AddonPart, List<string>>(merged.AddonParts[0], new List<string> { "04 Barefoot" }) });
             Require(restored.Contains(bare.Id) && !restored.Contains(full.Id) && restored.Contains(shortHair), "restore: " + String.Join("|", restored));
             // Only Shorts to stand in: it is the fill-in and its texture Barefoot doesn't replace is named.
-            ModPackage shortsOnly = PackageReader.Load(main, ""); shortsOnly.Components.RemoveAll(c => c.Name == "Full"); shortsOnly.RebuildIndexes(); shortsOnly.PrepareChoices();
+            ModPackage shortsOnly = PackageReader.Load(main, ""); shortsOnly.Components.RemoveAll(c => c.Name == "Full"); shortsOnly.RebuildIndexes(); chooseOne(shortsOnly);
             ModPackage merged2 = LibraryAddons.Merge(shortsOnly, new List<ModPackage> { a });
             AddonSplit split2 = LibraryAddons.Split(merged2, new[] { mainFiles, merged2.Components.Single(c => c.Name == "Barefoot").Id }, false);
             Require(split2.MainIds.Contains(merged2.Components.Single(c => c.Name == "Shorts").Id) && split2.Warnings.Count == 1 && split2.Warnings[0].Contains("shorts.tex.241101895") && split2.Warnings[0].Contains("Barefoot"), "leftover note: " + String.Join(" / ", split2.Warnings));
+            AddonCopies(addon);
+            NamelessAddons(main);
+        }
+
+        // 26 Nov 2026 (the user's "Bison Cammy Barefoot Addon.zip": no menu folder, one option with AddonFor= naming the main
+        // mod, all under one top folder; Fluffy shows it inside "Bison Cammy", the Manager didn't): an add-on archive with no
+        // name of its own joins the main mod its AddonFor= names. The index gives it no mod name, only its AddonFor.
+        internal static string WriteNamelessAddon(string folder, string addonFor, string option, string bytes)
+        {
+            string zip = Path.Combine(folder, option + " Addon.zip");
+            WriteZip(zip, new Dictionary<string, byte[]> {
+                { "Top/02A " + option + "/modinfo.ini", Ini("name=" + option + "\nAddonFor=" + addonFor + "\ndescription=Requires Main file\nRequirement=Main files\nMenuPriority=1\n") },
+                { "Top/02A " + option + "/" + ReplaceChecks.V5, Encoding.ASCII.GetBytes(bytes) } });
+            return zip;
+        }
+        private static void NamelessAddons(string main)
+        {
+            string folder = Path.Combine(Path.GetDirectoryName(main), "nameless");
+            Directory.CreateDirectory(folder);
+            string toMod = WriteNamelessAddon(folder, AddonTestName, "Barefoot C2", "barefoot c2 mesh");
+            string toGroup = WriteNamelessAddon(folder, "Outfit", "Sandals", "sandals mesh");
+            string elsewhere = WriteNamelessAddon(folder, "Some other mod", "Boots", "boots mesh");
+            ModPackage m = PackageReader.Load(main, ""), a = PackageReader.Load(toMod, ""), g = PackageReader.Load(toGroup, ""), x = PackageReader.Load(elsewhere, "");
+            using (var reader = new SourceReader(toMod, ""))
+            {
+                Library.ModInfoSummary info = Library.ReadModInfo(reader);
+                Require(info.DisplayName == "" && info.AddonFors.SequenceEqual(new[] { AddonTestName }), "fixture: the nameless addon's index name " + info.DisplayName + " / " + String.Join(",", info.AddonFors));
+            }
+            Require(a.Name == "Barefoot C2" && LibraryAddons.IsNameless(a) && LibraryAddons.IsNameless(g) && !LibraryAddons.IsNameless(m), "nameless: " + a.Name + " " + LibraryAddons.IsNameless(a) + " " + LibraryAddons.IsNameless(g) + " " + LibraryAddons.IsNameless(m));
+            Require(LibraryAddons.IsAddonOf(m, a) && LibraryAddons.IsAddonOf(m, g) && !LibraryAddons.IsAddonOf(a, m) && !LibraryAddons.IsAddonOf(g, m), "a nameless addon is not the main mod's addon (or the other way round)");
+            Require(!LibraryAddons.IsAddonOf(m, x), "a nameless addon of another mod was merged");
+            // A nameless add-on whose top level is its own group (like "3) C4 Manon NSFW styles", AddonFor=C4 Manon edits):
+            // the group goes under the main mod's menu with its option inside.
+            string grouped = Path.Combine(folder, "NSFW styles Addon.zip");
+            WriteZip(grouped, new Dictionary<string, byte[]> {
+                { "03 NSFW styles/modinfo.ini", Ini("name=NSFW styles\nDummyMod=true\nAddonFor=" + AddonTestName + "\n") },
+                { "04 Topless/modinfo.ini", Ini("name=Topless\nAddonFor=NSFW styles\n") },
+                { "04 Topless/" + ReplaceChecks.V5, Encoding.ASCII.GetBytes("topless mesh") } });
+            ModPackage gp = PackageReader.Load(grouped, "");
+            Require(LibraryAddons.IsNameless(gp) && LibraryAddons.IsAddonOf(m, gp) && !LibraryAddons.IsAddonOf(gp, m), "a nameless addon with its own group: nameless " + LibraryAddons.IsNameless(gp) + ", addon " + LibraryAddons.IsAddonOf(m, gp));
+            ModPackage withGroup = LibraryAddons.Merge(m, new List<ModPackage> { gp });
+            ModComponent styles = withGroup.Components.Single(c => c.Name == "NSFW styles"), topless = withGroup.Components.Single(c => c.Name == "Topless");
+            Require(styles.ParentId == withGroup.Components.Single(c => c.IsDummy && c.ParentId == null && c.Name == AddonTestName).Id && topless.ParentId == styles.Id, "the add-on's group is not under the main mod's menu: " + styles.ParentId + " / " + topless.ParentId);
+            // A one-option mod of its own (no AddonFor=) is never nameless, so another name still keeps it out.
+            ModPackage plain = PackageReader.Load(toMod, ""); plain.Components.ForEach(c => c.AddonFor = "");
+            Require(!LibraryAddons.IsNameless(plain) && !LibraryAddons.IsAddonOf(m, plain), "a plain one-option mod was taken for a nameless addon");
+            ModPackage merged = LibraryAddons.Merge(m, new List<ModPackage> { a, g });
+            ModComponent rootMenu = merged.Components.Single(c => c.IsDummy && c.ParentId == null && c.Name == AddonTestName), outfit = merged.Components.Single(c => c.Name == "Outfit");
+            ModComponent bareC2 = merged.Components.Single(c => c.Name == "Barefoot C2"), sandals = merged.Components.Single(c => c.Name == "Sandals");
+            Require(bareC2.ParentId == rootMenu.Id && sandals.ParentId == outfit.Id && merged.AddonParts.Count == 2, "merged: Barefoot C2 under " + bareC2.ParentId + ", Sandals under " + sandals.ParentId);
+            string mainFiles = merged.Components.Single(c => c.Name == "Main files").Id;
+            AddonSplit split = LibraryAddons.Split(merged, new[] { mainFiles, bareC2.Id }, true);
+            Require(split.MainIds.Contains(mainFiles) && split.Ticked.Single().Value.SequenceEqual(new[] { "Top/02A Barefoot C2" }) && Composer.Plan(a, split.Ticked.Single().Value, true).CanInstall,
+                "split: main " + String.Join("|", split.MainIds) + " addon " + String.Join("|", split.Ticked.SelectMany(p => p.Value)));
+            AddonRowsRule();
+        }
+
+        // 26 Nov 2026 (Settings > Hide add-ons): which library rows are add-ons, from the index rows alone.
+        private static void AddonRowsRule()
+        {
+            Func<string, string, string[], string[], LibraryEntry> row = (file, name, options, addonFors) => new LibraryEntry { SourcePath = @"C:\lib\" + file, Name = file, DisplayName = name, Kind = "ZIP", OptionNames = options.ToList(), AddonFors = addonFors == null ? null : addonFors.ToList() };
+            LibraryEntry main = row("Main.zip", "Mod A", new[] { "Mod A", "Main files", "Outfit", "Full" }, new[] { "Mod A", "Outfit" });
+            LibraryEntry copy = row("Main (copy).zip", "Mod A", new[] { "Mod A", "Main files", "Outfit", "Full" }, new[] { "Mod A", "Outfit" });
+            LibraryEntry menuAddon = row("Mod A Addon.zip", "Mod A", new[] { "Mod A", "Barefoot" }, new[] { "Outfit" });
+            LibraryEntry menuAddonCopy = row("Mod A Addon (2).zip", "Mod A", new[] { "Mod A", "Barefoot" }, new[] { "Outfit" });
+            LibraryEntry nameless = row("Bare C2 Addon.zip", "", new[] { "Bare C2" }, new[] { "Mod A" });
+            LibraryEntry stranger = row("Boots Addon.zip", "", new[] { "Boots" }, new[] { "Some other mod" });
+            LibraryEntry bundle = row("Bundle.zip", "Bundle B", new[] { "One", "Two" }, new[] { "Bundle B" });
+            LibraryEntry bundleCopy = row("Bundle (copy).zip", "Bundle B", new[] { "One", "Two" }, new[] { "Bundle B" });
+            LibraryEntry orphan = row("Mod C Addon.zip", "Mod C", new[] { "Mod C", "Sandals" }, new[] { "Outfit" });
+            LibraryEntry unknown = row("Unread.zip", "Mod A", new[] { "Mod A", "Legs" }, null);
+            // A nameless add-on whose top level is a group of its own ("3) C4 Manon NSFW styles", AddonFor=C4 Manon edits).
+            LibraryEntry namelessGroup = row("NSFW Addon.zip", "", new[] { "3) NSFW styles", "Topless" }, new[] { "Mod A", "3) NSFW styles" });
+            // The user's "Sakura Final Release - Five Foot Options": AddonFor=Outfit, and two different mods have an Outfit.
+            LibraryEntry generic = row("Five Foot Options.zip", "", new[] { "Bare feet" }, new[] { "Outfit" });
+            LibraryEntry otherMod = row("Ingrid Stockings.zip", "Ingrid Stockings", new[] { "Ingrid Stockings", "Outfit", "Legs" }, new[] { "Ingrid Stockings", "Outfit" });
+            var all = new[] { main, copy, menuAddon, menuAddonCopy, nameless, stranger, bundle, bundleCopy, orphan, unknown, namelessGroup, generic, otherMod };
+            HashSet<LibraryEntry> hidden = LibraryAddons.AddonRows(all);
+            Require(hidden.SetEquals(new[] { menuAddon, menuAddonCopy, nameless, namelessGroup }), "add-on rows: " + String.Join(", ", hidden.Select(e => e.Name)));
+            var index = new LibraryAddonIndex(all);
+            Require(index.NamelessMain(nameless) == "Mod A" && index.NamelessMain(namelessGroup) == "Mod A" && index.NamelessMain(generic) == null && index.NamelessMain(stranger) == null && index.NamelessMain(main) == null,
+                "nameless mains: " + index.NamelessMain(nameless) + " / " + index.NamelessMain(namelessGroup) + " / " + index.NamelessMain(generic));
+            // Only one mod with an Outfit: the generic add-on is that mod's.
+            Require(new LibraryAddonIndex(new[] { main, generic }).NamelessMain(generic) == "Mod A", "a generic nameless add-on with one main mod");
+            Require(LibraryAddons.AddonRows(new[] { menuAddon, nameless }).Count == 0, "add-ons without their main mod in the library were hidden");
+        }
+
+        // 23 Nov 2026 (the user's three copies of "Sakura as Ryu C1 - Barefoot Addons.zip" showed every option three times):
+        // copies with the same files are shown once, whatever their names and modinfo text; the installed copy, else the
+        // newest, is the one shown; other files, or files without a listed CRC (a folder), are never taken for a copy.
+        private static void AddonCopies(string addon)
+        {
+            string folder = Path.Combine(Path.GetDirectoryName(addon), "copies");
+            Directory.CreateDirectory(folder);
+            string bytes = Path.Combine(folder, "Barefoot copy_2.zip"); File.Copy(addon, bytes, true);
+            string reworded = Path.Combine(folder, "Barefoot reworded.zip"), changed = Path.Combine(folder, "Barefoot changed.zip");
+            WriteZip(reworded, new Dictionary<string, byte[]> {
+                { "00 Menu/modinfo.ini", Ini("name=" + AddonTestName + "\nDummyMod=true\ndescription=Another text\n") },
+                { "Bare/modinfo.ini", Ini("name=No shoes\nAddonFor=Outfit\ndescription=Reworded copy\n") },
+                { "Bare/" + ReplaceChecks.V5, Encoding.ASCII.GetBytes("barefoot mesh") } });
+            WriteZip(changed, new Dictionary<string, byte[]> {
+                { "00 Menu/modinfo.ini", Ini("name=" + AddonTestName + "\nDummyMod=true\ndescription=Fixture main mod\n") },
+                { "04 Barefoot/modinfo.ini", Ini("name=Barefoot\nAddonFor=Outfit\nRequirement=Main files\nMenuPriority=100\n") },
+                { "04 Barefoot/" + ReplaceChecks.V5, Encoding.ASCII.GetBytes("barefoot mesh v2") } });
+            string loose = Path.Combine(folder, "Barefoot folder");
+            if (Directory.Exists(loose)) Directory.Delete(loose, true);
+            ReplaceChecks.Put(loose, "04 Barefoot/modinfo.ini", Ini("name=Barefoot\nAddonFor=Outfit\n"));
+            ReplaceChecks.Put(loose, "04 Barefoot/" + ReplaceChecks.V5, Encoding.ASCII.GetBytes("barefoot mesh"));
+            // Like the user's: one older copy has Barefoot the same and its Legs option with other bytes.
+            string older = Path.Combine(folder, "Barefoot older.zip");
+            WriteZip(older, new Dictionary<string, byte[]> {
+                { "00 Menu/modinfo.ini", Ini("name=" + AddonTestName + "\nDummyMod=true\n") },
+                { "04 Barefoot/modinfo.ini", Ini("name=Barefoot\nAddonFor=Outfit\n") },
+                { "04 Barefoot/" + ReplaceChecks.V5, Encoding.ASCII.GetBytes("barefoot mesh") },
+                { "21 Legs/modinfo.ini", Ini("name=Legs\nAddonFor=Outfit\n") },
+                { "21 Legs/" + AddonModel + "legs.tex.241101895", Encoding.ASCII.GetBytes("legs v1") } });
+            string newer = Path.Combine(folder, "Barefoot newer.zip");
+            WriteZip(newer, new Dictionary<string, byte[]> {
+                { "00 Menu/modinfo.ini", Ini("name=" + AddonTestName + "\nDummyMod=true\n") },
+                { "04 Barefoot/modinfo.ini", Ini("name=Barefoot\nAddonFor=Outfit\n") },
+                { "04 Barefoot/" + ReplaceChecks.V5, Encoding.ASCII.GetBytes("barefoot mesh") },
+                { "21 Legs/modinfo.ini", Ini("name=Legs\nAddonFor=Outfit\n") },
+                { "21 Legs/" + AddonModel + "legs.tex.241101895", Encoding.ASCII.GetBytes("legs v2") } });
+            ModPackage main = PackageReader.Load(Path.Combine(Path.GetDirectoryName(addon), AddonTestName + ".zip"), "");
+            var packages = new[] { addon, bytes, reworded, changed, loose }.Select(p => PackageReader.Load(p, "")).ToList();
+            Func<int, string> bare = i => LibraryAddons.OptionKey(packages[i].Components.First(c => c.HasFiles(true)));
+            Require(packages[0].Components.SelectMany(c => c.Assets).All(x => x.Crc.HasValue), "a ZIP's files have no CRC from the central directory");
+            Require(bare(0) != null && bare(0) == bare(1) && bare(0) == bare(2) && bare(0) != bare(3) && bare(4) == null,
+                "option keys: copy " + (bare(0) == bare(1)) + ", reworded " + (bare(0) == bare(2)) + ", changed " + (bare(0) != bare(3)) + ", folder " + (bare(4) == null));
+            var written = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase) { { addon, new DateTime(2026, 11, 1) }, { bytes, new DateTime(2026, 11, 3) }, { reworded, new DateTime(2026, 11, 2) }, { older, new DateTime(2026, 11, 12, 4, 4, 0) }, { newer, new DateTime(2026, 11, 12, 4, 5, 0) } };
+            Func<string, DateTime> when = p => written.ContainsKey(p) ? written[p] : DateTime.MinValue;
+            Func<List<AddonPick>, string> describe = list => String.Join(" | ", list.Select(k => Path.GetFileName(k.Package.SourcePath) + " hidden " + k.Hidden.Count + " copies " + k.Copies.Values.Sum(v => v.Count) + " older " + k.Older.Count + " newer " + k.Newer.Count));
+            // Byte copies: the newest file shows the option and names the others; other bytes and a folder (no CRCs) stay.
+            List<AddonPick> kept = LibraryAddons.PickCopies(main, packages, p => false, when);
+            Require(kept.Count == 3 && kept[0].Package == packages[1] && kept[0].Copies.Values.Single().Count == 2 && kept[1].Package == packages[3] && kept[2].Package == packages[4] && kept.All(k => k.Older.Count == 0 || k.Package == packages[3] || k.Package == packages[4]),
+                "copies, newest kept: " + describe(kept));
+            // The installed copy is the one shown.
+            kept = LibraryAddons.PickCopies(main, packages, p => ReplacePlanner.SameSource(p, reworded), when);
+            Require(kept.Count == 3 && kept[0].Package == packages[2] && kept[0].Copies.Values.Single().Count == 2, "copies, the installed one kept: " + describe(kept));
+            // An installed file's options always show, even when another installed file has the same files.
+            kept = LibraryAddons.PickCopies(main, packages, p => ReplacePlanner.SameSource(p, reworded) || ReplacePlanner.SameSource(p, addon), when);
+            Require(kept.Count == 4 && kept.Any(k => k.Package == packages[0] && k.Hidden.Count == 0) && kept.Any(k => k.Package == packages[2] && k.Hidden.Count == 0), "two installed copies: " + describe(kept));
+            // The user's case: Barefoot the same in both (shown once, from the newer), Legs with other bytes shown from each, the older marked.
+            ModPackage o = PackageReader.Load(older, ""), n = PackageReader.Load(newer, "");
+            kept = LibraryAddons.PickCopies(main, new List<ModPackage> { o, n }, p => false, when);
+            Require(kept.Count == 2 && kept[0].Package == o && kept[0].Hidden.SetEquals(new[] { "04 Barefoot" }) && kept[0].Older.SetEquals(new[] { "21 Legs" }) && kept[1].Newer.SetEquals(new[] { "21 Legs" }) && kept[1].Hidden.Count == 0 && kept[1].Copies["04 Barefoot"].Single() == older,
+                "older and newer: " + describe(kept));
+            ModPackage merged = LibraryAddons.Merge(main, kept);
+            Require(merged.Components.Count(c => c.Name == "Barefoot") == 1 && merged.Components.Count(c => c.Name == "Legs") == 2 && merged.AddonParts.Count == 2 && LibraryAddons.PartOf(merged, merged.Components.Single(c => c.Name == "Barefoot").Id).SourcePath == newer,
+                "merged: " + String.Join(", ", merged.Components.Select(c => c.Id)));
+            ModComponent outfit = merged.Components.Single(c => c.Name == "Outfit");
+            Require(merged.Components.Where(c => c.Name == "Legs" || c.Name == "Barefoot").All(c => c.ParentId == outfit.Id), "copies not in Outfit");
+            // Barefoot the same as one of the main mod's own options: left out.
+            ModPackage withBare = PackageReader.Load(Path.Combine(Path.GetDirectoryName(addon), AddonTestName + ".zip"), "");
+            withBare.Components.Single(c => c.Name == "Shorts").Assets = o.Components.Single(c => c.Name == "Barefoot").Assets;
+            kept = LibraryAddons.PickCopies(withBare, new List<ModPackage> { o }, p => false, when);
+            Require(kept.Count == 1 && kept[0].Hidden.Contains("04 Barefoot") && !kept[0].Hidden.Contains("21 Legs"), "same as a main option: " + describe(kept));
         }
 
         private static void AddonArchives(MainForm form, ReplaceChecks.Fixture f, string folder)
@@ -140,6 +307,35 @@ namespace SlotsInstaller
                 Require(merged.PreviewBytes(bare.Id, "").SequenceEqual(AddonPreview), "Barefoot's preview was not read from the addon");
                 Require(!mainEntry.OptionIds.Any(id => id.StartsWith(LibraryAddons.PrefixHead)), "the main row lists the addon's options: " + String.Join(",", mainEntry.OptionIds));
                 Require(Get<Label>(form, "packageHint").Text.StartsWith("With options from " + Path.GetFileName(addon)), "no hint about the addon: " + Get<Label>(form, "packageHint").Text);
+                // 26 Nov 2026: a nameless addon row (no mod name in the index, AddonFor= the main mod) joins too, under the
+                // main mod's menu; one whose AddonFor names another mod is never read.
+                string nameless = Path.Combine(folder, "nameless", "Barefoot C2 Addon.zip"), stranger = Path.Combine(folder, "nameless", "Boots Addon.zip");
+                var namelessEntry = new LibraryEntry { SourcePath = nameless, Name = Path.GetFileNameWithoutExtension(nameless), DisplayName = "", Kind = "ZIP", OptionNames = new List<string> { "Barefoot C2" }, AddonFors = new List<string> { AddonTestName } };
+                var strangerEntry = new LibraryEntry { SourcePath = stranger, Name = Path.GetFileNameWithoutExtension(stranger), DisplayName = "", Kind = "ZIP", OptionNames = new List<string> { "Boots" }, AddonFors = new List<string> { "Some other mod" } };
+                library.Add(namelessEntry); library.Add(strangerEntry);
+                try
+                {
+                    reads = form.PackageReads;
+                    open(mainEntry);
+                    ModPackage withNameless = Get<ModPackage>(form, "package");
+                    Require(form.PackageReads == reads + 1 && withNameless.AddonParts != null && withNameless.AddonParts.Count == 2 && withNameless.AddonParts.Any(p => ReplacePlanner.SameSource(p.SourcePath, nameless)),
+                        "the nameless addon did not join (or another was read): reads +" + (form.PackageReads - reads) + ", parts " + (withNameless.AddonParts == null ? 0 : withNameless.AddonParts.Count));
+                    Require(node("Barefoot C2").Parent == node(AddonTestName) && node("Barefoot").Parent == node("Outfit"), "Barefoot C2 is not under the main mod's menu");
+                    // Settings > Hide add-ons: the add-on row leaves the list (and the count), the main mod and an add-on of
+                    // a mod not in the library stay; off again, it is back. Saved with the view.
+                    ListView rowsList = Get<ListView>(form, "modList");
+                    Func<LibraryEntry, bool> listed = e => rowsList.Items.Cast<ListViewItem>().Any(i => i.Tag == e);
+                    // On by default (the user); off first, so the rows added above are listed, then on again.
+                    Require(form.HideAddonsOn && new ViewPreferences().HideAddons, "Hide add-ons is not on by default");
+                    Call(form, "SetHideAddons", false, false); Application.DoEvents();
+                    Require(!form.HideAddonsOn && listed(namelessEntry) && listed(strangerEntry) && !Get<CheckBox>(form, "settingsHideAddons").Checked, "Hide add-ons off: the add-on rows are not listed");
+                    Call(form, "SetHideAddons", true, false); Application.DoEvents();
+                    Require(form.HideAddonsOn && !listed(namelessEntry) && listed(mainEntry) && listed(strangerEntry) && Get<CheckBox>(form, "settingsHideAddons").Checked,
+                        "Hide add-ons: nameless listed " + listed(namelessEntry) + ", main listed " + listed(mainEntry) + ", other mod's add-on listed " + listed(strangerEntry));
+                }
+                finally { Call(form, "SetHideAddons", true, false); library.Remove(namelessEntry); library.Remove(strangerEntry); }
+                open(mainEntry);
+                Require(Get<ModPackage>(form, "package").AddonParts.Count == 1, "the nameless addon stayed after its row left the library");
                 // 1.0.19 (the user: "relax requirements ... install the mod anyways. this helps to mix and match options"):
                 // Main files unticked by hand stays out when Barefoot (Requirement=Main files) is ticked; the line under
                 // the preview picture names it and its row lights up. Ticked again by hand, it is back for good.
@@ -170,11 +366,12 @@ namespace SlotsInstaller
                 Require(ticked("Barefoot") && !ticked("Full") && ticked("Main files") && ticked("Short"), "ticks after Barefoot: " + state());
                 ReplacePlan health = Get<ReplacePlan>(form, "replacePlan");
                 Require(health != null && health.CanInstall && health.Items.Any(i => i.Text == "Also installs Barefoot from " + Path.GetFileName(addon) + " on top.") && Get<FlatButton>(form, "installButton").Enabled, "health: " + state() + (health == null ? "" : " / " + String.Join(" / ", health.Items.Select(i => i.Text))));
-                // Install: two records, the addon directly above the main one; the main record is valid alone with Full.
+                // Install: two records, the addon directly above the main one; the main record is valid alone. 1.0.22: with
+                // Main files ticked and Outfit a choose-one only by its description, it carries no fill-in (no Full).
                 Call(form, "InstallCurrent"); WaitIdle(form); WaitReview(form);
                 List<ReplaceMod> mods = engine.LoadState().Mods;
                 ReplaceMod mainMod = mods.Single(m => isMain(m.SourcePath)), addonMod = mods.Single(m => isAddon(m.SourcePath));
-                Require(mods.IndexOf(addonMod) == mods.IndexOf(mainMod) - 1 && addonMod.Name == AddonTestName + " Addon" && addonMod.SelectedIds.SequenceEqual(new[] { "04 Barefoot" }) && mainMod.SelectedIds.Contains(full.Id) && !mainMod.SelectedIds.Any(id => id.StartsWith(LibraryAddons.PrefixHead)),
+                Require(mods.IndexOf(addonMod) == mods.IndexOf(mainMod) - 1 && addonMod.Name == AddonTestName + " Addon" && addonMod.SelectedIds.SequenceEqual(new[] { "04 Barefoot" }) && !mainMod.SelectedIds.Contains(full.Id) && !mainMod.SelectedIds.Any(id => id.StartsWith(LibraryAddons.PrefixHead)),
                     "records: " + String.Join(" / ", mods.Select(m => m.Name + " [" + String.Join(",", m.SelectedIds) + "]")) + " / " + state());
                 Require(Composer.Plan(PackageReader.Load(main, ""), mainMod.SelectedIds, true).CanInstall, "the main record is not valid alone");
                 Require(engine.LoadState().Deployment(ReplaceChecks.V5).Owner == addonMod.Id, "Barefoot's mesh does not win in game");
@@ -291,30 +488,36 @@ namespace SlotsInstaller
                 refresh();
                 open(mainEntry);
                 Require(ticked("Barefoot") && !ticked("Full") && mainRecord() == null, "an addon installed first is not shown ticked: " + state());
+                // 1.0.21: the lean run keeps the two flows that guard records (F1: only a record shown ticked is uninstalled;
+                // F2: a changed addon archive stops the install before the main record); test.ps1 -Full runs the rest too.
                 node("Short").Checked = true; node("Portrait").Checked = false; WaitReview(form);
                 Require(!healthLines().Any(t => t.StartsWith("Uninstalls")), "the health report says the addon goes: " + String.Join(" / ", healthLines()));
                 int generation = engine.LoadState().Generation;
                 install();
                 List<ReplaceMod> mods = engine.LoadState().Mods; ReplaceMod mainMod = mainRecord(); List<ReplaceMod> addons = addonRecords();
                 Require(mainMod != null && addons.Count == 1 && addons[0].SelectedIds.SequenceEqual(new[] { "04 Barefoot" }) && mods.FindIndex(m => m.Id == addons[0].Id) == mods.FindIndex(m => m.Id == mainMod.Id) - 1, "addon first, then the main mod: " + state());
-                // F2: the addon record is switched in place and moved above the new main record in its own install (no Move).
-                Require(engine.LoadState().Generation == generation + 2, "changes for main + addon: " + (engine.LoadState().Generation - generation) + " (a Move is one more)");
-                // L3: the main record's name shows Barefoot (the addon), not Full (the fill-in it carries).
-                Require(mainMod.Name == AddonTestName + " · Short + Barefoot (addon)", "main record name: " + mainMod.Name);
-                // F3 (Replace original): Full instead of Barefoot is not "already installed".
-                Require(Call(form, "SameInstalledReplacement") != null, "the same ticks are not the installed replacement: " + state());
-                node("Full").Checked = true; WaitReview(form);
-                Require(Call(form, "SameInstalledReplacement") == null && !Details(form).Contains("Already installed"), "Full instead of Barefoot counts as already installed: " + state());
-                node("Barefoot").Checked = true; WaitReview(form);
-                // F1 B: the addon record disabled: shown ticked, it stays disabled when the main mod is reinstalled.
-                engine.SetEnabled(addons[0].Id, false); refresh();
-                open(addonEntry); open(mainEntry);
-                Require(ticked("Barefoot") && !ticked("Full"), "a disabled addon record is not shown ticked: " + state());
-                Require(healthLines().Any(t => t.Contains("stays disabled")) && !healthLines().Any(t => t.StartsWith("Uninstalls")), "health for a disabled addon: " + String.Join(" / ", healthLines()));
-                node("Long").Checked = true; WaitReview(form);
-                install();
-                addons = addonRecords();
-                Require(addons.Count == 1 && !addons[0].Enabled && addons[0].SelectedIds.SequenceEqual(new[] { "04 Barefoot" }) && mainRecord().SelectedIds.Contains(node("Long").Tag is ModComponent ? ((ModComponent)node("Long").Tag).Id : "") && status().Contains("kept disabled"), "the disabled addon record after a reinstall: " + state());
+                if (TestTier.Full)
+                {
+                    // F2: the addon record is switched in place and moved above the new main record in its own install (no Move).
+                    Require(engine.LoadState().Generation == generation + 2, "changes for main + addon: " + (engine.LoadState().Generation - generation) + " (a Move is one more)");
+                    // L3: the main record's name never shows Full. 1.0.22: the fixture's Outfit is a choose-one only by its
+                    // description, so the main record carries no fill-in and is named after its own ticks.
+                    Require(mainMod.Name == AddonTestName + " · Short" && !mainMod.SelectedIds.Any(id => id.EndsWith("Full")), "main record name: " + mainMod.Name + " [" + String.Join(",", mainMod.SelectedIds) + "]");
+                    // F3 (Replace original): Full instead of Barefoot is not "already installed".
+                    Require(Call(form, "SameInstalledReplacement") != null, "the same ticks are not the installed replacement: " + state());
+                    node("Full").Checked = true; WaitReview(form);
+                    Require(Call(form, "SameInstalledReplacement") == null && !Details(form).Contains("Already installed"), "Full instead of Barefoot counts as already installed: " + state());
+                    node("Barefoot").Checked = true; WaitReview(form);
+                    // F1 B: the addon record disabled: shown ticked, it stays disabled when the main mod is reinstalled.
+                    engine.SetEnabled(addons[0].Id, false); refresh();
+                    open(addonEntry); open(mainEntry);
+                    Require(ticked("Barefoot") && !ticked("Full"), "a disabled addon record is not shown ticked: " + state());
+                    Require(healthLines().Any(t => t.Contains("stays disabled")) && !healthLines().Any(t => t.StartsWith("Uninstalls")), "health for a disabled addon: " + String.Join(" / ", healthLines()));
+                    node("Long").Checked = true; WaitReview(form);
+                    install();
+                    addons = addonRecords();
+                    Require(addons.Count == 1 && !addons[0].Enabled && addons[0].SelectedIds.SequenceEqual(new[] { "04 Barefoot" }) && mainRecord().SelectedIds.Contains(node("Long").Tag is ModComponent ? ((ModComponent)node("Long").Tag).Id : "") && status().Contains("kept disabled"), "the disabled addon record after a reinstall: " + state());
+                }
                 // F1: a record never shown ticked is left alone (unticked addon: no health line, nothing uninstalled) ...
                 Get<HashSet<string>>(form, "shownAddonRecords").Clear();
                 node("Full").Checked = true; WaitReview(form);
@@ -329,10 +532,13 @@ namespace SlotsInstaller
                 install();
                 Require(addonRecords().Count == 0 && status().Contains("removed " + AddonTestName + " Addon"), "the shown, unticked record stayed: " + state());
                 // F2: a step after the main commit that fails is named in the status (no check mark).
-                MainForm.BeforeAddonCommit = delegate { throw new IOException("simulated addon failure"); };
-                try { node("Barefoot").Checked = true; WaitReview(form); install(); }
-                finally { MainForm.BeforeAddonCommit = null; }
-                Require(mainRecord() != null && addonRecords().Count == 0 && status().StartsWith("Installed " + AddonTestName) && status().Contains("; adding Barefoot from " + Path.GetFileName(addon) + " failed: simulated addon failure"), "late failure: " + state());
+                if (TestTier.Full)
+                {
+                    MainForm.BeforeAddonCommit = delegate { throw new IOException("simulated addon failure"); };
+                    try { node("Barefoot").Checked = true; WaitReview(form); install(); }
+                    finally { MainForm.BeforeAddonCommit = null; }
+                    Require(mainRecord() != null && addonRecords().Count == 0 && status().StartsWith("Installed " + AddonTestName) && status().Contains("; adding Barefoot from " + Path.GetFileName(addon) + " failed: simulated addon failure"), "late failure: " + state());
+                }
                 // F2: the addon archive changed after the review: refused before the main record is written.
                 cleanup(); refresh();
                 open(mainEntry); node("Barefoot").Checked = true; node("Short").Checked = true; WaitReview(form);
@@ -344,6 +550,7 @@ namespace SlotsInstaller
                     { "04 Barefoot/" + ReplaceChecks.V5, Encoding.ASCII.GetBytes("barefoot mesh, changed on disk") } });
                 install();
                 Require(mainRecord() == null && addonRecords().Count == 0, "a changed addon archive was not refused before the main record: " + state());
+                if (!TestTier.Full) return;
                 // F3 (Extra outfit): Barefoot and Full are two outfits; then a part that can't be added leaves the outfit as it was.
                 Call(form, "SetInstallMode", InstallModes.Slot, true);
                 open(addonEntry); open(mainEntry);

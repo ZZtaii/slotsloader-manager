@@ -10,7 +10,10 @@
 #include "perf.hpp"
 #include "wjournal.hpp"
 #include "replay_tab.hpp"
+#include "popup_preview.hpp"
 #include "name_scroll.hpp"
+#include "music_titles.hpp"
+#include "music_volume.hpp"
 #include "ui_retexture.hpp"
 #include "version.hpp"
 #include "../../updater/src/update_host.hpp"
@@ -31,7 +34,7 @@ std::atomic<bool> g_closing{false};
 namespace menus {
 namespace {
 const char* const kKeys[kItems] = { "menu_outfit_names", "menu_fighter_settings_name", nullptr, "menu_online_outfit_row",
-                                    "menu_title_screen", "menu_interface_packs", "menu_replay_settings" };
+                                    "menu_title_screen", "menu_interface_packs", "menu_replay_settings", "menu_music_volume" };
 }
 bool shown(Item item) {
     static bool loaded = false;
@@ -123,10 +126,13 @@ void on_late_update() {
     sf6up::host::frame();                   // the SF6 Mod Suite updater, when this copy runs it (updater/src/update_host.hpp)
     // (menus::shown: each of the plugin's additions to the game's menus can be left out in Manager mode)
     if (menus::shown(menus::OutfitNames)) namescroll::frame();     // long names scroll in the Costume rows: its own gate (registry reads every 15 frames)
+    musictitles::frame();                   // the music lists' titles never squeezed (the game's own lists, every player): its own gate
+    musicvol::frame();                      // music volume per track: the music starts the hooks saw, the Music Player's Y: its own gate
     if (menus::shown(menus::TitleScreen)) titleprev::frame();      // Options' Title Screen row: its value slides, Confirm shows the pack's picture: its own gate
     if (menus::shown(menus::InterfacePacks)) uipacks::frame();     // Options' Interface Packs section and its editor: its own gate (nothing before setup)
     oppsum::frame();                        // Opponent Outfit Settings: the summary's lines past the game's: its own gate
     if (menus::shown(menus::ReplaySettings)) replaytab::frame();   // the Replays menu's "Replay Outfits" tab: its own gate (replay_tab.cpp)
+    popuppreview::frame();                  // Training's pause menu popup: the fighter in 3D on its right: its own gate (popup_preview.cpp)
     ui_retexture::frame();                  // UI packs: the textures the game keeps follow the overrides: nothing without any (ui_retexture.cpp)
 
     uint32_t ev = g_events.exchange(0, std::memory_order_acq_rel);
@@ -155,8 +161,31 @@ void on_late_update() {
             perf::end(perf::CostumesTick, pt);
         }
         {
+            // Its own guard: stages::tick threw at every frame of a Training stage reload (22/11, 273 frames, an access violation
+            // with no word of where), and every module after it in this frame was skipped with it (the costume options, the
+            // outfit's name, the summary, the Options rows). The step it was at is logged at the first throw, at each change of
+            // step, and with the count when the burst ends.
+            static uint32_t s_thrown = 0, s_first = 0;
+            static const char* s_step = nullptr;
             int64_t pt = perf::begin();
-            stages::tick(ev);
+            bool threw = false;
+            try { stages::tick(ev); }
+            catch (const std::exception& e) { threw = true; if (!s_thrown) logf("stages: EXCEPTION in its tick (%s) at step: %s", e.what(), stages::step()); }
+            catch (...) { threw = true; }
+            if (threw) {
+                const char* st = stages::step();
+                if (!s_thrown || st != s_step) {
+                    logf("stages: EXCEPTION in its tick, at step: %s (the frame's other modules go on)", st);
+                    if (!s_thrown) s_first = g_frame;
+                    s_step = st;
+                }
+                ++s_thrown;
+            } else if (s_thrown) {
+                logf("stages: its tick threw on %u frame(s), f%u to f%u, last at step: %s; it runs again", s_thrown, s_first, g_frame - 1,
+                     s_step ? s_step : "?");
+                s_thrown = 0;
+                s_step = nullptr;
+            }
             perf::end(perf::StagesTick, pt);
         }
         {
@@ -164,6 +193,7 @@ void on_late_update() {
             rto::tick(ev);                  // runtime costume options (after the costume work of the frame)
             perf::end(perf::RtoTick, pt);
         }
+        replay::damage_tick(ev);            // Replays > Settings' Character Damage: the replay's fighters built since (an event)
         {
             int64_t pt = perf::begin();
             if (menus::shown(menus::FighterName)) fsname::tick(ev);   // the outfit's name on Fighter Settings
@@ -183,6 +213,10 @@ void on_late_update() {
     }
 
     perf::end(perf::OnLateUpdate, pt_outer);
+}
+
+void on_update_behavior() {
+    replaytab::update_input();              // AutoPlay: the input LateUpdate decided, given from the game's update order (replay_tab.cpp)
 }
 
 void on_post_late_update() {
@@ -237,6 +271,7 @@ bool reframework_plugin_initialize(const REFrameworkPluginInitializeParam* param
         slots::logf("EXCEPTION at init");
     }
     param->functions->on_pre_application_entry("LateUpdateBehavior", slots::on_late_update);
+    param->functions->on_pre_application_entry("UpdateBehavior", slots::on_update_behavior);
     if (param->functions->on_post_application_entry)
         param->functions->on_post_application_entry("LateUpdateBehavior", slots::on_post_late_update);
     // Register window message callback (closing guard)

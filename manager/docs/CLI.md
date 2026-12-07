@@ -15,6 +15,8 @@ For bundles, choose options explicitly with repeated `--select '<ID>'`, or save 
 
 Use `--character 'A.K.I'` or `--character esf013` to resolve ambiguity; this does not retarget assets. Use `--json -` for machine-readable stdout. A report file must be new and outside the source/game. Exit codes: **0** passed, **1** validation failure, **2** invalid arguments, **130** Ctrl+C cancellation.
 
+`install-extra`, `list-extras`, `uninstall-extra`, `material-update`: Extra outfits and the material repair; see `--help`.
+
 ## Run the actual loader
 
 ```powershell
@@ -57,8 +59,10 @@ $game = '<game folder>'
 | `replace-status` | Prints the base PAK (entry count, fingerprint, zeroed entries, and the entry-table SHA-256 with its 16-character prefix), each DLC PAK's zeroed entries, the `natives` folder file count, the method and REFramework loader state, tool status, external mod manager detection, installed replacements and game-file status. Since 2.1.0 also `App data:` (the Data folder in use), `Backups: N recorded, M missing on disk (first: <path>)` with the stored copies that are missing, and `Relocation:` (recorded paths that point to a previous app folder and resolve in this Data folder, paths missing in both places, or a copied folder that is still in use). Read-only: it changes no record (it may add one line to `Data\log.txt`). |
 | `replace-plan <source> [--select <id> ...]` | The health check. Lists what the mod replaces, the fixes, warnings (since 2.0.1 including other installed mods for the same outfit or files, with counts) and every PAK row the PAK method would invalidate. It only writes a temporary folder; `--json <new.json\|->` saves the report. |
 | `replace-install <source> [--select <id> ...] [--name <name>] [--yes \| --no-loader]` | Installs a replacement or tool mod. `--method loose\|pak` applies when nothing is installed yet. With the loose method, REFramework's loader off and `natives` files in the selection, it fails unless `--yes` turns on `LooseFileLoader_Enabled` (recommended; the config is backed up first) or `--no-loader` installs with the loader off (the game ignores those files until it is turned on). Tool-only mods need neither (2.1.0). |
+| `replace-list`, `replace-enable`/`-disable`, `replace-move`, `replace-install --update` | Load order (#1 wins), on/off, moving, update in place. See `--help`. |
 | `replace-uninstall <id prefix\|name>` | Uninstalls one replacement and restores what it replaced. A copy goes to `<store>\.removed`, but the app deletes such copies at its next start (there is no Recover window since 1.0.1), so reinstall from the mod's source to get it back. |
 | `replace-reapply` | Re-copies files and re-invalidates entries after a game update or a Steam file check. |
+| `replace-keep-changes [<path> \| --all \| --mod <id or name>] [--check-again]` | (1.0.22) Keeps a changed installed file as it is: it is no longer reported, `replace-reapply` leaves it, and it is still removed with its mod. `<path>` one file, `--all` every changed file that can be kept, `--mod` every file of one mod (also after its updates). `--check-again` undoes it. Without arguments it lists what can be kept and changes nothing. Never for files under `natives`, patch PAKs or Slotsloader's files. |
 | `replace-restore-all --yes` | Removes every replacement and tool mod this app installed and restores the original PAK entries and files. |
 | `replace-vanilla --yes` | Gear → Restore → Restore game to vanilla: removes every mod the external mod manager installed and this app's mods except its REFramework and Slotsloader (1.0.11), deletes all patch PAKs and the `natives` folder, and restores the game entries mods left invalidated. Extra outfits stay. No Undo. |
 | `replace-method [--set loose\|pak\|auto] [--yes]` | Shows or changes the method; `auto` returns to the default (2.4.1: loose while REFramework's loose file loader is on, else the PAK method). With replacements installed, changing it converts them: PAK → loose restores the entries the app zeroed, and loose → PAK zeroes them. |
@@ -88,6 +92,7 @@ Exit codes: **0** success, **1** refused or failed (the reason is printed), **2*
 
 - `pak-repair` (2.4.2) lists every zeroed base or DLC PAK entry that no installed mod owns (not the Manager's, not a path in any external mod manager's `installed.ini`) with the hash it restores and how it was proved: `the TOC backup` (Data\pak-backups, same PAK identity), `the mod manager's archive list` (only when it agrees with every other entry) or `hash(path)` (the only known path whose hash lies between the neighbouring entries of the hash-sorted table; paths from the mod manager's installed.ini, its history and its Log.txt, the Manager's records and Slotsloader's vanilla index). Entries it can't prove are listed with the reason and left as they are; owned entries are listed as left alone. `Evidence:` says per PAK which sources match. Without `--yes` nothing changes (exit 0); `--yes` restores the proven entries (`Repaired 2 game entries.`), records them in `Data\pak-repairs\` and exits 1 when nothing can be proven (`Verify SF6's files in Steam`). `replace-status` reports such entries (`2 game entries left invalidated by another tool: re_chunk_000.pak #11886, …`) instead of `Status: OK`.
 - When another tool replaced or deleted files this app installed, `replace-uninstall` and `replace-restore-all` without a flag list them with who changed them and exit 1 without changing anything. `--restore-originals` puts the genuine files (or the next replacement's copy) back and keeps the other files in `Data`; `--keep-current` leaves them and keeps the originals restorable. `replace-status` names the changer and lists kept files.
+- (1.0.22) A file a tool mod ships under `reframework/data` and rewrites itself while SF6 runs is not a changed file: `replace-status` stays `Status: OK` and adds `Data files updated by their own mod: N (left as they are)`, `replace-reapply` keeps the mod's version, and `replace-uninstall` removes it without a flag. Slotsloader's own files keep the strict check.
 ## Variants of dropped mods (2.5.0)
 
 An archive or folder you dropped into `costume_mods` can hold several variants. Slotsloader lists them in `reframework\data\SF6_Costumes_Data\variants.json`; the Manager writes your on/off choices to `variant_choices.json` beside it, and Slotsloader applies them at the next SF6 launch.
@@ -102,6 +107,10 @@ An archive or folder you dropped into `costume_mods` can hold several variants. 
 - Rows show `On at next launch` / `Off at next launch` until Slotsloader has applied a change, otherwise the slot (`Outfit V`).
 - SF6 running: the file is still written and the line says `applies after SF6 restarts`.
 - No `variants.json` (an older Slotsloader, or SF6 not started since): the list says so and exits 0; `--set` exits 1. An unknown source or label exits 1, bad arguments 2.
+
+## One-click setup (26 Nov 2026)
+
+`setup-tools --game <SF6> [--yes]`: the window's one-click setup. Lists what is missing of REFramework, Slotsloader and Native Core; `--yes` installs it (found or downloaded as `loader-fetch` does). Exit **1** without `--yes`, while SF6 runs, or when a step failed.
 
 ## The pinned Slotsloader build (2.3.1)
 

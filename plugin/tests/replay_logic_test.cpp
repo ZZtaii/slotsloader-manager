@@ -440,6 +440,189 @@ int main() {
             check(parse_guid(bgm_value_guid(bm), bg) && bgm_value_english(bm)[0] != 0, "bgm: each value has its words");
     }
 
+    {   // My Own (22/11): the Costume row's first value, On starts on it; its one colour reads My Own; "mode":"own" in the file
+        Fighter o = ryu();
+        o.outfits.push_back(own_outfit());
+        sort_outfits(o.outfits);
+        check(o.outfits.size() == 6 && o.outfits[0].own && o.outfits[0].costume == kOwnCostume, "My Own: kept, first in the list");
+        check(o.outfits[1].costume == 0, "My Own: then the game outfits");
+        const Choice first = cycle_outfit(o, Choice{}, +1);
+        check(first.forced && first.costume == kOwnCostume, "My Own: On from Off starts on it");
+        check(cycle_outfit(o, first, -1).forced == false, "My Own: Left from it goes back to Off (the row skips it)");
+        check(cycle_outfit(o, first, +1).costume == 0, "My Own: Right from it, Outfit 1");
+        check(cycle_color(o, first, +1) == first && cycle_color(o, first, -1) == first, "My Own: one colour, nothing to cycle (no Random)");
+        check(choice_color_label(o.outfits[0], first) == o.outfits[0].name && !o.outfits[0].name.empty(), "My Own: its Color row reads My Own");
+        check(row_text(o, first).find(o.outfits[0].name) == 0, "My Own: the log line");
+        Choice rnd = cycle_outfit(o, first, +1);
+        rnd = cycle_color(o, rnd, -1);   // Outfit 1, the colour Random (its last value)
+        check(rnd.random_color, "Outfit 1 on Random colour");
+        check(!cycle_outfit(o, rnd, -1, true).random_color, "back to My Own: no Random colour carried");
+        const std::vector<Fighter> cat = { o };
+        const Choices sc = { { 1, first } };
+        check(summary_lines(cat, sc, 20) == std::vector<std::string>{ "Ryu: " + o.outfits[0].name }, "My Own: one summary line, no colour");
+        const std::string own_text = to_json(sc);
+        check(own_text.find("\"mode\": \"own\"") != std::string::npos && own_text.find("costume") == std::string::npos, "My Own: written as mode own");
+        Choices own_back;
+        check(from_json(own_text, own_back) && own_back.size() == 1 && own_back[1] == first, "My Own: read back");
+        check(from_json("{\"version\":1,\"fighters\":{\"1\":{\"mode\":\"own\",\"options\":{\"esf001/x\":[\"a\"]}}}}", own_back) && own_back[1].costume == kOwnCostume,
+              "My Own: read with options kept beside it");
+    }
+
+    // ---- Character Damage (replay_damage.hpp) ----
+    {
+        const Choices nd;
+        check(to_json(nd) == to_json(nd, StageChoice{}, OptionStore{}, BgmChoice{}, false), "damage: Off writes the file as before");
+        check(to_json(nd).find("battle_damage") == std::string::npos, "damage: Off, no key");
+        const std::string on = to_json(nd, StageChoice{}, OptionStore{}, BgmChoice{}, true);
+        check(on.find("\"battle_damage\": \"on\"") != std::string::npos, "damage: On written");
+        Choices dc; bool db = false;
+        check(from_json(on, dc, nullptr, nullptr, nullptr, &db) && db, "damage: On read back");
+        db = true;
+        check(from_json(to_json(nd), dc, nullptr, nullptr, nullptr, &db) && !db, "damage: no key, Off");
+        check(from_json("{\"version\":1,\"fighters\":{},\"battle_damage\":true}", dc, nullptr, nullptr, nullptr, &db) && !db,
+              "damage: anything but \"on\" is Off");
+        BgmChoice bs; bs.mode = BgmMode::Stage;
+        BgmChoice bb;
+        check(from_json(to_json(nd, StageChoice{}, OptionStore{}, bs, true), dc, nullptr, nullptr, &bb, &db) && db && bb == bs,
+              "damage: beside the music, both kept");
+        check(damage_cycle(false, 1) && damage_cycle(false, -1) && !damage_cycle(true, 1) && !damage_cycle(true, -1), "damage: either key turns it");
+    }
+    // ---- AutoPlay ("autoplay": 1) ----
+    {
+        const Choices nd;
+        Choices ac; bool av = true;
+        check(to_json(nd) == to_json(nd, StageChoice{}, OptionStore{}, BgmChoice{}, false, 0, false), "autoplay: Off writes the file as before");
+        check(to_json(nd).find("autoplay") == std::string::npos, "autoplay: Off, no key");
+        check(from_json(to_json(nd), ac, nullptr, nullptr, nullptr, nullptr, nullptr, &av) && !av, "autoplay: no key, Off");
+        const std::string js = to_json(nd, StageChoice{}, OptionStore{}, BgmChoice{}, false, 2, true);
+        av = false;
+        check(from_json(js, ac, nullptr, nullptr, nullptr, nullptr, nullptr, &av) && av, "autoplay: round trip, beside force_replay");
+        check(js.find("\"autoplay\": 1") != std::string::npos && js.find("\"force_replay\": 2") != std::string::npos, "autoplay: a plain integer next to force_replay");
+        for (const char* bad : { "0", "2", "-1", "\"1\"", "true", "1.5", "null" }) {
+            av = true;
+            const std::string bj = std::string("{\"version\":1,\"fighters\":{},\"autoplay\":") + bad + "}";
+            check(from_json(bj, ac, nullptr, nullptr, nullptr, nullptr, nullptr, &av) && !av, (std::string("autoplay: anything but 1 is Off: ") + bad).c_str());
+        }
+        check(autoplay_cycle(false, 1) && autoplay_cycle(false, -1) && !autoplay_cycle(true, 1) && !autoplay_cycle(true, -1), "autoplay: either key turns it");
+    }
+    // ---- Faster Replay ("faster_replay": a bit mask, 1 intros, 2 rounds, 4 K.O., 8 demos) ----
+    {
+        const Choices nd;
+        Choices fc; int fv = 7; bool av = false;
+        check(to_json(nd) == to_json(nd, StageChoice{}, OptionStore{}, BgmChoice{}, false, 0, false, 0), "faster: 0 writes the file as before");
+        check(to_json(nd).find("faster_replay") == std::string::npos, "faster: 0, no key");
+        check(from_json(to_json(nd), fc, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, &fv) && fv == 0, "faster: no key, 0");
+        for (int fm = 0; fm <= kFasterAll; ++fm) {
+            const std::string js = to_json(nd, StageChoice{}, OptionStore{}, BgmChoice{}, false, 0, false, fm);
+            fv = 7;
+            check(from_json(js, fc, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, &fv) && fv == fm, "faster: round trip of every mask");
+            if (fm) check(js.find("\"faster_replay\": " + std::to_string(fm)) != std::string::npos, "faster: a plain integer under \"faster_replay\"");
+        }
+        const std::string both = to_json(nd, StageChoice{}, OptionStore{}, BgmChoice{}, false, 2, true, 5);
+        fv = 0; av = false;
+        check(from_json(both, fc, nullptr, nullptr, nullptr, nullptr, nullptr, &av, &fv) && fv == 5 && av, "faster: beside autoplay, both kept");
+        check(to_json(nd, StageChoice{}, OptionStore{}, BgmChoice{}, false, 0, false, 99).find("faster_replay") == std::string::npos, "faster: out of range never written");
+        for (const char* bad : { "0", "64", "-1", "\"1\"", "true", "1.5", "null" }) {
+            fv = 7;
+            const std::string bj = std::string("{\"version\":1,\"fighters\":{},\"faster_replay\":") + bad + "}";
+            check(from_json(bj, fc, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, &fv) && fv == 0, (std::string("faster: out of range or not an integer is 0: ") + bad).c_str());
+        }
+        {   // a file written before the page: 1 meant "everything" and now reads as the intros only
+            fv = 0;
+            check(from_json("{\"version\":1,\"fighters\":{},\"faster_replay\":1}", fc, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, &fv) && fv == kFasterIntros,
+                  "faster: an old file's 1 is the intros");
+        }
+        check(faster_toggle(0, kFasterKo) == 4 && faster_toggle(5, kFasterIntros) == 4 && faster_toggle(15, kFasterDemos) == 7, "faster: a bit toggles alone");
+        check(faster_count(0) == 0 && faster_count(5) == 2 && faster_count(15) == 4 && faster_count(31) == 5 && faster_count(63) == 6, "faster: the count of bits On");
+        check(faster_toggle(15, kFasterWinner) == 31 && faster_toggle(31, kFasterWinner) == 15, "faster: the winner's banner bit");
+    }
+    // ---- Force Replay Watching ("force_replay": 0 / 1 / 2) ----
+    {
+        const Choices nd;
+        Choices fc; int fv = 7;
+        check(to_json(nd) == to_json(nd, StageChoice{}, OptionStore{}, BgmChoice{}, false, 0), "force: Off writes the file as before");
+        check(to_json(nd).find("force_replay") == std::string::npos, "force: Off, no key");
+        check(from_json(to_json(nd), fc, nullptr, nullptr, nullptr, nullptr, &fv) && fv == 0, "force: no key, 0");
+        for (int fm : { 0, 1, 2 }) {
+            const std::string js = to_json(nd, StageChoice{}, OptionStore{}, BgmChoice{}, false, fm);
+            fv = 7;
+            check(from_json(js, fc, nullptr, nullptr, nullptr, nullptr, &fv) && fv == fm, "force: round trip");
+            if (fm) check(js.find("\"force_replay\": " + std::to_string(fm)) != std::string::npos, "force: a plain integer under \"force_replay\"");
+        }
+        for (const char* bad : { "3", "-1", "9", "\"2\"", "true", "1.5", "null" }) {
+            fv = 7;
+            const std::string js = std::string("{\"version\":1,\"fighters\":{},\"force_replay\":") + bad + "}";
+            check(from_json(js, fc, nullptr, nullptr, nullptr, nullptr, &fv) && fv == 0, (std::string("force: out of range or not an integer is 0: ") + bad).c_str());
+        }
+        check(to_json(nd, StageChoice{}, OptionStore{}, BgmChoice{}, false, 5).find("force_replay") == std::string::npos, "force: out of range never written");
+        BgmChoice bs; bs.mode = BgmMode::Stage; BgmChoice bb; bool db = false;
+        check(from_json(to_json(nd, StageChoice{}, OptionStore{}, bs, true, 2), fc, nullptr, nullptr, &bb, &db, &fv) && fv == 2 && db && bb == bs,
+              "force: beside the music and the damage, all kept");
+        check(force_cycle(0, 1) == 1 && force_cycle(1, 1) == 2 && force_cycle(2, 1) == 0, "force: Right, round the end");
+        check(force_cycle(2, -1) == 1 && force_cycle(1, -1) == 0 && force_cycle(0, -1) == 2, "force: Left, round the start");
+        check(std::string(force_value_english(0)) == "Off" && std::string(force_value_english(1)) == "After every set" &&
+              std::string(force_value_english(2)) == "After every lost set", "force: the values in English");
+    }
+    // the game's own modes (FBattleConfig.IsDamageExp, read 30/11) and the decision for a fighter built
+    {
+        bool in = true, out = true;
+        for (int gm : { 1, 3, 4, 8, 19, 20, 21, 22, 23 }) in = in && game_damage_mode(gm);
+        for (int gm : { -1, 0, 2, 5, 7, 14, 15, 16, 17, 18, 24, 25, 63, 64 }) out = out && !game_damage_mode(gm);
+        check(in, "damage: the game has it in its offline battle modes");
+        check(out, "damage: and in no other (Training, ranked, casual, the hub, Custom Room, REPLAY, spectate)");
+        check(damage_decide(true, true, false, kModeReplay, false, 0, true, 0) == DamageWhy::Make, "damage: a replay's P1: made");
+        check(damage_decide(true, true, false, kModeReplay, false, 1, true, 3) == DamageWhy::Make, "damage: a replay's P2: made");
+        check(damage_decide(false, true, false, kModeReplay, false, 0, true, 0) == DamageWhy::Off, "damage: the row Off: nothing");
+        check(damage_decide(true, false, false, kModeReplay, false, 0, true, 0) == DamageWhy::NotArmed, "damage: no replay armed: nothing");
+        check(damage_decide(true, true, true, kModeReplay, false, 0, true, 0) == DamageWhy::Has, "damage: one there already: never two");
+        check(damage_decide(true, true, false, 2, false, 0, true, 0) == DamageWhy::NotReplay, "damage: Training's mode: nothing");
+        check(damage_decide(true, true, false, 3, false, 0, true, 0) == DamageWhy::GameDoes, "damage: Versus: the game's own");
+        check(damage_decide(true, true, false, kModeReplay, true, 0, true, 0) == DamageWhy::Make, "damage: a replay of an online match's P1: made");
+        check(damage_decide(true, true, false, kModeReplay, true, 1, true, 1) == DamageWhy::Make, "damage: a replay of an online match's P2: made");
+        check(damage_decide(true, true, false, 14, true, 0, true, 0) == DamageWhy::NotReplay, "damage: a live ranked match: nothing");
+        check(static_cast<int>(DamageWhy::Count) * 3 <= 64, "damage: one log bit per reason and side");
+        check(damage_decide(true, true, false, kModeReplay, false, 2, true, 0) == DamageWhy::BadPlayer, "damage: a third fighter: nothing");
+        check(damage_decide(true, true, false, kModeReplay, false, -1, true, 0) == DamageWhy::BadPlayer, "damage: no player index: nothing");
+        check(damage_decide(true, true, false, kModeReplay, false, 0, false, 0) == DamageWhy::Fields, "damage: the fields moved: nothing");
+        check(damage_decide(true, true, false, kModeReplay, false, 0, true, kDamageMakesMax) == DamageWhy::Cap, "damage: the cap");
+        check(std::string(damage_why_text(DamageWhy::Make)) == "made", "damage: its words");
+        check(std::string(damage_value_english(true)) == "Show" && std::string(damage_value_english(false)) == "Hide",
+              "damage: the values as Options > Character Damage writes them (Show, Hide)");
+        check(to_json(Choices{}, StageChoice{}, OptionStore{}, BgmChoice{}, true).find("\"battle_damage\": \"on\"") != std::string::npos,
+              "damage: Show is still stored as \"on\" (the file's key and value stable)");
+        // Options' Character Damage read as On: our components, armed, in REPLAY only
+        check(damage_override(true, kModeReplay, true), "damage: row On, Options Off: our component's Update reads On");
+        check(!damage_override(false, kModeReplay, true), "damage: disarmed (row Off, the replay ended, a throw): the game's own value");
+        check(!damage_override(true, kModeReplay, false), "damage: a component the game made: the game's own value");
+        check(!damage_override(true, 3, true) && !damage_override(true, 2, true) && !damage_override(true, 14, true),
+              "damage: Versus, Training, ranked: the game's own value");
+        check(!damage_override(true, -1, true), "damage: no battle mode read: the game's own value");
+        // Options' Character Damage Online (Wael 02/12): every live online battle, never a replay, never twice
+        check(online_decide(true, false, false, 14, true, 0, true, 0) == DamageWhy::Make, "online damage: ranked P1: made");
+        check(online_decide(true, false, false, 14, true, 1, true, 1) == DamageWhy::Make, "online damage: ranked P2: made");
+        check(online_decide(true, false, false, 25, true, 0, true, 0) == DamageWhy::Make, "online damage: spectating: made");
+        check(online_decide(false, false, false, 14, true, 0, true, 0) == DamageWhy::Off, "online damage: the row on Hide: nothing");
+        check(online_decide(true, false, false, 2, false, 0, true, 0) == DamageWhy::NotOnline, "online damage: Training: nothing");
+        check(online_decide(true, false, false, 3, false, 0, true, 0) == DamageWhy::NotOnline, "online damage: offline Versus: the game's own");
+        check(online_decide(true, false, false, kModeReplay, true, 0, true, 0) == DamageWhy::IsReplay,
+              "online damage: a replay of an online match keeps the flag: the Replays row decides");
+        check(online_decide(true, true, false, 14, true, 0, true, 0) == DamageWhy::Broken, "online damage: after a throw: off for the session");
+        check(online_decide(true, false, true, 14, true, 0, true, 0) == DamageWhy::Has, "online damage: one there already: never two");
+        check(online_decide(true, false, false, 14, true, 0, false, 0) == DamageWhy::Fields, "online damage: the fields moved: nothing");
+        check(online_decide(true, false, false, 3, true, 0, true, 0) == DamageWhy::GameDoes, "online damage: a mode the game has it in: never two");
+        check(online_decide(true, false, false, 14, true, 2, true, 0) == DamageWhy::BadPlayer, "online damage: a third fighter: nothing");
+        check(online_decide(true, false, false, 14, true, 0, true, kDamageMakesMax) == DamageWhy::Cap, "online damage: the cap");
+        check(static_cast<int>(DamageWhy::Count) * 3 <= 64, "online damage: still one log bit per reason and side");
+        check(damage_byte(true, 14, false, true) == 1 && damage_byte(true, 14, false, false) == 0,
+              "online damage: our component reads the row: Show 1, Hide 0 (whatever Options says)");
+        check(damage_byte(false, 14, true, true) == -1 && damage_byte(false, kModeReplay, true, true) == -1,
+              "online damage: a component the game made: its own value");
+        check(damage_byte(true, kModeReplay, true, false) == 1 && damage_byte(true, kModeReplay, false, true) == -1,
+              "online damage: a replay's component: the Replays row as before");
+        check(online_damage_choice(true) == 1 && online_damage_choice(false) == 2 && online_damage_from_choice(1) &&
+              !online_damage_from_choice(2) && !online_damage_from_choice(0), "online damage: the row's values Show 1, Hide 2");
+    }
+
     std::printf(fails ? "%d FAILED\n" : "all ok\n", fails);
     return fails ? 1 : 0;
 }

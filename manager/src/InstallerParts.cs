@@ -24,7 +24,8 @@ namespace SlotsInstaller
     // Manager installed: their natives files, later options winning, overwrite the outfit's files of the same path;
     // nothing else is added or removed. The selection needs no main files (a bundle's hair option alone is fine).
     // Materials name their textures by path, so files made for another outfit slot are refused: every model file must be
-    // in a costume folder the outfit is built on, or the shared 000 folder.
+    // in a costume folder the outfit is built on, or the shared 000 folder, or (1.0.25) be a part or texture of another
+    // outfit's folder that the game's outfit wears (SharedOutfitParts).
     public static partial class Installer
     {
         private static readonly Regex ModelFolder = new Regex(@"^natives/stm/(?:streaming/)?product/model/esf/esf(\d{3})/(\d{3})/", RegexOptions.IgnoreCase);
@@ -54,6 +55,24 @@ namespace SlotsInstaller
             if (parts == null || parts.Count == 0 || plan.Errors.Count > 0) return plan;
             using (var reader = new SourceReader(package.SourcePath, sevenZipPath)) OutfitParts.Keep(plan, parts, reader);
             return plan;
+        }
+        // 3 Dec 2026 (the user: conflicting options "via the menu that appears in matchmaking"): a selection whose options
+        // ship a same file goes on as one part per option, in selection order (the last one still wins each file), so the
+        // game offers them as one choice (ManagerParts); any other selection is one part, as before. A selection cut to
+        // some parts of its files (OnlyParts) stays one part.
+        internal static List<CompositionPlan> SplitOverlaps(CompositionPlan selection)
+        {
+            var one = new List<CompositionPlan> { selection };
+            if (selection == null || selection.Layers.Count < 2 || (selection.OnlyParts != null && selection.OnlyParts.Count > 0)) return one;
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase); bool overlap = false;
+            foreach (ModComponent c in selection.Layers)
+            {
+                var mine = new HashSet<string>(c.Assets.Select(a => a.DestinationPath), StringComparer.OrdinalIgnoreCase);
+                if (mine.Overlaps(seen)) { overlap = true; break; }
+                seen.UnionWith(mine);
+            }
+            if (!overlap) return one;
+            return selection.Layers.Select(c => SelectionFiles(selection.Package, new[] { c.Id })).ToList();
         }
         private static bool SameParts(IEnumerable<string> a, IEnumerable<string> b) { return new HashSet<string>(a ?? new string[0], StringComparer.OrdinalIgnoreCase).SetEquals(b ?? new string[0]); }
 
@@ -90,6 +109,38 @@ namespace SlotsInstaller
             var other = fileFolders.Where(f => f != "000" && !outfitFolders.Contains(f)).Distinct().OrderBy(f => f, StringComparer.Ordinal).ToList();
             return other.Count == 0 ? null : SlotText(other);
         }
+        // 1.0.25: the same per file, as the outfit wears its parts (SharedOutfitParts): a file of another outfit's folder
+        // fits when the outfit takes that part or texture from there (Ingrid Outfit 5 takes Outfit 2's head and hair), a
+        // shared (000) head or hair only when the outfit wears the shared one. `sceneOf`: an outfit's own costume scene
+        // (its parts per folder) when its mod ships one, else null; without it the game's outfit counts. Returns the
+        // text that follows "these files are made for", or null.
+        internal static string SlotMismatch(IEnumerable<string> paths, IList<string> outfitFolders, Func<string, Dictionary<string, List<string>>> sceneOf = null)
+        {
+            var other = new SortedSet<string>(StringComparer.Ordinal); var shared = new List<string>(); SharedOutfitParts.Wear sharedWear = null;
+            var wears = new Dictionary<string, SharedOutfitParts.Wear>(StringComparer.Ordinal);
+            foreach (string p in paths ?? new string[0])
+            {
+                Match m = ModelFolder.Match(p.Replace('\\', '/'));
+                if (!m.Success || outfitFolders.Contains(m.Groups[2].Value)) continue;
+                string code = m.Groups[1].Value;
+                List<SharedOutfitParts.Wear> list = outfitFolders.Select(o =>
+                {
+                    SharedOutfitParts.Wear w;
+                    if (!wears.TryGetValue(code + "/" + o, out w)) wears[code + "/" + o] = w = new SharedOutfitParts.Wear(code, o, sceneOf == null ? null : sceneOf(o));
+                    return w;
+                }).ToList();
+                if (list.Count == 0 ? m.Groups[2].Value == "000" : list.Any(w => SharedOutfitParts.Takes(w, p))) continue;
+                if (m.Groups[2].Value != "000") { other.Add(m.Groups[2].Value); continue; }
+                Match part = Regex.Match(p.Replace('\\', '/'), @"/000/(\d{2})/", RegexOptions.IgnoreCase);
+                if (part.Success) { shared.Add(part.Groups[1].Value); sharedWear = sharedWear ?? list.FirstOrDefault(); }
+            }
+            var texts = new List<string>();
+            if (other.Count > 0) texts.Add(SlotText(other));
+            if (shared.Count > 0) texts.Add(SharedOutfitParts.SharedText(shared, sharedWear));
+            return texts.Count == 0 ? null : String.Join(" and ", texts);
+        }
+        // The costume scene of an installed (or staged) outfit, when its mod ships one: what SlotMismatch reads.
+        internal static Func<string, Dictionary<string, List<string>>> SceneOn(string folder) { return o => SharedOutfitParts.OwnScene(folder, o); }
         internal static string SlotText(IEnumerable<string> folders) { return String.Join(", ", folders.Select(f => "Outfit " + Int32.Parse(f))); }
         internal static string OptionText(CompositionPlan plan) { return String.Join(" + ", plan.Layers.Select(c => c.Name)); }
 
@@ -106,7 +157,7 @@ namespace SlotsInstaller
             var codes = SelectionCodes(selection);
             if (codes.Any(c => c != code)) throw new IOException("These files belong to " + String.Join(", ", codes.Where(c => c != code).Select(c => Characters.ByCode.ContainsKey(c) ? Characters.ByCode[c] : "esf" + c)) + ", not " + m.Character + "; the Manager can't retarget mods.");
             List<string> folders = OutfitFolders(outfit);
-            string mismatch = FolderMismatch(SelectionFolders(selection), folders);
+            string mismatch = SlotMismatch(selection.Files.Keys, folders, SceneOn(outfit.Folder));
             if (mismatch != null) throw new IOException("Can't add to " + m.Name + ": these files are made for " + mismatch + (folders.Count == 0 ? "" : " and it is built on " + SlotText(folders)) + ". Materials point at their own outfit slot's files.");
 
             string parent = Path.GetDirectoryName(root);
@@ -120,12 +171,21 @@ namespace SlotsInstaller
                 // The outfit as installed (its own source may be gone), then the selection on top.
                 var hashes = new Dictionary<string, string>(m.Sha256, StringComparer.OrdinalIgnoreCase);
                 CopyTree(outfit.Folder, stage);
-                var graft = new PartGraft { SourcePath = selection.Package.SourcePath, Mod = selection.Package.Name ?? "", AddedUtc = DateTime.UtcNow.ToString("o"), SelectedIds = selection.Layers.Select(c => c.Id).ToList(), Options = selection.Layers.Select(c => c.Name).ToList(), Parts = (selection.OnlyParts ?? new List<string>()).ToList() };
-                ApplyGraft(stage, hashes, graft, transaction, sevenZipPath, selection);
-                // The same options of the same mod added again replace that entry.
-                var grafts = (m.Parts ?? new List<PartGraft>()).Where(g => !SamePart(g, graft)).ToList();   // 1.0.18: the same options with other parts are another addition
-                grafts.Add(graft);
-                var manifest = new InstallManifest { Id = m.Id, Name = m.Name, Character = m.Character, SourcePath = m.SourcePath, CreatedUtc = m.CreatedUtc, SelectedIds = m.SelectedIds, Sha256 = hashes, Parts = grafts, OffParts = m.OffParts, RecipeId = m.RecipeId };
+                // 3 Dec 2026: options that ship a same file go on as one part each (SplitOverlaps), so the game offers them as
+                // one choice of the outfit's costume options (ManagerParts); the last one ticked is the one worn.
+                var whole = new PartGraft { SourcePath = selection.Package.SourcePath, SelectedIds = selection.Layers.Select(c => c.Id).ToList(), Parts = (selection.OnlyParts ?? new List<string>()).ToList() };
+                var grafts = (m.Parts ?? new List<PartGraft>()).Where(g => !SamePart(g, whole)).ToList();   // added before as one part
+                PartGraft graft = null; int fileCount = 0;
+                foreach (CompositionPlan piece in SplitOverlaps(selection))
+                {
+                    graft = new PartGraft { SourcePath = piece.Package.SourcePath, Mod = piece.Package.Name ?? "", AddedUtc = DateTime.UtcNow.ToString("o"), SelectedIds = piece.Layers.Select(c => c.Id).ToList(), Options = piece.Layers.Select(c => c.Name).ToList(), Parts = (piece.OnlyParts ?? new List<string>()).ToList() };
+                    ApplyGraft(stage, hashes, graft, transaction, sevenZipPath, piece);
+                    // The same options of the same mod added again replace that entry.
+                    PartGraft added = graft;
+                    grafts.RemoveAll(g => SamePart(g, added));   // 1.0.18: the same options with other parts are another addition
+                    grafts.Add(graft); fileCount += graft.Files.Count;
+                }
+                var manifest = new InstallManifest { Id = m.Id, Name = m.Name, Character = m.Character, SourcePath = m.SourcePath, CreatedUtc = m.CreatedUtc, SelectedIds = m.SelectedIds, Sha256 = hashes, Parts = grafts, OffParts = m.OffParts, RecipeId = m.RecipeId, RebuiltSwatches = m.RebuiltSwatches, RebuiltMaterials = m.RebuiltMaterials, MenuIds = m.MenuIds, EveryOptionInGame = m.EveryOptionInGame, GameName = m.GameName };
                 Json.Write(Path.Combine(stage, ManifestName), manifest);
                 OperationContext.ThrowIfCancellationRequested();
                 using (OperationContext.NonCancellable())
@@ -139,7 +199,7 @@ namespace SlotsInstaller
                 }
                 OutfitHistory.Changed(HistoryKinds.Update, outfit, "Added " + OptionText(selection) + " from " + graft.Mod);
                 if (backup != null) { try { Safety.DeleteGenerated(backup, Path.GetDirectoryName(backup)); backup = null; } catch (Exception ex) { if (ex is OutOfMemoryException) throw; Program.Log(ex); } }
-                return new InstallResult { Folder = outfit.Folder, FileCount = graft.Files.Count, Message = "Added " + OptionText(selection) + " from " + graft.Mod + " to " + m.Name + " · " + ReplacePlanner.N(graft.Files.Count, "file") + ". Restart SF6 to load it." };
+                return new InstallResult { Folder = outfit.Folder, FileCount = fileCount, Message = "Added " + OptionText(selection) + " from " + graft.Mod + " to " + m.Name + " · " + ReplacePlanner.N(fileCount, "file") + ". Restart SF6 to load it." };
             }
             finally
             {
@@ -163,12 +223,15 @@ namespace SlotsInstaller
                 if (selection.Files.Count == 0 || selection.Errors.Count > 0) throw new IOException(from + ": " + String.Join(" ", selection.Errors.DefaultIfEmpty("Tick the options to add.")));
                 var codes = SelectionCodes(selection);
                 if (codes.Any(c => c != code)) throw new IOException(from + ": these files belong to " + String.Join(", ", codes.Where(c => c != code).Select(c => Characters.ByCode.ContainsKey(c) ? Characters.ByCode[c] : "esf" + c)) + "; the Manager can't retarget mods.");
-                string mismatch = FolderMismatch(SelectionFolders(selection), folders);
+                string mismatch = SlotMismatch(selection.Files.Keys, folders, SceneOn(stage));
                 if (mismatch != null) throw new IOException("Can't add " + OptionText(selection) + " from " + from + ": these files are made for " + mismatch + (folders.Count == 0 ? "" : " and the outfit is built on " + SlotText(folders)) + ". Materials point at their own outfit slot's files.");
-                var graft = new PartGraft { SourcePath = selection.Package.SourcePath, Mod = selection.Package.Name ?? "", AddedUtc = DateTime.UtcNow.ToString("o"), SelectedIds = selection.Layers.Select(c => c.Id).ToList(), Options = selection.Layers.Select(c => c.Name).ToList(), Parts = (selection.OnlyParts ?? new List<string>()).ToList() };
-                ApplyGraft(stage, hashes, graft, transaction, sevenZipPath, selection);
-                kept.RemoveAll(g => SamePart(g, graft));
-                added.Add(graft);
+                foreach (CompositionPlan piece in SplitOverlaps(selection))   // 3 Dec 2026: one part per option that ships a same file
+                {
+                    var graft = new PartGraft { SourcePath = piece.Package.SourcePath, Mod = piece.Package.Name ?? "", AddedUtc = DateTime.UtcNow.ToString("o"), SelectedIds = piece.Layers.Select(c => c.Id).ToList(), Options = piece.Layers.Select(c => c.Name).ToList(), Parts = (piece.OnlyParts ?? new List<string>()).ToList() };
+                    ApplyGraft(stage, hashes, graft, transaction, sevenZipPath, piece);
+                    kept.RemoveAll(g => SamePart(g, graft));
+                    added.Add(graft);
+                }
             }
             return added;
         }
@@ -268,7 +331,7 @@ namespace SlotsInstaller
                 try
                 {
                     if (!File.Exists(graft.SourcePath) && !Directory.Exists(graft.SourcePath)) throw new IOException("its mod is gone");
-                    string mismatch = FolderMismatch((graft.Files ?? new List<string>()).Select(p => ModelFolder.Match(p)).Where(x => x.Success).Select(x => x.Groups[2].Value), folders);
+                    string mismatch = SlotMismatch(graft.Files ?? new List<string>(), folders, SceneOn(stage));
                     if (mismatch != null) throw new IOException("made for " + mismatch);
                     ApplyGraft(stage, hashes, graft, transaction, sevenZipPath, null);
                     kept.Add(graft);

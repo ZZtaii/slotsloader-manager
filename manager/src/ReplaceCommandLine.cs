@@ -11,15 +11,21 @@ namespace SlotsInstaller
     // Data folder (beside the executable) and safety checks as the app window.
     internal static class ReplaceCommandLine
     {
-        internal static readonly string[] Commands = { "replace-plan", "replace-install", "replace-status", "replace-restore-all", "replace-vanilla", "replace-method", "replace-uninstall", "replace-reapply", "preset-map", "replace-restore-original", "manager-status", "manager-uninstall", "manager-restore", "loader-fetch", "loader-pak-remove", "update-check", "update-install", "update-rollback", "pak-repair", "variants", "loader-flags", "fluffy-status", "fluffy-uninstall", "fluffy-restore" };
+        internal static readonly string[] Commands = { "replace-plan", "replace-install", "replace-status", "replace-list", "replace-enable", "replace-disable", "replace-move", "replace-restore-all", "replace-vanilla", "replace-method", "replace-uninstall", "replace-reapply", "replace-keep-changes", "preset-map", "replace-restore-original", "manager-status", "manager-uninstall", "manager-restore", "loader-fetch", "setup-tools","loader-pak-remove", "update-check", "update-install", "update-rollback", "pak-repair", "variants", "loader-flags", "fluffy-status", "fluffy-uninstall", "fluffy-restore" };
         // 2.5.1: the fluffy-* names keep working (left out of the help).
         internal static readonly Dictionary<string, string> Aliases = new Dictionary<string, string> { { "fluffy-status", "manager-status" }, { "fluffy-uninstall", "manager-uninstall" }, { "fluffy-restore", "manager-restore" } };
 
         private sealed class Args
         {
-            internal string Command, Source, Game, Name, Method, Set, Json, Target, Root, SevenZip = @"C:\Program Files\7-Zip\7z.exe", SelectionFile;
+            internal string Command, Source, Game, Name, Method, Set, Json, Target, Root, SevenZip = @"C:\Program Files\7-Zip\7z.exe", SelectionFile, Mod;
+            internal bool All, CheckAgain;   // 1.0.22: replace-keep-changes
             internal List<string> Selected = new List<string>(), Libraries = new List<string>();
             internal bool HasSelection, Yes, NoLoader, RestoreOriginals, KeepCurrent, NoDownload, IncludePrereleases;
+            // 27 Nov 2026: replace-install --update, replace-enable/-disable (several targets), replace-move, replace-list --character.
+            internal string Update, Above, Below, Character;
+            internal int To, Up, Down;
+            internal bool Top, Bottom;
+            internal List<string> Targets = new List<string>();
         }
 
         internal static int Run(string[] raw)
@@ -49,16 +55,21 @@ namespace SlotsInstaller
             string renamed; if (Aliases.TryGetValue(a.Command, out renamed)) a.Command = renamed;
             int i = 1;
             if ((a.Command == "replace-plan" || a.Command == "replace-install" || a.Command == "preset-map") && args.Length > 1 && !args[1].StartsWith("--")) { a.Source = Path.GetFullPath(args[1]); i = 2; }
-            if ((a.Command == "replace-uninstall" || a.Command == "update-install" || a.Command == "manager-uninstall" || a.Command == "manager-restore" || a.Command == "replace-restore-original") && args.Length > 1 && !args[1].StartsWith("--")) { a.Target = args[1]; i = 2; }
+            if ((a.Command == "replace-uninstall" || a.Command == "update-install" || a.Command == "manager-uninstall" || a.Command == "manager-restore" || a.Command == "replace-restore-original" || a.Command == "replace-keep-changes" || a.Command == "replace-move") && args.Length > 1 && !args[1].StartsWith("--")) { a.Target = args[1]; i = 2; }
+            if (a.Command == "replace-enable" || a.Command == "replace-disable") for (; i < args.Length && !args[i].StartsWith("--"); i++) a.Targets.Add(args[i]);
             for (; i < args.Length; i++)
             {
                 string key = args[i];
                 if (key == "--yes") { a.Yes = true; continue; }
+                if (key == "--top") { a.Top = true; continue; }
+                if (key == "--bottom") { a.Bottom = true; continue; }
                 if (key == "--no-loader") { a.NoLoader = true; continue; }
                 if (key == "--restore-originals") { a.RestoreOriginals = true; continue; }
                 if (key == "--keep-current") { a.KeepCurrent = true; continue; }
                 if (key == "--no-download") { a.NoDownload = true; continue; }
                 if (key == "--include-prereleases") { a.IncludePrereleases = true; continue; }
+                if (key == "--all") { a.All = true; continue; }
+                if (key == "--check-again") { a.CheckAgain = true; continue; }
                 if (i + 1 >= args.Length) throw new ArgumentException("Missing value for " + key);
                 string value = args[++i];
                 switch (key)
@@ -67,20 +78,37 @@ namespace SlotsInstaller
                     case "--select": a.HasSelection = true; a.Selected.Add(value); break;
                     case "--selection": a.HasSelection = true; a.SelectionFile = Path.GetFullPath(value); break;
                     case "--name": a.Name = value; break;
+                    case "--mod": a.Mod = value; break;
                     case "--method": a.Method = value.ToLowerInvariant(); break;
                     case "--set": a.Set = value.ToLowerInvariant(); break;
                     case "--json": a.Json = value == "-" ? value : Path.GetFullPath(value); break;
                     case "--sevenzip": a.SevenZip = Path.GetFullPath(value); break;
                     case "--root": a.Root = Path.GetFullPath(value); break;
                     case "--library": a.Libraries.Add(Path.GetFullPath(value)); break;
+                    case "--update": a.Update = value; break;
+                    case "--above": a.Above = value; break;
+                    case "--below": a.Below = value; break;
+                    case "--character": a.Character = value; break;
+                    case "--to": a.To = Count(key, value); break;
+                    case "--up": a.Up = Count(key, value); break;
+                    case "--down": a.Down = Count(key, value); break;
                     default: throw new ArgumentException("Unknown option: " + key);
                 }
             }
-            if ((a.Command == "replace-plan" || a.Command == "replace-install" || a.Command == "preset-map") && a.Source == null) throw new ArgumentException(a.Command + " requires a mod archive/folder (or a .prt preset for preset-map).");
+            if ((a.Command == "replace-plan" || a.Command == "replace-install" || a.Command == "preset-map") && a.Source == null && a.Update == null) throw new ArgumentException(a.Command + " requires a mod archive/folder (or a .prt preset for preset-map).");
             if (a.Command == "replace-uninstall" && a.Target == null) throw new ArgumentException("replace-uninstall requires a replacement id or name (see replace-status).");
             if (a.Command == "manager-uninstall" && a.Target == null) throw new ArgumentException("manager-uninstall requires the name or installed.ini section of a mod an external mod manager installed (see manager-status).");
             if (a.Command == "manager-restore" && a.Target == null) throw new ArgumentException("manager-restore requires the name or folder of a mod uninstalled with manager-uninstall (see manager-status).");
             if (a.Command == "replace-restore-original" && a.Target == null) throw new ArgumentException("replace-restore-original requires a kept game file path (see replace-status).");
+            if (a.Command == "replace-keep-changes" && (a.Target != null ? 1 : 0) + (a.Mod != null ? 1 : 0) + (a.All ? 1 : 0) > 1) throw new ArgumentException("Give one of: a file path, --mod <id or name>, or --all.");
+            if ((a.Command == "replace-enable" || a.Command == "replace-disable") && a.Targets.Count == 0) throw new ArgumentException(a.Command + " requires one or more replacement ids or names (see replace-list).");
+            if (a.Command == "replace-move")
+            {
+                if (a.Target == null) throw new ArgumentException("replace-move requires a replacement id or name (see replace-list).");
+                int ways = (a.To > 0 ? 1 : 0) + (a.Up > 0 ? 1 : 0) + (a.Down > 0 ? 1 : 0) + (a.Top ? 1 : 0) + (a.Bottom ? 1 : 0) + (a.Above != null ? 1 : 0) + (a.Below != null ? 1 : 0);
+                if (ways != 1) throw new ArgumentException("replace-move takes one of --to <#>, --up <n>, --down <n>, --top, --bottom, --above <id|name>, --below <id|name>.");
+            }
+            if (a.Update != null && a.Command != "replace-install") throw new ArgumentException("--update goes with replace-install.");
             if (a.RestoreOriginals && a.KeepCurrent) throw new ArgumentException("Use either --restore-originals or --keep-current, not both.");
             if (a.Method != null && a.Method != ReplaceMethods.Loose && a.Method != ReplaceMethods.Pak) throw new ArgumentException("--method must be loose or pak.");
             if (a.Set != null && a.Set != ReplaceMethods.Loose && a.Set != ReplaceMethods.Pak && a.Set != "auto") throw new ArgumentException("--set must be loose, pak or auto.");
@@ -107,7 +135,7 @@ namespace SlotsInstaller
             if (a.Command == "update-install" && !String.Equals(a.Target, "loader", StringComparison.OrdinalIgnoreCase)) return UpdateInstallManager(a);
             ReplaceEngine engine = Engine(a, out config);
             // A moved app folder: corrected Data paths are saved before a change (replace-status stays read-only).
-            if (new[] { "replace-install", "replace-uninstall", "replace-reapply", "replace-restore-all", "replace-vanilla", "replace-restore-original", "manager-uninstall", "manager-restore" }.Contains(a.Command) || (a.Command == "replace-method" && a.Set != null))
+            if (new[] { "replace-install", "replace-uninstall", "replace-enable", "replace-disable", "replace-move", "replace-reapply", "replace-restore-all", "replace-vanilla", "replace-restore-original", "manager-uninstall", "manager-restore" }.Contains(a.Command) || (a.Command == "replace-method" && a.Set != null))
             { string moved = engine.PersistRelocation(); if (moved != null) Console.WriteLine(moved); }
             switch (a.Command)
             {
@@ -115,6 +143,7 @@ namespace SlotsInstaller
                 case "loader-pak-remove": { Console.WriteLine(engine.RemoveOrphanedCostumePak()); return 0; }
                 case "pak-repair": return PakRepairCommandLine.Run(engine, a.Yes);   // 2.4.2 (PakRepair.cs)
                 case "update-install": return UpdateInstallLoader(a, engine);
+                case "setup-tools": return SetupTools(a, engine, config);
                 case "replace-plan":
                 {
                     CompositionPlan composition = Compose(a);
@@ -130,6 +159,14 @@ namespace SlotsInstaller
                 {
                     ReplaceState state = engine.LoadState();
                     if (a.Method != null && (state.Mods.Count > 0 || state.Deployed.Count > 0) && engine.CurrentMethod(state) != a.Method) throw new IOException("Installed replacements use the " + ReplaceMethods.Label(engine.CurrentMethod(state)) + ". Switch with replace-method --set " + a.Method + " first.");
+                    ReplaceMod old = a.Update == null ? null : Find(state, a.Update);
+                    if (old != null)
+                    {
+                        if (old.OnlyParts != null && old.OnlyParts.Count > 0) throw new IOException("'" + old.Name + "' keeps only some parts of its options; update it in the window, which keeps those parts.");
+                        if (a.Source == null) { if (String.IsNullOrEmpty(old.SourcePath)) throw new IOException("'" + old.Name + "' has no source recorded; give the archive or folder."); a.Source = old.SourcePath; }
+                        // Without --select, the options it has now.
+                        if (!a.HasSelection && a.SelectionFile == null && old.SelectedIds.Count > 0) { a.HasSelection = true; a.Selected.AddRange(old.SelectedIds); }
+                    }
                     string method = engine.CurrentMethod(state);
                     if (a.Yes && a.NoLoader) throw new ArgumentException("Use either --yes (turn the loose file loader on) or --no-loader (install with it off), not both.");
                     CompositionPlan composition = Compose(a);
@@ -142,12 +179,57 @@ namespace SlotsInstaller
                         else RequireLoader(engine, a.Yes);
                     }
                     ReplacePlan plan;
-                    string name = String.IsNullOrWhiteSpace(a.Name) ? composition.Package.Name : a.Name.Trim();
-                    ReplaceMod mod = ReplacePlanner.PrepareAndInstall(composition, a.SevenZip, engine, name, false, null, out plan);
+                    string name = String.IsNullOrWhiteSpace(a.Name) ? (old != null ? old.Name : composition.Package.Name) : a.Name.Trim();
+                    // 27 Nov 2026: --update replaces that record in place and keeps its priority, like the window's Update.
+                    ReplaceMod mod = ReplacePlanner.PrepareAndInstall(composition, a.SevenZip, engine, name, false, old == null ? null : old.Id, old != null, out plan);
                     if (LoaderCostumePak.IsLoaderMod(mod)) UnownedSlotsFlag.Ensure(engine.GameRoot);
                     Console.WriteLine(ReplacePlanner.Report(plan));
-                    Console.WriteLine("Installed '" + mod.Name + "' (id " + mod.Id.Substring(0, 8) + ") with the " + ReplaceMethods.Label(method) + ": " + ReplacePlanner.N(mod.Files.Count, "file") + ".");
+                    Console.WriteLine((old != null ? "Updated '" : "Installed '") + mod.Name + "' (id " + mod.Id.Substring(0, 8) + ") with the " + ReplaceMethods.Label(method) + ": " + ReplacePlanner.N(mod.Files.Count, "file") + (old != null ? ", #" + Position(engine.LoadState(), mod) + " in the load order" : "") + ".");
+                    WindowNote();
                     return Status(engine, config);
+                }
+                case "replace-list": return List(engine.LoadState(), a);
+                case "replace-enable":
+                case "replace-disable":
+                {
+                    bool on = a.Command == "replace-enable";
+                    ReplaceState state = engine.LoadState();
+                    List<ReplaceMod> mods = a.Targets.Select(t => Find(state, t)).Distinct().ToList();
+                    List<ReplaceMod> change = mods.Where(m => m.Enabled != on).ToList();
+                    foreach (ReplaceMod m in mods.Except(change)) Console.WriteLine("'" + m.Name + "' is already " + (on ? "on" : "off") + ".");
+                    if (change.Count == 0) return 0;
+                    string message = engine.SetEnabled(change.Select(m => m.Id).ToList(), on);
+                    foreach (ReplaceMod m in change) Console.WriteLine((on ? "Turned on '" : "Turned off '") + m.Name + "' (#" + Position(engine.LoadState(), m) + ").");
+                    if (!String.IsNullOrWhiteSpace(message)) Console.WriteLine(message);
+                    WindowNote();
+                    return 0;
+                }
+                case "replace-move":
+                {
+                    ReplaceState state = engine.LoadState();
+                    ReplaceMod mod = Find(state, a.Target);
+                    int at = state.Mods.IndexOf(mod), last = state.Mods.Count - 1, to;
+                    if (a.Top) to = 0;
+                    else if (a.Bottom) to = last;
+                    else if (a.To > 0) to = a.To - 1;
+                    else if (a.Up > 0) to = at - a.Up;
+                    else if (a.Down > 0) to = at + a.Down;
+                    else
+                    {
+                        ReplaceMod other = Find(state, a.Above ?? a.Below);
+                        if (other == mod) throw new ArgumentException("A replacement cannot move next to itself.");
+                        int there = state.Mods.IndexOf(other);
+                        // Removing the record first shifts the ones after it up by one.
+                        if (a.Above != null) to = there > at ? there - 1 : there;
+                        else to = there > at ? there : there + 1;
+                    }
+                    to = Math.Max(0, Math.Min(last, to));
+                    if (to == at) { Console.WriteLine("'" + mod.Name + "' is already #" + (at + 1) + "."); return 0; }
+                    string message = engine.Move(mod.Id, to - at);
+                    Console.WriteLine("Moved '" + mod.Name + "' from #" + (at + 1) + " to #" + Position(engine.LoadState(), mod) + " (#1 wins shared files).");
+                    if (!String.IsNullOrWhiteSpace(message)) Console.WriteLine(message);
+                    WindowNote();
+                    return 0;
                 }
                 case "replace-uninstall":
                 {
@@ -187,6 +269,31 @@ namespace SlotsInstaller
                     Console.WriteLine(engine.RestoreFluffyRemoved(match.Folder));
                     return FluffyStatus(engine);
                 }
+                case "replace-keep-changes":   // 1.0.22 (ReplaceEngine.KeepsChanges)
+                {
+                    if (a.Mod != null)
+                    {
+                        ReplaceMod mod = engine.LoadState().Mods.FirstOrDefault(m => m.Id.StartsWith(a.Mod, StringComparison.OrdinalIgnoreCase) || String.Equals(m.Name, a.Mod, StringComparison.OrdinalIgnoreCase));
+                        if (mod == null) throw new IOException("No installed replacement matches '" + a.Mod + "'.");
+                        engine.SetKeepChanges(mod.Id, !a.CheckAgain);
+                        Console.WriteLine(a.CheckAgain ? "'" + mod.Name + "' is checked again." : "Changed files of '" + mod.Name + "' are kept as they are (not its files under natives).");
+                    }
+                    else if (a.Target != null || a.All)
+                    {
+                        GameFilesStatus before = engine.Status();
+                        List<string> done = a.CheckAgain ? engine.CheckAgain(a.All ? before.KeptChanged.Concat(engine.LoadState().KeptChanged) : new[] { a.Target })
+                            : a.All ? engine.KeepAllChanged() : engine.KeepChanges(new[] { a.Target });
+                        Console.WriteLine(done.Count == 0 ? (a.CheckAgain ? "No kept file matches." : a.All ? "No changed file that can be kept." : "Already kept.")
+                            : (a.CheckAgain ? "Checked again: " : "Kept as changed: ") + String.Join(", ", done));
+                    }
+                    else
+                    {
+                        GameFilesStatus now = engine.Status();
+                        Console.WriteLine("Changed files that can be kept: " + (now.KeepableChanged.Count == 0 ? "none" : String.Join(", ", now.KeepableChanged)));
+                        Console.WriteLine("Keep one with replace-keep-changes <path>, all with --all, a whole mod with --mod <id or name>; --check-again undoes it. Nothing was changed.");
+                    }
+                    return Status(engine, config);
+                }
                 case "replace-reapply":
                     Console.WriteLine("Reapplied. " + engine.Reapply()); UnownedSlotsFlag.Ensure(engine.GameRoot);
                     return Status(engine, config);
@@ -222,6 +329,55 @@ namespace SlotsInstaller
                 }
             }
             throw new ArgumentException("Unknown command.");
+        }
+
+        // 27 Nov 2026: one replacement by id (or an id start of 4+ characters), exact name, or a name start that only one
+        // record has; an unclear target lists the candidates instead of guessing.
+        private static ReplaceMod Find(ReplaceState state, string target)
+        {
+            string t = (target ?? "").Trim();
+            if (t.Length == 0) throw new ArgumentException("Empty replacement id or name.");
+            Func<IEnumerable<ReplaceMod>, ReplaceMod> one = delegate(IEnumerable<ReplaceMod> found)
+            {
+                var list = found.ToList();
+                if (list.Count == 1) return list[0];
+                if (list.Count > 1) throw new IOException("'" + t + "' matches " + list.Count + " replacements: " + String.Join("; ", list.Take(8).Select(m => "#" + (state.Mods.IndexOf(m) + 1) + " " + m.Name + " (id " + m.Id.Substring(0, Math.Min(8, m.Id.Length)) + ")")) + ". Use the id.");
+                return null;
+            };
+            ReplaceMod hit = one(state.Mods.Where(m => String.Equals(m.Id, t, StringComparison.OrdinalIgnoreCase)))
+                ?? (t.Length >= 4 ? one(state.Mods.Where(m => m.Id.StartsWith(t, StringComparison.OrdinalIgnoreCase))) : null)
+                ?? one(state.Mods.Where(m => String.Equals(m.Name, t, StringComparison.OrdinalIgnoreCase)))
+                ?? one(state.Mods.Where(m => m.Name.StartsWith(t, StringComparison.OrdinalIgnoreCase)));
+            if (hit == null) throw new IOException("No installed replacement matches '" + t + "' (see replace-list).");
+            return hit;
+        }
+        private static int Position(ReplaceState state, ReplaceMod mod) { return state.Mods.FindIndex(m => String.Equals(m.Id, mod.Id, StringComparison.OrdinalIgnoreCase)) + 1; }
+        private static int Count(string key, string value)
+        {
+            int n;
+            if (!Int32.TryParse(value, out n) || n < 1) throw new ArgumentException(key + " needs a whole number of 1 or more.");
+            return n;
+        }
+        // The window keeps its own copy of the list: a change made here shows there after Refresh.
+        private static void WindowNote()
+        {
+            try { if (System.Diagnostics.Process.GetProcessesByName("Slotsloader Manager").Length > 0) Console.WriteLine("Slotsloader Manager is open: press Refresh there (or restart it) before changing replacements in the window."); }
+            catch (Exception ex) { if (ex is OutOfMemoryException) throw; }
+        }
+        // replace-list: the load order as the Installed page shows it (#1 wins files shared with lower ones).
+        private static int List(ReplaceState state, Args a)
+        {
+            var rows = new List<Dictionary<string, object>>();
+            for (int i = 0; i < state.Mods.Count; i++)
+            {
+                ReplaceMod m = state.Mods[i];
+                if (a.Character != null && (m.Affects ?? "").IndexOf(a.Character, StringComparison.OrdinalIgnoreCase) < 0 && m.Name.IndexOf(a.Character, StringComparison.OrdinalIgnoreCase) < 0) continue;
+                if (a.Json == null) Console.WriteLine("#" + (i + 1) + "  " + (m.Enabled ? "on " : "off") + "  " + m.Id.Substring(0, Math.Min(8, m.Id.Length)) + "  " + m.Name + (String.IsNullOrEmpty(m.Affects) ? "" : "  · " + m.Affects) + "  · " + ReplacePlanner.N(m.Files.Count, "file"));
+                rows.Add(new Dictionary<string, object> { { "position", i + 1 }, { "id", m.Id }, { "name", m.Name }, { "enabled", m.Enabled }, { "kind", m.Kind }, { "affects", m.Affects ?? "" }, { "files", m.Files.Count }, { "source", m.SourcePath ?? "" }, { "selected", m.SelectedIds } });
+            }
+            if (a.Json != null) WriteJson(a.Json, new Dictionary<string, object> { { "format", "sf6-replace-list-v1" }, { "replacements", rows } });
+            else Console.WriteLine(ReplacePlanner.N(rows.Count, "replacement") + (a.Character != null ? " for '" + a.Character + "'" : "") + " · #1 wins files shared with lower ones.");
+            return 0;
         }
 
         private static string SafeFull(string path) { try { return Path.GetFullPath(path).TrimEnd('\\'); } catch { return path ?? ""; } }
@@ -352,6 +508,9 @@ namespace SlotsInstaller
             if (status.OrphanCostumePaks.Count > 0) Console.WriteLine(LoaderCostumePak.OrphanText + ": " + String.Join(", ", status.OrphanCostumePaks) + " (remove it: loader-pak-remove, or the Installed page's Remove it).");
             if (status.OrphanedRows > 0) Console.WriteLine(PakRepair.OrphanText(status.OrphanedRows) + ": " + String.Join(", ", status.OrphanedRowsWhere.Take(12)) + (status.OrphanedRowsWhere.Count > 12 ? ", …" : "") + " (repair: pak-repair, or the Installed page's Repair).");   // 2.4.2
             if (status.LeftoverPaks.Count > 0) Console.WriteLine(ReplaceEngine.LeftoverStatusText(status.LeftoverPaks) + " (remove: select it on the Installed page, then Remove PAK).");   // 1.0.11
+            if (status.OwnDataChanged > 0) Console.WriteLine("Data files updated by their own mod: " + status.OwnDataChanged + " (left as they are)");   // 1.0.22 (ReplaceEngine.IsModData)
+            if (state.KeptChanged.Count > 0) Console.WriteLine("Kept as changed (replace-keep-changes): " + String.Join(", ", state.KeptChanged) + (status.KeptChanged.Count > 0 ? " · changed now: " + status.KeptChanged.Count : ""));
+            foreach (ReplaceMod m in state.Mods.Where(m => m.KeepChanges)) Console.WriteLine("Changed files kept for the whole mod: " + m.Name);
             Console.WriteLine("Status: " + (status.Summary.Length == 0 ? "OK" : status.Summary) + (status.Details.Count > 1 ? " · " + String.Join(" · ", status.Details.Select(d => d.Trim())) : ""));
             return 0;
         }
@@ -421,7 +580,7 @@ namespace SlotsInstaller
         {
             bool pre = a.IncludePrereleases || UpdateSettings.Load().IncludePrereleases;
             UpdateCheckResult r = UpdateCheck.Check(pre);
-            UpdateSettings s = UpdateSettings.Load(); s.LastCheckUtc = r.CheckedUtc; s.RememberApproved(r.Loader, r.CheckedUtc); if (r.Ok) s.Last = r; s.Save();
+            UpdateSettings s = UpdateSettings.Load(); s.LastCheckUtc = r.CheckedUtc; s.RememberApproved(r.Loader, r.CheckedUtc); s.RememberApprovedCore(r.Core); if (r.Ok) s.Last = r; s.Save();
             if (manager && !r.Ok) throw new IOException("Could not check for updates: " + r.Reason + ".");
             if (loader && r.Loader == null) throw new IOException("Could not read the approved Slotsloader list: " + r.ListReason + ".");
             return r;
@@ -464,6 +623,23 @@ namespace SlotsInstaller
             Console.WriteLine((record == null ? "Installed" : "Updated") + " Slotsloader " + pin.Version + " (id " + mod.Id.Substring(0, 8) + ", " + ReplacePlanner.N(mod.Files.Count, "file") + ").");
             return 0;
         }
+        // 26 Nov 2026: the window's one-click setup (GameSetup.cs): whatever of REFramework, Slotsloader and Native Core is
+        // missing, from the pinned zips (libraries and Data\downloads first, else the download).
+        private static int SetupTools(Args a, ReplaceEngine engine, AppConfig config)
+        {
+            FluffyInstalls fluffy = engine.Fluffy();
+            SetupNeeds needs = GameSetup.Needs(ToolStatus.Detect(engine.GameRoot, fluffy), engine.LoadState(), fluffy, UpdateCheck.CoreInstallPin(UpdateSettings.Load()));
+            if (needs.TurnedOff.Count > 0) Console.WriteLine("Turned off on the Installed page (not installed again; turn it back on there): " + GameSetup.Join(needs.TurnedOff) + ".");
+            if (!needs.Any) { Console.WriteLine(needs.TurnedOff.Count > 0 ? "Nothing else to install." : "REFramework, Slotsloader and Native Core are all in the game folder: nothing to install."); return 0; }
+            LoaderPin pin = LoaderRelease.Pin != LoaderPin.Release ? LoaderRelease.Pin : UpdateCheck.InstallPin(UpdateSettings.Load().ApprovedLoader());
+            Console.WriteLine("To install" + (needs.CoreUpdate || needs.ReFrameworkUpdate ? " or update" : "") + ": " + needs.Text() + (needs.CoreUpdate ? " (Native Core " + UpdateCheck.ShortVersion(needs.CoreFrom) + " -> " + needs.CorePin.Version + ")" : "") + ".");
+            if (!a.Yes) { Console.WriteLine("Nothing changed: add --yes to install."); return 1; }
+            if (GameProcesses.Probe.IsGameRunning()) { Console.Error.WriteLine("Close SF6 first."); return 1; }
+            List<string> libraries = a.Libraries.Count > 0 ? a.Libraries : config.Libraries;
+            SetupResult r = GameSetup.Run(engine, needs, pin, libraries, a.SevenZip, LoaderRelease.DownloadDir);
+            Console.WriteLine(r.Message);
+            return r.Failed == null ? 0 : 1;
+        }
         private static int UpdateInstallManager(Args a)
         {
             if (LinuxPlatform.IsLinux) throw new IOException(LinuxPlatform.UpdateMessage);
@@ -487,9 +663,14 @@ namespace SlotsInstaller
             Console.WriteLine("Replace original commands (the same engine and safety checks as the app window):");
             Console.WriteLine("  replace-plan <source> [--select <id> ...] [--game <SF6>] [--method loose|pak] [--json <new.json|->]   read-only health check");
             Console.WriteLine("  replace-install <source> [--select <id> ...] [--name <name>] --game <SF6> [--method loose|pak] [--yes | --no-loader]   loose method, loader off, natives files: --yes turns it on, --no-loader installs without; tool-only mods need neither");
+            Console.WriteLine("  replace-install --update <id|name> [<source>] [--select <id> ...]   update that replacement in place (keeps its place in the load order); without --select it keeps its options, without <source> its archive");
             Console.WriteLine("  replace-status [--game <SF6>]        read-only: base PAK table hash, zeroed entries, natives folder, installed replacements, missing backups, moved-folder paths");
+            Console.WriteLine("  replace-list [--character <name>] [--json <new.json|->]   read-only: the load order (#1 wins shared files), on/off, ids, what each replaces");
+            Console.WriteLine("  replace-enable <id|name> [...] / replace-disable <id|name> [...]   turn replacements on or off (they stay installed)");
+            Console.WriteLine("  replace-move <id|name> --to <#> | --up <n> | --down <n> | --top | --bottom | --above <id|name> | --below <id|name>   change the load order");
             Console.WriteLine("  replace-uninstall <id|name> --game <SF6> [--restore-originals | --keep-current]   when another tool changed its files");
             Console.WriteLine("  replace-reapply --game <SF6>         after a game update or a Steam file check");
+            Console.WriteLine("  replace-keep-changes [<path> | --all | --mod <id or name>] [--check-again]   keep a changed installed file as it is (not natives files)");
             Console.WriteLine("  replace-restore-all --game <SF6> --yes [--restore-originals | --keep-current]");
             Console.WriteLine("  replace-restore-original <path> --game <SF6>   the genuine game file behind a file kept with --keep-current");
             Console.WriteLine("  manager-status [--game <SF6>]        read-only: external mod manager folders, the mods they installed (files, shared files), mods uninstalled here");
@@ -505,6 +686,7 @@ namespace SlotsInstaller
             Console.WriteLine("  update-install loader|manager [--yes] [--include-prereleases]   download, verify and install the newer release (loader: in place, in Replace mode)");
             Console.WriteLine("  update-rollback                      put back the Slotsloader Manager files kept before the last update");
             Console.WriteLine("  loader-fetch [--library <dir> ...] [--no-download]   the pinned Slotsloader " + LoaderRelease.Pin.Version + " zip: found by SHA-256 in the libraries or Data\\downloads, else downloaded from GitHub and verified; prints the source, path and hash (installs nothing)");
+            Console.WriteLine("  setup-tools [--library <dir> ...] [--yes]   installs whatever of REFramework, Slotsloader and Native Core is missing (the window's one-click setup); without --yes it only lists them");
             Console.WriteLine("Changes refuse while SF6 runs (loose natives files excepted); PAK-method changes and manager-uninstall/-restore refuse while the external mod manager runs. The app's Data folder beside this executable is used.");
         }
     }

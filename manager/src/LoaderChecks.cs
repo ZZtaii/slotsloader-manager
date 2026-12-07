@@ -42,9 +42,12 @@ namespace SlotsInstaller
                     LoaderPin r = LoaderPin.Release;
                     string repoList = Path.Combine(Path.GetDirectoryName(Environment.GetEnvironmentVariable("SLOTSLOADER_PROJECT") ?? ""), "dependencies.json");
                     Require(r.Asset.EndsWith(".zip") && r.Size > 0 && r.Sha256.Length == 64 && r.Sha256 == r.Sha256.ToUpperInvariant() && UpdateCheck.ParseVersion(r.Version) != null && r.Tag.Length > 0, "pin values: " + r.Tag + " " + r.Asset + " " + r.Size + " " + r.Sha256);
-                    Require(r.Url == "https://github.com/Wael3rd/SF6-ModSuite/releases/download/" + r.Tag + "/" + r.Asset && r.ReleasePage == "https://github.com/Wael3rd/SF6-ModSuite/releases/tag/" + r.Tag && LoaderPin.DownloadRefusal(r.Url) == null, "URLs: " + r.Url);
+                    // 1.0.21: with a slim block, the pin is the Manager's slim zip on its slotsloader-v* release; the release page stays the suite's.
+                    bool slim = r.FullSha256.Length > 0;
+                    string host = slim ? "ZZtaii/slotsloader-manager" : "Wael3rd/SF6-ModSuite";
+                    Require(r.Url == "https://github.com/" + host + "/releases/download/" + r.Tag + "/" + r.Asset && r.ReleasePage.StartsWith("https://github.com/Wael3rd/SF6-ModSuite/releases/tag/") && LoaderPin.DownloadRefusal(r.Url) == null && (!slim || (r.Tag == LoaderPin.SlimTagPrefix + r.Version && r.Size < r.FullSize && r.FullAsset.Length > 0)), "URLs: " + r.Url);
                     Require(LoaderRelease.Pin == r && !LoaderRelease.AllowLoopbackHttp, "default pin");
-                    Require(LoaderRelease.Description(r) == r.Asset + " (" + Utilities.FriendlyBytes(r.Size) + ") from github.com/Wael3rd/SF6-ModSuite", "description: " + LoaderRelease.Description(r));
+                    Require(LoaderRelease.Description(r) == r.Asset + " (" + Utilities.FriendlyBytes(r.Size) + ") from github.com/" + host, "description: " + LoaderRelease.Description(r));
                     if (File.Exists(repoList))
                     {
                         LoaderPin file = LoaderPin.FromList(File.ReadAllText(repoList));
@@ -58,8 +61,39 @@ namespace SlotsInstaller
                     LoaderPin parsed = LoaderPin.FromList(ListJson("1.27.7", "v1.40.0", "SF6_SlotsLoader_v1.27.7.zip", 1400000, sha, ",\"native_core\":{\"name\":\"SF6 Native Core\",\"version\":\"0.9.14\",\"release\":\"v1.37.0\",\"file\":\"SF6_NativeCore_0.9.14.zip\",\"size\":684069,\"sha256\":\"" + sha + "\"},\"future_thing\":{\"anything\":[1,2,3]}", ",\"generated\":\"2026-11-16\",\"notes\":{\"x\":1}"));
                     Require(parsed.Version == "1.27.7" && parsed.Tag == "v1.40.0" && parsed.Sha256 == sha.ToUpperInvariant() && parsed.Size == 1400000 && parsed.Name == "SF6 Slots Loader"
                         && parsed.Url == "https://github.com/Wael3rd/SF6-ModSuite/releases/download/v1.40.0/SF6_SlotsLoader_v1.27.7.zip" && parsed.ReleasePage == "https://github.com/Wael3rd/SF6-ModSuite/releases/tag/v1.40.0", "parsed: " + parsed.Url);
+                    // 26 Nov 2026: a sound native_core entry is used (DependencyList.Core); a malformed one is left out with
+                    // the reason and listed as ignored, and never refuses the list.
+                    DependencyList withCore = DependencyList.Parse(ListJson("1.27.7", "v1.40.0", "SF6_SlotsLoader_v1.27.7.zip", 1400000, sha, ",\"native_core\":{\"name\":\"SF6 Native Core\",\"version\":\"0.9.14\",\"release\":\"v1.37.0\",\"file\":\"SF6_NativeCore_0.9.14.zip\",\"size\":684069,\"sha256\":\"" + sha + "\"},\"zzz\":5", ""));
+                    LoaderPin core = withCore.Core;
+                    Require(core != null && withCore.CoreIgnored == null && core.Version == "0.9.14" && core.Label == "Native Core" && core.Name == "SF6 Native Core" && core.Size == 684069
+                        && core.Url == "https://github.com/Wael3rd/SF6-ModSuite/releases/download/v1.37.0/SF6_NativeCore_0.9.14.zip" && LoaderPin.DownloadRefusal(core.Url) == null
+                        && withCore.IgnoredPackages.SequenceEqual(new[] { "zzz" }) && withCore.Loader.Label == "Slotsloader", "native_core: " + (core == null ? "(none) " + withCore.CoreIgnored : core.Url) + " / ignored " + String.Join(", ", withCore.IgnoredPackages));
                     DependencyList list = DependencyList.Parse(ListJson("1.27.7", "v1.40.0", "SF6_SlotsLoader_v1.27.7.zip", 1400000, sha, ",\"native_core\":{\"version\":\"0.9.14\"},\"zzz\":5", ""));
-                    Require(list.IgnoredPackages.SequenceEqual(new[] { "native_core", "zzz" }), "ignored packages: " + String.Join(", ", list.IgnoredPackages));
+                    Require(list.Core == null && list.CoreIgnored != null && list.CoreIgnored.StartsWith("dependencies.json: native_core.") && list.Loader.Version == "1.27.7"
+                        && list.IgnoredPackages.SequenceEqual(new[] { "native_core", "zzz" }), "a malformed native_core: " + list.CoreIgnored + " / ignored packages: " + String.Join(", ", list.IgnoredPackages));
+                    // The build's own list has one (the sync Action keeps it beside slots_loader).
+                    Require(LoaderPin.CoreRelease != null && LoaderPin.CoreRelease.Label == "Native Core", "the embedded dependencies.json has no usable native_core");
+                    // The Native Core alone goes past the external manager's lockout; with anything else beside it, it doesn't.
+                    Require(ReplaceEngine.IsPlainNativeCore(new[] { "reframework/plugins/sf6core_native.dll", "reframework/data/sf6core/changelog.json" })
+                        && !ReplaceEngine.IsPlainNativeCore(new[] { "reframework/plugins/sf6core_native.dll", "reframework/plugins/other.dll" })
+                        && !ReplaceEngine.IsPlainNativeCore(new[] { "reframework/data/sf6core/changelog.json" }), "IsPlainNativeCore");
+                    // Its crash report tool and News text are left out: only the plugin is needed.
+                    Require(ReplaceEngine.SkippedCoreFile("reframework\\data\\sf6core\\SF6_CrashReport.bat") && ReplaceEngine.SkippedCoreFile("/reframework/data/sf6core/CHANGELOG.json")
+                        && !ReplaceEngine.SkippedCoreFile(LoaderFlags.CorePlugin) && ReplaceEngine.HasCorePlugin(new[] { "README.txt", "reframework\\plugins\\sf6core_native.dll" }), "SkippedCoreFile / HasCorePlugin");
+                    // What one click installs: only what is missing, nothing another tool owns, nothing while outfit mods are off.
+                    var none = new ToolStatus { GameFound = true };
+                    SetupNeeds all = GameSetup.Needs(none, null, null);
+                    Require(all.ReFramework && !all.ReFrameworkUpdate && all.Loader && all.Core == (LoaderRelease.CorePin != null) && all.Text() == "REFramework, Slotsloader and Native Core"
+                        && MainForm.SetupButtonText(all) == "Install dependencies", "needs on a bare game: " + all.Text());
+                    var ready = new ToolStatus { GameFound = true, ReFrameworkFile = true, ReFramework = true, SlotsLoader = true, NativeCore = true };
+                    Require(!GameSetup.Needs(ready, null, null).Any && !GameSetup.Needs(new ToolStatus(), null, null).Any, "needs with everything there, or no game");
+                    var parked = new ReplaceState(); parked.ModsOff = new ModsOffRecord { LoaderId = "abc" };
+                    SetupNeeds offNeeds = GameSetup.Needs(new ToolStatus { GameFound = true, ReFrameworkFile = true, ReFramework = true, NativeCore = true }, parked, null);
+                    Require(!offNeeds.Loader && !offNeeds.Any, "outfit mods off: Slotsloader is switched off, not missing: " + offNeeds.Text());
+                    // A tool whose record of this Manager is turned off is not installed again (that would keep it off): named instead.
+                    var offCore = new ReplaceState(); offCore.Mods.Add(new ReplaceMod { Id = "c1", Name = "SF6 Native Core", Enabled = false, Files = new List<ModFile> { new ModFile { Path = LoaderFlags.CorePlugin } } });
+                    SetupNeeds offCoreNeeds = GameSetup.Needs(new ToolStatus { GameFound = true, ReFrameworkFile = true, ReFramework = true, SlotsLoader = true }, offCore, null);
+                    Require(!offCoreNeeds.Core && !offCoreNeeds.Any && offCoreNeeds.TurnedOff.SequenceEqual(new[] { "Native Core" }), "a turned-off Native Core record: " + offCoreNeeds.Text() + " / off " + String.Join(",", offCoreNeeds.TurnedOff));
                     string goodList = ListJson("1.27.7", "v1.40.0", "SF6_SlotsLoader_v1.27.7.zip", 1400000, sha, "", "");
                     var bad = new Dictionary<string, string>
                     {
@@ -98,6 +132,47 @@ namespace SlotsInstaller
                     }
                     Require(server.Requests == requests, "a refused address was requested");
                     report.Add("  refused: " + LoaderPin.DownloadRefusal(refused[0]));
+                });
+                check("1.0.21 slim zip: slots_loader.slim of dependencies.json is used in place of the full zip (on this repository's slotsloader-v* release, a library or cached copy of the full zip still found); a slim block that is not sound is left out with the reason and the full zip stays approved; the skip list the sync Action uses is ReplaceEngine.SkippedLoaderFiles", delegate
+                {
+                    string sha = new string('a', 64), slimSha = new string('b', 64);
+                    Func<string, string> slimList = delegate(string slimJson) { return ListJson("1.27.7", "v1.40.0", "SF6_SlotsLoader_v1.27.7.zip", 1400000, sha, "", "").Replace("\"sha256\":\"" + sha + "\"", "\"sha256\":\"" + sha + "\",\"slim\":" + slimJson); };
+                    string goodSlim = "{\"repository\":\"ZZtaii/slotsloader-manager\",\"release\":\"slotsloader-v1.27.7\",\"file\":\"SF6_SlotsLoader_v1.27.7-manager.zip\",\"size\":1000000,\"sha256\":\"" + slimSha + "\",\"from_sha256\":\"" + sha + "\",\"skip\":[\"x\"]}";
+                    DependencyList list = DependencyList.Parse(slimList(goodSlim));
+                    LoaderPin p = list.Loader;
+                    Require(list.SlimIgnored == null && p.Asset == "SF6_SlotsLoader_v1.27.7-manager.zip" && p.Size == 1000000 && p.Sha256 == slimSha.ToUpperInvariant() && p.Tag == "slotsloader-v1.27.7"
+                        && p.Url == "https://github.com/ZZtaii/slotsloader-manager/releases/download/slotsloader-v1.27.7/SF6_SlotsLoader_v1.27.7-manager.zip" && LoaderPin.DownloadRefusal(p.Url) == null
+                        && p.FullAsset == "SF6_SlotsLoader_v1.27.7.zip" && p.FullSize == 1400000 && p.FullSha256 == sha.ToUpperInvariant() && p.ReleasePage == "https://github.com/Wael3rd/SF6-ModSuite/releases/tag/v1.40.0" && p.Origin == "github.com/ZZtaii/slotsloader-manager", "slim pin: " + p.Url);
+                    ReleaseOffer offer = ReleaseOffer.Approved(p); LoaderPin back = offer.AsPin();
+                    Require(offer.IsApproval && back.Url == p.Url && back.FullSha256 == p.FullSha256 && back.FullSize == p.FullSize && back.FullAsset == p.FullAsset && back.Origin == p.Origin, "the approval keeps the slim and full zips");
+                    var badSlim = new Dictionary<string, string>
+                    {
+                        { "another repository", goodSlim.Replace("ZZtaii/slotsloader-manager", "Someone/Else") }, { "a manager-v tag", goodSlim.Replace("slotsloader-v1.27.7\"", "manager-v1.0.21\"") },
+                        { "made from another zip", goodSlim.Replace("\"from_sha256\":\"" + sha, "\"from_sha256\":\"" + new string('c', 64)) }, { "larger than the full zip", goodSlim.Replace("1000000", "2000000") },
+                        { "file with a path", goodSlim.Replace("\"SF6_SlotsLoader_v1.27.7-manager.zip\"", "\"../x.zip\"") }, { "no sha256", goodSlim.Replace(",\"sha256\":\"" + slimSha + "\"", "") }
+                    };
+                    foreach (var b in badSlim)
+                    {
+                        DependencyList l = DependencyList.Parse(slimList(b.Value));
+                        Require(l.SlimIgnored != null && l.SlimIgnored.StartsWith("dependencies.json: slots_loader.slim") && l.Loader.Asset == "SF6_SlotsLoader_v1.27.7.zip" && l.Loader.Sha256 == sha.ToUpperInvariant() && l.Loader.FullSha256 == "", "a bad slim block (" + b.Key + ") was used: " + l.SlimIgnored);
+                    }
+                    Require(LoaderPin.DownloadRefusal("https://github.com/ZZtaii/slotsloader-manager/releases/download/manager-v1.0.20/Slotsloader-Manager-1.0.20-portable.zip") != null && LoaderPin.DownloadRefusal("https://github.com/ZZtaii/slotsloader-manager/releases/download/loader-v1.10.9/x.zip") != null, "a manager-v or loader-v asset of this repository was allowed");
+                    // A library copy of the full zip serves a slim pin (the install leaves out the same files).
+                    string lib = Dir(root, "slim-lib"), cache = Dir(root, "slim-cache");
+                    File.WriteAllBytes(Path.Combine(lib, "SF6_SlotsLoader_full.zip"), good);
+                    LoaderPin full = Pin(good, server.Base + "/release/loader.zip");
+                    var slimPin = new LoaderPin { Version = full.Version, Asset = "slim.zip", Size = good.Length - 1, Sha256 = new string('d', 64), Url = full.Url, ReleasePage = full.ReleasePage, Origin = "fixture", FullAsset = full.Asset, FullSize = full.Size, FullSha256 = full.Sha256 };
+                    LoaderFile hit = LoaderRelease.FindLocal(slimPin, new[] { lib }, cache);
+                    Require(hit != null && hit.Source == LoaderSource.Library && hit.Sha256 == full.Sha256, "the full zip in a library was not used for the slim pin");
+                    // The sync Action's skip list is the install's.
+                    string skipFile = Path.Combine(Path.GetDirectoryName(Environment.GetEnvironmentVariable("SLOTSLOADER_PROJECT") ?? ""), ".github", "loader-slim-skip.txt");
+                    if (File.Exists(skipFile))
+                    {
+                        var listed = File.ReadAllLines(skipFile).Select(l => l.Trim()).Where(l => l.Length > 0 && !l.StartsWith("#")).ToList();
+                        Require(listed.SequenceEqual(ReplaceEngine.SkippedLoaderFiles), ".github/loader-slim-skip.txt is not ReplaceEngine.SkippedLoaderFiles: " + String.Join(", ", listed));
+                        report.Add("  skip list: " + listed.Count + " paths, the same in .github/loader-slim-skip.txt and ReplaceEngine.SkippedLoaderFiles");
+                    }
+                    else report.Add("  skip list file not found (SLOTSLOADER_PROJECT unset): not compared");
                 });
                 check("2.5.9: the zip bundled in the app folder's Slotsloader\\ is used first (no library hashing, no request); a bundled file that does not verify is skipped and left alone", delegate
                 {
@@ -174,7 +249,7 @@ namespace SlotsInstaller
                     string cache = Dir(root, "fail"); LoaderRelease.AllowLoopbackHttp = true;
                     LoaderFetchException missing = Fails(delegate { LoaderRelease.Download(With(pin, server.Base + "/missing.zip"), cache); });
                     Require(missing.Message.StartsWith("Couldn't download Slotsloader " + pin.Version + ": HTTP 404 Not Found from 127.0.0.1 (the release isn't public or no longer exists).") && missing.Message.Contains("Download it from " + pin.ReleasePage + " and drop the zip on the window."), "404: " + missing.Message);
-                    int closed = LoopbackServer.ClosedPort();
+                    int closed = LoopbackServer.ClosedPort();   // a real refused connect (about 2 s on Windows); the other offline cases use RefusedPort
                     LoaderFetchException offline = Fails(delegate { LoaderRelease.Download(With(pin, "http://127.0.0.1:" + closed + "/loader.zip"), cache); });
                     Require(offline.Reason == "could not connect to 127.0.0.1", "offline: " + offline.Reason);
                     server.Routes["/hang.zip"] = new LoopbackServer.Route { HangMs = 5000 };
@@ -381,6 +456,10 @@ namespace SlotsInstaller
                 thread = new Thread(Accept) { IsBackground = true, Name = "loader-check server" }; thread.Start();
             }
             internal static int ClosedPort() { var l = new TcpListener(IPAddress.Loopback, 0); l.Start(); int port = ((IPEndPoint)l.LocalEndpoint).Port; l.Stop(); return port; }
+            // 1.0.21: the offline cases of the other checks: a closed port that SafeHttp refuses at once with the message of a real
+            // refused connection (SafeHttp.RefusedLoopbackPort; the caller sets it back to 0). The loader's "failures" check keeps
+            // one real closed-port connect, so the Windows error mapping stays tested.
+            internal static int RefusedPort() { int port = ClosedPort(); SafeHttp.RefusedLoopbackPort = port; return port; }
             private void Accept()
             {
                 while (!stopping)

@@ -18,6 +18,9 @@
 // Once installed, the hook is disarmed (original bytes back) whenever the selection is empty
 // again and armed again when a variant is selected. The detour itself is one bit test for any
 // path it does not serve (the engine hashes paths on many threads, all fight long).
+// The files a variant borrows from other stages (StageVariant::borrowed: a Training Room mod's copy of Metro City's spark
+// effect) are served only while the variant's own stage loads: the stage whose root level scene (stage_loader_roots) was
+// asked for last. Loaded on their own stage, those files stay the game's (or that stage's variant's).
 // Optional debug.txt in the same folder: "trace=<text>" logs every hashed path holding <text>.
 // Optional perf_on.txt in the same folder: a "perf:" line every 5 s (calls per second, threads,
 // sampled cycles of the original and of the detour's own work); no cost while absent.
@@ -34,6 +37,11 @@ void stage_slots_start(const wchar_t* game_dir, const std::vector<StageVariant>*
 // variant is served, 1 when none, 0 when the stage slots are not running. Exported by amd_ags_x64.dll as
 // SF6StageSlots_Apply.
 int stage_slots_apply(const char* state_json);
+// A line of the plugin's in this log ("mark <text>"), so its events (a Random draw, an online battle set up, the VS screen,
+// a stage load) and this log's "selection" / "serve" / "trace" lines read in one order, to the millisecond. Exported by
+// amd_ags_x64.dll as SF6StageSlots_Mark. Written only while reframework\data\SF6_StageSlots_Data\debug.txt asks for a
+// trace (a "trace=<part of a path>" line): off, a call costs one load.
+void stage_slots_mark(const char* text);
 
 // The title screen's backgrounds (stage_loader_titles), before stage_slots_start. Every visit of the title reads its movies
 // (title_start / title_loop / title_end, read 07/11) through path_to_hash: the chosen background's copies are served in place

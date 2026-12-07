@@ -168,6 +168,41 @@
    "english": "Random",
    "msg": "CommonMessage756",
    "where": "The Random outfit's one value in the Color row (Battle Settings, the character select, the Training popup); the loader names the Random outfit itself with copies of the same message"
+  },
+  {
+   "key": "character.damage",
+   "guid": "6845008d-9d4d-4f4f-9cf8-e84190f47683",
+   "english": "Character Damage",
+   "msg": "UIOptionMenuMessage1362",
+   "where": "Replays > Settings: the fourth option row's name (the game's own option of that name: app.Option.ValueType.DamageExpression), and a heading of the summary panel"
+  },
+  {
+   "key": "damage.show",
+   "guid": "89a7d6b0-27c8-448a-8b0b-488701fac8db",
+   "english": "Show",
+   "msg": "CommonMessage394",
+   "where": "Replays > Settings: the Character Damage row's first value and its summary line, as Options > Character Damage writes its value 0 (the option's own value list)"
+  },
+  {
+   "key": "damage.hide",
+   "guid": "2a3399f4-9925-412a-a51a-bb3870bf4696",
+   "english": "Hide",
+   "msg": "CommonMessage395",
+   "where": "Replays > Settings: the Character Damage row's second value (its default) and its summary line, as Options > Character Damage writes its value 1"
+  },
+  {
+   "key": "uncheck.all",
+   "guid": "f727f85a-a58a-4528-b229-118e583e4841",
+   "english": "Uncheck All",
+   "msg": "UIOptionMenuMessage2815",
+   "where": "Replays > Search > Results in multi-select: the guide bar's X entry while every replay is ticked (X unticks them all)"
+  },
+  {
+   "key": "music.volume",
+   "guid": "d241d69d-c7ea-48e3-8897-2fa15b2a16d4",
+   "english": "Music Volume",
+   "msg": "UIOptionMenuMessage1327",
+   "where": "Music Player: the right panel's line while Y sets the focused track's volume (the game's own Options > Audio row name), before the music.volume_value arrows"
   }
  ],
  "fighters": [

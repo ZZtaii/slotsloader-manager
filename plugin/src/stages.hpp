@@ -6,10 +6,12 @@
 // (registry.json "kind", stage_slots.ini corrects it):
 //   - a TILE (another stage over a vanilla one, a Suzaku Castle port over the Training Room): its own entry;
 //   - a VARIATION (lighting...): cycled on its stage's own entry.
-// Each menu keeps its own choice per vanilla stage (state.json "menus"), applied when that menu's stage loads:
+// Each menu keeps its own choice per vanilla stage (state.json "menus"), applied when that menu's stage loads (28/11: at the
+// battle's own load too, BattleFlowMap / TrainingFlowMap, by its description: Training's tile survives a match and a re-entry):
 //   kClassic   the full-screen Stage Select (UP / DOWN: a stage's variations; its tiles are entries past the last cell), applied at once
-//   kBattle    Battle Settings > Other > Stage Settings: applied when an online battle is set up, on this PC only
-//   kTraining  Training's Change Stage: applied when Training sets its stage (and on the choice itself)
+//   kBattle    Battle Settings > Other > Stage Settings: applied when an online battle is set up and loads, on this PC only; on
+//              Random, the plugin draws among every ticked entry (tiles included) and only the drawn vanilla id goes online
+//   kTraining  Training's Change Stage: applied at every Training load (and on the choice itself)
 //   kReplay    the replay picker: applied when a replay's battle description is set up (ReplayFlowMap.setupDesc)
 //
 // Use (game thread: LateUpdateBehavior, e.g. replaytab::frame()):

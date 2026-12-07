@@ -11,7 +11,8 @@ namespace SlotsInstaller
 {
     // Vector glyphs drawn with anti-aliased GDI+ at the control's device DPI.
     // Font glyphs such as "⌄" fall back to a plain letter in Segoe UI.
-    internal enum ButtonGlyph { None, Gear, Coffee, Bug, Chat, GitHub, Patreon, Nexus, ColorSync, History, Presets, Refresh, Recipes }
+    // 4 Dec 2026: Folder ... Parts are the Installed page's action tiles (MainForm.LayoutInstalledActions).
+    internal enum ButtonGlyph { None, Gear, Coffee, Bug, Chat, GitHub, Patreon, Nexus, ColorSync, History, Presets, Refresh, Recipes, Dice, Folder, Sliders, Report, Pause, Play, Order, Tag, Trash, Parts }
     internal enum ChevronDirection { Right, Down, Up }
 
     internal static class Glyphs
@@ -129,6 +130,18 @@ namespace SlotsInstaller
                 }
                 graphics.SmoothingMode = previous;
             }
+            else if (glyph == ButtonGlyph.Dice)
+            {
+                // 1.0.24 Installed-page Random list icon: a die showing five, History's size.
+                SmoothingMode previous = graphics.SmoothingMode; graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                float s = scale, x = center.X, y = center.Y, half = 7.2F * s, d = 1.9F * s, off = 3.4F * s;
+                using (var pen = new Pen(color, stroke) { LineJoin = LineJoin.Round })
+                using (GraphicsPath die = Rounded(new RectangleF(x - half, y - half, half * 2, half * 2), 2.6F * s)) graphics.DrawPath(pen, die);
+                using (Brush dot = new SolidBrush(color))
+                    foreach (var p in new[] { new PointF(-off, -off), new PointF(off, -off), new PointF(0, 0), new PointF(-off, off), new PointF(off, off) })
+                        graphics.FillEllipse(dot, x + p.X - d / 2, y + p.Y - d / 2, d, d);
+                graphics.SmoothingMode = previous;
+            }
             else if (glyph == ButtonGlyph.Presets)
             {
                 // 1.0.1 Installed-page Presets icon: three stacked layers (a saved set of outfits).
@@ -166,6 +179,67 @@ namespace SlotsInstaller
                 }
                 graphics.SmoothingMode = previous;
             }
+            else if (glyph >= ButtonGlyph.Folder) ActionGlyph(graphics, glyph, center, scale, color, stroke);
+        }
+
+        // 4 Dec 2026 (the user picked icon tiles for the Installed actions): outlined like History and Recipes, about
+        // 16 px at 100 %.
+        private static void ActionGlyph(Graphics graphics, ButtonGlyph glyph, PointF c, float s, Color color, float stroke)
+        {
+            SmoothingMode previous = graphics.SmoothingMode; graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            float x = c.X, y = c.Y;
+            Func<float, float, PointF> p = delegate(float dx, float dy) { return new PointF(x + dx * s, y + dy * s); };
+            using (var pen = new Pen(color, stroke) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
+            using (var brush = new SolidBrush(color))
+            {
+                switch (glyph)
+                {
+                    case ButtonGlyph.Folder:   // a folder with its tab at the upper left
+                        graphics.DrawPolygon(pen, new[] { p(-8, -6), p(-2.5F, -6), p(-0.5F, -3.8F), p(8, -3.8F), p(8, 6.5F), p(-8, 6.5F) });
+                        graphics.DrawLine(pen, p(-8, -1), p(8, -1));
+                        break;
+                    case ButtonGlyph.Sliders:   // three slider rails with their knobs (options)
+                        foreach (var rail in new[] { new { Y = -5F, Knob = -3F }, new { Y = 0F, Knob = 3.5F }, new { Y = 5F, Knob = -0.5F } })
+                        {
+                            graphics.DrawLine(pen, p(-8, rail.Y), p(8, rail.Y));
+                            PointF k = p(rail.Knob, rail.Y); float r = 2.1F * s;
+                            graphics.FillEllipse(brush, k.X - r, k.Y - r, r * 2, r * 2);
+                        }
+                        break;
+                    case ButtonGlyph.Report:   // a clipboard with a tick (4 Dec 2026, the user picked it from nine for the Report tile)
+                        using (GraphicsPath board = Rounded(new RectangleF(x - 6.5F * s, y - 6 * s, 13 * s, 14 * s), 2 * s)) graphics.DrawPath(pen, board);
+                        using (GraphicsPath clip = Rounded(new RectangleF(x - 3 * s, y - 8 * s, 6 * s, 3.6F * s), 1.2F * s)) graphics.DrawPath(pen, clip);
+                        graphics.DrawLines(pen, new[] { p(-3, 1.6F), p(-0.8F, 3.9F), p(3.4F, -1) });
+                        break;
+                    case ButtonGlyph.Pause:   // a circle with two bars (turn off)
+                        graphics.DrawEllipse(pen, x - 8 * s, y - 8 * s, 16 * s, 16 * s);
+                        graphics.DrawLine(pen, p(-2.3F, -3.5F), p(-2.3F, 3.5F)); graphics.DrawLine(pen, p(2.3F, -3.5F), p(2.3F, 3.5F));
+                        break;
+                    case ButtonGlyph.Play:   // a circle with a triangle (turn on)
+                        graphics.DrawEllipse(pen, x - 8 * s, y - 8 * s, 16 * s, 16 * s);
+                        graphics.DrawPolygon(pen, new[] { p(-2, -3.8F), p(3.8F, 0), p(-2, 3.8F) });
+                        break;
+                    case ButtonGlyph.Order:   // an up and a down arrow side by side (reorder)
+                        graphics.DrawLine(pen, p(-3.5F, 7), p(-3.5F, -7)); graphics.DrawLines(pen, new[] { p(-7, -3.5F), p(-3.5F, -7), p(0, -3.5F) });
+                        graphics.DrawLine(pen, p(3.5F, -7), p(3.5F, 7)); graphics.DrawLines(pen, new[] { p(0, 3.5F), p(3.5F, 7), p(7, 3.5F) });
+                        break;
+                    case ButtonGlyph.Tag:   // a label tag with its hole (the name in the game)
+                        graphics.DrawPolygon(pen, new[] { p(-7.5F, -7.5F), p(0.5F, -7.5F), p(8, 0), p(0, 8), p(-7.5F, 0.5F) });
+                        { PointF h = p(-3.6F, -3.6F); float r = 1.5F * s; graphics.FillEllipse(brush, h.X - r, h.Y - r, r * 2, r * 2); }
+                        break;
+                    case ButtonGlyph.Trash:   // a bin with its lid and handle
+                        graphics.DrawLine(pen, p(-7.5F, -4.5F), p(7.5F, -4.5F));
+                        graphics.DrawLines(pen, new[] { p(-2.5F, -4.5F), p(-2.5F, -7), p(2.5F, -7), p(2.5F, -4.5F) });
+                        graphics.DrawLines(pen, new[] { p(-5.5F, -4.5F), p(-4.5F, 7.5F), p(4.5F, 7.5F), p(5.5F, -4.5F) });
+                        graphics.DrawLine(pen, p(-1.6F, -1), p(-1.6F, 4.5F)); graphics.DrawLine(pen, p(1.6F, -1), p(1.6F, 4.5F));
+                        break;
+                    case ButtonGlyph.Parts:   // two overlapping cards (parts added from other mods)
+                        using (GraphicsPath back = Rounded(new RectangleF(x - 2.5F * s, y - 8 * s, 10.5F * s, 10.5F * s), 2 * s)) graphics.DrawPath(pen, back);
+                        using (GraphicsPath front = Rounded(new RectangleF(x - 8 * s, y - 2.5F * s, 10.5F * s, 10.5F * s), 2 * s)) graphics.DrawPath(pen, front);
+                        break;
+                }
+            }
+            graphics.SmoothingMode = previous;
         }
     }
 
@@ -317,14 +391,20 @@ namespace SlotsInstaller
     // Compact rounded labels for character, mapped outfits and state.
     internal sealed class ChipStrip : Control
     {
-        internal struct Chip { internal string Text; internal Color Fore, Back; internal Chip(string text, Color fore, Color back) { Text = text; Fore = fore; Back = back; } }
+        // 4 Dec 2026 (the user: "move up and down can be arrows"): a Stepper chip ("#8 of 81") holds two controls, one
+        // at each end (StepBefore / StepAfter: the Installed page's Move up and Move down buttons); they keep their
+        // keyboard focus and accessible names.
+        internal struct Chip { internal string Text; internal Color Fore, Back; internal bool Stepper; internal Chip(string text, Color fore, Color back) { Text = text; Fore = fore; Back = back; Stepper = false; } }
         private readonly List<Chip> chips = new List<Chip>();
         internal IList<Chip> Chips { get { return chips.AsReadOnly(); } }
+        internal Control StepBefore, StepAfter;
+        private int StepWidth { get { return DpiMetrics.Px(this, 26); } }
         internal ChipStrip()
         {
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
-            Font = Palette.Small; TabStop = false; AccessibleRole = AccessibleRole.StaticText;
+            Font = Palette.Small; TabStop = false; AccessibleRole = AccessibleRole.StaticText; BackColor = Palette.Surface;
         }
+        internal static Chip Stepper(string text) { var chip = new Chip(text, Palette.Text, Palette.Raised); chip.Stepper = true; return chip; }
         internal static Chip Neutral(string text) { return new Chip(text, Palette.Text, Palette.Raised); }
         internal static Chip Good(string text) { return new Chip(text, Palette.Green, Color.FromArgb(30, 52, 43)); }
         internal static Chip Warn(string text) { return new Chip(text, Palette.Accent, Color.FromArgb(60, 43, 29)); }
@@ -332,7 +412,7 @@ namespace SlotsInstaller
         internal void SetChips(IEnumerable<Chip> values)
         {
             var next = values.Where(c => !String.IsNullOrEmpty(c.Text)).ToList();
-            if (next.Count == chips.Count && next.Zip(chips, (a, b) => a.Text == b.Text && a.Fore == b.Fore && a.Back == b.Back).All(same => same)) return;   // 1.0.1: no repaint for the same chips
+            if (next.Count == chips.Count && next.Zip(chips, (a, b) => a.Text == b.Text && a.Fore == b.Fore && a.Back == b.Back && a.Stepper == b.Stepper).All(same => same)) return;   // 1.0.1: no repaint for the same chips
             chips.Clear(); chips.AddRange(next);
             AccessibleName = String.Join(", ", chips.Select(c => c.Text));
             Fit(); Invalidate();
@@ -343,7 +423,7 @@ namespace SlotsInstaller
             int x = 0, y = Padding.Top, h = DpiMetrics.Px(this, 26), gap = DpiMetrics.Px(this, 6), pad = DpiMetrics.Px(this, 10);
             foreach (var chip in chips)
             {
-                int w = Math.Min(width, TextRenderer.MeasureText(graphics, chip.Text, Font, new Size(int.MaxValue, h), TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine).Width + pad * 2);
+                int w = Math.Min(width, TextRenderer.MeasureText(graphics, chip.Text, Font, new Size(int.MaxValue, h), TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine).Width + pad * 2 + (chip.Stepper ? StepWidth * 2 - pad : 0));
                 if (x > 0 && x + w > width) { x = 0; y += h + gap; }
                 result.Add(new Rectangle(x, y, w, h)); x += w + gap;
             }
@@ -357,8 +437,28 @@ namespace SlotsInstaller
                 var boxes = Arrange(graphics, Math.Max(1, ClientSize.Width));
                 int wanted = boxes.Count == 0 ? 0 : boxes.Max(b => b.Bottom) + Padding.Bottom;
                 if (Height != wanted) Height = wanted;
+                PlaceSteps(boxes);
             }
         }
+        // The arrows sit at the ends of the stepper chip, inside its pill (their face is the chip's colour until hovered).
+        private void PlaceSteps(List<Rectangle> boxes)
+        {
+            int at = chips.FindIndex(c => c.Stepper);
+            foreach (Control step in new[] { StepBefore, StepAfter })
+            {
+                if (step == null || step.Parent != this) continue;
+                if (at < 0 || at >= boxes.Count) { step.Bounds = Rectangle.Empty; continue; }
+                Rectangle box = boxes[at]; int inset = DpiMetrics.Px(this, 2);
+                step.Bounds = step == StepBefore ? new Rectangle(box.X + inset, box.Y + inset, StepWidth - inset, box.Height - inset * 2)
+                                                 : new Rectangle(box.Right - StepWidth, box.Y + inset, StepWidth - inset, box.Height - inset * 2);
+            }
+        }
+        internal void SetSteps(Control before, Control after)
+        {
+            StepBefore = before; StepAfter = after;
+            Controls.Add(before); Controls.Add(after);
+        }
+        internal Rectangle ChipBoundsForTest(int index) { using (Graphics g = CreateGraphics()) { var boxes = Arrange(g, Math.Max(1, ClientSize.Width)); return index >= 0 && index < boxes.Count ? boxes[index] : Rectangle.Empty; } }
         protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); Fit(); }
         protected override void OnDpiChangedAfterParent(EventArgs e) { base.OnDpiChangedAfterParent(e); Fit(); }
         private int lastWidth = -1;
@@ -370,7 +470,8 @@ namespace SlotsInstaller
             for (int i = 0; i < chips.Count; i++)
             {
                 Glyphs.FillRounded(e.Graphics, chips[i].Back, boxes[i], boxes[i].Height / 2F);
-                TextRenderer.DrawText(e.Graphics, chips[i].Text, Font, boxes[i], chips[i].Fore, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+                Rectangle text = chips[i].Stepper ? Rectangle.FromLTRB(boxes[i].Left + StepWidth, boxes[i].Top, boxes[i].Right - StepWidth, boxes[i].Bottom) : boxes[i];
+                TextRenderer.DrawText(e.Graphics, chips[i].Text, Font, text, chips[i].Fore, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
             }
         }
     }

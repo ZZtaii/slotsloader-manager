@@ -31,7 +31,7 @@ namespace SlotsInstaller
         private void UpdateAddPartsButton()
         {
             if (addPartsButton == null) return;
-            bool show = !IsReplaceMode && package != null;
+            bool show = !IsReplaceMode && !StageMode && package != null;
             if (showAddParts != show) { showAddParts = show; LayoutVariantRow(); }
             CompositionPlan selection = show ? AddSelection() : null;
             addPartsButton.Enabled = show && !busy && missingRestoredOptions.Count == 0 && selection != null && selection.Errors.Count == 0 && selection.Files.Count > 0;
@@ -107,11 +107,11 @@ namespace SlotsInstaller
         private InstalledOutfit addedPartsOutfit;
         private List<KeyValuePair<PartGraft, bool>> addedPartRows = new List<KeyValuePair<PartGraft, bool>>();
         internal VariantList AddedPartListForTest { get { return addedPartList; } }
-        internal const int AddedPartRowsShown = 5;
         private Panel BuildAddedPartsPanel()
         {
-            addedPartsPanel = new Panel { Dock = DockStyle.Top, Height = 34 + 30, Visible = false, Padding = Padding.Empty, Name = "addedPartsPanel" };
-            addedPartsCaption = Caption("ADDED PARTS"); addedPartsCaption.Dock = DockStyle.Top; addedPartsCaption.Height = 34; addedPartsCaption.Padding = new Padding(0, 10, 0, 0); addedPartsCaption.AutoEllipsis = true;
+            // 3 Dec 2026: the Added parts tab (MainFormDetailTabs.cs); the list fills it, the tab names the count.
+            addedPartsPanel = new Panel { Dock = DockStyle.Fill, Visible = false, Padding = new Padding(0, 4, 0, 0), Name = "addedPartsPanel" };
+            addedPartsCaption = Caption("ADDED PARTS"); addedPartsCaption.Dock = DockStyle.Top; addedPartsCaption.Height = 34; addedPartsCaption.Padding = new Padding(0, 10, 0, 0); addedPartsCaption.AutoEllipsis = true; addedPartsCaption.Visible = false;
             addedPartList = new VariantList { Dock = DockStyle.Fill, Removable = true, AccessibleName = "Added parts: tick to turn one off or on, Delete to remove it" };
             addedPartList.Toggled += ToggleAddedPart; addedPartList.Removed += RemoveAddedPart;
             addedPartsPanel.Controls.Add(addedPartList); addedPartsPanel.Controls.Add(addedPartsCaption);
@@ -123,9 +123,9 @@ namespace SlotsInstaller
             List<PartGraft> on = outfit == null || !outfit.Managed || outfit.Parts == null ? new List<PartGraft>() : outfit.Parts.Where(g => g != null).ToList();
             List<PartGraft> off = outfit == null || !outfit.Managed || outfit.OffParts == null ? new List<PartGraft>() : outfit.OffParts.Where(g => g != null).ToList();
             addedPartsOutfit = on.Count + off.Count > 0 ? outfit : null;
-            addedPartsPanel.Visible = addedPartsOutfit != null;
             // The winner first (the part added last), then the ones that are off.
             addedPartRows = Enumerable.Reverse(on).Select(g => new KeyValuePair<PartGraft, bool>(g, true)).Concat(off.Select(g => new KeyValuePair<PartGraft, bool>(g, false))).ToList();
+            UpdateDetailTabLabels();
             if (addedPartsOutfit == null) { addedPartList.SetRows(new VariantList.Row[0]); return; }
             addedPartsCaption.Text = "ADDED PARTS · " + on.Count + " OF " + (on.Count + off.Count) + " ON";
             // "Hair B from Hair Bundle"; a part that is its whole mod is named once ("Manon Victorias Secret C1 - barefoot").
@@ -134,7 +134,6 @@ namespace SlotsInstaller
             addedPartList.SetRows(addedPartRows.Select(r => new VariantList.Row { Label = Installer.GraftText(r.Key), Display = shownPart(r.Key), On = r.Value,
                 Note = PartSourceGone(r.Key) ? "its mod is gone" : r.Value ? ReplacePlanner.N((r.Key.Files ?? new List<string>()).Count, "file") : "off", NoteAccent = PartSourceGone(r.Key) }));
             addedPartList.Enabled = !busy;
-            addedPartsPanel.Height = Px(34) + Math.Min(addedPartRows.Count, AddedPartRowsShown) * addedPartList.RowHeight;
         }
         private bool AddedPartLists(int index, out InstalledOutfit outfit, out PartGraft part, out bool isOn, out List<PartGraft> on, out List<PartGraft> off)
         {
@@ -233,7 +232,7 @@ namespace SlotsInstaller
             // Outfits the Manager composed (enabled or disabled); manual drops and Install all variants copies are not rewritten.
             List<InstalledOutfit> outfits = installed.Where(o => o.Managed && String.Equals(o.Character, character, StringComparison.OrdinalIgnoreCase)).OrderByDescending(o => o.Enabled).ThenBy(o => o.Name, StringComparer.OrdinalIgnoreCase).ToList();
             InstalledOutfit target;
-            if (!AddPartsForm.Choose(this, package.Name, Installer.OptionText(selection), selection.Files.Count, character, Installer.SelectionFolders(selection), outfits, out target)) return;
+            if (!AddPartsForm.Choose(this, package.Name, Installer.OptionText(selection), selection.Files.Count, character, selection.Files.Keys.ToList(), outfits, out target)) return;
             string root = config.CostumeRoot, sevenZip = config.SevenZipPath;
             Work("Adding " + Installer.OptionText(selection) + " to " + target.Name + "…", delegate { return Installer.AddToOutfit(target, root, selection, sevenZip); }, delegate(InstallResult result)
             {
@@ -250,12 +249,14 @@ namespace SlotsInstaller
         private readonly Label summary;
         private readonly FlatButton addButton;
         internal InstalledOutfit Target { get { return rows.Selected; } }
+        internal int RowCountForTest { get { return rows.Count; } }
+        internal string RowTextForTest(int index) { return rows.RowTextForTest(index); }
 
-        internal static bool Choose(IWin32Window owner, string modName, string options, int fileCount, string character, HashSet<string> fileFolders, List<InstalledOutfit> outfits, out InstalledOutfit target)
+        internal static bool Choose(IWin32Window owner, string modName, string options, int fileCount, string character, IList<string> filePaths, List<InstalledOutfit> outfits, out InstalledOutfit target)
         {
             target = null;
             if (Program.Headless) return false;
-            using (var form = new AddPartsForm(modName, options, fileCount, character, fileFolders, outfits))
+            using (var form = new AddPartsForm(modName, options, fileCount, character, filePaths, outfits))
             {
                 if (form.ShowDialog(owner) != DialogResult.OK) return false;
                 target = form.Target;
@@ -263,7 +264,7 @@ namespace SlotsInstaller
             }
         }
 
-        internal AddPartsForm(string modName, string options, int fileCount, string character, HashSet<string> fileFolders, List<InstalledOutfit> outfits)
+        internal AddPartsForm(string modName, string options, int fileCount, string character, IList<string> filePaths, List<InstalledOutfit> outfits)
         {
             const int rowHeight = 52, visibleRows = 6;
             SuspendLayout();
@@ -279,7 +280,7 @@ namespace SlotsInstaller
             foreach (InstalledOutfit o in outfits)
             {
                 List<string> built = Installer.OutfitFolders(o);
-                string mismatch = Installer.FolderMismatch(fileFolders, built);
+                string mismatch = Installer.SlotMismatch(filePaths, built, Installer.SceneOn(o.Folder));
                 string slot = built.Count == 0 ? "No outfit body" : String.Join(", ", built.Select(f => "Outfit " + Int32.Parse(f)));
                 rows.Add(o, o.Name, slot + (o.Enabled ? "" : " · disabled") + (mismatch == null ? "" : " · these files are for " + mismatch), mismatch == null);
             }
@@ -333,6 +334,7 @@ namespace SlotsInstaller
                 TabStop = true; BackColor = Palette.Background;
             }
             internal int Count { get { return items.Count; } }
+            internal string RowTextForTest(int index) { Row r = items[index]; return r.Title + " | " + r.Detail + (r.Usable ? "" : " | muted"); }
             internal InstalledOutfit Selected { get { return selected >= 0 && selected < items.Count && items[selected].Usable ? items[selected].Outfit : null; } }
             internal void Add(InstalledOutfit outfit, string title, string detail, bool usable) { items.Add(new Row { Outfit = outfit, Title = title ?? "", Detail = detail ?? "", Usable = usable }); Invalidate(); }
             internal void SelectFirstUsable() { int i = items.FindIndex(r => r.Usable); if (i >= 0) Select(i); }

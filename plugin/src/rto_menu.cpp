@@ -739,6 +739,7 @@ int tab_key(bool next, std::string* sym) {
     return k.vk[next ? 1 : 0];
 }
 bool active() { return S.active; }
+int guide_pad() { return game_guide_pad(); }
 int side() { return S.side; }
 bool busy() { return S.active || camera::active(); }   // the camera is closed on the next frame, by tick
 
@@ -750,7 +751,7 @@ void tick(bool fs_visible) {
         if (cam_on) {
             if (!camera::active() || g_frame % 5 == 0) camera::open(H.agent, H.pad);
             camera::tick();
-        } else if (camera::active()) {
+        } else if (camera::active() && !camera::popup()) {   // (the Training popup's camera is its own: popup_preview.cpp)
             camera::close();                                // the preview camera back, its hints hidden (as the editor
         }                                                   // does on its gate's edge; after a teardown: the next frame)
         if (S.active) {

@@ -152,7 +152,7 @@ namespace SlotsInstaller
                 File.WriteAllText(Path.Combine(f.Game, "amd_ags_x64_real.dll"), genuine);
                 string costume = Path.Combine(f.Game, @"reframework\costume_mods\Cammy\my outfit.zip"), settings = Path.Combine(f.Game, LoaderFlags.PluginSettingsRelative);
                 Directory.CreateDirectory(Path.GetDirectoryName(costume)); File.WriteAllText(costume, "the user's costume mod");
-                Directory.CreateDirectory(Path.GetDirectoryName(settings)); File.WriteAllText(settings, "{\"menu_outfit_options\": true}");
+                Directory.CreateDirectory(Path.GetDirectoryName(settings)); File.WriteAllText(settings, "{\"menu_outfit_options\": true, \"select_options_key\": \"C\"}");   // 3 Dec 2026: the costume options key is the Manager's (always on); the plugin's own key is the user's data
                 // 1.0.19: what a hand-installed Slotsloader Fork leaves that the new loader does not ship: a file with a known
                 // fork file's exact bytes goes (a copy is kept); the same path edited by the user, and other files, stay.
                 const string forkLua = "reframework/autorun/SlotsloaderOpponentOutfitSummary.lua", forkDoc = "reframework/costume_mods/README.txt", userLua = "reframework/autorun/my_script.lua";
@@ -175,10 +175,60 @@ namespace SlotsInstaller
                 Require(GameText(f.Game, forkDoc) == editedDoc && GameText(f.Game, userLua) == "the user's script" && !st.Originals.Any(o => o.Path == forkLua), "an edited fork file and the user's own files must stay");
                 engine.Uninstall(record.Id, false, out ignored);
                 Require(GameText(f.Game, "amd_ags_x64.dll") == genuine && GameText(f.Game, LoaderCostumePak.PluginPath) == null && GameText(f.Game, "amd_ags_x64_real.dll") == null && engine.LoadState().Originals.Count == 0, "uninstall: the game's own library, no loader file of the hand install back");
-                Require(File.ReadAllText(costume) == "the user's costume mod" && LoaderFlags.Read(settings, "menu_outfit_options") == true, "the user's data must stay after the uninstall");
+                Require(File.ReadAllText(costume) == "the user's costume mod" && LoaderFlags.ReadText(settings, "select_options_key") == "C", "the user's data must stay after the uninstall");
                 Require(GameText(f.Game, forkLua) == null && GameText(f.Game, forkDoc) == editedDoc, "the fork's leftover must not come back at the uninstall");
             }
             finally { ReplaceEngine.ForkLeftovers.Extra.Clear(); CleanState(config); GameProcesses.Probe = previousProbe; }
+        }
+        // 1.0.22 (the user's SF6 would not start, 2026-11-23): a Slotsloader left in the game folder without its plugin (a
+        // "Restore to vanilla" removes it) and with a proxy build not in KnownBuilds. Taken over, then "Turn outfit mods
+        // off": the game must get AMD's own amd_ags_x64.dll back, never the old proxy without its amd_ags_x64_real.dll.
+        private static void TakeoverWithoutPlugin(string root)
+        {
+            ReplaceChecks.Fixture f = ReplaceChecks.Create(Path.Combine(root, "takeover-noplugin"), true, ReplaceMethods.Loose);
+            var config = new AppConfig { GameRoot = f.Game, Libraries = new List<string>(), SevenZipPath = "" };
+            var probe = new FakeProcessProbe(); IProcessProbe previousProbe = GameProcesses.Probe; GameProcesses.Probe = probe;
+            try
+            {
+                ReplaceEngine engine = ReplaceEngine.ForConfig(config);
+                string ignored; foreach (ReplaceMod m in engine.LoadState().Mods.ToList()) engine.Uninstall(m.Id, false, out ignored);
+                string genuine = GameText(f.Game, "amd_ags_x64.dll"), handProxy = "fixture loader proxy, a build no table knows" + new string('y', 4096);
+                Action handInstall = delegate
+                {
+                    File.WriteAllText(Path.Combine(f.Game, "amd_ags_x64.dll"), handProxy);
+                    File.WriteAllText(Path.Combine(f.Game, "amd_ags_x64_real.dll"), genuine);
+                    string data = Path.Combine(f.Game, @"reframework\data\SF6_Costumes_Data\loader"); Directory.CreateDirectory(data); File.WriteAllText(Path.Combine(data, "version.txt"), "1.27.3.14");
+                    Require(!File.Exists(Path.Combine(f.Game, LoaderCostumePak.PluginPath.Replace('/', '\\'))), "the fixture's hand install has no plugin");
+                };
+                string approvedZip = Path.Combine(root, "takeover-noplugin-zips", "SF6_SlotsLoader_v1.27.5.zip"); Directory.CreateDirectory(Path.GetDirectoryName(approvedZip)); File.WriteAllBytes(approvedZip, LoaderZip("1.27.5"));
+
+                // A record made by the 1.0.21 rule (the genuine library not recognised): its kept "original" is the proxy.
+                handInstall();
+                ReplaceMod record = InstallZip(engine, approvedZip, "SF6 Slots Loader");
+                ReplaceState st = engine.LoadState();
+                Require(st.Originals.Count == 1 && File.ReadAllText(st.Originals[0].Backup) == handProxy, "fixture: without the genuine library known, the old rule keeps the proxy as the original");
+                KnownBuilds.Extra[ReplaceEngine.Sha(B(genuine))] = "the game's own amd_ags_x64.dll (fixture)";
+                engine.SetModsOff(true);
+                Require(GameText(f.Game, "amd_ags_x64.dll") == genuine && GameText(f.Game, "amd_ags_x64_real.dll") == null, "outfit mods off with the old record: AMD's own amd_ags_x64.dll must be back, not the proxy without its _real file: " + (GameText(f.Game, "amd_ags_x64.dll") ?? "(none)").Substring(0, 20));
+                Require(File.ReadAllText(Path.Combine(AppConfig.DataDir, "log.txt")).Contains("is put back from the genuine amd_ags_x64_real.dll"), "the fallback must be logged");
+                engine.SetModsOff(false);
+                st = engine.LoadState();
+                Require(GameText(f.Game, "amd_ags_x64.dll") != genuine && GameText(f.Game, "amd_ags_x64_real.dll") == genuine && st.Originals.Count == 1 && File.ReadAllText(st.Originals[0].Backup) == genuine, "back on: the loader's proxy in place and the genuine library kept as the original");
+                engine.Uninstall(record.Id, false, out ignored);
+                Require(GameText(f.Game, "amd_ags_x64.dll") == genuine, "uninstall after back on: the game's own library");
+
+                // The new rule: the genuine amd_ags_x64_real.dll beside an unknown non-AMD file marks an outside proxy.
+                handInstall();
+                record = InstallZip(engine, approvedZip, "SF6 Slots Loader");
+                st = engine.LoadState();
+                Require(st.Originals.Count == 1 && File.ReadAllText(st.Originals[0].Backup) == genuine, "takeover without the plugin: the genuine library must be the original");
+                engine.SetModsOff(true);
+                Require(GameText(f.Game, "amd_ags_x64.dll") == genuine && GameText(f.Game, "amd_ags_x64_real.dll") == null, "outfit mods off: the game's own library");
+                engine.SetModsOff(false);
+                engine.Uninstall(record.Id, false, out ignored);
+                Require(GameText(f.Game, "amd_ags_x64.dll") == genuine && engine.LoadState().Originals.Count == 0, "uninstall: the game's own library, no original left");
+            }
+            finally { KnownBuilds.Extra.Clear(); CleanState(config); GameProcesses.Probe = previousProbe; }
         }
         // The engine's state is this run's one Data folder: what a check installed is uninstalled again (or the record
         // dropped), so the next check can use another fixture game.
@@ -275,16 +325,29 @@ namespace SlotsInstaller
                     Require(log.Contains("Update check: refused manager-v" + After), "the refusal was not logged");
                     report.Add("  approved: Slotsloader " + off.Loader.Version + " (" + off.Loader.Asset + "); manager " + off.Manager.Version + " (" + off.Manager.DigestSource + "); refused: " + String.Join("; ", off.Refused));
                 });
-                check("1.0.19 the list read: unknown packages (native_core) and keys ignored and logged; a list that is malformed, has no slots_loader entry, names another source or is over 64 KB is refused and logged, and a missing list or an offline server is a reason, never an exception; the Manager part still works", delegate
+                check("1.0.19 the list read: unknown packages (native_core) and keys ignored and logged; a list the parser refuses (no slots_loader entry; the malformed lists are the loader group's) or one over 64 KB is refused and logged, and a missing list or an offline server is a reason, never an exception; the Manager part still works", delegate
                 {
                     string why;
                     server.Routes["/dependencies.json"] = new LoaderChecks.LoopbackServer.Route { Body = B(LoaderChecks.ListJson("1.9.8", "v1.9.8", "SF6_SlotsLoader_v1.9.8.zip", l198.Length, Sha(l198).ToLowerInvariant(),
                         ",\"native_core\":{\"name\":\"SF6 Native Core\",\"version\":\"0.9.14\",\"release\":\"v1.37.0\",\"file\":\"SF6_NativeCore_0.9.14.zip\",\"size\":684069,\"sha256\":\"" + new string('b', 64) + "\"},\"something_new\":{\"x\":[1]}", ",\"updated\":\"2026-11-16\"")) };
                     ReleaseOffer read = UpdateCheck.ReadList(out why);
-                    Require(read != null && read.Version == "1.9.8" && read.Sha256 == Sha(l198) && why == "" && File.ReadAllText(Path.Combine(AppConfig.DataDir, "log.txt")).Contains("not used here: native_core, something_new"), "unknown packages: " + why);
+                    Require(read != null && read.Version == "1.9.8" && read.Sha256 == Sha(l198) && why == "" && File.ReadAllText(Path.Combine(AppConfig.DataDir, "log.txt")).Contains("not used here: something_new"), "unknown packages: " + why);   // 26 Nov 2026: native_core is used now (DependencyList.Core)
+                    // 26 Nov 2026: the list's Native Core is read too, kept per Manager version like the loader's, and offered
+                    // over an older core the Manager installed (never going back).
+                    ReleaseOffer core;
+                    UpdateCheck.ReadList(out why, out core);
+                    Require(core != null && core.Product == UpdateProducts.Core && core.Version == "0.9.14" && core.IsApproval && core.AsPin().Label == "Native Core", "the list's native_core: " + (core == null ? "none" : core.Product + " " + core.Version));
+                    var coreSettings = new UpdateSettings(); coreSettings.DismissedCore = "0.9.13"; coreSettings.RememberApprovedCore(core);
+                    Require(coreSettings.ApprovedCore() == core && coreSettings.DismissedCore == "" && UpdateCheck.CoreInstallPin(coreSettings).Version == "0.9.14", "approved core kept: " + (coreSettings.ApprovedCore() == null ? "none" : coreSettings.ApprovedCore().Version));
+                    coreSettings.ApprovedCoreBy = "0.0.1";
+                    Require(coreSettings.ApprovedCore() == null, "an approved core read by another Manager version is not used");
+                    Require(UpdateCheck.CoreUpdate(core, "0.9.13") == core && UpdateCheck.CoreUpdate(core, "0.9.14") == null && UpdateCheck.CoreUpdate(core, "0.9.14-mm1") == null && UpdateCheck.CoreUpdate(core, "0.9.15") == null && UpdateCheck.CoreUpdate(core, null) == null,
+                        "CoreUpdate: older only");
+                    Require(MainForm.SetupButtonText(new SetupNeeds { CoreUpdate = true }) == "Update Native Core" && MainForm.SetupButtonText(new SetupNeeds { CoreUpdate = true, Loader = true }) == "Install dependencies", "setup button for a core update");
+                    // 1.0.21: the malformed lists themselves are the loader group's (20 lists through the same DependencyList.Parse);
+                    // here one refused list for the log and the Skipped line, and the 64 KB cap of the read.
                     var bad = new Dictionary<string, string> {
-                        { "malformed", "{\"format\":1,\"packages\":" }, { "no slots_loader", "{\"format\":1,\"source\":\"Wael3rd/SF6-ModSuite\",\"packages\":{\"native_core\":{}}}" },
-                        { "another source", LoaderChecks.ListJson("1.9.8", "v1.9.8", "a.zip", 5, Sha(l198), "", "").Replace("Wael3rd/SF6-ModSuite", "ZZtaii/slotsloader-manager") },
+                        { "no slots_loader", "{\"format\":1,\"source\":\"Wael3rd/SF6-ModSuite\",\"packages\":{\"native_core\":{}}}" },
                         { "too big", LoaderChecks.ListJson("1.9.8", "v1.9.8", "a.zip", 5, Sha(l198), "", ",\"pad\":\"" + new string('x', 70000) + "\"") } };
                     foreach (var b in bad)
                     {
@@ -297,9 +360,9 @@ namespace SlotsInstaller
                     server.Routes.Remove("/dependencies.json");
                     UpdateCheckResult missing = UpdateCheck.Check(false);
                     Require(missing.Ok && missing.Loader == null && missing.ListReason.StartsWith("HTTP 404"), "missing list: " + missing.ListReason);
-                    UpdateCheck.ListUrl = "http://127.0.0.1:" + LoaderChecks.LoopbackServer.ClosedPort() + "/dependencies.json";
+                    UpdateCheck.ListUrl = "http://127.0.0.1:" + LoaderChecks.LoopbackServer.RefusedPort() + "/dependencies.json";
                     Require(UpdateCheck.ReadList(out why) == null && why == "could not connect to 127.0.0.1", "offline list: " + why);
-                    UpdateCheck.ListUrl = server.Base + "/dependencies.json";
+                    UpdateCheck.ListUrl = server.Base + "/dependencies.json"; SafeHttp.RefusedLoopbackPort = 0;
                     Approve(server, "1.9.8", l198);
                 });
                 check("1.0.19 what is offered: the approved Slotsloader over a different recorded version (newer approved: an update, whoever installed the loader; older approved: going back, only over a loader the Manager installed from an approved zip, never over one the user installed); nothing when equal; the Manager only when newer than the running build; the install link: the approved entry, else the pin", delegate
@@ -342,17 +405,18 @@ namespace SlotsInstaller
                     UpdateCheck.ApiUrl = server.Base + "/missing";
                     UpdateCheckResult r404 = UpdateCheck.Check(false);
                     Require(!r404.Ok && r404.Status == 404 && r404.Reason.StartsWith("HTTP 404") && r404.Loader != null, "404: " + r404.Reason + " (the approved list is still read)");
-                    UpdateCheck.ApiUrl = "http://127.0.0.1:" + LoaderChecks.LoopbackServer.ClosedPort() + "/releases";
+                    UpdateCheck.ApiUrl = "http://127.0.0.1:" + LoaderChecks.LoopbackServer.RefusedPort() + "/releases";
                     UpdateCheckResult offline = UpdateCheck.Check(false);
                     Require(!offline.Ok && offline.Reason == "could not connect to 127.0.0.1", "offline: " + offline.Reason);
-                    UpdateCheck.ApiUrl = server.Base + "/releases";
+                    UpdateCheck.ApiUrl = server.Base + "/releases"; SafeHttp.RefusedLoopbackPort = 0;
                     var s = new UpdateSettings { LastCheckUtc = DateTime.UtcNow.AddHours(-2).ToString("o") };
                     Require(!s.Due(DateTime.UtcNow), "checked 2 h ago is not due");
                     s.LastCheckUtc = DateTime.UtcNow.AddHours(-25).ToString("o");
                     Require(s.Due(DateTime.UtcNow) && new UpdateSettings().Due(DateTime.UtcNow), "25 h ago / never must be due");
                 });
                 check("1.0.19 replacing one Slotsloader record with another (the fork to the suite line) never brings back files from before the first loader install (the old SlotsloaderOpponentOutfitSummary.lua); the genuine amd_ags_x64.dll stays backed up; an uninstall still restores originals; an ordinary mod's originals come back as before", delegate { LoaderSwitch(root); });
-                check("1.0.19 a Slotsloader installed outside the Manager is taken over: its files at the loader's paths are replaced, not kept as originals (the genuine amd_ags_x64.dll is, from its amd_ags_x64_real.dll); costume_mods and the loader's settings are kept; a hand-installed fork's files the new loader does not ship are removed only with a known fork file's exact bytes (a copy kept, logged); an uninstall leaves the game's own library", delegate { Takeover(root); });                check("downloads are verified: a wrong published digest is refused and nothing is kept; a correct one lands in Data\\downloads", delegate
+                check("1.0.19 a Slotsloader installed outside the Manager is taken over: its files at the loader's paths are replaced, not kept as originals (the genuine amd_ags_x64.dll is, from its amd_ags_x64_real.dll); costume_mods and the loader's settings are kept; a hand-installed fork's files the new loader does not ship are removed only with a known fork file's exact bytes (a copy kept, logged); an uninstall leaves the game's own library", delegate { Takeover(root); });
+                check("1.0.22 a Slotsloader left without its plugin and with an unknown proxy build: the takeover keeps the genuine amd_ags_x64_real.dll as the original, and turning outfit mods off (also with a record made by the old rule) puts AMD's own amd_ags_x64.dll back, never the proxy", delegate { TakeoverWithoutPlugin(root); });                check("downloads are verified: a wrong published digest is refused and nothing is kept; a correct one lands in Data\\downloads", delegate
                 {
                     string dir = Path.Combine(root, "dl");
                     DownloadFailure failure = null;
@@ -364,7 +428,7 @@ namespace SlotsInstaller
                 check("Manager self-update on a temporary copy of the app folder: stage (Manager exe, config and README, FileVersion = tag), apply (previous kept, running exes renamed to .old, new files in, 1.0.13: the CLI, CLI.md and VALIDATION.txt of an older install removed), .old cleanup and log at the next start, update-rollback, a failure mid-copy restores every file, a missing folder is refused; nothing else in Data changes", delegate { SelfUpdate(root); });
                 check("1.0.11 bundled 7-Zip in a self-update: the 7-Zip folder is accepted only complete (7z.exe, 7z.dll, License.txt); apply replaces the app's copy (old files as .old, kept in previous); a failure after it puts the old copy back; .old removed at the next start; rollback restores it; a release without 7-Zip leaves the app's copy alone", delegate { SelfUpdateSevenZip(root); });
                 check("1.0.11 which 7-Zip runs: an existing Settings path first, else an installed 7-Zip (with its 7z.dll), else the Manager's own copy beside the exe; with none usable (or only one too old for RAR5) the first RAR/7Z read fetches the pinned 7-Zip (a failed fetch says why in RAR/7Z errors and Settings and waits before trying again; a good one replaces a broken 7-Zip folder and a real 7Z archive is listed through it); an installed 7-Zip older than the Manager's copy gives way to it (same, newer or unknown version keeps its place)", delegate { SevenZipChoice(root, server); });
-                check("window: toasts for both products (bottom-right above the status strip, stacked), keyboard reachable with accessible names, no tooltips; Skip this version is remembered; ✕ comes back at the next check; a 404 background check is silent and logged; Settings → Updates reports up to date and the 404 reason", delegate { Window(root, server, catalogue, l197, l198); });
+                if (TestTier.Full) check("window: toasts for both products (bottom-right above the status strip, stacked), keyboard reachable with accessible names, no tooltips; Skip this version is remembered; ✕ comes back at the next check; a 404 background check is silent and logged; Settings → Updates reports up to date and the 404 reason", delegate { Window(root, server, catalogue, l197, l198); });
                 check("CLI update-check prints both products with source, asset, size and digest", delegate
                 {
                     string text = ReplaceChecks.Cli("update-check", "--include-prereleases");
@@ -374,7 +438,7 @@ namespace SlotsInstaller
             }
             finally
             {
-                UpdateCheck.ApiUrl = previousApi; UpdateCheck.ListUrl = UpdateCheck.DefaultListUrl; DependencyList.TestDownloadBase = null; SafeHttp.AllowLoopbackHttp = previousHttp; UpdateCheck.PinOverride = null; MainForm.AppDirOverride = null; MainForm.NoRelaunch = false; AppUpdater.FailAfterCopies = -1;
+                UpdateCheck.ApiUrl = previousApi; UpdateCheck.ListUrl = UpdateCheck.DefaultListUrl; DependencyList.TestDownloadBase = null; SafeHttp.AllowLoopbackHttp = previousHttp; SafeHttp.RefusedLoopbackPort = 0; UpdateCheck.PinOverride = null; MainForm.AppDirOverride = null; MainForm.NoRelaunch = false; AppUpdater.FailAfterCopies = -1;
                 AppUpdater.FailAfterSevenZip = false; SevenZipTool.AppDirOverride = null; SevenZipTool.InstalledOverride = null; SevenZipTool.ClearCache();
                 SevenZipTool.Pin = SevenZipTool.Supported; SevenZipTool.DownloadDirOverride = null; SevenZipTool.ResetFetch();
                 if (savedSettings != null) File.WriteAllBytes(settingsFile, savedSettings); else if (File.Exists(settingsFile)) File.Delete(settingsFile);
@@ -685,12 +749,12 @@ namespace SlotsInstaller
                     reads = form.ListReadsRun; form.RunListRead(); wait(() => form.ListReadsRun > reads, "the list read (equal)");
                     Require(form.UpdateToast(UpdateProducts.Loader) == null && UpdateSettings.Load().ApprovedLoader().Version == "1.9.8", "equal to the approved version: no offer");
                     // At every start (the 24 h check not due): the list alone, quietly; offline keeps the last approval.
-                    UpdateCheck.ListUrl = "http://127.0.0.1:" + LoaderChecks.LoopbackServer.ClosedPort() + "/dependencies.json";
+                    UpdateCheck.ListUrl = "http://127.0.0.1:" + LoaderChecks.LoopbackServer.RefusedPort() + "/dependencies.json";
                     UpdateSettings started = UpdateSettings.Load(); started.LastCheckUtc = DateTime.UtcNow.ToString("o"); started.AutoCheck = true; started.Save();
                     int startRuns = form.UpdateChecksRun; reads = form.ListReadsRun; asked.Clear();
                     int previousDelay = MainForm.UpdateStartDelayMs; MainForm.UpdateStartDelayMs = 1;
                     try { typeof(MainForm).GetMethod("StartUpdates", Any).Invoke(form, null); wait(() => form.ListReadsRun > reads, "the list read at start"); }
-                    finally { MainForm.UpdateStartDelayMs = previousDelay; UpdateCheck.ListUrl = server.Base + "/dependencies.json"; }
+                    finally { MainForm.UpdateStartDelayMs = previousDelay; UpdateCheck.ListUrl = server.Base + "/dependencies.json"; SafeHttp.RefusedLoopbackPort = 0; }
                     Require(form.UpdateChecksRun == startRuns && asked.Count == 0 && UpdateSettings.Load().ApprovedLoader().Version == "1.9.8" && File.ReadAllText(Path.Combine(AppConfig.DataDir, "log.txt")).Contains("the approved Slotsloader list could not be read: could not connect to 127.0.0.1"),
                         "at start: the list alone, quiet when offline, the last approval kept");
                     // Skip this version / dismiss on the Manager toast.
@@ -747,11 +811,12 @@ namespace SlotsInstaller
                         "the update check inside the game must not be an option");
                     Require(gameMenus.Length == LoaderMenu.All.Length && gameMenus.Select((b, i) => b.Text == LoaderMenu.All[i].Label).All(same => same)
                         && !AllControls(loaderPanel).OfType<CheckBox>().Any(c => c.Text.IndexOf("Show the menus", StringComparison.OrdinalIgnoreCase) >= 0), "one box per addition, no single switch for all of them");
-                    Require(gameMenus.All(b => b.Visible && !b.Checked && !b.AutoCheck) && gameNote.Text == "The installed Slotsloader adds no menus.", "in-game switches with a Slotsloader that adds no menus: " + gameNote.Text);
+                    Require(gameMenus.Select((b, i) => b.Visible && b.Checked == LoaderMenu.All[i].Always && !b.AutoCheck).All(ok => ok) && gameNote.Text == "The installed Slotsloader adds no menus.", "in-game switches with a Slotsloader that adds no menus: " + gameNote.Text);
                     // Not offered is muted text that stays readable, never a disabled control (Windows' own dark grey on this background).
                     Require(gameMenus.All(b => b.Enabled && b.ForeColor == Palette.Muted && !b.TabStop), "a switch not offered must be muted, not disabled");
                     typeof(CheckBox).GetMethod("OnClick", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(gameMenus[0], new object[] { EventArgs.Empty }); Application.DoEvents();   // a click, without touching the keyboard or the mouse
-                    Require(!gameMenus[0].Checked && chosen() == "0000000", "a box that is not offered must not tick");
+                    typeof(CheckBox).GetMethod("OnClick", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(gameMenus[2], new object[] { EventArgs.Empty }); Application.DoEvents();
+                    Require(gameMenus[0].Checked && !gameMenus[2].Checked && chosen() == "1000000", "a box that is not offered must not change (the always-on costume options stay ticked)");
                     int noteTop = gameNote.PointToScreen(Point.Empty).Y;
                     Require(gameMenus.All(b => b.PointToScreen(new Point(0, b.Height)).Y <= noteTop && b.Height >= b.PreferredSize.Height - DpiMetrics.Px(form, 2) && b.Width >= b.PreferredSize.Width)
                         && gameNote.PointToScreen(new Point(0, gameNote.Height)).Y <= loaderPanel.PointToScreen(new Point(0, loaderPanel.Height)).Y,
@@ -778,6 +843,9 @@ namespace SlotsInstaller
                     // first option when the tab opens, then the one the pointer or the keyboard is on.
                     LoaderPreviewPanel preview = (LoaderPreviewPanel)typeof(MainForm).GetField("settingsLoaderPreview", Any).GetValue(form);
                     Rectangle picture = preview.PictureBounds;
+                    // 3 Dec 2026: the pictures are JPEG; every option has its own (the user: one was shown twice), the others-see choice uses the Outfit Others See row's (LoaderPreviewPanel.SameAs)
+                    Require(new[] { "names", "fighter-settings", "options", "online-outfit", "replays", LoaderMenu.OthersSeeId }.All(id => preview.Count(id) > 0) && preview.Count("names") == 1 && preview.Count("fighter-settings") == 1 && LoaderPreviewPanel.ResourceName("names", ".jpg") != LoaderPreviewPanel.ResourceName("fighter-settings", ".jpg") && preview.Count("others-see") == 1 && preview.Count("title-screen") == 0,
+                        "every picture there loads, shared ones once: names " + preview.Count("names") + ", fighter-settings " + preview.Count("fighter-settings"));
                     Require(preview.Visible && preview.OptionId == LoaderMenu.All[0].Id && preview.Title == LoaderMenu.All[0].Label && preview.About == LoaderMenu.All[0].About, "the first option is shown when the tab opens: " + preview.OptionId);
                     Require(preview.PointToScreen(Point.Empty).X >= gameMenus[1].PointToScreen(new Point(gameMenus[1].Width, 0)).X && picture.Width >= DpiMetrics.Px(form, 120) && picture.Height == picture.Width * 9 / 16
                         && picture.Right <= preview.ClientSize.Width && picture.Bottom + DpiMetrics.Px(form, 60) <= preview.ClientSize.Height && preview.BackColor != Palette.Background,
@@ -798,38 +866,20 @@ namespace SlotsInstaller
                     Require(LoaderMenu.All.All(m => m.About.Length > 20 && m.About.EndsWith(".") && m.About.IndexOf('—') < 0) && LoaderMenu.All.Select(m => m.About).Distinct().Count() == LoaderMenu.All.Length
                         && gameMenus.Select((b, i) => b.AccessibleDescription == LoaderMenu.All[i].About).All(same => same), "every addition says what it is, to a screen reader too");
                     gameMenus[2].Checked = true; Application.DoEvents();
-                    Require(chosen() == "0010000" && gameMenus[2].Checked && gameMenus.Count(b => b.Checked) == 1 && LoaderFlags.Load(AppConfig.DataDir).OutfitOptions == null, "ticking one box saves that choice alone, and does not choose the costume options: " + chosen());
+                    Require(chosen() == "1010000" && gameMenus[2].Checked && gameMenus.Count(b => b.Checked) == 2 && LoaderFlags.Load(AppConfig.DataDir).OutfitOptions == null, "ticking one box saves that choice alone, and does not choose the costume options: " + chosen());
                     gameMenus[5].Checked = true; gameMenus[2].Checked = false; Application.DoEvents();
-                    Require(chosen() == "0000010" && gameMenus.Count(b => b.Checked) == 1, "each box is its own choice: " + chosen());
+                    Require(chosen() == "1000010" && gameMenus.Count(b => b.Checked) == 2, "each box is its own choice: " + chosen());
                     gameMenus[5].Checked = false; Application.DoEvents();
-                    Require(chosen() == "0000000" && !File.Exists(Path.Combine(engine.GameRoot, LoaderFlags.UpdateStateRelative)) && !File.Exists(Path.Combine(engine.GameRoot, LoaderFlags.PluginSettingsRelative)),
+                    Require(chosen() == "1000000" && !File.Exists(Path.Combine(engine.GameRoot, LoaderFlags.UpdateStateRelative)) && !File.Exists(Path.Combine(engine.GameRoot, LoaderFlags.PluginSettingsRelative)),
                         "unticked again, and with a Slotsloader that reads none of this nothing is written to the game folder");
-                    // 13 Nov 2026: the seventh switch, the in-game costume options, second in the list. Never chosen here, its box
-                    // shows what the game folder holds (the user's game had "menu_outfit_options": true set by hand): ticked for
-                    // true, and ticking another box does not make it a choice. Its own box does.
-                    CheckBox optionsBox = gameMenus[1];
-                    string pluginSettings = Path.Combine(engine.GameRoot, LoaderFlags.PluginSettingsRelative);
-                    Require(LoaderMenu.All[1].Id == "options" && optionsBox.Text == "Costume options in the game" && !optionsBox.Checked && LoaderFlags.Load(AppConfig.DataDir).OutfitOptions == null,
-                        "the costume options box stands second and starts not chosen: " + optionsBox.Text);
-                    var madeFolders = new List<string>();
-                    for (string dir = Path.GetDirectoryName(pluginSettings); !Directory.Exists(dir); dir = Path.GetDirectoryName(dir)) madeFolders.Add(dir);
-                    Directory.CreateDirectory(Path.GetDirectoryName(pluginSettings));
-                    File.WriteAllText(pluginSettings, "{\n  \"menu_outfit_options\": true,\n  \"display_nsfw\": false\n}\n");
-                    typeof(MainForm).GetMethod("LoadLoaderFlagFields", Any).Invoke(form, null);
-                    Require(optionsBox.Checked && gameMenus.Count(b => b.Checked) == 1 && LoaderFlags.Load(AppConfig.DataDir).OutfitOptions == null, "true in the game folder must show the costume options ticked without making it a choice");
-                    gameMenus[4].Checked = true; Application.DoEvents();
-                    Require(optionsBox.Checked && gameMenus[4].Checked && LoaderFlags.Load(AppConfig.DataDir).OutfitOptions == null && LoaderFlags.Read(pluginSettings, "menu_outfit_options") == true,
-                        "another box ticked: the costume options stay not chosen and the game's true stays");
-                    gameMenus[4].Checked = false; Application.DoEvents();
+                    // The seventh switch, the in-game costume options, stands first and is always on (3 Dec 2026, the user: "make it
+                    // unable to unselect costume options in the game actually since functionality depends on it now"): ticked,
+                    // no response to a click, and unticked by code it is ticked again.
+                    CheckBox optionsBox = gameMenus[0];
+                    Require(LoaderMenu.All[0].Id == "options" && optionsBox.Text == "Costume options in the game" && optionsBox.Checked && !optionsBox.AutoCheck,
+                        "the costume options box stands first, ticked and locked: " + optionsBox.Text);
                     optionsBox.Checked = false; Application.DoEvents();
-                    Require(!optionsBox.Checked && LoaderFlags.Load(AppConfig.DataDir).OutfitOptions == false && LoaderFlags.Read(pluginSettings, "menu_outfit_options") == true,
-                        "its own box unticked: a choice now (off); with a Slotsloader that reads none of this the game folder is not written");
-                    optionsBox.Checked = true; Application.DoEvents();
-                    Require(optionsBox.Checked && LoaderFlags.Load(AppConfig.DataDir).OutfitOptions == true && chosen() == "0100000", "its own box ticked: chosen on: " + chosen());
-                    optionsBox.Checked = false; Application.DoEvents();
-                    File.Delete(pluginSettings);
-                    foreach (string dir in madeFolders) if (Directory.Exists(dir) && !Directory.EnumerateFileSystemEntries(dir).Any()) Directory.Delete(dir);
-                    Require(chosen() == "0000000" && !File.Exists(pluginSettings), "the costume options check must leave the fixture as it found it");
+                    Require(optionsBox.Checked && chosen() == "1000000", "the costume options can't be unticked: " + chosen());
                     Render(form, Path.Combine(root, "settings-loader-not-offered.png"));
                     Publish(server, catalogue());
                     form.Close();
@@ -845,6 +895,7 @@ namespace SlotsInstaller
         private static IEnumerable<Control> AllControls(Control root) { foreach (Control c in root.Controls) { yield return c; foreach (Control d in AllControls(c)) yield return d; } }
         private static void Render(Form form, string file)
         {
+            if (!TestTier.Render) return;   // 1.0.21: review PNGs only in a full run or with SLOTSLOADER_RENDER=1
             using (var b = new Bitmap(form.ClientSize.Width, form.ClientSize.Height))
             {
                 form.DrawToBitmap(b, new Rectangle(Point.Empty, b.Size));

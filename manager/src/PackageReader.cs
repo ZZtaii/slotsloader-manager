@@ -51,6 +51,16 @@ namespace SlotsInstaller
                     string[] parts=e.Path.Split('/'); int natives=Array.FindIndex(parts,s=>s.Equals("natives",StringComparison.OrdinalIgnoreCase));
                     if (natives < 0) { identity.AddOutside(e.Path); continue; }
                     string owner=String.Join("/",parts.Take(natives));
+                    // 3 Dec 2026 (the user: "why are these appearing", Ingrid Shiori Novella): Color Sync keeps colour
+                    // snapshots in backup_colors/snapshots/<name>/natives beside the option it changed. They are never
+                    // part of the mod: no option of their own, nothing installed.
+                    int backups=Array.FindIndex(parts,0,natives,s=>s.Equals("backup_colors",StringComparison.OrdinalIgnoreCase));
+                    if (backups >= 0)
+                    {
+                        string folder=String.Join("/",parts.Take(backups+1))+"/";
+                        if (!p.ColourBackups.Contains(folder,StringComparer.OrdinalIgnoreCase)) p.ColourBackups.Add(folder);
+                        continue;
+                    }
                     // Each natives root is its own selectable unit. Never absorb nested backups into a parent.
                     ModComponent c;
                     if (!componentsById.TryGetValue(owner,out c))
@@ -59,7 +69,7 @@ namespace SlotsInstaller
                         p.Components.Add(c); componentsById.Add(owner,c);
                     }
                     string dst="natives/"+String.Join("/",parts.Skip(natives+1));
-                    c.Assets.Add(new NativeAsset {EntryPath=e.Path,DestinationPath=dst,Size=e.Size});
+                    c.Assets.Add(new NativeAsset {EntryPath=e.Path,DestinationPath=dst,Size=e.Size,Crc=e.ZipChecksum ?? e.ListedCrc});
                     identity.AddNative("/"+dst.Substring("natives/".Length));
                 }
                 // Keep the listing's fighter identity when opening, including REFramework colour data.
@@ -119,10 +129,25 @@ namespace SlotsInstaller
             if (p.Components.Sum(x=>x.Assets.Count)==0) p.Warnings.Add("This mod has no loose natives files, so it can't be an extra outfit.");
             Composer.DropTwinMains(p);
             RootOptionChoices.Add(p); // after original package naming and source option ordering
+            MarkOptionalChoiceGroups(p);
             p.PrepareChoices();
             if (readLayout && BundleLayout.IsStored(p.SourcePath) && File.Exists(p.SourcePath)) BundleLayout.ReadStored(p);   // 1.0.16: RAR/7Z, from the Data folder
             else if (readLayout) BundleLayout.Read(p,r.ZipComment);
             return p;
+        }
+        // 1.0.21: a "Choose one" group whose own text never says optional is a required choice, but when every
+        // option in it is named "(Optional)" the author plainly means one or none ("02 Add-ons" holding only
+        // "Painted Nails (Optional)", from Mod Packager builds before 2026-11-18). Only fills in the author's
+        // intent where nothing set it; a rule from the bundle layout still wins.
+        internal static void MarkOptionalChoiceGroups(ModPackage p)
+        {
+            p.RebuildIndexes();
+            foreach (ModComponent group in p.Components.Where(c => c.IsChoiceGroup && c.AuthorChoiceRequired == null && (c.BundleRule == null || c.BundleRule == "Original")))
+            {
+                var options = p.Components.Where(c => c.ParentId != null && String.Equals(c.ParentId, group.Id, StringComparison.OrdinalIgnoreCase) && !c.IsDummy).ToList();
+                if (options.Count > 0 && options.All(o => Regex.IsMatch(o.Name ?? "", @"\boptional\b", RegexOptions.IgnoreCase)))
+                    group.AuthorChoiceRequired = false;
+            }
         }
         internal static ModPackage AuthorPackage(string path)
         {
@@ -170,7 +195,7 @@ namespace SlotsInstaller
                     c = new ModComponent { Id = owner, Name = Last(owner, p.Name), Description = "Game files (no modinfo.ini)", Author = "", Version = "", AddonFor = "" };
                     p.Components.Add(c); componentsById.Add(owner, c);
                 }
-                c.RootAssets.Add(new NativeAsset { EntryPath = e.Path, DestinationPath = rel, Size = e.Size });
+                c.RootAssets.Add(new NativeAsset { EntryPath = e.Path, DestinationPath = rel, Size = e.Size, Crc = e.ZipChecksum ?? e.ListedCrc });
             }
             // A costume option's other files are usually notes or tool leftovers (colour-tool backups):
             // only REFramework files accompany native files into the game folder.

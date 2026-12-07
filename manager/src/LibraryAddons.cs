@@ -16,8 +16,24 @@ namespace SlotsInstaller
     {
         internal string Prefix, SourcePath;
         internal ModPackage Package;
+        internal DateTime Written;
+        // 23 Nov 2026 (LibraryAddons.PickCopies), by the addon's own option ids: other files with the same files, not shown;
+        // options another addon file has a newer one of the same name with other files (Older), and the newest of those (Newer).
+        internal Dictionary<string, List<string>> Copies = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+        internal HashSet<string> Older = new HashSet<string>(StringComparer.OrdinalIgnoreCase), Newer = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         internal string FileName { get { return Path.GetFileName(SourcePath ?? ""); } }
         internal string RecordName { get { return Path.GetFileNameWithoutExtension(SourcePath ?? ""); } }
+        internal string OwnId(string mergedId) { return mergedId != null && mergedId.StartsWith(Prefix, StringComparison.Ordinal) ? mergedId.Substring(Prefix.Length) : mergedId; }
+    }
+
+    // An addon file as PickCopies leaves it: its options shown by a copy instead (Hidden) and the notes of AddonPart.
+    internal sealed class AddonPick
+    {
+        internal ModPackage Package;
+        internal DateTime Written;
+        internal HashSet<string> Hidden = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        internal Dictionary<string, List<string>> Copies = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+        internal HashSet<string> Older = new HashSet<string>(StringComparer.OrdinalIgnoreCase), Newer = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
     }
 
     // A merged selection split into what each archive installs.
@@ -55,13 +71,34 @@ namespace SlotsInstaller
             return named.Count == 1 ? named[0] : null;
         }
 
-        // An addon of `main`: same package name, another source, no saved bundle layout on either, and at least one option
-        // whose AddonFor the addon itself can't resolve names exactly one option of the main mod.
+        // An addon of `main`: same package name (or a nameless add-on, below), another source, no saved bundle layout on
+        // either, and at least one option whose AddonFor the addon itself can't resolve names exactly one option of the
+        // main mod.
         internal static bool IsAddonOf(ModPackage main, ModPackage candidate)
         {
             if (main == null || candidate == null || main.MergedFrom != null || candidate.MergedFrom != null) return false;
-            if (main.HasBundleLayout || candidate.HasBundleLayout || !SameName(main.Name, candidate.Name) || ReplacePlanner.SameSource(main.SourcePath, candidate.SourcePath)) return false;
+            if (main.HasBundleLayout || candidate.HasBundleLayout || ReplacePlanner.SameSource(main.SourcePath, candidate.SourcePath)) return false;
+            if (!SameName(main.Name, candidate.Name) && !IsNameless(candidate)) return false;
             return candidate.Components.Any(c => c.ParentId == null && !String.IsNullOrWhiteSpace(c.AddonFor) && Target(main, c.AddonFor) != null);
+        }
+
+        // 26 Nov 2026 (the user's "Bison Cammy Barefoot Addon.zip": one option with AddonFor=Bison Cammy and no menu folder;
+        // Fluffy shows it in "Bison Cammy", the Manager didn't): an archive with no name of its own, whose top-level options
+        // or groups all name something it doesn't have (AddonFor= unresolved inside it; a group like "3) C4 Manon NSFW
+        // styles" with AddonFor=C4 Manon edits counts too). Its package name is only its first option's, so it is matched
+        // by its AddonFor alone, and only to one mod (LibraryAddonIndex.NamelessMain).
+        internal static bool IsNameless(ModPackage candidate)
+        {
+            if (candidate == null) return false;
+            List<ModComponent> roots = candidate.Components.Where(c => c.ParentId == null).ToList();
+            return roots.Count > 0 && roots.All(c => !String.IsNullOrWhiteSpace(c.AddonFor) && !SameName(c.AddonFor, c.Name));
+        }
+
+        // 26 Nov 2026 (the user: hide the add-ons from view by a setting, "this way we won't have clutter"; Settings > Hide
+        // add-ons): the library rows that are add-ons of another row, from the index alone (nothing is read).
+        internal static HashSet<LibraryEntry> AddonRows(IEnumerable<LibraryEntry> library)
+        {
+            return new LibraryAddonIndex(library).AddonRows();
         }
 
         // A new package (cached packages are shared and never changed): the main's components as they are, then each
@@ -69,21 +106,27 @@ namespace SlotsInstaller
         // go under the main's root); an option with an unresolved AddonFor goes under the main option it names.
         internal static ModPackage Merge(ModPackage main, IList<ModPackage> addons)
         {
-            if (main == null || addons == null || addons.Count == 0) return main;
+            return Merge(main, (addons ?? new ModPackage[0]).Select(a => new AddonPick { Package = a }).ToList());
+        }
+        // 23 Nov 2026: with the options PickCopies leaves out.
+        internal static ModPackage Merge(ModPackage main, IList<AddonPick> picks)
+        {
+            if (main == null || picks == null || picks.Count == 0) return main;
             var merged = new ModPackage { SourcePath = main.SourcePath, Name = main.Name, Character = main.Character, CharacterCodes = main.CharacterCodes.ToList(), Warnings = main.Warnings.ToList(),
                 RootFilesIgnored = main.RootFilesIgnored, PreviewEntries = main.PreviewEntries, PreviewSourceStamp = main.PreviewSourceStamp, MergedFrom = main, AddonParts = new List<AddonPart>() };
             merged.Components.AddRange(main.Components);
             List<ModComponent> mainRoots = main.Components.Where(c => c.IsDummy && c.ParentId == null && SameName(c.Name, main.Name)).ToList();
             string mainRoot = mainRoots.Count == 1 ? mainRoots[0].Id : null;
-            for (int n = 0; n < addons.Count; n++)
+            for (int n = 0; n < picks.Count; n++)
             {
-                ModPackage addon = addons[n];
-                var part = new AddonPart { Prefix = PrefixHead + n + ":", SourcePath = addon.SourcePath, Package = addon };
+                AddonPick pick = picks[n];
+                ModPackage addon = pick.Package;
+                var part = new AddonPart { Prefix = PrefixHead + n + ":", SourcePath = addon.SourcePath, Package = addon, Written = pick.Written, Copies = pick.Copies, Older = pick.Older, Newer = pick.Newer };
                 merged.AddonParts.Add(part);
                 HashSet<string> dropped = DroppedRoots(main, addon);
                 foreach (ModComponent c in addon.Components)
                 {
-                    if (dropped.Contains(c.Id)) continue;
+                    if (dropped.Contains(c.Id) || pick.Hidden.Contains(c.Id)) continue;
                     string parent;
                     ModComponent target = c.ParentId == null ? Target(main, c.AddonFor) : null;
                     if (target != null) parent = target.Id;
@@ -97,6 +140,75 @@ namespace SlotsInstaller
             }
             merged.PrepareChoices();
             return merged;
+        }
+
+        // 23 Nov 2026 (the user: three copies of "Sakura as Ryu C1 - Barefoot Addons.zip" in the library showed Barefoot and
+        // the Swimsuit Legs options three times in Outfit; "if the files are byte same", show them once, not by file
+        // names): what an option installs, its (destination, size, CRC-32) list, sorted. Names, descriptions, previews and
+        // the archive's own name don't count. The CRCs come from the archive's listing (ZIP
+        // central directory, 7-Zip), so nothing extra is read, and the listing follows the archive's size and write time,
+        // so a changed copy is compared again. Null (never a copy of anything) when a file has no listed CRC (a folder).
+        internal static string OptionKey(ModComponent c)
+        {
+            if (c == null || !c.HasFiles(true)) return null;
+            var files = new List<string>();
+            foreach (var a in c.Assets.Select(x => new { Kind = "n", Asset = x }).Concat(c.RootAssets.Select(x => new { Kind = "r", Asset = x })))
+            {
+                if (!a.Asset.Crc.HasValue) return null;
+                files.Add(a.Kind + ":" + (a.Asset.DestinationPath ?? "").Replace('\\', '/').ToLowerInvariant() + "|" + a.Asset.Size + "|" + a.Asset.Crc.Value.ToString("X8"));
+            }
+            files.Sort(StringComparer.Ordinal);
+            return String.Join("\n", files);
+        }
+
+        // Which addon options show. An option with the same files as one of the main mod, or as one shown from another
+        // addon file, is left out (Hidden) and named on the shown one (Copies). The shown one comes from an installed file
+        // first (its record reopens with its ticks), else the newest file (the latest names and descriptions), else the
+        // first path. An installed file's options always show, and an addon file with nothing left to show is left out.
+        // A name shown from two files with other files is kept twice: the older file's is marked (Older), the newest one's
+        // names it (Newer); hiding a version is not guessed. Order of the files kept.
+        internal static List<AddonPick> PickCopies(ModPackage main, IList<ModPackage> addons, Func<string, bool> installed, Func<string, DateTime> written)
+        {
+            var picks = (addons ?? new ModPackage[0]).Where(a => a != null).Select(a => new AddonPick { Package = a, Written = written == null ? DateTime.MinValue : written(a.SourcePath) }).ToList();
+            Func<AddonPick, bool> used = p => installed != null && installed(p.Package.SourcePath);
+            List<AddonPick> ranked = picks.OrderByDescending(used).ThenByDescending(p => p.Written).ThenBy(p => p.Package.SourcePath ?? "", StringComparer.OrdinalIgnoreCase).ToList();
+            var mainKeys = new HashSet<string>((main == null ? new List<ModComponent>() : main.Components).Select(OptionKey).Where(k => k != null), StringComparer.Ordinal);
+            var shown = new Dictionary<string, KeyValuePair<AddonPick, ModComponent>>(StringComparer.Ordinal);
+            foreach (AddonPick p in ranked)
+                foreach (ModComponent c in p.Package.Components)
+                {
+                    string key = OptionKey(c);
+                    if (key == null) continue;
+                    if (mainKeys.Contains(key)) { if (!used(p)) p.Hidden.Add(c.Id); continue; }
+                    KeyValuePair<AddonPick, ModComponent> first;
+                    if (!shown.TryGetValue(key, out first)) { shown[key] = new KeyValuePair<AddonPick, ModComponent>(p, c); continue; }
+                    if (used(p) || first.Key == p) continue;   // an installed file's options; two options of one file are the author's
+                    p.Hidden.Add(c.Id);
+                    List<string> copies;
+                    if (!first.Key.Copies.TryGetValue(first.Value.Id, out copies)) first.Key.Copies[first.Value.Id] = copies = new List<string>();
+                    if (!copies.Contains(p.Package.SourcePath, StringComparer.OrdinalIgnoreCase)) copies.Add(p.Package.SourcePath);
+                }
+            // A group of the addon whose options are all left out goes too.
+            foreach (AddonPick p in picks)
+                for (bool changed = true; changed; )
+                {
+                    changed = false;
+                    foreach (ModComponent g in p.Package.Components.Where(c => c.IsDummy && !c.HasFiles(true) && !p.Hidden.Contains(c.Id)).ToList())
+                    {
+                        List<ModComponent> kids = p.Package.Components.Where(k => String.Equals(k.ParentId, g.Id, StringComparison.OrdinalIgnoreCase)).ToList();
+                        if (kids.Count > 0 && kids.All(k => p.Hidden.Contains(k.Id))) { p.Hidden.Add(g.Id); changed = true; }
+                    }
+                }
+            List<AddonPick> result = picks.Where(p => p.Package.Components.Any(c => c.HasFiles(true) && !p.Hidden.Contains(c.Id))).ToList();
+            var named = result.SelectMany(p => p.Package.Components.Where(c => !c.IsDummy && c.HasFiles(true) && !p.Hidden.Contains(c.Id)).Select(c => new { Pick = p, Option = c, Key = OptionKey(c) }))
+                .GroupBy(x => Clean(String.IsNullOrWhiteSpace(x.Option.AddonFor) ? x.Option.ParentId : x.Option.AddonFor).ToLowerInvariant() + "|" + Clean(x.Option.Name).ToLowerInvariant(), StringComparer.Ordinal);
+            foreach (var same in named)
+            {
+                if (same.Count() < 2 || same.Select(x => x.Key ?? Guid.NewGuid().ToString()).Distinct(StringComparer.Ordinal).Count() < 2) continue;
+                var newest = same.OrderByDescending(x => x.Pick.Written).ThenBy(x => x.Pick.Package.SourcePath ?? "", StringComparer.OrdinalIgnoreCase).First();
+                foreach (var x in same.Where(x => x != newest && (x.Key == null || x.Key != newest.Key))) { x.Pick.Older.Add(x.Option.Id); newest.Pick.Newer.Add(newest.Option.Id); }
+            }
+            return result;
         }
 
         // An addon's dummy roots named like the main mod ("00 Menu"): its options go under the main's root instead.
@@ -171,7 +283,13 @@ namespace SlotsInstaller
             merged.PrepareChoices(); main.PrepareChoices();
             var fillAt = new Dictionary<int, string>();
             List<string> defaults = Composer.DefaultSelection(main, replace);
-            foreach (ModComponent group in Composer.UnresolvedChoiceGroups(main, mainIds, replace))
+            List<ModComponent> groups = Composer.UnresolvedChoiceGroups(main, mainIds, replace);
+            // 1.0.22: description wording no longer makes a required choice (guesses never block), so a guessed group gets
+            // no fill-in while the main record installs alone. When it can't (only an addon option ticked; in Extra outfit
+            // the outfit mesh is in the branch the addon replaces), every choice group an addon option answers gets one.
+            if (split.Parts.Any(p => p.Value.Count > 0) && !Composer.Plan(main, mainIds, replace).CanInstall)
+                groups.AddRange(main.Components.Where(g => g.IsDummy && !groups.Contains(g) && merged.Find(g.Id) != null && merged.IsChoice(merged.Find(g.Id))));
+            foreach (ModComponent group in groups)
             {
                 ModComponent shown = merged.Find(group.Id);
                 if (shown == null || !merged.IsChoice(shown)) continue;
@@ -242,6 +360,82 @@ namespace SlotsInstaller
                 ModComponent target = Target(merged.MergedFrom, name);
                 if (target != null && !target.IsDummy && target.HasFiles(true)) result.Add(target);
             }
+            return result;
+        }
+    }
+
+    // 26 Nov 2026: which library rows are add-ons and of which mod, from the index (mod name, option names, AddonFor=).
+    // A row points outside when an AddonFor= of it names none of its own names (its options and its mod name); such a
+    // row is never anyone's main mod. A main mod has the name the AddonFor= points at among its options or as its mod
+    // name, and options the add-on doesn't have (another copy of the add-on never counts). An add-on with its own mod
+    // name joins the rows of that name. A nameless one joins only when all its main mods share one mod name: a generic
+    // AddonFor=Outfit that several different mods have stays a mod of its own (the user's "Sakura Final Release - Five
+    // Foot Options" would otherwise show inside Ingrid C1 Barefoot Stockings).
+    internal sealed class LibraryAddonIndex
+    {
+        private readonly List<LibraryEntry> rows;
+        private readonly Dictionary<string, List<LibraryEntry>> byOption = new Dictionary<string, List<LibraryEntry>>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<LibraryEntry, HashSet<string>> ownNames = new Dictionary<LibraryEntry, HashSet<string>>();
+        private readonly Dictionary<LibraryEntry, List<string>> outsideOf = new Dictionary<LibraryEntry, List<string>>();
+
+        private static string Clean(string name) { return (name ?? "").Trim(); }
+        private static bool Named(LibraryEntry e) { return !String.IsNullOrWhiteSpace(e.DisplayName); }
+
+        internal LibraryAddonIndex(IEnumerable<LibraryEntry> library)
+        {
+            rows = (library ?? new LibraryEntry[0]).Where(e => e != null && e.Recipe == null && !e.NamesPending && e.OptionNames != null && e.OptionNames.Count > 0).ToList();
+            foreach (LibraryEntry e in rows)
+            {
+                if (Named(e))
+                {
+                    // Rows are added one after another, so a repeat of the same row is always the last one (no list scan).
+                    foreach (string key in e.OptionNames.Concat(new[] { e.DisplayName }).Select(Clean).Where(k => k.Length > 0))
+                    {
+                        List<LibraryEntry> list; if (!byOption.TryGetValue(key, out list)) byOption[key] = list = new List<LibraryEntry>();
+                        if (list.Count == 0 || list[list.Count - 1] != e) list.Add(e);
+                    }
+                }
+                if (e.AddonFors == null || e.AddonFors.Count == 0) continue;
+                var names = new HashSet<string>(e.OptionNames.Select(Clean), StringComparer.OrdinalIgnoreCase);
+                if (Named(e)) names.Add(Clean(e.DisplayName));
+                List<string> outside = e.AddonFors.Select(Clean).Where(n => n.Length > 0 && !names.Contains(n)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                if (outside.Count == 0) continue;
+                ownNames[e] = names; outsideOf[e] = outside;
+            }
+        }
+
+        // The main mods of a row that points outside (none for any other row).
+        private List<LibraryEntry> Mains(LibraryEntry e)
+        {
+            var result = new List<LibraryEntry>();
+            List<string> outside; if (e == null || !outsideOf.TryGetValue(e, out outside)) return result;
+            HashSet<string> own = ownNames[e];
+            foreach (string target in outside)
+            {
+                List<LibraryEntry> found;
+                if (!byOption.TryGetValue(target, out found)) continue;
+                foreach (LibraryEntry m in found)
+                    if (m != e && !outsideOf.ContainsKey(m) && !ReplacePlanner.SameSource(m.SourcePath, e.SourcePath) && !result.Contains(m)
+                        && (!Named(e) || String.Equals(Clean(m.DisplayName), Clean(e.DisplayName), StringComparison.OrdinalIgnoreCase))
+                        && m.OptionNames.Any(n => Clean(n).Length > 0 && !own.Contains(Clean(n))))
+                        result.Add(m);
+            }
+            return result;
+        }
+
+        // A nameless row's one main mod name, or null (none, a named row, or several different mods).
+        internal string NamelessMain(LibraryEntry e)
+        {
+            if (e == null || Named(e)) return null;
+            List<string> names = Mains(e).Select(m => Clean(m.DisplayName)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            return names.Count == 1 ? names[0] : null;
+        }
+
+        internal HashSet<LibraryEntry> AddonRows()
+        {
+            var result = new HashSet<LibraryEntry>();
+            foreach (LibraryEntry e in outsideOf.Keys)
+                if (Named(e) ? Mains(e).Count > 0 : NamelessMain(e) != null) result.Add(e);
             return result;
         }
     }

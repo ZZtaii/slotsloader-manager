@@ -4,9 +4,22 @@ Since 14 Nov 2026 the Slots Loader here is the one of the SF6 Mod Suite line, co
 [Wael3rd/SF6-ModSuite](https://github.com/Wael3rd/SF6-ModSuite). It replaces the Slotsloader fork (last release
 `loader-v1.10.9`, still in this repository's history at that tag).
 
+Since 21 Nov 2026 Wael3rd/SF6-ModSuite holds only the releases; the suite's code is in Wael's private repository
+`Wael3rd/SF6_ModSuite_Private`, with the same release tags. The sync takes the release (zips, version, notes) from
+the public repository and the source from the same tag in the private one.
+
 ## Copied from
 
-Synced to: `633a934d566f755c5b7da4e642ae92c2ef635da1` (release `v1.38.0`).
+Synced to: `543b342d2fd2b16ad3f501f0da779343e26c747b` (release `v1.69.0`).
+
+Until Wael3rd/SF6_ModSuite_Private#6 is in a suite release, this repository carries that pull request on top of the
+commit above (`costumes/loader/loader_core.cpp`, `plugin/src/rto_data.*`, `plugin/tests/rto_test.cpp`,
+`docs/MANAGER_CONTRACT.md`: the names given in the Manager are what the game shows), and the Manager's loader zip is
+the pre-release `slotsloader-v1.35.0-names`: Wael's 1.35.0 zip, slimmed, with `amd_ags_x64.dll` and
+`SF6_CostumeSlotsNative.dll` built from that source. The sync leaves this release alone (a carried build: its
+pre-release tag has a name after the version). The next suite release is synced as always, so Managers are offered it
+as a normal update once its pull request is merged; that pull request says the carried change may be gone, so check
+that the release has #6 before merging, or carry it again on that release.
 
 The paths in [.github/upstream-paths.txt](.github/upstream-paths.txt) are byte for byte that commit:
 
@@ -32,10 +45,17 @@ It includes the Manager-mode work merged there from this side (pull requests #3,
 
 ## What the Manager installs
 
-The Manager installs the official zips from the suite's releases, unchanged. [dependencies.json](dependencies.json)
-names the approved version of each, its release, file name, size and SHA-256. The Manager reads that file from this
-repository's `main` branch, downloads the file from the suite's release page and refuses it unless size and SHA-256
+[dependencies.json](dependencies.json) names the approved version of each zip, its release, file name, size and
+SHA-256. The Manager reads that file from this repository's `main` branch and refuses a file unless size and SHA-256
 match. A new version reaches users only once this file names it.
+
+Since Manager 1.0.21 the Slots Loader comes as a slim copy of the official zip: the same files, byte for byte the same
+content, without the ones the game doesn't need (listed in [.github/loader-slim-skip.txt](.github/loader-slim-skip.txt):
+the cover picture, the game title screen's preview picture, Report a bug, `SF6_SlotsClean.exe`, the audit script). The sync workflow builds it from the official
+zip (checked against its SHA-256), publishes it as a pre-release `slotsloader-v<version>` of this repository (never
+Latest) and names it in `slots_loader.slim`, beside the official entry. Managers 1.0.21 and later download the slim
+copy; older ones keep downloading the official zip of the same entry. A copy of the official zip in a mod library is
+still used, and installing it leaves out the same files.
 
 ## Building
 
@@ -45,7 +65,7 @@ Manager).
 
 ## Syncing
 
-The workflow [Sync with the SF6 Mod Suite](.github/workflows/sync-suite.yml) runs every day and on demand
+The workflow [Sync with the SF6 Mod Suite](.github/workflows/sync-suite.yml) runs every 30 minutes and on demand
 (Actions, **Run workflow**, optionally with a release tag such as `v1.37.0`; an older tag goes back to it). When the
 suite has a new release it opens a pull request that copies the paths above from that release's commit, checks each
 path's tree hash, updates `dependencies.json` and the "Synced to" line above. Merging the pull request after testing
@@ -54,8 +74,14 @@ closes the older open ones. When a file name already approved shows another SHA-
 the same name), the pull request is titled "Re-uploaded" and says to compare the files before merging; until then
 Managers refuse the new file. An older release or package is only taken when asked for by tag on **Run workflow**.
 
-The repository needs, once: Settings, Actions, General, Workflow permissions, "Allow GitHub Actions to create and
-approve pull requests".
+The repository needs, once:
 
-By hand, from the repository root: `python .github/scripts/sync_suite.py [--release vX.Y.Z] [--allow-older]`, then
-review `git diff --cached` and commit.
+- Settings, Actions, General, Workflow permissions, "Allow GitHub Actions to create and approve pull requests";
+- the repository secret `SUITE_SOURCE_TOKEN` (Settings, Secrets and variables, Actions): a token of an account with
+  read access to `Wael3rd/SF6_ModSuite_Private`. The workflow's own token cannot read another owner's private
+  repository, and fine-grained tokens only reach repositories of their own owner, so it is a classic token with the
+  `repo` scope. It is used only to read that repository's code and tags; everything else uses the workflow's token.
+  When it expires the sync fails at the source step and says so; put a new one in the same secret.
+
+By hand, from the repository root: `SUITE_SOURCE_TOKEN=<token> python .github/scripts/sync_suite.py [--release vX.Y.Z]
+[--allow-older]`, then review `git diff --cached` and commit.

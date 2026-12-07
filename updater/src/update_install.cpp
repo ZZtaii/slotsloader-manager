@@ -9,6 +9,7 @@
 #endif
 #include <windows.h>
 
+#include <algorithm>
 #include <ctime>
 #include <mutex>
 #include <set>
@@ -99,7 +100,21 @@ CheckResult run_check(const Paths& p, const VersionReader& version_of, const std
     if (!parse_manifest(manifest_text, &m, &r.why)) return r;
     r.ok = true;
     const std::vector<Installed> installed = detect_installed(p.root, version_of);
-    r.plan = make_plan(m, installed, manager_mode(p.root), ignored);
+    // the packages seen installed, kept in state.json (only when one is added): one gone since was removed by the player, and is
+    // never offered back as new. Nothing written where no package of the suite is installed.
+    const State st = load_state(p);
+    std::vector<std::string> add;
+    for (auto& i : installed)
+        if (i.present && std::find(st.seen_installed.begin(), st.seen_installed.end(), i.id) == st.seen_installed.end()) add.push_back(i.id);
+    if (!add.empty())
+        update_state(p, [&](State& s) {
+            for (auto& id : add)
+                if (std::find(s.seen_installed.begin(), s.seen_installed.end(), id) == s.seen_installed.end()) s.seen_installed.push_back(id);
+        });
+    NewRules rules;
+    rules.declined = st.declined_new;
+    rules.seen = st.seen_installed;                    // as it was before this check: a package installed now is not "removed"
+    r.plan = make_plan(m, installed, manager_mode(p.root), ignored, rules);
     for (auto& i : installed)
         if (i.present) r.plan.notes.push_back(i.id + " installed, reports " + (i.version.empty() ? std::string("no version") : i.version));
     return r;
@@ -111,7 +126,8 @@ int Progress::percent() const {
     return d >= t ? 100 : (int)(d * 100 / t);
 }
 
-InstallResult run_install(const Paths& p, const Plan& plan, const Fetch& fetch, const LogFn& log, int fail_at, Progress* progress) {
+InstallResult run_install(const Paths& p, const Plan& plan, const Fetch& fetch, const LogFn& log, int fail_at, Progress* progress,
+                          const Unpack& unpack) {
     InstallResult r;
     auto fail = [&](Fail f, const std::string& why) { r.fail = f; r.why = why; if (log) log("install failed: " + why); remove_tree(p.staging); return r; };
     if (plan.items.empty()) return fail(Fail::Package, "nothing to install");
@@ -140,7 +156,9 @@ InstallResult run_install(const Paths& p, const Plan& plan, const Fetch& fetch, 
     Staged staged;
     for (auto& it : plan.items) {
         std::string why;
-        if (!extract_zip(join(zips, it.pkg.asset), tree, it.pkg.id, it.from, &staged, &why)) return fail(Fail::Package, it.pkg.asset + ": " + why);
+        const std::wstring zip = join(zips, it.pkg.asset);
+        const bool ok = unpack ? unpack(it, zip, tree, &staged, &why) : extract_zip(zip, tree, it.pkg.id, it.from, &staged, &why);
+        if (!ok) return fail(Fail::Package, it.pkg.asset + ": " + why);
     }
     std::set<std::string> seen;
     for (auto& f : staged.files)

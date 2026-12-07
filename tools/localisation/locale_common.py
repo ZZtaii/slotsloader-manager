@@ -14,6 +14,9 @@ MODULES = [
     ("Recording Manager", os.path.join(REPO, "crsm", "data", "SF6_CRSM_data", "locale.json")),
     ("Report a bug", os.path.join(REPO, "report_mod", "data", "SF6_ReportMod_data", "locale.json")),
     ("Updater", os.path.join(REPO, "updater", "locale", "locale.json")),
+    ("Training Lab", os.path.join(REPO, "traininglab", "locale", "locale.json")),
+    ("Native Core", os.path.join(REPO, "core", "locale", "locale.json")),
+    ("Custom Combos", os.path.join(REPO, "custom_combos", "locale", "locale.json")),   # appended at the end: check_locale.py uses the first five by index
 ]
 GAME_WORDS = os.path.join(REPO, "plugin", "locale", "game_words.json")
 

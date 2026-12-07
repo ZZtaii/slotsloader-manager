@@ -1,11 +1,13 @@
-// SF6_ModSorter -- drop any downloaded mod on it: it says what the mod is and copies it into the right folder of the game.
+// SF6 OVERDRIVE MANAGER (SF6_OVERDRIVE_Manager.exe, the SF6 Mod Sorter before 2.0.0) -- installs and updates SF6 OVERDRIVE
+// EDITION (REFramework and the suite's packages: the Home page), and takes any downloaded mod: it says what the mod is and copies
+// it into the right folder of the game. Its file may still be named SF6_ModSorter.exe (a Mod Sorter that updated itself into it).
 //
-//   SF6_ModSorter.exe                        the window
+//   SF6_ModSorter.exe                        the window (its Home page; the To install page when files are dropped on its icon)
 //   SF6_ModSorter.exe --classify <path>...   no window: one JSON line per path (category, character, reason, destination...)
 //   SF6_ModSorter.exe --shot <out.png> [--items <path>...] [--lang <code>] [--select N | --select-sub N] [--install]
-//                     [--nsfw N] [--replace N] [--size WxH] [--page installed|options] [--lang-step N] [--category N] [--running 0|1|2]
+//                     [--nsfw N] [--replace N] [--size WxH] [--page installed|options|crash] [--lang-step N] [--category N] [--running 0|1|2]
 //                     [--move] [--maximized] [--update check|checking|installing|install|downloading|self-downloading]
-//                     [--manifest <file>]
+//                     [--manifest <file>] [--home choose] [--choose all|<id>,<id>...] [--wait-game]
 //                                            renders the window offscreen at 100 % into a PNG and exits: no window, no focus
 //                                            (--page installed: the Installed tab, --category N its selected category;
 //                                            --page options: the Options tab, --lang-step N its Language row pressed N
@@ -17,17 +19,41 @@
 //                                            as if looking, as if installing, after the suite's install (test folders
 //                                            only), or 42 % into a download (the suite's, the sorter's own);
 //                                            --select 1 selects the sorter's row, 2 the suite's; --manifest: the release's
-//                                            manifest from a file)
+//                                            manifest from a file; --page home (the default without --items) / sort: the
+//                                            Home / To install tab; --home choose: the Home's list of mods, --choose its
+//                                            choice (ids, "reframework" for REFramework), --select N its row; --update on
+//                                            the Home: its states, "install" (with --assets) installing the Home's choice;
+//                                            --wait-game: the install asked while the game runs, waiting for it to close)
 //   SF6_ModSorter.exe --check-updates [--game <folder>] [--manifest <file>]
 //                                            no window: the suite's packages in the game folder against GitHub's latest
 //                                            release, one JSON line (state, latest, lines old -> new), then one for the
 //                                            sorter itself (sorter, current, latest)
-//   SF6_ModSorter.exe --install-update --game <folder>
-//                                            tests: the same, then what is offered is installed (refused while the game runs)
+//   SF6_ModSorter.exe --install-update --game <folder> [--choose all|<id>,<id>...] [--manifest <file> --assets <folder>]
+//                                            tests: the same, then what is offered is installed (refused while the game runs);
+//                                            --choose: the Home's install instead (the chosen packages the folder lacks, with
+//                                            what they need, REFramework for "reframework" where there is no dinput8.dll, and
+//                                            the updates); --assets: the zips read from that folder (a manifest from a file is
+//                                            installed only so). Then one JSON line of the result
 //   SF6_ModSorter.exe --install-self --manifest <file> --assets <folder>
 //                                            tests, on a COPY of the exe: the sorter's own update from a manifest file and
 //                                            a folder holding the zip it names; the copy replaces itself (not started again)
 //   SF6_ModSorter.exe --version              no window: the sorter's version, one line
+//   SF6_ModSorter.exe --pak-build --game <folder> [--running 0|1]
+//                                            no window: the Slots Loader's paks of that game folder built now, as the window
+//                                            builds them after an install or mods put in place (pak_build.hpp): "progress
+//                                            <per mille> <phase>" lines, then one JSON line. Never without --game
+//   SF6_ModSorter.exe --pak-build-child --game <folder>
+//                                            the process --pak-build and the window start: it loads the game's
+//                                            amd_ags_x64.dll and builds (pak_build.hpp)
+//   SF6_ModSorter.exe --tray                 the window starts hidden, its icon near the clock (Start with Windows' shortcut)
+//   SF6_ModSorter.exe --pc-install [--startup on|off] | --pc-startup on|off | --pc-remove | --pc-handoff
+//                                            tests of this_pc.hpp, refused without SF6_OVERDRIVE_PROFILE=<test folder>: the copy
+//                                            on this PC and its shortcuts, Start with Windows, Remove from this PC, the start's
+//                                            hand-over to the installed copy (started with --version). One JSON line
+//   SF6_ModSorter.exe --instance-test hold|probe
+//                                            tests: one instance (hold: the first, waits for the next one's message; probe: the
+//                                            next one, hands "show" and a path over)
+//   SF6_ModSorter.exe --tray-test            the icon near the clock added and removed at once ({"tray": true})
 //   SF6_ModSorter.exe --manifest <file> --assets <folder>
 //                                            tests, on a COPY of the exe: the window, the release read from that file; the
 //                                            sorter's own update is then installed from the folder (F on its row) and the
@@ -40,8 +66,24 @@
 //   --list <archive>                         tests: the names the archive holds, one per line
 //   --unpack <archive> <folder>              tests: unpacks every entry (common/archive.cpp), nothing is run
 //   --classify ... --verbose                 tests: each line also has the costume loader's own log lines
+//   --place-test <archive>... --game <folder> [--nsfw 1] [--replace 1] [--keep-pak on|off]
+//                                            tests: each item classified and placed by the install's own code (an archive of
+//                                            costume_mods[_nsfw] is recorded in overdrive_installed.json, keep_pak.hpp); one line each
+//   --keep-existing | --keep-existing-count --game <folder>
+//                                            tests: the Options page's "keep the mods already in the folders only in the pak" without
+//                                            the window (keep_pak_existing): records them (or only counts them); prints "keep_existing <n>"
 //   --move-nsfw <mod> --game <folder>        tests: the Installed page's N without the window: <mod> (a mod of the game
 //                                            folder's costume_mods or costume_mods_nsfw) moved into the other one; one line
+//   --crash-report [--game <folder>] [--out <folder>] [--dump 0|1]
+//                                            no window: the Options tab's Crash report (crash_report.hpp), the zip into
+//                                            --out (else the Desktop), one JSON line; nothing is written in the game folder
+//   --cover <picture> <x> <y> <side> <series folder>
+//                                            tests: the crop tool's save without the window (cover.png and the original kept)
+//   --crop <series>, --edit <name>, --series N <series>
+//                                            tests, with --shot or the window (--page installed --category 6 for the music):
+//                                            the crop tool open on a series of music_mods, a new series' name being typed,
+//                                            music track N of --items put in that series; --select N on the Installed tab's
+//                                            music is its row N, on the Options tab its row N (3: the crash report)
 //
 // See classify.cpp for what goes where, probes.hpp for the loaders' code it runs.
 
@@ -56,8 +98,14 @@
 #include <vector>
 
 #include "archive.hpp"
+#include "crash_report.hpp"
+#include "mod_remove.hpp"
+#include "music.hpp"
+#include "keep_pak.hpp"
+#include "pak_build.hpp"
 #include "sorter.hpp"
 #include "suite_update.hpp"
+#include "this_pc.hpp"
 #include "ui.hpp"
 #include "version.hpp"
 
@@ -101,7 +149,9 @@ std::wstring make_work_dir() {
             if (p) {
                 wchar_t img[MAX_PATH];
                 DWORD len = MAX_PATH;
-                alive = QueryFullProcessImageNameW(p, 0, img, &len) && wcsstr(img, L"SF6_ModSorter") != nullptr;
+                // its exe: SF6_OVERDRIVE_Manager.exe, or SF6_ModSorter.exe (a Mod Sorter, or one that updated itself into the Manager)
+                const std::wstring l = QueryFullProcessImageNameW(p, 0, img, &len) ? lower_w(std::wstring(img, len)) : std::wstring();
+                alive = l.find(L"sf6_modsorter") != std::wstring::npos || l.find(L"sf6_overdrive_manager") != std::wstring::npos;
                 CloseHandle(p);
             }
             if (!alive) delete_tree(base + L"\\" + fd.cFileName);
@@ -142,6 +192,90 @@ int move_nsfw(std::wstring game_dir, const std::wstring& path) {
     return r.ok ? 0 : 1;
 }
 
+// The tests of this_pc.hpp, never on the user's profile: refused without SF6_OVERDRIVE_PROFILE. One JSON line each.
+int pc_test(int mode, const std::wstring& arg, const std::wstring& startup) {
+    if (mode == 6) {   // the icon near the clock, added and removed at once
+        const int r = run_tray_test();
+        out_line(std::string("{\"tray\":") + (r == 0 ? "true" : "false") + "}");
+        return r;
+    }
+    if (!pc_test_profile()) { out_line("error: the this-PC tests need SF6_OVERDRIVE_PROFILE=<test folder>"); return 2; }
+    auto js = [](const std::wstring& w) {
+        std::string o = "\"";
+        for (char ch : to_utf8(w)) { if (ch == '"' || ch == '\\') o += '\\'; o += ch; }
+        return o + "\"";
+    };
+    auto state = [&]() {
+        const PcPaths p = pc_paths();
+        auto there = [](const std::wstring& f) { return GetFileAttributesW(f.c_str()) != INVALID_FILE_ATTRIBUTES ? "true" : "false"; };
+        return std::string("\"exe\":") + js(p.install_exe) + ",\"installed\":" + there(p.install_exe) + ",\"desktop\":" + there(p.desktop_lnk) +
+               ",\"menu\":" + there(p.menu_lnk) + ",\"startup\":" + there(p.startup_lnk) + ",\"startup_lnk\":" + js(p.startup_lnk) +
+               ",\"desktop_lnk\":" + js(p.desktop_lnk);
+    };
+    std::string why;
+    switch (mode) {
+        case 1: {
+            bool ok = pc_install(&why);
+            if (ok && !startup.empty()) ok = pc_set_startup(startup == L"on", &why);
+            out_line("{\"ok\":" + std::string(ok ? "true" : "false") + ",\"why\":" + js(from_utf8(why)) + "," + state() + "}");
+            return ok ? 0 : 1;
+        }
+        case 2: {
+            const bool ok = pc_set_startup(arg == L"on", &why);
+            out_line("{\"ok\":" + std::string(ok ? "true" : "false") + ",\"why\":" + js(from_utf8(why)) + "," + state() + "}");
+            return ok ? 0 : 1;
+        }
+        case 3: {
+            const PcRemove r = pc_remove();
+            out_line("{\"ok\":" + std::string(r.ok ? "true" : "false") + ",\"deferred\":" + (r.deferred ? "true" : "false") +
+                     ",\"helper_pid\":" + std::to_string(r.helper_pid) + ",\"why\":" + js(from_utf8(r.why)) + "," + state() + "}");
+            return r.ok ? 0 : 1;
+        }
+        case 4: {   // the start's hand-over, the installed copy started with --version (no window)
+            std::string answer;
+            const std::string h = pc_handoff(L"", true, &answer);
+            while (!answer.empty() && (answer.back() == '\n' || answer.back() == '\r')) answer.pop_back();
+            out_line("{\"handoff\":" + js(from_utf8(h)) + ",\"answer\":" + js(from_utf8(answer)) + ",\"this\":\"" + kSorterVersion + "\"," + state() + "}");
+            return h.rfind("failed", 0) == 0 ? 1 : 0;
+        }
+        case 5: {   // one instance: "hold" is the first (its window waits for the next one's message), "probe" the next one
+            if (arg == L"probe") {
+                if (pc_instance_claim()) { out_line("alone"); pc_instance_release(); return 0; }
+                out_line(pc_instance_forward(L"show\nC:\\probe\\a mod.zip") ? "forwarded" : "not forwarded");
+                return 0;
+            }
+            if (!pc_instance_claim()) { out_line("busy"); return 1; }
+            WNDCLASSEXW wc{sizeof wc};
+            wc.lpfnWndProc = [](HWND h, UINT m, WPARAM w, LPARAM l) -> LRESULT {
+                if (m == WM_COPYDATA) {
+                    const COPYDATASTRUCT* cd = reinterpret_cast<const COPYDATASTRUCT*>(l);
+                    if (cd && cd->dwData == kPcForward) {
+                        std::wstring t(static_cast<const wchar_t*>(cd->lpData), cd->cbData / sizeof(wchar_t));
+                        while (!t.empty() && t.back() == L'\0') t.pop_back();
+                        for (auto& c : t) if (c == L'\n') c = L'|';
+                        out_line("received: " + to_utf8(t));
+                        PostQuitMessage(0);
+                        return TRUE;
+                    }
+                }
+                return DefWindowProcW(h, m, w, l);
+            };
+            wc.hInstance = GetModuleHandleW(nullptr);
+            wc.lpszClassName = pc_window_class();
+            RegisterClassExW(&wc);
+            HWND w = CreateWindowExW(0, wc.lpszClassName, L"", WS_OVERLAPPED, 0, 0, 10, 10, nullptr, nullptr, wc.hInstance, nullptr);
+            if (!w) { out_line("no window"); return 1; }
+            out_line("ready");
+            MSG msg;
+            while (GetMessageW(&msg, nullptr, 0, 0) > 0) DispatchMessageW(&msg);
+            DestroyWindow(w);
+            pc_instance_release();
+            return 0;
+        }
+    }
+    return 2;
+}
+
 }  // namespace
 
 int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
@@ -156,8 +290,19 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     UiOptions o;
     std::wstring game, lang;
     bool classify_mode = false, game_given = false, verbose = false, move_mode = false;
+    bool crash_mode = false, crash_dump = true, cover_mode = false, crash_send_too = false, list_music = false;
+    std::wstring crash_out;
+    std::vector<std::wstring> cover_args;
     int update_mode = 0;   // 1: --check-updates, 2: --install-update, 3: --install-self
-    std::wstring move_path;
+    std::vector<std::wstring> place_paths;   // --place-test <archive>...: each classified and placed (place.cpp), as the window's install does
+    int keep_existing_mode = 0;   // 1: --keep-existing (record), 2: --keep-existing-count
+    std::wstring keep_pak_arg;   // --keep-pak on|off: the setting (settings.ini; tests: SF6_MODSORTER_SETTINGS)
+    std::wstring rm_action;   // --remove-test <hold|hold+undo|hold+recycle|leftovers> <mod paths>... (mod_remove.hpp)
+    std::vector<std::wstring> rm_paths;
+    int pak_mode = 0;      // 1: --pak-build, 2: --pak-build-child (pak_build.hpp)
+    int pc_mode = 0;       // tests of this_pc.hpp: 1 --pc-install, 2 --pc-startup, 3 --pc-remove, 4 --pc-handoff, 5 --instance-test, 6 --tray-test
+    std::wstring pc_arg, startup_arg;
+    std::wstring move_path, choose;
     std::vector<std::wstring> classify_paths;
     for (size_t i = 0; i < args.size(); ++i) {
         const std::wstring& a = args[i];
@@ -191,14 +336,52 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         else if (a == L"--verbose") verbose = true;
         else if (a == L"--nsfw") o.nsfw_yes.push_back(_wtoi(next().c_str()));
         else if (a == L"--replace") o.replace.push_back(_wtoi(next().c_str()));
-        else if (a == L"--game") { game = full_path(next()); game_given = true; }
-        else if (a == L"--page") { const std::wstring p = next(); o.page = p == L"installed" ? 1 : p == L"options" ? 2 : 0; }
+        else if (a == L"--game") { const std::wstring g = next(); game = g == L"none" ? L"" : full_path(g); game_given = true; }   // none: as if there were no game folder (tests)
+        else if (a == L"--page") {
+            const std::wstring p = next();
+            o.page = p == L"installed" ? 1 : p == L"options" ? 2 : p == L"crash" ? 3 : p == L"home" ? 4 : p == L"more" ? 5 : 0;
+        }
+        else if (a == L"--home") { const std::wstring v = next(); o.home_list = v == L"choose"; o.home_news = v == L"news"; }
+        else if (a == L"--drop-demo") o.drop_demo = true;
+        else if (a == L"--inst-demo") o.inst_demo = next();
+        else if (a == L"--more-msg") o.more_msg = next() == L"ok" ? 1 : 2;
+        else if (a == L"--choose") { choose = next(); o.choose = choose; }
+        else if (a == L"--wait-game") o.wait_game = true;
+        else if (a == L"--tray") o.tray = true;
+        else if (a == L"--pc-install") pc_mode = 1;
+        else if (a == L"--startup") startup_arg = next();
+        else if (a == L"--pc-startup") { pc_mode = 2; pc_arg = next(); }
+        else if (a == L"--pc-remove") pc_mode = 3;
+        else if (a == L"--pc-handoff") pc_mode = 4;
+        else if (a == L"--instance-test") { pc_mode = 5; pc_arg = next(); }
+        else if (a == L"--tray-test") pc_mode = 6;
+        else if (a == L"--pak-build") pak_mode = 1;
+        else if (a == L"--pak-build-child") pak_mode = 2;
+        else if (a == L"--place-test") { while (i + 1 < args.size() && !is_flag(i + 1)) place_paths.push_back(full_path(args[++i])); }
+        else if (a == L"--keep-pak") keep_pak_arg = next();
+        else if (a == L"--keep-existing") keep_existing_mode = 1;
+        else if (a == L"--keep-existing-count") keep_existing_mode = 2;
+        else if (a == L"--remove-test") { rm_action = next(); while (i + 1 < args.size() && !is_flag(i + 1)) rm_paths.push_back(full_path(args[++i])); }
         else if (a == L"--category") o.category = _wtoi(next().c_str());
         else if (a == L"--lang-step") o.lang_step = _wtoi(next().c_str());
         else if (a == L"--check-updates") update_mode = 1;
         else if (a == L"--install-update") update_mode = 2;
         else if (a == L"--install-self") update_mode = 3;
         else if (a == L"--assets") o.assets = full_path(next());
+        else if (a == L"--crop") o.crop = next();
+        else if (a == L"--make-report") o.report_out = full_path(next());
+        else if (a == L"--send") { o.send_after = true; crash_send_too = true; }
+        else if (a == L"--marquee") o.marquee = _wtof(next().c_str());
+        else if (a == L"--edit") o.edit = next();
+        else if (a == L"--series") { o.series.push_back(next()); o.series.push_back(next()); }
+        else if (a == L"--crash-report") crash_mode = true;
+        else if (a == L"--list-music") list_music = true;
+        else if (a == L"--out") crash_out = full_path(next());
+        else if (a == L"--dump") crash_dump = next() != L"0";
+        else if (a == L"--cover") {   // tests: <picture> <x> <y> <side> <series folder>: the crop tool's save, without the window
+            cover_mode = true;
+            for (int k = 0; k < 5; ++k) cover_args.push_back(next());
+        }
         else if (a == L"--version") { open_output(); out_line(kSorterVersion); return 0; }
         else if (a == L"--manifest") o.manifest = full_path(next());
         else if (a == L"--update") {
@@ -225,15 +408,113 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     FILE* nul = nullptr;
     _wfreopen_s(&nul, L"NUL", L"w", stdout);
 
+    // The paks built (pak_build.hpp): only for the folder given, never for the game folder found otherwise
+    if (pak_mode) {
+        int r = 2;
+        if (!game_given) out_line("error: --pak-build needs --game <folder>");
+        else r = pak_mode == 2 ? pak_build_child(game, g_out) : pak_build_cli(game, o.running, out_line);
+        if (g_out != INVALID_HANDLE_VALUE) CloseHandle(g_out);
+        CoUninitialize();
+        return r;
+    }
+
+    // Mods removed (mod_remove.hpp): the folder given only; SF6_MANAGER_FAKE_BIN stands for the Recycle Bin in tests
+    if (!rm_action.empty()) {
+        int r = 0;
+        if (!game_given) { out_line("error: --remove-test needs --game <folder>"); r = 2; }
+        else {
+            std::vector<HeldMod> held, kept;
+            if (rm_action.rfind(L"hold", 0) == 0) {
+                for (auto& p : rm_paths) {
+                    HeldMod h;
+                    std::string why;
+                    if (mod_hold(game, p, h, why)) { held.push_back(h); out_line("held " + to_utf8(h.held)); }
+                    else { out_line("refused " + to_utf8(p) + ": " + why); r = 1; }
+                }
+            }
+            if (rm_action == L"hold+undo") {
+                for (size_t k = held.size(); k-- > 0;) {
+                    std::string why;
+                    out_line(mod_unhold(held[k], why) ? "back " + to_utf8(held[k].orig) : "not back " + to_utf8(held[k].orig) + ": " + why);
+                }
+            } else if (rm_action == L"hold+recycle") {
+                mods_recycle(nullptr, game, held, kept);
+                for (auto& h : kept) out_line("kept " + to_utf8(h.orig));
+                out_line("recycled " + std::to_string(held.size() - kept.size()));
+            } else if (rm_action == L"leftovers") out_line("recycled " + std::to_string(mods_recycle_leftovers(nullptr, game)));
+            else if (rm_action == L"names") for (auto& p : rm_paths) out_line(to_utf8(mod_clean_name(p.substr(p.find_last_of(L'\\') + 1))));
+        }
+        if (g_out != INVALID_HANDLE_VALUE) CloseHandle(g_out);
+        CoUninitialize();
+        return r;
+    }
+
     if (game_given) o.game_dir = game;
-    else {
+    else if (update_mode == 3 || (update_mode && !o.manifest.empty())) {
+        // the Manager's own install needs no game folder, and a manifest read from a file (tests) is never checked against the
+        // game Steam finds: its update.log stays the game's own
+    } else {
         o.game_dir = settings_game_dir();
         if (!is_game_dir(o.game_dir)) o.game_dir = detect_game_dir();
     }
     o.work_dir = make_work_dir();
 
     int rc = 0;
-    if (move_mode) {
+    if (pc_mode) {
+        rc = pc_test(pc_mode, pc_arg, startup_arg);
+        delete_tree(o.work_dir);
+        if (g_out != INVALID_HANDLE_VALUE) CloseHandle(g_out);
+        CoUninitialize();
+        return rc;
+    }
+    if (list_music) {
+        // the Installed tab's Music without the window, read only: one JSON line per series, its tracks in the game's order
+        auto js = [](const std::string& s) {
+            std::string o = "\"";
+            for (unsigned char ch : s) {
+                if (ch == '"' || ch == '\\') { o += '\\'; o += (char)ch; }
+                else if (ch < 0x20) { char b[8]; snprintf(b, sizeof b, "\\u%04x", ch); o += b; }
+                else o += (char)ch;
+            }
+            return o + "\"";
+        };
+        static const char* const kFrom[4] = { "name", "name_number_cut", "tag", "modinfo" };
+        for (auto& s : music_scan(o.game_dir)) {
+            std::string l = "{\"series\": " + js(s.folder.empty() ? std::string(kDefaultSeries) : to_utf8(s.folder)) +
+                            ", \"folder\": " + js(to_utf8(s.folder)) + ", \"logo\": " +
+                            js(s.logo.empty() ? std::string("(default)") : to_utf8(s.logo.substr(s.logo.find_last_of(L'\\') + 1))) + ", \"tracks\": [";
+            for (size_t i = 0; i < s.tracks.size(); ++i) {
+                const MusicTrack& t = s.tracks[i];
+                l += std::string(i ? ", " : "") + "{\"file\": " + js(to_utf8(t.file)) + ", \"title\": " + js(t.title.title) +
+                     ", \"from\": \"" + kFrom[(int)t.title.from & 3] + "\"" + (t.mod ? ", \"mod\": true" : "") + "}";
+            }
+            out_line(l + "]}");
+        }
+    } else if (crash_mode) {
+        // the Options tab's Crash report without the window: the zip into --out (the Desktop without it), one JSON line
+        const CrashReport r = crash_make(o.game_dir, crash_dump, crash_out);
+        std::string files;
+        for (auto& f : r.files) files += (files.empty() ? "\"" : ", \"") + f + "\"";
+        std::string zip = to_utf8(r.zip);
+        std::string esc;
+        for (char ch : zip) { if (ch == '\\' || ch == '"') esc += '\\'; esc += ch; }
+        out_line(std::string("{\"ok\": ") + (r.ok ? "true" : "false") + ", \"zip\": \"" + esc + "\", \"size\": " + std::to_string(r.zip_size) +
+                 ", \"files\": [" + files + "], \"log_has_crash\": " + (r.log_has_crash ? "true" : "false") +
+                 ", \"error\": \"" + (r.ok ? std::string() : tr_en(r.error)) + "\"}");
+        rc = r.ok ? 0 : 1;
+        if (r.ok && crash_send_too) {   // --send: then sent, as the tab's Send the report (tests: SF6CR_API / SF6CR_TOKEN)
+            const CrashSent s = crash_send(r, crash_signin(o.game_dir));
+            out_line(std::string("{\"sent\": ") + (s.ok ? "true" : "false") + ", \"replaced\": " + (s.replaced ? "true" : "false") +
+                     ", \"dump_left_out\": " + (s.dump_left_out ? "true" : "false") + ", \"bytes\": " + std::to_string(s.bytes) +
+                     ", \"why\": \"" + (s.ok ? std::string() : tr_en(s.why)) + "\"}");
+            rc = s.ok ? 0 : 2;
+        }
+    } else if (cover_mode) {
+        const CoverSaved r = music_cover_save(full_path(cover_args[0]), _wtoi(cover_args[1].c_str()), _wtoi(cover_args[2].c_str()),
+                                              _wtoi(cover_args[3].c_str()), full_path(cover_args[4]));
+        out_line(r.ok ? "saved cover.png " + std::to_string(r.side) : "error: " + r.error);
+        rc = r.ok ? 0 : 1;
+    } else if (move_mode) {
         rc = move_nsfw(o.game_dir, move_path);
     } else if (update_mode) {
         // what the Options tab's updates row would say; --install-update: then what F does there
@@ -242,22 +523,61 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         out_line(suite_check_json(c));
         out_line(self_check_json(me));
         if (update_mode != 3 && (c.state == SuiteCheck::Failed || c.state == SuiteCheck::NoGame)) rc = 1;
-        if (update_mode == 2 && c.state == SuiteCheck::Available) {
-            const SuiteInstall r = suite_install(o.game_dir, c, language(), o.running >= 0 ? o.running == 1 : game_process_running());
+        if (update_mode == 2 && !choose.empty()) {
+            // the Home's install: --choose all, or the ids given (the closure the Home's list shows is added: REFramework, the
+            // Native Core, what the chosen packages need)
+            std::vector<std::string> ids;
+            if (choose == L"all") {
+                for (auto& p : c.packages) ids.push_back(p.id);
+            } else {
+                std::string l = to_utf8(choose);
+                for (size_t a0 = 0; a0 <= l.size();) {
+                    const size_t b = l.find(',', a0);
+                    const std::string id = l.substr(a0, b == std::string::npos ? std::string::npos : b - a0);
+                    if (!id.empty()) ids.push_back(id);
+                    if (b == std::string::npos) break;
+                    a0 = b + 1;
+                }
+            }
+            const std::vector<std::string> chosen = suite_choice_closure(c, ids);
+            const SuiteInstall r = suite_install(o.game_dir, c, language(), o.running >= 0 ? o.running == 1 : game_process_running(),
+                                                 nullptr, &chosen, o.assets);
+            out_line(suite_install_json(r));
+            rc = r.ok ? 0 : 1;
+        } else if (update_mode == 2 && c.state == SuiteCheck::Available) {
+            const SuiteInstall r = suite_install(o.game_dir, c, language(), o.running >= 0 ? o.running == 1 : game_process_running(),
+                                                 nullptr, nullptr, o.assets);
             std::string said = r.message;
             for (char& ch : said) if (ch == '\n') ch = ' ';
             out_line(r.ok ? (r.nothing ? "nothing left to install: " : "installed: ") + r.version : "error: " + r.why + " [" + said + "]");
+            out_line(suite_install_json(r));
             rc = r.ok ? 0 : 1;
         }
         if (update_mode == 3) {   // the sorter itself, from a folder: never from GitHub here, never without --assets
             SelfInstall r;
             if (o.assets.empty() || o.manifest.empty()) r.why = "--install-self needs --manifest and --assets";
-            else if (me.state != SelfCheck::Available) r.why = "no newer Mod Sorter in the manifest";
+            else if (me.state != SelfCheck::Available) r.why = "no newer OVERDRIVE Manager in the manifest";
             else r = self_install(me, language(), nullptr, L"", o.assets);
             std::string said = r.message;
             for (char& ch : said) if (ch == '\n') ch = ' ';
-            out_line(r.ok ? "installed: Mod Sorter " + r.version : "error: " + r.why + " [" + said + "]");
+            out_line(r.ok ? "installed: OVERDRIVE Manager " + r.version : "error: " + r.why + " [" + said + "]");
             rc = r.ok ? 0 : 1;
+        }
+    } else if (!place_paths.empty() || !keep_pak_arg.empty() || keep_existing_mode) {
+        // tests: the install's real flow without the window (classify, then place_item, which records the archive), one line each
+        if (!keep_pak_arg.empty()) { keep_pak_set(keep_pak_arg == L"on"); out_line(std::string("keep_pak ") + (keep_pak_enabled() ? "on" : "off")); }
+        if (keep_existing_mode) out_line("keep_existing " + std::to_string(keep_pak_existing(o.game_dir, keep_existing_mode == 1)));
+        ClassifyContext ctx;
+        ctx.game_dir = o.game_dir;
+        ctx.work_dir = o.work_dir;
+        classify_init(ctx);
+        int seq = 0;
+        for (auto& pth : place_paths) {
+            const Classification c = classify(pth, ctx, ++seq);
+            const PlaceResult r = place_item(o.game_dir, c, !o.nsfw_yes.empty(), !o.replace.empty());
+            out_line(std::string(r.state == PlaceResult::Installed ? "installed " : r.state == PlaceResult::Skipped ? "skipped " : "failed ") +
+                     to_utf8(r.dest) + (r.state == PlaceResult::Failed ? " " + tr_en(r.error) : std::string()));
+            if (r.state == PlaceResult::Failed) rc = 1;
         }
     } else if (classify_mode) {
         ClassifyContext ctx;
@@ -268,8 +588,20 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         for (auto& p : classify_paths) out_line(classification_json(classify(p, ctx, ++seq), ctx, verbose));
     } else if (!o.shot.empty()) {
         rc = run_shot(o);
+    } else if (!pc_instance_claim()) {
+        // one Manager at a time: the running one comes forward (out of the tray) and takes the files given
+        std::wstring payload = L"show";
+        for (auto& it : o.items) payload += L"\n" + it;
+        pc_instance_forward(payload);
     } else {
-        rc = run_window(o);
+        // another copy than the installed one (the download): the installed one takes over, replaced first when this one is newer
+        std::wstring fwd = o.tray ? L"--tray" : L"";
+        for (auto& it : o.items) fwd += (fwd.empty() ? L"\"" : L" \"") + it + L"\"";
+        pc_instance_release();
+        const std::string h = pc_handoff(fwd);
+        if (h == "started" || h == "replaced") rc = 0;
+        else if (!pc_instance_claim()) pc_instance_forward(L"show");   // another copy came up in between
+        else rc = run_window(o);
     }
     delete_tree(o.work_dir);
     if (g_out != INVALID_HANDLE_VALUE) CloseHandle(g_out);

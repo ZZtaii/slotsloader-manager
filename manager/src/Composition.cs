@@ -23,10 +23,15 @@ namespace SlotsInstaller
         // 1.0.19: what the selection leaves out that the mod marks as needed, or that looks needed (MissingNeed).
         internal List<MissingNeed> Needs=new List<MissingNeed>();
         // The errors plus what Needs was an error for until 1.0.18, and the warnings without those (the Assistant).
-        internal List<string> StrictErrors() { return Errors.Concat(Needs.Where(n=>n.Strict!=null).Select(n=>n.Strict)).Distinct().ToList(); }
-        internal List<string> StrictWarnings() { return Warnings.Where(w=>!Needs.Any(n=>n.Strict!=null && n.Text==w)).ToList(); }
+        internal List<string> StrictErrors() { return Errors.Concat(Needs.Where(n=>n.Strict!=null).Select(n=>n.Strict)).Concat(GuessedChoices.Values).Distinct().ToList(); }
+        internal List<string> StrictWarnings() { return Warnings.Where(w=>!Needs.Any(n=>n.Strict!=null && n.Text==w) && !GuessedChoices.ContainsKey(w)).ToList(); }
+        // 2026-11-23: two picks in a choose-one group the Manager only guessed (description wording, shared files): the
+        // warning shown to the user -> the error the Assistant still refuses on.
+        internal Dictionary<string,string> GuessedChoices=new Dictionary<string,string>();
         // 1.0.18: only these parts of the selection were kept (OutfitParts.Keep); empty = all of it.
         internal List<string> OnlyParts=new List<string>();
+        // 27 Nov 2026: models whose material file sits in a group the selection left out (FindMaterialGroups).
+        internal HashSet<string> MaterialModels=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
     }
     // 1.0.19 (the user, 13 Nov 2026: "i also want to relax requirements. when a mod has some files tagged as requirement
     // or guessed etc. then we should show a popup (less annoying though) around the image that it may not work without x
@@ -34,7 +39,8 @@ namespace SlotsInstaller
     // an option the selection leaves out although another option names it (its parent, Requirement=), the bundle marks
     // it Required, its name looks like main files, or a "Required · choose one" group has nothing picked (Needed is the
     // group then). It is a note in Warnings and by the preview picture, never an error. Still errors: nothing ticked,
-    // an option that is gone, two picks in a choose-one group, and an Extra outfit with no mesh at all.
+    // an option that is gone, two picks in a choose-one group set in the bundle layout (a guessed one only warns since
+    // 2026-11-23, GuessedChoices), and an Extra outfit with no mesh at all.
     // Strict is the error this was until 1.0.18 (null for main files guessed from a name, which were a note already):
     // the Assistant still refuses on it (CompositionPlan.StrictErrors), because a model that forgets a required choice
     // looks the same as a user who left it out on purpose.
@@ -214,7 +220,24 @@ namespace SlotsInstaller
             foreach (ModComponent group in package.Components.Where(package.IsChoice))
             {
                 if (!ScopeIsActive(package,group.ParentId,p.Layers) && !p.Layers.Any(c=>IsDescendant(package,c,group))) continue;
-                if (ChoicesIn(package,group,p.Layers)>1 && !(savedWinnerCheck && group.InferredChoice)) p.Errors.Add("Choose one option in '"+group.Name+"'.");
+                if (ChoicesIn(package,group,p.Layers)<=1 || (savedWinnerCheck && group.InferredChoice)) continue;
+                // 2026-11-23 (the user: "when we are guessing things, we shouldn't refuse installs"): only a choose-one set in
+                // the bundle layout blocks. One guessed from description wording or shared files is a warning.
+                string strict="Choose one option in '"+group.Name+"'.";
+                // 3 Dec 2026 (the user's Add-on mode: several picks of a choose-one group "to add them into the menu that
+                // appears in matchmaking"): an Extra outfit takes them, the ones that share files as one choice in the game
+                // (InGameChoices.cs). The Assistant still refuses (GuessedChoices), and Replace original still blocks.
+                if (group.ExplicitChoice && replaceMode) { p.Errors.Add(strict); continue; }
+                if (group.ExplicitChoice)
+                {
+                    string several="'"+group.Name+"' is choose one and more than one of its options is ticked. Options that share files are switched in the game's costume options; the last one ticked is worn.";
+                    if (!p.Warnings.Contains(several)) p.Warnings.Add(several);
+                    p.GuessedChoices[several]=strict;
+                    continue;
+                }
+                string guessed="'"+group.Name+"' looks like a choose-one group and more than one of its options is ticked. Where they share files, the last one wins.";
+                if (!p.Warnings.Contains(guessed)) p.Warnings.Add(guessed);
+                p.GuessedChoices[guessed]=strict;
             }
             if (replaceMode)
             {
@@ -237,7 +260,7 @@ namespace SlotsInstaller
                 else if (SharedTexturesOnly(p.Files.Keys)) p.Errors.Add(SharedTexturesHint);
                 else p.Errors.Add("The selection has no outfit mesh. Add the main mesh option; textures alone don't make an outfit.");
             }
-            foreach (string body in bodies) if (!materials.Contains(body)) p.Warnings.Add("The mod has no body material for esf"+body+": Slotsloader may use the vanilla one. Check it in game after restarting SF6.");
+            foreach (string body in bodies) if (!materials.Contains(body) && !p.MaterialModels.Any(m=>m.IndexOf("/esf"+body+"/01/",StringComparison.OrdinalIgnoreCase)>=0)) p.Warnings.Add("The mod has no body material for esf"+body+": Slotsloader may use the vanilla one. Check it in game after restarting SF6.");
             if (bodies.Count>1) p.Warnings.Add("The selection has several body meshes: Slotsloader may show more than one outfit. Review the files.");
             int ignored=p.Files.Keys.Count(x=>!KnownLoaderRoute(x));
             if (ignored>0) p.Warnings.Add((ignored==1 ? "1 file is" : ignored+" files are")+" outside outfit folders: installed, but Slotsloader may ignore "+(ignored==1 ? "it." : "them."));
@@ -274,6 +297,51 @@ namespace SlotsInstaller
                 if (!ScopeIsActive(package,group.ParentId,p.Layers) && !p.Layers.Any(c=>IsDescendant(package,c,group))) continue;
                 if (ChoicesIn(package,group,p.Layers)==0) add(group,null,"This selection may not work without an option from '"+group.Name+"'.","Choose an option in '"+group.Name+"'.");
             }
+            FindMaterialGroups(p,add);
+        }
+        // 27 Nov 2026 (eight outfits the Assistant installed as "1) Main Files" + "3) Outfit Style" with "2) Skin Options"
+        // left out; only the skin options carry the outfit's material file, so the new model wore the game's own material
+        // and looked wrong in game): a model the selection installs without a material file of its own, where every option
+        // of one group (two or more) brings that material file, needs an option from that group. A group of alternatives
+        // that all carry it is the author's way of saying "pick one"; a lone optional extra (painted nails) is not.
+        // A note like the others; the Assistant refuses on it.
+        private static readonly Regex ModelPath=new Regex(@"\.mesh\.\d+$",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
+        private static bool IsMaterialOf(string path,string stem)
+        {
+            string p=(path ?? "").Replace('\\','/');
+            return p.StartsWith(stem,StringComparison.OrdinalIgnoreCase) && Regex.IsMatch(p.Substring(stem.Length),@"^(_v\d+)?\.mdf2\.\d+$",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
+        }
+        private static void FindMaterialGroups(CompositionPlan p,Action<ModComponent,ModComponent,string,string> add)
+        {
+            ModPackage package=p.Package; bool replaceMode=p.ReplaceMode;
+            var picked=p.Layers.SelectMany(c=>replaceMode ? c.Assets.Concat(c.RootAssets) : c.Assets).Select(a=>(a.DestinationPath ?? "").Replace('\\','/')).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            var models=new Dictionary<ModComponent,List<string>>();
+            foreach (string model in picked.Where(x=>ModelPath.IsMatch(x)))
+            {
+                string stem=ModelPath.Replace(model,"");
+                if (picked.Any(x=>IsMaterialOf(x,stem))) continue;
+                foreach (ModComponent group in package.Components.Where(g=>g.IsDummy))
+                {
+                    var options=package.Components.Where(c=>String.Equals(c.ParentId,group.Id,StringComparison.OrdinalIgnoreCase) && !c.IsDummy && c.HasFiles(replaceMode)).ToList();
+                    if (options.Count<2 || options.Any(p.Layers.Contains)) continue;
+                    if (!options.All(o=>o.Assets.Any(a=>IsMaterialOf(a.DestinationPath,stem)))) continue;
+                    if (!ScopeIsActive(package,group.ParentId,p.Layers) && !p.Layers.Any(c=>IsDescendant(package,c,group))) continue;
+                    List<string> list; if (!models.TryGetValue(group,out list)) models[group]=list=new List<string>();
+                    list.Add(model);
+                }
+            }
+            foreach (var pair in models)
+            {
+                ModComponent group=pair.Key;
+                p.MaterialModels.UnionWith(pair.Value);
+                List<string> names=pair.Value.Select(m=>ModelPath.Replace(m.Substring(m.LastIndexOf('/')+1),".mesh")).ToList();
+                string files=String.Join(" and ",names.Take(2))+(names.Count>2 ? " and "+(names.Count-2)+" more" : "");
+                List<string> options=package.Components.Where(c=>String.Equals(c.ParentId,group.Id,StringComparison.OrdinalIgnoreCase) && !c.IsDummy && c.HasFiles(replaceMode)).Select(c=>"'"+c.Name+"'").ToList();
+                string choices=String.Join(", ",options.Take(6))+(options.Count>6 ? " and "+(options.Count-6)+" more" : "");
+                add(group,null,
+                    "This selection may not look right without an option from '"+group.Name+"': its options hold the material file of "+files+". Without one, the outfit uses the game's own material.",
+                    "Choose an option in '"+group.Name+"': each of its options ("+choices+") holds the material file of "+files+", which this selection installs without one.");
+            }
         }
         // How many branches of a choose-one group the layers pick.
         private static int ChoicesIn(ModPackage package,ModComponent group,List<ModComponent> layers)
@@ -309,9 +377,23 @@ namespace SlotsInstaller
             foreach (ModComponent group in package.Components.Where(package.IsChoice))
             {
                 if (!ScopeIsActive(package,group.ParentId,layers) && !layers.Any(c=>IsDescendant(package,c,group))) continue;
+                if (InUnpickedBranch(package,group,layers)) continue;
                 if (group.RequiresChoice && ChoicesIn(package,group,layers)==0) result.Add(group);
             }
             return result;
+        }
+        // 2026-11-25 (Ingrid C1 Bare Legs Bundle: "02 Variants" pick one of "03 C1 Shoes" or "04 Barefoot", each a choose-one
+        // group): with a C1 Shoes option ticked, Barefoot is the branch not taken, so it asks for nothing.
+        private static bool InUnpickedBranch(ModPackage p,ModComponent group,List<ModComponent> layers)
+        {
+            var seen=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            for (ModComponent child=group, parent=p.Find(group.ParentId); parent!=null && seen.Add(parent.Id); child=parent, parent=p.Find(parent.ParentId))
+            {
+                if (!p.IsChoice(parent) || !p.IsChoiceBranch(parent,child)) continue;
+                if (layers.Any(l => !String.Equals(l.Id,child.Id,StringComparison.OrdinalIgnoreCase) && !IsDescendant(p,l,child) && p.IsChoiceBranch(parent,p.Find(ChoiceBranch(p,l,parent)))))
+                    return true;
+            }
+            return false;
         }
         private static string ChoiceBranch(ModPackage p,ModComponent child,ModComponent group)
         {

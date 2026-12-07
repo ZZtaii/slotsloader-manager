@@ -11,10 +11,16 @@ namespace SlotsInstaller
     // A click or Space/Enter on a row raises Toggled; the form writes variant_choices.json and reports inline.
     internal sealed class VariantList : ScrollableControl
     {
-        internal sealed class Row { internal string Label = "", Note = "", Display = ""; internal bool On, NoteAccent; }   // Display: the short name drawn (Label stays the full, accessible one)
+        internal sealed class Row { internal string Label = "", Note = "", Display = ""; internal bool On, NoteAccent; internal Image Picture; }   // Display: the short name drawn (Label stays the full, accessible one); Picture: not owned
         private List<Row> rows = new List<Row>();
         private int focus = -1, hover = -1;
         internal event Action<int> Toggled;
+        // 4 Dec 2026 (the user: a preview picture "same for variants"): taller rows with a small picture after the tick
+        // (a muted box until it is read); HoverChanged tells the form which row is under the pointer (-1: none).
+        private bool pictures;
+        internal bool Pictures { get { return pictures; } set { if (pictures == value) return; pictures = value; AutoScrollMinSize = new Size(0, rows.Count * RowHeight); Invalidate(); } }
+        internal event Action<int> HoverChanged;
+        private void SetHover(int index) { if (hover == index) return; hover = index; if (HoverChanged != null) HoverChanged(index); }
         // 1.0.18 (the added parts of an outfit): a remove mark at the end of every row; a click on it, or Delete on
         // the focused row, raises Removed instead of Toggled.
         internal bool Removable;
@@ -23,7 +29,8 @@ namespace SlotsInstaller
         private bool OnRemove(Point p) { return Removable && p.X >= ClientSize.Width - RemoveWidth; }
         internal void Remove(int index) { if (index < 0 || index >= rows.Count || !Enabled || !Removable) return; focus = Math.Min(index, rows.Count - 1); if (Removed != null) Removed(index); }
         internal IList<Row> Rows { get { return rows.AsReadOnly(); } }
-        internal int RowHeight { get { return DpiMetrics.Px(this, 30); } }
+        internal int RowHeight { get { return DpiMetrics.Px(this, pictures ? 48 : 30); } }
+        private Rectangle PictureBounds(Rectangle row, int x) { int px = DpiMetrics.Px(this, 1); return new Rectangle(x, row.Y + 4 * px, 32 * px, row.Height - 8 * px); }
 
         internal VariantList()
         {
@@ -35,7 +42,7 @@ namespace SlotsInstaller
         {
             rows = values.ToList();
             if (focus >= rows.Count) focus = rows.Count - 1;
-            hover = -1; AutoScrollMinSize = new Size(0, rows.Count * RowHeight); Invalidate();
+            SetHover(-1); AutoScrollMinSize = new Size(0, rows.Count * RowHeight); Invalidate();
             if (IsHandleCreated) AccessibilityNotifyClients(AccessibleEvents.Reorder, -1);
         }
         internal Rectangle RowBounds(int index) { return new Rectangle(0, index * RowHeight + AutoScrollPosition.Y, ClientSize.Width, RowHeight); }
@@ -59,6 +66,13 @@ namespace SlotsInstaller
                 if (r.On) Glyphs.FillRounded(e.Graphics, Palette.Accent, Rectangle.Inflate(mark, -3 * px, -3 * px), px);
                 int noteWidth = r.Note.Length == 0 ? 0 : Math.Min(row.Width / 2, TextRenderer.MeasureText(e.Graphics, r.Note, Font, new Size(int.MaxValue, h), TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine).Width + 4 * px);
                 int x = mark.Right + 10 * px;
+                if (pictures)
+                {
+                    Rectangle frame = PictureBounds(row, x);
+                    Glyphs.FillRounded(e.Graphics, Palette.Raised, frame, 4 * px);
+                    if (r.Picture != null) DetailPicture.DrawCover(e.Graphics, r.Picture, frame, 4 * px);
+                    x = frame.Right + 10 * px;
+                }
                 if (Removable)
                 {
                     // The remove mark: a small cross, red under the pointer.
@@ -73,8 +87,9 @@ namespace SlotsInstaller
             }
         }
         private bool hoverRemove;
-        protected override void OnMouseMove(MouseEventArgs e) { base.OnMouseMove(e); int at = RowAt(e.Location); bool onRemove = at >= 0 && OnRemove(e.Location); if (at != hover || onRemove != hoverRemove) { hover = at; hoverRemove = onRemove; Cursor = at >= 0 ? Cursors.Hand : Cursors.Default; Invalidate(); } }
-        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); if (hover >= 0) { hover = -1; hoverRemove = false; Invalidate(); } }
+        protected override void OnMouseMove(MouseEventArgs e) { base.OnMouseMove(e); int at = RowAt(e.Location); bool onRemove = at >= 0 && OnRemove(e.Location); if (at != hover || onRemove != hoverRemove) { SetHover(at); hoverRemove = onRemove; Cursor = at >= 0 ? Cursors.Hand : Cursors.Default; Invalidate(); } }
+        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); if (hover >= 0) { SetHover(-1); hoverRemove = false; Invalidate(); } }
+        internal void RepaintPictures() { Invalidate(); }
         protected override void OnMouseDown(MouseEventArgs e) { base.OnMouseDown(e); Focus(); if (e.Button == MouseButtons.Left && e.Clicks == 1) { if (OnRemove(e.Location)) Remove(RowAt(e.Location)); else Toggle(RowAt(e.Location)); } }
         protected override bool IsInputKey(Keys keyData) { Keys k = keyData & Keys.KeyCode; return k == Keys.Up || k == Keys.Down || k == Keys.Space || k == Keys.Enter || (Removable && k == Keys.Delete) || base.IsInputKey(keyData); }
         protected override void OnKeyDown(KeyEventArgs e)
@@ -124,35 +139,20 @@ namespace SlotsInstaller
         private VariantList variantList;
         private InstalledOutfit variantsOutfit;
         private List<VariantState> variantStates = new List<VariantState>();
-        internal const int VariantRowsShown = 9;   // more rows scroll inside the list
         internal const string VariantsTooOld = "Variant on/off needs a newer Slotsloader.";
 
-        // Installed page inspector, between the actions and the ABOUT card.
+        // Installed page inspector: the Variants tab (MainFormDetailTabs.cs). 3 Dec 2026: the list fills the tab, so every
+        // row the window has room for shows (it used to be fitted between the actions and the run card, three rows at
+        // 300 % scale); the rows that don't fit scroll inside it. The caption stays hidden: the tab names the count.
         private Panel BuildVariantsPanel()
         {
-            variantsPanel = new Panel { Dock = DockStyle.Top, Height = 34 + 30, Visible = false, Padding = Padding.Empty };
-            variantsCaption = Caption("VARIANTS"); variantsCaption.Dock = DockStyle.Top; variantsCaption.Height = 34; variantsCaption.Padding = new Padding(0, 10, 0, 0); variantsCaption.AutoEllipsis = true;
+            variantsPanel = new Panel { Dock = DockStyle.Fill, Visible = false, Padding = new Padding(0, 4, 0, 0), Name = "variantsPanel" };
+            variantsCaption = Caption("VARIANTS"); variantsCaption.Dock = DockStyle.Top; variantsCaption.Height = 34; variantsCaption.Padding = new Padding(0, 10, 0, 0); variantsCaption.AutoEllipsis = true; variantsCaption.Visible = false;
             variantList = new VariantList { Dock = DockStyle.Fill };
             variantList.Toggled += ToggleVariant;
-            variantsNote = new Label { UseMnemonic = false, Dock = DockStyle.Fill, ForeColor = Palette.Muted, Font = Palette.Small, AutoEllipsis = true, Text = VariantsTooOld, Visible = false };
+            variantsNote = new Label { UseMnemonic = false, Dock = DockStyle.Fill, ForeColor = Palette.Muted, Font = Palette.Small, AutoEllipsis = true, Text = VariantsTooOld, Visible = false, TextAlign = ContentAlignment.TopLeft };
             variantsPanel.Controls.Add(variantList); variantsPanel.Controls.Add(variantsNote); variantsPanel.Controls.Add(variantsCaption);
-            // The list follows the room it has: when the panel moves (the actions above it grow) or the window changes.
-            variantsPanel.LocationChanged += delegate { FitVariantsPanel(); };
-            variantsPanel.ParentChanged += delegate { if (variantsPanel.Parent != null) variantsPanel.Parent.Resize += delegate { FitVariantsPanel(); }; };
             return variantsPanel;
-        }
-        // 1.0.18 (the user: "can we allow scrolling through the variants?", nine variants in a window that showed six
-        // and a half): the list is as tall as its rows, up to VariantRowsShown, but never taller than the room left in
-        // the inspector, so the rows that don't fit scroll inside it instead of running off the bottom of the window.
-        // Room is kept under it for the section caption and a few lines of the card below.
-        private void FitVariantsPanel()
-        {
-            if (variantsPanel == null || variantList == null || variantsPanel.Parent == null || variantsOutfit == null || variantsOutfit.Variants == null) return;
-            int rows = Math.Min(variantStates.Count, VariantRowsShown), row = Math.Max(1, variantList.RowHeight);
-            int room = variantsPanel.Parent.ClientSize.Height - variantsPanel.Parent.Padding.Bottom - variantsPanel.Top - Px(34) - Px(34) - Px(72);
-            int shown = Math.Max(Math.Min(3, rows), Math.Min(rows, room / row));
-            int height = Px(34) + shown * row;
-            if (variantsPanel.Height != height) variantsPanel.Height = height;
         }
         internal int VariantRowsVisibleForTest { get { return variantList == null ? 0 : variantList.ClientSize.Height / Math.Max(1, variantList.RowHeight); } }
 
@@ -161,21 +161,25 @@ namespace SlotsInstaller
         {
             if (variantsPanel == null) return;
             variantsOutfit = outfit != null && (outfit.Variants != null || outfit.VariantsUnsupported) ? outfit : null;
-            variantsPanel.Visible = variantsOutfit != null;
-            if (variantsOutfit == null) { variantStates = new List<VariantState>(); variantList.SetRows(new VariantList.Row[0]); return; }
+            // Shown by its tab (ApplyDetailTab); the counts here name the tab.
+            if (variantsOutfit == null) { variantStates = new List<VariantState>(); variantList.SetRows(new VariantList.Row[0]); UpdateDetailTabLabels(); return; }
             if (outfit.Variants == null)
             {
+                variantStates = new List<VariantState>();
                 variantsCaption.Text = "VARIANTS"; variantList.Visible = false; variantsNote.Visible = true;
-                variantsPanel.Height = Px(34) + Px(24);
+                UpdateDetailTabLabels();
                 return;
             }
             variantStates = VariantChoices.States(outfit.Variants, VariantChoices.ReadChoices(config.CostumeRoot));
             variantsCaption.Text = "VARIANTS · " + variantStates.Count(v => v.On) + " OF " + variantStates.Count + " ON";
             // 1.0.18 (the user: hard to navigate): variants that only add to another one show what they add ("+ Option 01 - Straight hair").
-            List<string> shortNames = LabelShortener.Short(variantStates.Select(v => v.Label).ToList());
-            variantList.SetRows(variantStates.Select((v, i) => new VariantList.Row { Label = v.Label, Display = shortNames[i], On = v.On, Note = VariantChoices.Note(v), NoteAccent = v.Pending }));
+            // 3 Dec 2026 (the user: short names by default): then only what tells the copies apart ("Sakura hair, Original
+            // legs"), the rule the game's default names use (ShortNames)
+            List<string> shortNames = ShortNames.Copies(outfit.Variants.Source, LabelShortener.Short(variantStates.Select(v => v.Label).ToList()))
+                .Select((s, i) => s.Length > 0 ? s : variantStates[i].Label).ToList();
+            variantList.SetRows(variantStates.Select((v, i) => new VariantList.Row { Label = v.Label, Display = shortNames[i], On = v.On, Note = VariantChoices.Note(v), NoteAccent = v.Pending, Picture = VariantPicture(v.Label) }));   // 4 Dec 2026: pictures (MainFormDetailPictures.cs)
             variantList.Visible = true; variantsNote.Visible = false; variantList.Enabled = !busy;
-            FitVariantsPanel();
+            UpdateDetailTabLabels();
         }
 
         // On click: written at once (also while SF6 runs; SlotsLoader reads it at the next launch), reported inline with Undo.

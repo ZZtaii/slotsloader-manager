@@ -18,10 +18,18 @@ size_t ZSTD_decompress(void* dst, size_t dstCapacity,
                        const void* src, size_t compressedSize);
 unsigned    ZSTD_isError(size_t code);
 const char* ZSTD_getErrorName(size_t code);
+// streaming, for read_head()
+typedef struct ZSTD_DCtx_s ZSTD_DCtx;
+typedef struct { const void* src; size_t size; size_t pos; } ZSTD_inBuffer;
+typedef struct { void* dst; size_t size; size_t pos; } ZSTD_outBuffer;
+ZSTD_DCtx*  ZSTD_createDCtx(void);
+size_t      ZSTD_freeDCtx(ZSTD_DCtx* dctx);
+size_t      ZSTD_decompressStream(ZSTD_DCtx* zds, ZSTD_outBuffer* output, ZSTD_inBuffer* input);
 }
 
 // miniz (miniz.h / miniz.c)
 #include "miniz.h"
+#include "build_progress.hpp"
 
 // ============================================================================
 // Murmur3  (x86-32, seed 0xFFFFFFFF)
@@ -223,6 +231,32 @@ std::vector<const PakEntry*> PakReader::turned_off_candidates(uint64_t hash) con
     return out;
 }
 
+std::vector<const PakEntry*> PakReader::turned_off_between(uint64_t hash, uint64_t& after, uint64_t& before) const {
+    std::vector<const PakEntry*> out;
+    after = 0; before = UINT64_MAX;
+    if (hash == 0 || entries_.count(hash)) return out;
+    for (auto& t : turned_off_)
+        if (t.after < hash && hash < t.before) { out.push_back(&t.e); after = t.after; before = t.before; }
+    return out;
+}
+
+std::vector<PakReader::TurnedOffPlace> PakReader::turned_off_places() const {
+    std::vector<TurnedOffPlace> out;
+    for (auto& t : turned_off_) {   // in the table's order: the rows of one place follow each other
+        if (!out.empty() && out.back().after == t.after && out.back().before == t.before) out.back().rows++;
+        else out.push_back({t.after, t.before, 1});
+    }
+    return out;
+}
+
+bool PakReader::overlay_turned_off(uint64_t hash) const {
+    for (auto* o : over_) {
+        uint64_t a, b;
+        if (!o->turned_off_between(hash, a, b).empty() || o->overlay_turned_off(hash)) return true;
+    }
+    return false;
+}
+
 const PakEntry* PakReader::find(uint64_t hash) const {
     auto it = entries_.find(hash);
     if (asked_ && !asked_->quiet) asked_->found.emplace(hash, it != entries_.end());
@@ -262,6 +296,54 @@ std::vector<uint8_t> PakReader::read_raw(const PakEntry& e) {
 
 std::vector<uint8_t> PakReader::read(const PakEntry& e) {
     return pak_decompress(read_raw(e), e.compression(), e.decompressed_size);
+}
+
+std::vector<uint8_t> PakReader::read_head(const PakEntry& e, size_t n) {
+    if (auto* o = owner_of(e)) return o->read_head(e, n);
+    if (!fp_ || e.compressed_size <= 0 || e.decompressed_size <= 0 || n == 0) return {};
+    const int comp = e.compression();
+    const bool stored = comp == 0 || e.compressed_size == e.decompressed_size;
+    if (int64_t(n) > e.decompressed_size) n = size_t(e.decompressed_size);
+    // The start of the stored data: the bytes themselves, or enough of the stream for its first block (a zstd block
+    // is 128 KB at most, a deflate one gives its first bytes long before that)
+    const int64_t want = stored ? int64_t(n) : int64_t(256 * 1024);
+    std::vector<uint8_t> raw(size_t(e.compressed_size < want ? e.compressed_size : want));
+    if (_fseeki64(fp_, e.offset, SEEK_SET) != 0) return {};
+    raw.resize(std::fread(raw.data(), 1, raw.size(), fp_));
+    if (stored) { if (raw.size() > n) raw.resize(n); return raw; }
+    std::vector<uint8_t> out(n);
+    if (comp == 2 || (comp & 0xF) == 2) {
+        ZSTD_DCtx* d = ZSTD_createDCtx();
+        if (!d) return {};
+        ZSTD_inBuffer in{raw.data(), raw.size(), 0};
+        ZSTD_outBuffer to{out.data(), out.size(), 0};
+        bool bad = false;
+        while (to.pos < to.size && in.pos < in.size) {
+            const size_t r = ZSTD_decompressStream(d, &to, &in);
+            if (ZSTD_isError(r)) { bad = true; break; }
+            if (r == 0) break;   // the end of the frame
+        }
+        ZSTD_freeDCtx(d);
+        if (bad) return {};
+        out.resize(to.pos);
+        return out;
+    }
+    if (comp == 1 || (comp & 0xF) == 1) {
+        for (int bits : { -MZ_DEFAULT_WINDOW_BITS, MZ_DEFAULT_WINDOW_BITS }) {   // raw deflate, then with a zlib header
+            mz_stream strm{};
+            strm.next_in   = raw.data();
+            strm.avail_in  = static_cast<unsigned int>(raw.size());
+            strm.next_out  = out.data();
+            strm.avail_out = static_cast<unsigned int>(out.size());
+            if (mz_inflateInit2(&strm, bits) != MZ_OK) continue;
+            const int rc = mz_inflate(&strm, MZ_SYNC_FLUSH);
+            const size_t got = size_t(strm.total_out);
+            mz_inflateEnd(&strm);
+            if ((rc == MZ_OK || rc == MZ_STREAM_END || rc == MZ_BUF_ERROR) && got == out.size()) return out;
+        }
+        return {};
+    }
+    return {};
 }
 
 std::vector<uint8_t> pak_decompress(std::vector<uint8_t> raw, int comp, int64_t decompressed_size) {
@@ -360,8 +442,261 @@ static uint64_t blob_signature(const std::vector<uint8_t>& b, int64_t attrib) {
 }
 
 PakWriter::~PakWriter() {
+    if (upd_) undo_update();   // update_in_place without a write() that succeeded: the pak as it was (closes the handle)
     if (spill_) CloseHandle(HANDLE(spill_));   // FILE_FLAG_DELETE_ON_CLOSE: the spill file goes with it
     if (prev_) CloseHandle(HANDLE(prev_));
+}
+
+// ---------------------------------------------------------------------------------------------
+// Update in place (update_in_place): the undo file and what applies it
+// ---------------------------------------------------------------------------------------------
+// <pak>.undo: "sf6-pak-undo-1\n", then one line each: the pak's size, its creation, last access and last write times
+// (FILETIME, decimal), "<table bytes> <region bytes>", then the pak's header + table bytes (16 + count * 48). The region is
+// the first data offset: what lies between the table and the data is zeros (checked), and the update only writes
+// the header and the table, so undoing is: the old bytes back, zeros up to the region's end, the old size, the old dates.
+static const char* const UNDO_MAGIC = "sf6-pak-undo-1\n";
+
+static bool file_read_at(HANDLE h, uint64_t pos, void* dst, size_t n) {
+    for (size_t got = 0; got < n;) {
+        OVERLAPPED ov{};
+        const uint64_t at = pos + got;
+        ov.Offset = DWORD(at);
+        ov.OffsetHigh = DWORD(at >> 32);
+        const DWORD want = DWORD(std::min<size_t>(n - got, size_t(64) << 20));
+        DWORD r = 0;
+        if (!ReadFile(h, static_cast<uint8_t*>(dst) + got, want, &r, &ov) || r != want) return false;
+        got += r;
+    }
+    return true;
+}
+
+static bool file_write_at(HANDLE h, uint64_t pos, const void* src, size_t n) {
+    for (size_t done = 0; done < n;) {
+        OVERLAPPED ov{};
+        const uint64_t at = pos + done;
+        ov.Offset = DWORD(at);
+        ov.OffsetHigh = DWORD(at >> 32);
+        const DWORD k = DWORD(std::min<size_t>(n - done, size_t(64) << 20));
+        DWORD w = 0;
+        if (!WriteFile(h, static_cast<const uint8_t*>(src) + done, k, &w, &ov) || w != k) return false;
+        done += k;
+    }
+    return true;
+}
+
+static FILETIME ft_from(uint64_t v) { FILETIME f; f.dwLowDateTime = DWORD(v); f.dwHighDateTime = DWORD(v >> 32); return f; }
+static uint64_t ft_to(const FILETIME& f) { return (uint64_t(f.dwHighDateTime) << 32) | f.dwLowDateTime; }
+
+// The pak as it was: header + table, zeros to the end of the region, the old size, the old dates (the last call before the
+// handle is closed: nothing written after it)
+static bool undo_on_handle(HANDLE h, uint64_t old_size, const uint64_t times[3], const std::vector<uint8_t>& table, uint64_t region) {
+    bool ok = file_write_at(h, 0, table.data(), table.size());
+    if (region > table.size()) {
+        std::vector<uint8_t> zeros(size_t(region - table.size()), 0);
+        ok = file_write_at(h, table.size(), zeros.data(), zeros.size()) && ok;
+    }
+    FILE_END_OF_FILE_INFO eof{};
+    eof.EndOfFile.QuadPart = LONGLONG(old_size);
+    ok = SetFileInformationByHandle(h, FileEndOfFileInfo, &eof, sizeof(eof)) != 0 && ok;
+    ok = FlushFileBuffers(h) != 0 && ok;
+    const FILETIME c = ft_from(times[0]), a = ft_from(times[1]), w = ft_from(times[2]);
+    ok = SetFileTime(h, &c, &a, &w) != 0 && ok;
+    return ok;
+}
+
+bool pak_undo_apply(const char* pak_path) {
+    const std::string up = std::string(pak_path) + ".undo";
+    if (GetFileAttributesA(up.c_str()) == INVALID_FILE_ATTRIBUTES) return true;
+    HANDLE uh = CreateFileA(up.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (uh == INVALID_HANDLE_VALUE) return false;
+    LARGE_INTEGER usz{};
+    std::string txt;
+    if (GetFileSizeEx(uh, &usz) && usz.QuadPart > 0 && usz.QuadPart < (256 << 20)) {
+        txt.resize(size_t(usz.QuadPart));
+        if (!file_read_at(uh, 0, txt.data(), txt.size())) txt.clear();
+    }
+    CloseHandle(uh);
+    // header lines
+    const size_t ml = std::strlen(UNDO_MAGIC);
+    unsigned long long size = 0, c = 0, a = 0, w = 0, tl = 0, region = 0;
+    size_t pos = ml;
+    bool parsed = txt.compare(0, ml, UNDO_MAGIC) == 0;
+    for (int line = 0; parsed && line < 5; ++line) {
+        const size_t e = txt.find('\n', pos);
+        if (e == std::string::npos) { parsed = false; break; }
+        const std::string l = txt.substr(pos, e - pos);
+        pos = e + 1;
+        if (line == 0) parsed = std::sscanf(l.c_str(), "%llu", &size) == 1;
+        else if (line == 1) parsed = std::sscanf(l.c_str(), "%llu", &c) == 1;
+        else if (line == 2) parsed = std::sscanf(l.c_str(), "%llu", &a) == 1;
+        else if (line == 3) parsed = std::sscanf(l.c_str(), "%llu", &w) == 1;
+        else parsed = std::sscanf(l.c_str(), "%llu %llu", &tl, &region) == 2;
+    }
+    if (!parsed || tl < sizeof(PakHeader) || txt.size() - pos != tl || region < tl) return false;   // not ours: left alone
+    HANDLE h = CreateFileA(pak_path, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (h == INVALID_HANDLE_VALUE) {
+        if (GetLastError() == ERROR_FILE_NOT_FOUND || GetLastError() == ERROR_PATH_NOT_FOUND) { DeleteFileA(up.c_str()); return true; }
+        return false;   // held by a program: the next call undoes it
+    }
+    LARGE_INTEGER cur{};
+    bool ok = GetFileSizeEx(h, &cur) != 0;
+    if (ok && uint64_t(cur.QuadPart) >= size) {   // smaller: it is not the pak this undo was made for (replaced since)
+        const uint64_t times[3] = { c, a, w };
+        std::vector<uint8_t> table(txt.begin() + pos, txt.end());
+        ok = undo_on_handle(h, size, times, table, region);
+    }
+    ok = CloseHandle(h) != 0 && ok;
+    if (ok) DeleteFileA(up.c_str());
+    return ok;
+}
+
+void PakWriter::undo_update() {
+    if (!upd_) return;
+    upd_ = false;
+    updated_ = false;
+    const HANDLE h = HANDLE(spill_);
+    if (h) {
+        const bool ok = undo_on_handle(h, upd_old_size_, upd_times_, upd_old_table_, upd_first_data_);
+        CloseHandle(h);
+        if (ok) DeleteFileA((spill_pak_ + ".undo").c_str());   // else the undo file stays: pak_undo_apply puts it back at the next start
+    }
+    spill_ = nullptr;
+    prev_ = nullptr;   // the same handle
+}
+
+void PakWriter::cancel_update() { undo_update(); }
+
+bool PakWriter::give_back_unused(uint64_t* bytes, size_t* ranges, std::string* why) {
+    if (bytes) *bytes = 0;
+    if (ranges) *ranges = 0;
+    auto say = [&](const char* m) { if (why) *why = m; return false; };
+    if (!updated_ || spill_pak_.empty()) return say("the pak was not updated in place");
+    HANDLE h = CreateFileA(spill_pak_.c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (h == INVALID_HANDLE_VALUE) return say("the pak cannot be opened for writing");
+    BY_HANDLE_FILE_INFORMATION bi{};
+    bool ok = GetFileInformationByHandle(h, &bi) != 0;
+    const uint64_t size = (uint64_t(bi.nFileSizeHigh) << 32) | bi.nFileSizeLow;
+    if (!ok || size != upd_new_size_ || bi.nNumberOfLinks != 1) { CloseHandle(h); return say("the pak is not the one this build wrote"); }
+    DWORD ret = 0;
+    DeviceIoControl(h, FSCTL_SET_SPARSE, nullptr, 0, nullptr, 0, &ret, nullptr);
+    uint64_t total = 0;
+    size_t count = 0;
+    bool all = true;
+    auto zero = [&](uint64_t a, uint64_t b) {
+        if (b <= a) return;
+        FILE_ZERO_DATA_INFORMATION z{};
+        z.FileOffset.QuadPart = LONGLONG(a);
+        z.BeyondFinalZero.QuadPart = LONGLONG(b);
+        DWORD r = 0;
+        if (DeviceIoControl(h, FSCTL_SET_ZERO_DATA, &z, sizeof(z), nullptr, 0, &r, nullptr)) { total += b - a; count++; }
+        else all = false;
+    };
+    uint64_t cursor = upd_first_data_;
+    for (auto& r : upd_live_) {
+        zero(cursor, std::min(r.first, size));
+        cursor = std::max(cursor, r.second);
+    }
+    zero(cursor, size);
+    // the pak's dates stay what pak_sources.tsv and the registry noted
+    FlushFileBuffers(h);
+    const FILETIME c = bi.ftCreationTime, a = bi.ftLastAccessTime, w = bi.ftLastWriteTime;
+    SetFileTime(h, &c, &a, &w);
+    CloseHandle(h);
+    if (bytes) *bytes = total;
+    if (ranges) *ranges = count;
+    if (!all) return say("some ranges could not be given back");
+    return true;
+}
+
+bool PakWriter::update_in_place(const char* pak_path, std::unordered_map<std::string, SourceData> sources, uint64_t min_size,
+                                uint64_t keep_in_memory, uint64_t max_dead, std::string* why) {
+    auto say = [&](const std::string& m) { if (why) *why = m; };
+    if (spill_ || prev_ || upd_) { say("the writer already has a file"); return false; }
+    HANDLE h = CreateFileA(pak_path, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (h == INVALID_HANDLE_VALUE) {
+        say("it cannot be opened for writing (error " + std::to_string(GetLastError()) + "), the game or another program holds it");
+        return false;
+    }
+    auto fail = [&](const std::string& m) { CloseHandle(h); say(m); return false; };
+    BY_HANDLE_FILE_INFORMATION bi{};
+    if (!GetFileInformationByHandle(h, &bi)) return fail("its file information cannot be read");
+    if (bi.nNumberOfLinks != 1) return fail("it has another link (a copy of its bytes somebody keeps): never edited");
+    const uint64_t size = (uint64_t(bi.nFileSizeHigh) << 32) | bi.nFileSizeLow;
+    PakHeader hdr{};
+    if (size < sizeof(hdr) || !file_read_at(h, 0, &hdr, sizeof(hdr))) return fail("its header cannot be read");
+    if (hdr.magic != PAK_MAGIC || hdr.major != 4 || hdr.features != 0) return fail("it is not a plain v4 pak");
+    const uint64_t table_len = sizeof(PakHeader) + uint64_t(hdr.count) * ENTRY_SIZE;
+    if (hdr.count > (1u << 24) || table_len > size) return fail("its table does not fit the file");
+    std::vector<uint8_t> table(static_cast<size_t>(table_len), uint8_t(0));
+    if (!file_read_at(h, 0, table.data(), table.size())) return fail("its table cannot be read");
+    uint64_t first = size, live = 0;
+    std::unordered_map<uint64_t, uint64_t> blobs;   // offset -> size
+    for (uint32_t i = 0; i < hdr.count; ++i) {
+        PakEntryDisk d;
+        std::memcpy(&d, table.data() + sizeof(PakHeader) + size_t(i) * ENTRY_SIZE, sizeof(d));
+        if (d.compressed_size <= 0) continue;
+        if (d.offset < 0 || uint64_t(d.offset) < table_len || uint64_t(d.offset) + uint64_t(d.compressed_size) > size)
+            return fail("an entry lies outside the pak");
+        first = std::min<uint64_t>(first, uint64_t(d.offset));
+        auto& b = blobs[uint64_t(d.offset)];
+        b = std::max<uint64_t>(b, uint64_t(d.compressed_size));
+    }
+    for (auto& kv : blobs) live += kv.second;
+    if (blobs.empty()) first = table_len;
+    const uint64_t capacity = (first - sizeof(PakHeader)) / ENTRY_SIZE;
+    if (capacity < hdr.count + 256u) return fail("its table has no free rows (" + std::to_string(capacity - std::min<uint64_t>(capacity, hdr.count)) + ")");
+    if (size < first + live) return fail("its entries overlap");
+    const uint64_t dead = size - first - live;
+    if (dead > max_dead) return fail(std::to_string(dead >> 20) + " MB of it are unused (more than " + std::to_string(max_dead >> 20) + " MB)");
+    // what lies between the table and the data must be zeros: the undo puts zeros back there
+    {
+        std::vector<uint8_t> gap(size_t(std::min<uint64_t>(first - table_len, uint64_t(4) << 20)));
+        for (uint64_t at = table_len; at < first;) {
+            const size_t k = size_t(std::min<uint64_t>(gap.size(), first - at));
+            if (!file_read_at(h, at, gap.data(), k)) return fail("its free rows cannot be read");
+            for (size_t j = 0; j < k; ++j) if (gap[j]) return fail("its free rows are not empty");
+            at += k;
+        }
+    }
+    // the undo file, on the disk before the pak is touched
+    {
+        char head[256];
+        const uint64_t c = ft_to(bi.ftCreationTime), a = ft_to(bi.ftLastAccessTime), w = ft_to(bi.ftLastWriteTime);
+        const int n = std::snprintf(head, sizeof(head), "%s%llu\n%llu\n%llu\n%llu\n%llu %llu\n", UNDO_MAGIC,
+                                    (unsigned long long)size, (unsigned long long)c, (unsigned long long)a,
+                                    (unsigned long long)w, (unsigned long long)table_len, (unsigned long long)first);
+        const std::string up = std::string(pak_path) + ".undo", ut = up + ".tmp";
+        HANDLE uh = CreateFileA(ut.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+        bool ok = uh != INVALID_HANDLE_VALUE;
+        if (ok) {
+            ok = n > 0 && file_write_at(uh, 0, head, size_t(n)) && file_write_at(uh, size_t(n), table.data(), table.size())
+                 && FlushFileBuffers(uh) != 0;
+            ok = CloseHandle(uh) != 0 && ok;
+        }
+        ok = ok && MoveFileExA(ut.c_str(), up.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
+        if (!ok) { DeleteFileA(ut.c_str()); return fail("its undo file cannot be written"); }
+        upd_times_[0] = c; upd_times_[1] = a; upd_times_[2] = w;
+    }
+    {   // sparse: what the next updates leave out is given back to the disk (give_back_unused)
+        DWORD ret = 0;
+        DeviceIoControl(h, FSCTL_SET_SPARSE, nullptr, 0, nullptr, 0, &ret, nullptr);
+    }
+    spill_ = h;
+    prev_ = h;   // the same handle: closed once (undo_update / write)
+    prev_sources_ = std::move(sources);
+    spill_pak_ = pak_path;
+    spill_rows_ = uint32_t(std::min<uint64_t>(capacity, 0xFFFFFFFFu));
+    spill_base_ = spill_end_ = size;
+    spill_min_ = min_size;
+    keep_in_memory_ = keep_in_memory;
+    upd_ = true;
+    upd_old_size_ = size;
+    upd_old_table_len_ = table_len;
+    upd_old_table_ = std::move(table);
+    upd_first_data_ = first;
+    upd_free_rows_ = uint32_t(capacity - hdr.count);
+    upd_dead_before_ = dead;
+    return true;
 }
 
 bool PakWriter::use_previous(const char* pak_path, std::unordered_map<std::string, SourceData> sources) {
@@ -427,6 +762,33 @@ bool PakWriter::spill_to(const char* path, uint64_t min_size, uint64_t keep_in_m
     return true;
 }
 
+bool PakWriter::spill_into_pak(const char* pak_path, uint64_t min_size, uint64_t keep_in_memory, uint32_t rows) {
+    if (spill_) return true;
+    HANDLE h = CreateFileA(pak_path, GENERIC_READ | GENERIC_WRITE | DELETE, FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr,
+                           CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (h == INVALID_HANDLE_VALUE) return false;
+    // Deleted with the last handle until write() has finished it: a build cut short leaves nothing
+    FILE_DISPOSITION_INFO del{};
+    del.DeleteFile = TRUE;
+    if (!SetFileInformationByHandle(h, FileDispositionInfo, &del, sizeof(del))) {
+        CloseHandle(h);
+        DeleteFileA(pak_path);
+        return false;
+    }
+    {   // sparse (see update_in_place)
+        DWORD ret = 0;
+        DeviceIoControl(h, FSCTL_SET_SPARSE, nullptr, 0, nullptr, 0, &ret, nullptr);
+    }
+    spill_ = h;
+    spill_pak_ = pak_path;
+    spill_rows_ = rows;
+    spill_base_ = uint64_t(sizeof(PakHeader)) + uint64_t(rows) * ENTRY_SIZE;
+    spill_min_ = min_size;
+    keep_in_memory_ = keep_in_memory;
+    spill_end_ = spill_base_;
+    return true;
+}
+
 void PakWriter::store(RawEntry& e) {
     e.size = e.blob.size();
     if (!spill_ || given_back_ || e.blob.size() < spill_min_) return;
@@ -453,7 +815,7 @@ bool PakWriter::read_stored(const RawEntry& o, uint64_t at, void* dst, size_t n)
         if (n) std::memcpy(dst, o.blob.data() + at, n);
         return true;
     }
-    if (o.spill_at >= 0 && uint64_t(o.spill_at) < given_back_) return false;   // given back by write()
+    if (o.spill_at >= 0 && (uint64_t(o.spill_at) < given_back_ || !spill_)) return false;   // given back, or closed, by write()
     if (o.spill_at < 0 && !prev_) return false;   // closed by write()
     const HANDLE file = HANDLE(o.spill_at >= 0 ? spill_ : prev_);
     const uint64_t base = uint64_t(o.spill_at >= 0 ? o.spill_at : o.prev_at);
@@ -639,6 +1001,7 @@ bool PakWriter::replace(uint64_t hash, std::vector<uint8_t> data) {
                 entries_[j].alias = heir;
             }
         }
+        if (heir < 0 && e.spill_at >= 0 && !spill_pak_.empty()) dead_bytes_ += e.size;   // stays in the pak, unused
     }
     e.blob = std::move(data);
     e.attributes = 0;
@@ -667,10 +1030,185 @@ void PakWriter::add_uncompressed(uint64_t hash, std::vector<uint8_t> data) {
     push(std::move(e));
 }
 
+// Tests only: SF6_PAK_TEST_STOP=append | table ends the process right after the appended data / in the middle of the table
+// of an update in place (read once)
+static bool update_test_stop_wanted(const char* where) {
+    static const std::string v = [] { char b[16] = {}; const DWORD n = GetEnvironmentVariableA("SF6_PAK_TEST_STOP", b, sizeof b); return n > 0 && n < sizeof b ? std::string(b) : std::string(); }();
+    return v == where;
+}
+static void update_test_stop(const char* where) {
+    if (update_test_stop_wanted(where)) TerminateProcess(GetCurrentProcess(), 77);
+}
+
+// spill_into_pak: the data not in the pak yet (held in memory, or in the previous pak) goes after the data already
+// there, in entry order, then the header and the table at the start
+bool PakWriter::write_in_place(bool durable) {
+    const HANDLE f = HANDLE(spill_);
+    std::vector<int64_t> offs(entries_.size(), 0);
+    uint64_t end = spill_end_;
+    for (size_t i = 0; i < entries_.size(); ++i) {
+        const RawEntry& re = entries_[i];
+        if (re.alias >= 0) continue;
+        if (re.spill_at >= 0) { offs[i] = re.spill_at; continue; }
+        if (upd_ && re.prev_at >= 0) { offs[i] = re.prev_at; continue; }   // already in this very file
+        offs[i] = int64_t(end);
+        end += re.size;
+    }
+    const size_t cap = size_t(16) << 20;
+    std::vector<uint8_t> buf, chunk;
+    buf.reserve(cap);
+    uint64_t pos = spill_end_;
+    auto put_at = [&](uint64_t at, const uint8_t* p, size_t k) {
+        for (size_t done = 0; done < k;) {
+            OVERLAPPED ov{};
+            ov.Offset = DWORD(at + done);
+            ov.OffsetHigh = DWORD((at + done) >> 32);
+            const DWORD n = DWORD(std::min<size_t>(k - done, size_t(64) << 20));
+            DWORD w = 0;
+            if (!WriteFile(f, p + done, n, &w, &ov) || w != n) return false;
+            done += n;
+        }
+        return true;
+    };
+    auto flush = [&]() {
+        const bool ok = put_at(pos, buf.data(), buf.size());
+        pos += buf.size();
+        buf.clear();
+        return ok;
+    };
+    auto put = [&](const uint8_t* p, size_t k) {
+        if (buf.size() + k > cap && !flush()) return false;
+        if (k >= cap) { const bool ok = put_at(pos, p, k); pos += k; return ok; }
+        buf.insert(buf.end(), p, p + k);
+        return true;
+    };
+    bool ok = true;
+    const uint64_t to_write = end - spill_end_;   // build_progress.hpp: the bytes written here
+    uint64_t reported = 0;
+    for (size_t i = 0; i < entries_.size() && ok; ++i) {
+        const RawEntry& re = entries_[i];
+        if (re.alias >= 0 || re.size == 0 || re.spill_at >= 0 || (upd_ && re.prev_at >= 0)) continue;
+        if (pos + buf.size() - spill_end_ >= reported + (uint64_t(16) << 20)) {
+            reported = pos + buf.size() - spill_end_;
+            build_progress::report("pak.write", reported, to_write);
+        }
+        if (in_memory(re)) { ok = put(re.blob.data(), re.blob.size()); continue; }
+        if (chunk.empty()) chunk.resize(cap);
+        for (uint64_t at = 0; at < re.size && ok; at += chunk.size()) {
+            const size_t k = size_t(std::min<uint64_t>(chunk.size(), re.size - at));
+            ok = read_stored(re, at, chunk.data(), k) && put(chunk.data(), k);
+        }
+    }
+    ok = ok && flush() && pos == end;
+    if (upd_) {   // the new data is on the disk before the table that names it
+        ok = ok && FlushFileBuffers(f) != 0;
+        update_test_stop("append");
+    }
+
+    // Header and table; the rows reserved past them stay zeros
+    PakHeader hdr{};
+    hdr.magic = PAK_MAGIC;
+    hdr.major = 4;
+    hdr.minor = 0;
+    hdr.features = 0;
+    hdr.count = uint32_t(entries_.size());
+    hdr.fingerprint = 0;
+    // update: the rows between the new count and the old one are zeroed
+    const size_t table_rows = upd_ ? std::max<size_t>(entries_.size(), size_t((upd_old_table_len_ - sizeof(PakHeader)) / ENTRY_SIZE))
+                                   : entries_.size();
+    std::vector<uint8_t> table(sizeof(PakHeader) + table_rows * sizeof(PakEntryDisk));
+    std::memcpy(table.data(), &hdr, sizeof(hdr));
+    for (size_t i = 0; i < entries_.size(); ++i) {
+        const RawEntry& re = entries_[i];
+        const RawEntry& src = (re.alias >= 0) ? entries_[size_t(re.alias)] : re;
+        PakEntryDisk d{};
+        d.hash_lower        = uint32_t(re.hash & 0xFFFFFFFF);
+        d.hash_upper        = uint32_t(re.hash >> 32);
+        d.offset            = (re.alias >= 0) ? offs[size_t(re.alias)] : offs[i];
+        d.compressed_size   = int64_t(src.size);
+        d.decompressed_size = re.decompressed_size;
+        d.attributes        = re.attributes;
+        d.checksum          = 0;
+        std::memcpy(table.data() + sizeof(PakHeader) + i * sizeof(PakEntryDisk), &d, sizeof(d));
+    }
+    if (upd_) {
+        // the table is written in two halves when a test stops the build in the middle of it
+        const size_t half = update_test_stop_wanted("table") ? table.size() / 2 : table.size();
+        ok = ok && put_at(0, table.data(), half);
+        if (ok && half != table.size()) { FlushFileBuffers(f); update_test_stop("table"); }
+        ok = ok && put_at(half, table.data() + half, table.size() - half);
+        ok = ok && FlushFileBuffers(f) != 0;
+        if (ok) {   // done: nothing to undo any more
+            DeleteFileA((spill_pak_ + ".undo").c_str());
+            upd_ = false;
+            updated_ = true;
+            upd_appended_ = end - upd_old_size_;
+            std::unordered_set<uint64_t> seen;
+            uint64_t live = 0;
+            for (size_t i = 0; i < entries_.size(); ++i)
+                if (entries_[i].alias < 0 && entries_[i].size > 0 && seen.insert(uint64_t(offs[i])).second) live += entries_[i].size;
+            upd_dead_after_ = end - upd_first_data_ - live;
+            upd_new_size_ = end;
+            for (size_t i = 0; i < entries_.size(); ++i)
+                if (entries_[i].alias < 0 && entries_[i].size > 0) upd_live_.push_back({uint64_t(offs[i]), uint64_t(offs[i]) + entries_[i].size});
+            std::sort(upd_live_.begin(), upd_live_.end());
+            size_t m = 0;   // merged: aliases and overlaps share data, a range any entry uses is never given back
+            for (size_t i = 0; i < upd_live_.size(); ++i) {
+                if (m && upd_live_[i].first <= upd_live_[m - 1].second) upd_live_[m - 1].second = std::max(upd_live_[m - 1].second, upd_live_[i].second);
+                else upd_live_[m++] = upd_live_[i];
+            }
+            upd_live_.resize(m);
+        } else {
+            undo_update();   // closes the handle
+            return false;
+        }
+        prev_ = nullptr;   // the same handle as spill_
+    } else {
+        ok = ok && put_at(0, table.data(), table.size());
+    }
+
+    if (prev_) {   // the previous pak is replaced or retired next
+        CloseHandle(HANDLE(prev_));
+        prev_ = nullptr;
+    }
+    if (ok && durable && !updated_) ok = FlushFileBuffers(f) != 0;
+    if (ok && !updated_) {   // finished: kept
+        FILE_DISPOSITION_INFO keep{};
+        keep.DeleteFile = FALSE;
+        ok = SetFileInformationByHandle(f, FileDispositionInfo, &keep, sizeof(keep)) != 0;
+    }
+    ok = CloseHandle(f) && ok;
+    spill_ = nullptr;
+    if (ok) {
+        written_at_.assign(entries_.size(), 0);
+        for (size_t i = 0; i < entries_.size(); ++i)
+            written_at_[i] = entries_[i].alias >= 0 ? offs[size_t(entries_[i].alias)] : offs[i];
+        wrote_in_place_ = true;
+    }
+    return ok;
+}
+
 bool PakWriter::write(const char* path, bool durable) {
+    // spill_into_pak: the pak is finished in place; with more entries than rows reserved, everything is copied into
+    // another file, which then takes the pak's name
+    std::string copy_to;
+    if (upd_ && entries_.size() <= spill_rows_) return write_in_place(durable);   // update in place: path is not written
+    if (!upd_ && !spill_pak_.empty() && spill_ && _stricmp(path, spill_pak_.c_str()) == 0) {
+        if (entries_.size() <= spill_rows_) return write_in_place(durable);
+        copy_to = spill_pak_ + ".copy";
+        path = copy_to.c_str();
+    }
     FILE* fp = std::fopen(path, "wb");
     if (!fp) return false;
     std::setvbuf(fp, nullptr, _IOFBF, size_t(1) << 20);
+    {   // a big pak is sparse (see update_in_place); a marker-only pak is not
+        uint64_t total = 0;
+        for (auto& e : entries_) if (e.alias < 0) total += e.size;
+        if (total >= (uint64_t(64) << 20)) {
+            DWORD ret = 0;
+            DeviceIoControl(HANDLE(_get_osfhandle(_fileno(fp))), FSCTL_SET_SPARSE, nullptr, 0, nullptr, 0, &ret, nullptr);
+        }
+    }
 
     uint32_t n = uint32_t(entries_.size());
 
@@ -719,9 +1257,16 @@ bool PakWriter::write(const char* path, bool durable) {
     size_t next_live = 0;
     uint64_t given_back = 0;
     std::vector<uint8_t> buf;
+    const uint64_t to_write = uint64_t(offset - data_start);   // build_progress.hpp: the data's bytes
+    uint64_t written = 0, reported = 0;
     for (size_t i = 0; i < entries_.size() && ok; ++i) {
         const RawEntry& re = entries_[i];
         if (re.alias >= 0 || re.size == 0) continue;
+        if (written >= reported + (uint64_t(16) << 20)) {
+            reported = written;
+            build_progress::report("pak.write", written, to_write);
+        }
+        written += re.size;
         if (in_memory(re)) {
             ok = std::fwrite(re.blob.data(), 1, re.blob.size(), fp) == re.blob.size();
             continue;
@@ -731,7 +1276,7 @@ bool PakWriter::write(const char* path, bool durable) {
             const size_t k = size_t(std::min<uint64_t>(buf.size(), re.size - at));
             ok = read_stored(re, at, buf.data(), k) && std::fwrite(buf.data(), 1, k, fp) == k;
         }
-        if (re.spill_at < 0) continue;   // from the previous pak
+        if (re.spill_at < 0 || !spill_pak_.empty()) continue;   // from the previous pak, or the pak being replaced
         copied[i] = 1;
         while (next_live < live.size() && copied[live[next_live].second]) next_live++;
         const uint64_t upto = next_live < live.size() ? uint64_t(live[next_live].first) : spill_end_;
@@ -746,7 +1291,7 @@ bool PakWriter::write(const char* path, bool durable) {
         }
     }
 
-    if (prev_) {   // the previous pak is replaced or retired next
+    if (prev_ && !upd_) {   // the previous pak is replaced or retired next
         CloseHandle(HANDLE(prev_));
         prev_ = nullptr;
     }
@@ -755,6 +1300,13 @@ bool PakWriter::write(const char* path, bool durable) {
         ok = ok && FlushFileBuffers(HANDLE(_get_osfhandle(_fileno(fp))));
     }
     ok = (std::fclose(fp) == 0) && ok;
+    if (upd_) undo_update();   // more entries than rows: the whole pak is in `path`, the pak in place as it was
+    if (!copy_to.empty()) {   // the pak begun in place goes (deleted with its handle), the copy takes its name
+        CloseHandle(HANDLE(spill_));
+        spill_ = nullptr;
+        ok = ok && MoveFileExA(copy_to.c_str(), spill_pak_.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
+        if (!ok) DeleteFileA(copy_to.c_str());
+    }
     if (ok) {
         written_at_.assign(entries_.size(), 0);
         for (size_t i = 0; i < entries_.size(); ++i)
@@ -768,6 +1320,7 @@ bool PakWriter::write(const char* path, bool durable) {
 // ============================================================================
 
 PatchPakKind classify_patch_pak(const char* path, uint32_t* entries) {
+    pak_undo_apply(path);   // an update in place cut short: the pak as it was, before anything reads it
     FILE* fp = std::fopen(path, "rb");
     if (!fp) return PatchPakKind::Unreadable;
     PatchPakKind kind = PatchPakKind::Mod;

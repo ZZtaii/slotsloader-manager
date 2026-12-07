@@ -4,7 +4,7 @@
 // (from the files, never from a folder name), the stage loader whether it changes stages, holds a title screen or interface
 // files, the Color Mod's file rule whether it holds colours. In this order, the first that takes it wins:
 //   Costume      the costume loader finds costume files of a known outfit (whole outfits, or parts that become options)
-//   Title pack   a natives tree with title screen files (title_slots::is_title_file), or a .pak holding some (by their hashes)
+//   Title pack   a natives tree with title screen files (title_slots::is_title_movie), or a .pak holding some (by their hashes)
 //   Stage        files of the stage index outside the menus' pictures (the stage loader makes variants of it)
 //   Colours      colour files (esfFFF_CCC_cmd_KKK.user.2, not empty)
 //   Interface    a natives tree with interface files (natives/stm/[streaming/]product/gui/): ui_mods serves any Fluffy option
@@ -24,9 +24,12 @@
 #include <map>
 #include <set>
 
+#include "keep_pak.hpp"
 #include "archive.hpp"
 #include "colour_files.hpp"
 #include "fighter_names.hpp"
+#include "music.hpp"
+#include "music_wem.hpp"
 #include "pak.hpp"
 #include "probes.hpp"
 #include "sorter.hpp"
@@ -141,6 +144,7 @@ const char* category_key(Category c) {
         case Category::UIPack: return "ui_pack";
         case Category::TitlePack: return "title_pack";
         case Category::Colours: return "colours";
+        case Category::Music: return "music";
         default: return "unknown";
     }
 }
@@ -152,6 +156,7 @@ TextId category_text(Category c) {
         case Category::UIPack: return T_CAT_UI;
         case Category::TitlePack: return T_CAT_TITLE;
         case Category::Colours: return T_CAT_COLOURS;
+        case Category::Music: return T_CAT_MUSIC;
         default: return T_CAT_UNKNOWN;
     }
 }
@@ -192,6 +197,7 @@ struct Materialised {
     bool ok = false;
     Msg error;
     size_t entries = 0;
+    std::vector<std::wstring> names;   // every entry ('/' separators), for the music rules
 };
 
 Materialised materialise(const std::wstring& archive, const std::wstring& dest) {
@@ -212,9 +218,10 @@ Materialised materialise(const std::wstring& archive, const std::wstring& dest) 
         else if (is_natives_entry(low)) empty.push_back(n);
     }
     std::sort(g_real.begin(), g_real.end());
-    if (!make_dirs(dest)) { m.error = {R_ARCHIVE_UNPACK, {"cannot create a scratch folder"}}; return m; }
+    m.names = names;
+    if (!make_dirs(dest)) { m.error = {R_ARCHIVE_UNPACK, {cause("cannot create a scratch folder")}}; return m; }
     const ArchiveResult r = archive_extract(archive, dest, keep_real);
-    if (!r.ok) { m.error = {R_ARCHIVE_UNPACK, {r.error}}; return m; }
+    if (!r.ok) { m.error = {R_ARCHIVE_UNPACK, {cause(r.error)}}; return m; }
     for (auto& n : empty) {
         std::wstring p = dest + L"\\" + n;
         for (auto& c : p) if (c == L'/') c = L'\\';
@@ -250,6 +257,71 @@ void walk_colours(const std::wstring& dir, ColourCount& cc, int depth = 0) {
         cc.per[{atoi(n.substr(3, 3).c_str()), atoi(n.substr(7, 3).c_str())}]++;
     } while (FindNextFileW(h, &fd));
     FindClose(h);
+}
+
+// ---- music (the Slots Loader's music_slots.cpp rules) ----
+// What an item's files say about music: a music mod is a natives tree of the game's sound files only, with its music containers
+// (snd_container\cnt_bgm\cnt_bgm_<use>\*.user.2: battle_replace, jukebox, jukebox_preview); a series is music files
+struct MusicLook {
+    size_t natives = 0, sound = 0, paks = 0, archives = 0;
+    bool containers = false, jukebox = false;
+    std::wstring natives_parent;           // the folder holding the first natives folder ('/', lower case, "" the root)
+    std::map<std::wstring, int> audio;     // music files by folder ('/', lower case, ending with '/'; "" the root)
+    std::map<std::wstring, std::vector<std::wstring>> pictures;   // the logos' candidates by folder (names as they are)
+};
+
+void walk_names(const std::wstring& root, const std::wstring& rel, int depth, std::vector<std::wstring>& out) {
+    WIN32_FIND_DATAW fd;
+    HANDLE h = FindFirstFileW(long_path_w(root + (rel.empty() ? L"" : L"\\" + rel) + L"\\*").c_str(), &fd);
+    if (h == INVALID_HANDLE_VALUE) return;
+    do {
+        const std::wstring n = fd.cFileName;
+        if (n == L"." || n == L".." || (fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)) continue;
+        const std::wstring r = rel.empty() ? n : rel + L"/" + n;
+        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) { if (depth < 12 && out.size() < 50000) walk_names(root, r, depth + 1, out); }
+        else if (out.size() < 50000) out.push_back(r);
+    } while (FindNextFileW(h, &fd));
+    FindClose(h);
+}
+
+MusicLook look_music(const std::vector<std::wstring>& names) {
+    MusicLook m;
+    bool parent_set = false;
+    for (auto& n : names) {
+        std::wstring l = lower_w(n);
+        for (auto& ch : l) if (ch == L'\\') ch = L'/';
+        const std::wstring base = leaf_of(l), ext = ext_of(base);
+        if (ext == L".pak") ++m.paks;
+        if (ext == L".zip" || ext == L".7z" || ext == L".rar") ++m.archives;
+        size_t at = l.rfind(L"natives/", 0) == 0 ? 0 : l.find(L"/natives/");
+        if (at != std::wstring::npos) {
+            if (at) ++at;   // past the '/'
+            ++m.natives;
+            if (!parent_set) { m.natives_parent = l.substr(0, at); parent_set = true; }
+            const std::wstring rest = l.substr(at + 8);
+            if (rest.rfind(L"stm/product/sound/", 0) == 0 || rest.rfind(L"stm/streaming/product/sound/", 0) == 0) ++m.sound;
+            const std::wstring cnt = L"stm/product/sound/resource/snd_container/cnt_bgm/cnt_bgm_";
+            if (rest.rfind(cnt, 0) == 0 && ext == L".2") {
+                const std::wstring use = rest.substr(cnt.size(), rest.find(L'/', cnt.size()) - cnt.size());
+                if (use == L"battle_replace" || use == L"jukebox" || use == L"jukebox_preview") m.containers = true;
+                if (use == L"jukebox") m.jukebox = true;
+            }
+            continue;
+        }
+        const size_t s = l.find_last_of(L'/');
+        const std::wstring dir = s == std::wstring::npos ? std::wstring() : l.substr(0, s + 1);
+        if (music_audio_name(base) && !music_hidden_name(leaf_of(n))) m.audio[dir]++;
+        else if (music_logo_name(base) && !music_hidden_name(leaf_of(n))) m.pictures[dir].push_back(leaf_of(n));
+    }
+    return m;
+}
+
+// The logo the loader would take among a series' pictures: cover.*, else the first by name
+std::wstring logo_pick(std::vector<std::wstring> pics) {
+    std::sort(pics.begin(), pics.end(), [](const std::wstring& a, const std::wstring& b) { return _wcsicmp(a.c_str(), b.c_str()) < 0; });
+    std::wstring cover;
+    for (auto& p : pics) if (lower_w(stem_of(p)) == L"cover") cover = p;
+    return !cover.empty() ? cover : pics.empty() ? std::wstring() : pics[0];
 }
 
 std::string fighter_list(const std::vector<std::string>& v) {
@@ -292,6 +364,7 @@ Classification classify(const std::wstring& path_in, const ClassifyContext& ctx,
     std::wstring root, pak_name, tree;
     int kind = -1;
     size_t files_inside = 0;
+    std::vector<std::wstring> archive_names;
     if (attr & FILE_ATTRIBUTE_DIRECTORY) {
         c.kind = ItemKind::Folder;
         root = path;
@@ -302,11 +375,13 @@ Classification classify(const std::wstring& path_in, const ClassifyContext& ctx,
         if (ak != ArchiveKind::None) {
             c.kind = ItemKind::Archive;
             c.archive_kind = archive_kind_name(ak);
+            if (keep_pak_is_hollow(L"", path)) { c.reason = {R_ARCHIVE_UNREADABLE, {}}; return c; }   // emptied by the Slots Loader: never opened
             tree = ctx.work_dir + L"\\item" + std::to_wstring(seq);
             delete_tree(tree);
             Materialised m = materialise(long_path_w(path), tree);
             if (!m.ok) { c.reason = m.error; delete_tree(tree); return c; }
             files_inside = m.entries;
+            archive_names = std::move(m.names);
             root = tree;
             kind = 1;
         } else if (ext == L".pak") {
@@ -332,6 +407,25 @@ Classification classify(const std::wstring& path_in, const ClassifyContext& ctx,
             c.dest_dir = L"reframework\\color_mods\\" + from_utf8(c.characters[0]);
             c.dest_name = c.name;
             return c;
+        } else if (music_audio_name(c.name)) {
+            // ---- Music: a track (the loader takes it by its extension; its first bytes say whether it can decode it) ----
+            c.kind = ItemKind::Audio;
+            uint8_t head[64] = {};
+            DWORD got = 0;
+            HANDLE h = CreateFileW(long_path_w(path).c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
+            if (h != INVALID_HANDLE_VALUE) { ReadFile(h, head, sizeof head, &got, nullptr); CloseHandle(h); }
+            const std::string kind = music_wem::audio_kind(head, got);
+            if (kind.empty()) { c.reason = {R_AUDIO_UNREADABLE, {to_utf8(ext)}}; return c; }
+            c.cat = Category::Music;
+            c.music = Classification::Track;
+            c.tracks = 1;
+            const TrackTitle tt = music_audio_title(path);
+            c.title = tt.title;
+            c.title_from = (int)tt.from;
+            c.found.push_back({T_F_AUDIO, {kind}});
+            c.dest_dir = kMusicDir;
+            c.dest_name = c.name;
+            return c;
         } else {
             c.kind = ItemKind::Other;
             if (ext == L".lua") c.reason = {R_SCRIPT, {}};
@@ -341,6 +435,95 @@ Classification classify(const std::wstring& path_in, const ClassifyContext& ctx,
                 c.reason = {R_TEXT, {}};
             else c.reason = {R_OTHER_FILE, {ext.empty() ? std::string("?") : to_utf8(ext)}};
             return c;
+        }
+    }
+
+    // ---- music first: a music mod's files are the game's sound files only, which no other loader takes; music files with no
+    // natives tree are a series (music_slots.cpp's rules: they are read at the top of a folder of music_mods) ----
+    if (kind == 0 || kind == 1) {
+        std::vector<std::wstring> names;
+        if (kind == 0) walk_names(root, L"", 0, names);
+        else names = archive_names;
+        const MusicLook ml = look_music(names);
+        const std::wstring ext = ext_of(c.name);
+        auto whole = [&]() {
+            if (c.kind == ItemKind::Archive) c.found.insert(c.found.begin(), Msg{files_inside == 1 ? T_F_ARCHIVE_1 : T_F_ARCHIVE, {c.archive_kind, num(files_inside)}});
+            else c.found.insert(c.found.begin(), Msg{names.size() == 1 ? T_F_FOLDER_1 : T_F_FOLDER, {num(names.size())}});
+        };
+        auto done = [&]() { if (!tree.empty()) delete_tree(tree); whole(); return c; };
+        if (ml.natives > 0 && ml.sound == ml.natives && ml.containers && ml.paks == 0) {
+            if (!ml.jukebox) { c.reason = {R_MUSIC_NO_JUKEBOX, {}}; return done(); }
+            const int depth = (int)std::count(ml.natives_parent.begin(), ml.natives_parent.end(), L'/');
+            if (c.kind == ItemKind::Archive && depth > 3) { c.reason = {R_MUSIC_TOO_DEEP, {}}; return done(); }
+            c.cat = Category::Music;
+            c.music = Classification::MusicMod;
+            c.tracks = 1;
+            c.found.push_back({T_F_MUSIC_MOD, {kDefaultSeries}});
+            c.dest_dir = kMusicDir;
+            const bool named = ext == L".zip" || ext == L".7z" || ext == L".rar";
+            c.dest_name = c.kind == ItemKind::Archive && !named ? c.name + L"." + from_utf8(c.archive_kind) : c.name;
+            {   // its title in the game: modinfo.ini's name (the mod's root, else the folder holding natives), else its name
+                const TrackTitle tt = c.kind == ItemKind::Archive ? music_mod_title_in(root, ml.natives_parent, c.dest_name)
+                                                                  : music_mod_title_in(root + (ml.natives_parent.empty() ? L"" : L"\\" +
+                                                                    ml.natives_parent.substr(0, ml.natives_parent.size() - 1)), L"", c.dest_name);
+                c.title = tt.title;
+                c.title_from = (int)tt.from;
+            }
+            if (c.kind == ItemKind::Folder && !ml.natives_parent.empty()) {
+                // the loader takes a folder of music_mods as a mod when natives is right inside it: the folder that holds it
+                std::wstring sub = ml.natives_parent.substr(0, ml.natives_parent.size() - 1);
+                std::vector<std::wstring> parts;
+                for (size_t a0 = 0;;) { const size_t e = sub.find(L'/', a0); parts.push_back(sub.substr(a0, e == std::wstring::npos ? std::wstring::npos : e - a0)); if (e == std::wstring::npos) break; a0 = e + 1; }
+                std::wstring cur = root;   // its names as they are on disk
+                for (auto& p : parts) {
+                    WIN32_FIND_DATAW fd;
+                    HANDLE h = FindFirstFileW(long_path_w(cur + L"\\" + p).c_str(), &fd);
+                    cur += L"\\" + (h != INVALID_HANDLE_VALUE ? std::wstring(fd.cFileName) : p);
+                    if (h != INVALID_HANDLE_VALUE) FindClose(h);
+                }
+                c.copy_root = cur;
+            }
+            return done();
+        }
+        if (ml.natives == 0 && ml.paks == 0 && ml.archives == 0 && !ml.audio.empty()) {
+            // the folder whose music files make the series: the item's top, else its only folder holding some
+            std::wstring dir;
+            if (!ml.audio.count(L"")) {
+                if (ml.audio.size() > 1) { c.reason = {R_MUSIC_SUBFOLDERS, {num(ml.audio.size())}}; return done(); }
+                dir = ml.audio.begin()->first;
+            }
+            const int n = ml.audio.at(dir);
+            std::wstring series = dir.empty() ? (c.kind == ItemKind::Archive ? stem_of(c.name) : c.name) : leaf_of(dir.substr(0, dir.size() - 1));
+            // the name as the item has it (the look is in lower case)
+            if (!dir.empty())
+                for (auto& nm : names) {
+                    std::wstring l = lower_w(nm);
+                    for (auto& ch : l) if (ch == L'\\') ch = L'/';
+                    if (l.rfind(dir, 0) == 0) {
+                        std::wstring d = nm.substr(0, dir.size() - 1);
+                        for (auto& ch : d) if (ch == L'\\') ch = L'/';
+                        series = leaf_of(d);
+                        if (kind == 0) { c.copy_root = root + L"\\" + d; for (auto& ch : c.copy_root) if (ch == L'/') ch = L'\\'; }
+                        break;
+                    }
+                }
+            while (!series.empty() && (series[0] == L'.' || series[0] == L'_' || series[0] == L' ')) series.erase(0, 1);   // hidden by the loader
+            if (series.empty()) series = L"Music";
+            c.cat = Category::Music;
+            c.music = Classification::Series;
+            c.tracks = n;
+            c.found.push_back({n == 1 ? T_F_SERIES_1 : T_F_SERIES, {num((size_t)n), to_utf8(series)}});
+            const auto pk = ml.pictures.find(dir);
+            const std::wstring logo = pk == ml.pictures.end() ? std::wstring() : logo_pick(pk->second);
+            c.found.push_back(logo.empty() ? Msg{T_F_LOGO_DEFAULT, {}} : Msg{T_F_LOGO, {to_utf8(logo)}});
+            if (c.kind == ItemKind::Archive) {
+                c.unpack = true;
+                c.unpack_dir = dir;
+                c.found.push_back({T_F_UNPACKED, {}});
+            }
+            c.dest_dir = kMusicDir;
+            c.dest_name = series;
+            return done();
         }
     }
 
@@ -505,6 +688,7 @@ static const char* kind_key(ItemKind k) {
         case ItemKind::Archive: return "archive";
         case ItemKind::Pak: return "pak";
         case ItemKind::ColourFile: return "colour_file";
+        case ItemKind::Audio: return "audio";
         case ItemKind::Other: return "other";
         default: return "missing";
     }
@@ -525,6 +709,16 @@ std::string classification_json(const Classification& c, const ClassifyContext&,
     j += ", \"reason\": " + jstr(reason);
     j += ", \"destination\": " + jstr(c.cat == Category::Unknown ? std::string() : to_utf8(destination_rel(c, false)));
     if (c.cat == Category::Costume) j += ", \"destination_nsfw\": " + jstr(to_utf8(destination_rel(c, true)));
+    if (c.cat == Category::Music) {
+        j += std::string(", \"music\": ") + jstr(c.music == Classification::Track ? "track" : c.music == Classification::Series ? "series" : "mod");
+        j += ", \"tracks\": " + std::to_string(c.tracks);
+        if (c.unpack) j += ", \"unpacked_from\": " + jstr(to_utf8(c.unpack_dir));
+        if (c.music != Classification::Series) {
+            static const char* const kFrom[4] = { "name", "name_number_cut", "tag", "modinfo" };
+            j += ", \"title\": " + jstr(c.title) + ", \"title_from\": " + jstr(kFrom[c.title_from & 3]);
+        }
+        if (!c.copy_root.empty()) j += ", \"copied_from\": " + jstr(to_utf8(c.copy_root));
+    }
     j += std::string(", \"nsfw_guess\": ") + (c.nsfw_guess ? "true" : "false");
     if (c.cat == Category::Costume) j += ", \"nsfw_reason\": " + jstr(tr_en(c.nsfw_why));
     if (!c.nsfw_options.empty()) {

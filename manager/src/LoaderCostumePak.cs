@@ -99,7 +99,10 @@ namespace SlotsInstaller
                     if (p.Number > topForeign) { File.Delete(p.Path); if (!p.Placeholder) removed.Add(p.Name); }
                     else if (!p.Placeholder) { WritePlaceholder(p.Path); kept.Add(p.Name); }
                 }
-                catch (Exception ex) { if (!(ex is IOException || ex is UnauthorizedAccessException)) throw; failed.Add(p.Name + " (" + ex.Message.TrimEnd('.') + ")"); }
+                catch (Exception ex) { if (!(ex is IOException || ex is UnauthorizedAccessException)) throw; failed.Add(p.Name + " (" + ex.Message.TrimEnd('.') + ")"); continue; }
+                // 1.38.0's in-place build: its undo file would otherwise wait for the next pak of this number
+                try { ReplaceEngine.DropLoaderUndo(p.Path); }
+                catch (Exception ex) { if (!(ex is IOException || ex is UnauthorizedAccessException)) throw; Program.Log(ex); }
             }
             bool stamp = ClearFingerprint(gameRoot);
             var parts = new List<string>();

@@ -102,12 +102,12 @@ namespace SlotsInstaller
                 ReplacePlan check = ReplaceChecks.Check(f, mod);
                 Require(!check.CanInstall && check.Errors.Contains(reason), mod + ": health check not blocked: " + String.Join(" | ", check.Errors));
                 string name = mod;
-                ReplaceChecks.Refused(delegate { ReplaceChecks.Install(f, name, name); }, "only Extra outfit, Slotsloader and REFramework install");
+                ReplaceChecks.Refused(delegate { ReplaceChecks.Install(f, name, name); }, "only Extra outfit, Slotsloader, Native Core and REFramework install");
             }
             // Changes that put game files in place: enabling, moving, Reapply.
-            ReplaceChecks.Refused(delegate { f.Engine.SetEnabled(a.Id, true); }, "only Extra outfit, Slotsloader and REFramework install");
-            ReplaceChecks.Refused(delegate { f.Engine.Move(b.Id, -1); }, "only Extra outfit, Slotsloader and REFramework install");
-            ReplaceChecks.Refused(delegate { f.Engine.Reapply(); }, "only Extra outfit, Slotsloader and REFramework install");
+            ReplaceChecks.Refused(delegate { f.Engine.SetEnabled(a.Id, true); }, "only Extra outfit, Slotsloader, Native Core and REFramework install");
+            ReplaceChecks.Refused(delegate { f.Engine.Move(b.Id, -1); }, "only Extra outfit, Slotsloader, Native Core and REFramework install");
+            ReplaceChecks.Refused(delegate { f.Engine.Reapply(); }, "only Extra outfit, Slotsloader, Native Core and REFramework install");
             ReplaceChecks.SameSnapshot(before, ReplaceChecks.Snapshot(f.Game), "after the refusals");
             // The external manager's mod is uninstalled there.
             ReplaceChecks.Refused(delegate { string folder; f.Engine.UninstallFluffy(fluffy.Root, "Other Script", out folder); }, "Uninstall it in the external mod manager.");
@@ -120,7 +120,7 @@ namespace SlotsInstaller
             ReplaceChecks.Put(f.Mods, "refw/reframework_revision.txt", B("fixture revision"));
             ReplaceChecks.Put(f.Mods, "refwBundle/dinput8.dll", B("REFramework 12.10.2026"));
             ReplaceChecks.Put(f.Mods, "refwBundle/reframework/autorun/helper.lua", B("-- helper"));
-            ReplaceChecks.Refused(delegate { ReplaceChecks.Install(f, "refwBundle", "REFramework bundle"); }, "only Extra outfit, Slotsloader and REFramework install");
+            ReplaceChecks.Refused(delegate { ReplaceChecks.Install(f, "refwBundle", "REFramework bundle"); }, "only Extra outfit, Slotsloader, Native Core and REFramework install");
             ReplaceMod refw = ReplaceChecks.Install(f, "refw", "REFramework");
             Require(Text(G(f, "dinput8.dll")) == "REFramework 12.10.2026", "REFramework did not install during the lockout");
             f.Engine.Uninstall(refw.Id);
@@ -201,23 +201,6 @@ namespace SlotsInstaller
                 Console.WriteLine("NOTE watcher: install seen after " + (int)installMs + " ms, removal after " + (int)removeMs + " ms (250 ms debounce)");
             }
         }
-
-        // ---- Uninstalling Fluffy mods
-        private static void SetUp(ReplaceChecks.Fixture f, FakeFluffy fluffy, out string scripts, out string suite)
-        {
-            scripts = fluffy.Install("Scripts", "Updated scripts + rsz (fixed)", "normal", new Dictionary<string, byte[]> {
-                { "reframework/data/rsz/readme.txt", B("scripts readme") }, { "reframework/autorun/scripts.lua", B("-- scripts") } }, true, null);
-            // The Mod Suite: overwrites the genuine AGS (backed up), a helper renamed to _FMMBACKUP, the shared readme (no backup:
-            // it is Scripts' file), new files in new folders; one line with \ and other case.
-            string helper = G(f, "tools/helper.exe");
-            File.Move(helper, G(f, "tools/helper_FMMBACKUP.exe"));
-            suite = fluffy.Install("SF6_ModSuite_AllInOne", "SF6 Mod Suite", "normal", new Dictionary<string, byte[]> {
-                { "amd_ags_x64.dll", B("suite proxy") }, { "reframework/plugins/Tool.dll", B("suite tool") }, { "reframework/data/rsz/readme.txt", B("suite readme") },
-                { "reframework/autorun/suite/sub/x.lua", B("-- x") }, { "tools/helper.exe", B("suite helper") }, { "SF6 Mini Window - global tab.zip", B("zip in zip") } }, false,
-                new Dictionary<string, string> { { "reframework/plugins/Tool.dll", "reframework\\Plugins\\TOOL.dll" } });
-        }
-
-
 
         // ---- Game files other tools change (the user's 2026-10-14 case)
         internal const string Proxy196 = "slotsloader 1.9.6 proxy", Plugin196 = "slotsloader 1.9.6 plugin";
@@ -361,7 +344,7 @@ namespace SlotsInstaller
                 var before = ReplaceChecks.Snapshot(f.Game);
                 // 1.0.1: the lockout: with mods in the external manager a replacement doesn't install.
                 string locked = ReplaceChecks.Cli("replace-install", f.Mod("modA"), "--game", f.Game, "--name", "Cammy Colors", "--no-loader");
-                Require(!locked.StartsWith("0\n") && locked.Contains("only Extra outfit, Slotsloader and REFramework install"), "replace-install during the lockout: " + locked);
+                Require(!locked.StartsWith("0\n") && locked.Contains("only Extra outfit, Slotsloader, Native Core and REFramework install"), "replace-install during the lockout: " + locked);
                 ReplaceChecks.SameSnapshot(before, ReplaceChecks.Snapshot(f.Game), "after the refused CLI install");
                 string asked = ReplaceChecks.Cli("replace-uninstall", "SF6 Slots Loader 1.9.7", "--game", f.Game);
                 Require(asked.StartsWith("1\n") && asked.Contains("amd_ags_x64.dll was replaced by the external mod manager's mod 'SF6 Mod Suite'") && asked.Contains("--restore-originals") && asked.Contains("--keep-current"), "replace-uninstall without a choice: " + asked);

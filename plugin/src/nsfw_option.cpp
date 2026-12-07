@@ -13,6 +13,10 @@
 // One option-service callback set per client: when the runtime options menu (rto_menu.cpp) registered it, its
 // on_value hands the entries it does not know to on_value() here; otherwise this file registers its own. on_value() hands the
 // interface packs' rows to ui_packs.cpp.
+// "Character Damage Online" (Show / Hide, settings.json's "online_damage", Wael 02/12: replay_damage.cpp makes the game's
+// battle damage in online battles with it): placed in the section of the game's own Options > Character Damage row, found in
+// the game's Options data (the unit whose setting's TypeId is app.Option.ValueType.DamageExpression, 170), else among the rows
+// above in Interface > Other Settings until that section is found.
 // Without the core, or with a core that lacks opt_group_place: no row, one log line, the file setting keeps working.
 // Game rules (slots.hpp): the core calls on_value on the game thread; setup() and tick() run from LateUpdateBehavior.
 #include "slots.hpp"
@@ -20,6 +24,7 @@
 #include "slots_ui.hpp"
 #include "words.hpp"
 #include "json.hpp"
+#include "replay_damage.hpp"
 
 namespace slots::nsfwopt {
 namespace {
@@ -29,6 +34,14 @@ constexpr int32_t kSectionOthers = 290;    // app.Option.GroupType OthersSetting
 
 bool g_done = false;          // setup() ran (row placed or given up)
 int64_t g_group = -1, g_entry = -1, g_entry_outfit = -1;
+// Character Damage Online: its own group when placed beside the game's Character Damage, else an entry of g_group
+int64_t g_dmg_group = -1, g_entry_dmg = -1;
+bool g_shown_dmg = false;
+bool g_dmg_found = false;     // the game's Character Damage section found (g_dmg_tab / g_dmg_sec)
+int32_t g_dmg_tab = -1, g_dmg_sec = -1;
+int g_dmg_tries = 0;          // looked for at setup, then every kTitleEvery ticks, kDmgTriesMax times at most
+constexpr int kDmgTriesMax = 40;
+constexpr int32_t kTidDamage = 170;   // app.Option.ValueType.DamageExpression: the game's Character Damage row's TypeId
 // The rows are placed (make_row succeeded). It was "g_entry >= 0" while the Display NSFW Outfits row was always made: in
 // Manager mode a row can be left out (menus::shown), the others and the title section still follow settings.json.
 bool g_live = false;
@@ -54,6 +67,45 @@ int g_shown_title = 1;        // the row's value (1-based index in g_title_keys)
 bool g_shown_skip = false;
 uint32_t g_tick_n = 0;        // the title rows' files are looked at every kTitleEvery ticks
 constexpr uint32_t kTitleEvery = 30;
+
+// The section (GroupType) of a unit list holding the game's Character Damage row; sections nest (the core's find_group_in)
+bool find_damage_in(Obj* list, int32_t group, int depth, int32_t& out) {
+    if (!list || depth > 4) return false;
+    const int n = list_count(list);
+    for (int i = 0; i < n; ++i) {
+        Obj* u = list_item(list, i);
+        TD* td = u ? u->get_type_definition() : nullptr;
+        if (!td) continue;
+        if (Method* gt = method_of(td, "get_GroupType", 0)) {            // a section
+            const Ret r = call(gt, u);
+            if (!r.exception_thrown && find_damage_in(call_obj(u, "get_ChildUnits"), static_cast<int32_t>(r.dword), depth + 1, out)) return true;
+            continue;
+        }
+        Obj* st = call_obj(u, "get_Setting");
+        int32_t tid = 0;
+        if (group >= 0 && st && get_i32(st, "TypeId", tid) && tid == kTidDamage) { out = group; return true; }
+    }
+    return false;
+}
+// The tab and section of the game's own Character Damage row (OptionManager.UnitLists[tab], read in the game's data); false:
+// not found (yet: the lists may be made later)
+bool find_damage_section() {
+    Obj* om = api().get_managed_singleton("app.OptionManager");
+    Obj* lists = om ? get_obj(om, "UnitLists") : nullptr;
+    const int nt = list_count(lists);
+    for (int t = 0; t < nt && t < 32; ++t) {
+        int32_t sec = -1;
+        if (find_damage_in(list_item(lists, t), -1, 0, sec)) { g_dmg_tab = t; g_dmg_sec = sec; return true; }
+    }
+    return false;
+}
+void look_for_damage_section(const char* when) {
+    if (g_dmg_found || g_dmg_tries >= kDmgTriesMax) return;
+    ++g_dmg_tries;
+    try { g_dmg_found = find_damage_section(); } catch (...) { g_dmg_found = false; }
+    if (g_dmg_found) logf("nsfw option: the game's Character Damage row is in tab %d, section %d (%s): Character Damage Online goes there", g_dmg_tab, g_dmg_sec, when);
+    else if (g_dmg_tries == kDmgTriesMax) logf("nsfw option: the game's Character Damage row not found in its Options data (%d looks): Character Damage Online stays in Interface > Other Settings", g_dmg_tries);
+}
 
 uint64_t registry_stamp() {
     WIN32_FILE_ATTRIBUTE_DATA fa;
@@ -140,7 +192,8 @@ void tell_loader(const std::string& choice) {
 bool make_row(const char** why) {
     const SF6CoreAPI* a = A();
     if (g_group >= 0) a->opt_remove_group(C(), g_group);
-    g_group = g_entry = g_entry_outfit = g_entry_title = g_entry_skip = -1;
+    if (g_dmg_group >= 0) a->opt_remove_group(C(), g_dmg_group);
+    g_group = g_entry = g_entry_outfit = g_entry_title = g_entry_skip = g_dmg_group = g_entry_dmg = -1;
     g_live = false;
     g_shown = costumes::display_nsfw();
     g_shown_dt = costumes::online_drivetech();
@@ -193,6 +246,28 @@ bool make_row(const char** why) {
         g_entry_skip = a->opt_entry(C(), g_group, &k);
         if (g_entry_skip < 0) { *why = "opt_entry refused (Skip intro screens)"; return false; }
     }
+    // Character Damage Online: beside the game's Character Damage (its section), else in the group above
+    {
+        g_shown_dmg = costumes::online_damage();
+        replay::damage_set_online(g_shown_dmg);
+        const std::string show = game(G::DamageShow), hide = game(G::DamageHide), desc_dmg = tr(W::OnlineDamageDesc);
+        const std::string title_dmg = trf(W::OnlineDamage, { game(G::CharacterDamage) });   // the game's own word, + Online
+        const char* vals[] = { show.c_str(), hide.c_str() };      // the game's row's order: Show, Hide
+        SF6CoreOptEntryDesc e{};
+        e.struct_size = sizeof e;
+        e.kind = SF6CORE_OPT_CHOICE; e.key = "online_damage"; e.title = title_dmg.c_str(); e.desc = desc_dmg.c_str();
+        e.options = vals; e.n_options = 2; e.value = replay::online_damage_choice(g_shown_dmg);
+        if (g_dmg_found) {
+            g_dmg_group = a->opt_group(C(), "slots.online_damage", "Slots Loader", "");
+            if (g_dmg_group < 0) { *why = "opt_group refused (Character Damage Online)"; return false; }
+        } else if (g_group < 0) {
+            g_group = a->opt_group(C(), "slots.interface", "Slots Loader", "");
+            if (g_group < 0) { *why = "opt_group refused"; return false; }
+        }
+        g_entry_dmg = a->opt_entry(C(), g_dmg_found ? g_dmg_group : g_group, &e);
+        if (g_entry_dmg < 0) { *why = "opt_entry refused (Character Damage Online)"; return false; }
+        if (g_dmg_found && a->opt_group_place(C(), g_dmg_group, g_dmg_tab, g_dmg_sec) != SF6CORE_OK) { *why = "opt_group_place refused (Character Damage Online)"; return false; }
+    }
     if (g_group >= 0 && a->opt_group_place(C(), g_group, kTabInterface, kSectionOthers) != SF6CORE_OK) { *why = "opt_group_place refused"; return false; }
     // the title screen's section: made once, its texts updated in place (the core keeps its unit), withdrawn with the last pack
     // (`title`: there are packs, and the section is not left out)
@@ -226,6 +301,15 @@ bool make_row(const char** why) {
 // The core's on_value (game thread). True when the entry is this row's, or an interface pack's row (ui_packs.cpp).
 bool on_value(int64_t entry, int64_t value) {
     if (uipacks::on_value(entry, value)) return true;
+    if (g_entry_dmg >= 0 && entry == g_entry_dmg) {       // choice: 1 = Show, 2 = Hide (the game's row's order)
+        const bool on = replay::online_damage_from_choice(value);
+        if (on != g_shown_dmg) {
+            g_shown_dmg = on;
+            costumes::set_online_damage(on);
+            replay::damage_set_online(on);
+        }
+        return true;
+    }
     if (g_entry_skip >= 0 && entry == g_entry_skip) {     // choice: 1 = Off, 2 = On
         const bool on = value == 2;
         if (on != g_shown_skip) {
@@ -266,20 +350,24 @@ void setup() {
         if (a->opt_set_callbacks(C(), &cb) != SF6CORE_OK) why = "opt_set_callbacks refused";
     }
     if (!why) read_registry();                        // the title rows need the pack list before the group is made
+    replay::damage_set_online(costumes::online_damage());
+    if (!why) look_for_damage_section("at start");
     // the file is followed (and read now) even with no NSFW content, when its row is there to show it
     if (!why) costumes::nsfw_row_present(menus::shown(menus::NsfwRow));
     if (!why && make_row(&why)) {
         std::string rows;                             // the rows made (Manager mode can leave some out)
         auto row = [&](int64_t entry, const char* name) { if (entry >= 0) rows += std::string(rows.empty() ? "" : ", ") + name; };
-        row(g_entry, "Display NSFW Outfits");
-        row(g_entry_outfit, "Outfit Others See");
-        row(g_entry_skip, "Skip Intro Screens");
-        logf("nsfw option: rows placed in Interface > Other Settings (%s)%s", rows.empty() ? "none" : rows.c_str(),
-             g_section >= 0 ? "; the Title Screen Selection section above it" : "");
+        row(g_entry, "nsfw");
+        row(g_entry_outfit, "outfit-others");
+        row(g_entry_skip, "skip-intro");
+        if (!g_dmg_found) row(g_entry_dmg, "damage-online");
+        logf("nsfw option: rows placed in Interface > Other Settings (%s)%s%s", rows.empty() ? "none" : rows.c_str(),
+             g_section >= 0 ? "; the Title Screen Selection section above it" : "",
+             g_dmg_found && g_entry_dmg >= 0 ? "; Character Damage Online beside the game's Character Damage" : "");
         return;
     }
     logf("nsfw option: rows not placed (%s)", why);
-    g_group = g_entry = g_entry_outfit = g_entry_title = g_entry_skip = -1;
+    g_group = g_entry = g_entry_outfit = g_entry_title = g_entry_skip = g_dmg_group = g_entry_dmg = -1;
     g_live = false;
 }
 
@@ -349,12 +437,17 @@ void tick() {
         if (!title_changed && g_entry_skip >= 0)
             title_changed = title_value(g_title_keys, costumes::title_pack()) != g_shown_title || costumes::skip_intro() != g_shown_skip;
         if (!title_changed && (menus::shown(menus::TitleScreen) && !g_packs.empty()) != (g_entry_skip >= 0)) title_changed = true;
+        if (!title_changed && costumes::online_damage() != g_shown_dmg) title_changed = true;   // (settings.json edited)
+        if (!g_dmg_found && g_dmg_tries < kDmgTriesMax) {   // the game's Character Damage section found since: the row moves there
+            look_for_damage_section("later");
+            if (g_dmg_found) title_changed = true;
+        }
     }
     if (!title_changed && costumes::display_nsfw() == g_shown && costumes::online_drivetech() == g_shown_dt && !retext_pending()) return;
     if (a->opt_window_open()) return;
     const char* why = nullptr;
     if (make_row(&why)) logf("nsfw option: rows follow settings.json (NSFW %s, %s, %zu title pack%s)", g_shown ? "On" : "Off", g_shown_dt ? "DriveTech" : "Outfit 1", g_packs.size(), g_packs.size() == 1 ? "" : "s");
-    else { logf("nsfw option: rows lost (%s)", why); g_group = g_entry = g_entry_outfit = g_entry_title = g_entry_skip = -1; g_live = false; }
+    else { logf("nsfw option: rows lost (%s)", why); g_group = g_entry = g_entry_outfit = g_entry_title = g_entry_skip = g_dmg_group = g_entry_dmg = -1; g_live = false; }
 }
 
 } // namespace slots::nsfwopt

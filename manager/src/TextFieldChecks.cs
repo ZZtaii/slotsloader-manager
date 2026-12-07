@@ -112,16 +112,16 @@ namespace SlotsInstaller
         {
             var plan=new CompositionPlan();plan.Errors.Add("Choose an option in Skin options.");plan.Warnings.Add("This is a synthetic layout fixture; no mod files were read or written.");
             plan.Layers.Add(new ModComponent {Name="Main & shared files"});Field("plan").SetValue(owner,plan);
-            using(var report=(Form)typeof(MainForm).GetMethod("CreateCompositionReport",PrivateInstance).Invoke(owner,new object[]{null,null}))   // 1.0.15: (health, installed), both optional
+            using(var report=(Form)typeof(MainForm).GetMethod("CreateOutfitHealthReport",PrivateInstance).Invoke(owner,new object[]{null}))   // 4 Dec 2026: the one Health check window (MainFormHealth.cs), sized to its content
             {
                 report.Opacity=0;report.Show();Application.DoEvents();
-                Require(report.ClientSize.Width>=DpiMetrics.Px(report,750) && report.ClientSize.Height>=DpiMetrics.Px(report,580),"Composition dialog lost logical design size at native DPI: "+report.ClientSize);
-                Require(report.Controls.OfType<FlowLayoutPanel>().Single().Controls.OfType<Label>().All(label=>!label.UseMnemonic),"Report layer/path data interprets ampersands as mnemonics.");
+                Require(report.ClientSize.Width>=DpiMetrics.Px(report,750) && report.ClientSize.Height>=DpiMetrics.Px(report,260),"Composition dialog lost logical design size at native DPI: "+report.ClientSize);
+                Require(report.Controls.OfType<FlowLayoutPanel>().First().Controls.OfType<Label>().All(label=>!label.UseMnemonic),"Report layer/path data interprets ampersands as mnemonics.");
                 Save(report,outputDirectory,"composition-report");
                 results.Add("PASS: composition report client="+report.ClientSize+" at "+report.DeviceDpi+" DPI; scaled before rendering.");report.Close();
             }
             using(var image=new Bitmap(400,400))
-            using(var viewer=(Form)typeof(MainForm).GetMethod("CreatePreviewForm",PrivateInstance).Invoke(owner,new object[]{image}))
+            using(var viewer=(Form)typeof(MainForm).GetMethod("CreatePreviewForm",PrivateInstance).Invoke(owner,new object[]{image,"Fixture"}))
             {
                 viewer.Opacity=0;viewer.Show();Application.DoEvents();
                 Require(viewer.ClientSize.Width>=DpiMetrics.Px(viewer,950),"Preview dialog lost logical design width: "+viewer.ClientSize);
@@ -155,7 +155,8 @@ namespace SlotsInstaller
         private static FieldInfo Field(string name) {return typeof(MainForm).GetField(name,PrivateInstance);}
         private static T Get<T>(MainForm form,string name) {return (T)Field(name).GetValue(form);}
         private static void Show(MainForm form,string page) {typeof(MainForm).GetMethod("ShowPage",PrivateInstance).Invoke(form,new object[]{Get<Panel>(form,page)});Application.DoEvents();}
-        private static void Save(Control control,string directory,string name) {using(var image=new Bitmap(control.Width,control.Height)) {control.DrawToBitmap(image,new Rectangle(Point.Empty,image.Size));image.Save(Path.Combine(directory,name+"-"+control.DeviceDpi+".png"),ImageFormat.Png);}}
+        // Review PNGs only (nothing reads them back): test.ps1 -Full or SLOTSLOADER_RENDER=1.
+        private static void Save(Control control,string directory,string name) {if(!TestTier.Render) return;using(var image=new Bitmap(control.Width,control.Height)) {control.DrawToBitmap(image,new Rectangle(Point.Empty,image.Size));image.Save(Path.Combine(directory,name+"-"+control.DeviceDpi+".png"),ImageFormat.Png);}}
         private static void Require(bool condition,string message) {if(!condition)throw new InvalidOperationException("Text field regression: "+message);}
     }
 }

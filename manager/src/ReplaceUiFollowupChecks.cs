@@ -34,7 +34,7 @@ namespace SlotsInstaller
                 var missing = Get<List<string>>(form, "missingRestoredOptions");
                 missing.Add("Old option"); form.RequestReview(1); WaitReview(form);
                 string before = Summary(form) + " / " + Details(form);
-                Require(before.Contains("Saved options are missing: Old option") && before.Contains(replace ? "Click Health" : "Click Health") && !Get<FlatButton>(form, "installButton").Enabled, mode + ": flag not shown: " + before);
+                Require(before.Contains("Saved options are missing: Old option") && before.Contains("Click Report") && !Get<FlatButton>(form, "installButton").Enabled, mode + ": flag not shown: " + before);
                 ClickLabel(Get<Label>(form, replace ? "planDetails" : "planSummary"));
                 WaitReview(form);
                 string after = Summary(form) + " / " + Details(form);
@@ -81,6 +81,7 @@ namespace SlotsInstaller
                     Point client = form.PointToScreen(Point.Empty); Size frame = new Size(client.X - form.Left, client.Y - form.Top);
                     top.Offset(frame.Width, frame.Height); bottom.Offset(frame.Width, frame.Height);
                     Rectangle crop = Rectangle.FromLTRB(Math.Max(0, Math.Min(top.Left, bottom.Left) - DpiMetrics.Px(form, 8)), Math.Max(0, top.Top - DpiMetrics.Px(form, 8)), Math.Min(form.ClientSize.Width, Math.Max(top.Right, bottom.Right) + DpiMetrics.Px(form, 8)), Math.Min(form.ClientSize.Height, bottom.Bottom + DpiMetrics.Px(form, 8)));
+                    if (TestTier.Render)
                     using (var full = new Bitmap(form.ClientSize.Width, form.ClientSize.Height))
                     {
                         form.DrawToBitmap(full, new Rectangle(0, 0, full.Width, full.Height));

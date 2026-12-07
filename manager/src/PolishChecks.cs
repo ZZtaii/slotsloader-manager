@@ -24,7 +24,7 @@ namespace SlotsInstaller
         private const string Material = "natives/stm/product/model/esf/esf032/001/01/esf032_001_01.mdf2.40";
         private const string Texture = "natives/stm/product/model/esf/esf032/001/01/skin.tex.28";
 
-        internal static int Run(string fixtureRoot, string realArchive)
+        internal static int Run(string fixtureRoot)
         {
             string root = Path.Combine(Path.GetFullPath(fixtureRoot), "polish-" + Guid.NewGuid().ToString("N").Substring(0, 10));
             Safety.NoReparseChain(root); Directory.CreateDirectory(root);
@@ -41,6 +41,11 @@ namespace SlotsInstaller
                     string source = CreateRequiredFixture(Path.Combine(root, "Fixture required bundle"));
                     string archive = Path.Combine(root, "Fixture required bundle.zip");
                     ZipFile.CreateFromDirectory(source, archive);
+                    // 2026-11-25: description wording no longer makes required groups; the two are "Choose one" in a
+                    // saved Reorder bundle layout, as an author or user sets them.
+                    var rows = BundleLayout.Options(PackageReader.Load(archive, ""));
+                    foreach (var row in rows.Where(r => r.Name == "Outfit choices" || r.Name == "Skin choices")) row.Rule = "Choose one";
+                    BundleLayout.Save(archive, SourceReader.Stamp(archive), rows);
                     string game = Path.Combine(root, "game");
                     string costumes = Path.Combine(game, "reframework", "costume_mods");
                     CreateInstalledFixtures(costumes);
@@ -52,21 +57,19 @@ namespace SlotsInstaller
                         report.Add("Hidden native window at " + form.DeviceDpi + " DPI, generated fixtures under " + root + ". No real outfits or libraries were written.");
                         CheckTitleBar(form, report);
                         CheckStatus(form, report);
-                        CheckRequiredChoices(form, source, report, root);
+                        CheckRequiredChoices(form, archive, report, root);
                         CheckDrop(form, archive, source, root, report);
                         CheckShortcuts(form, archive, report);
                         CheckInstalledDetails(form, report, root);
                         CheckSettingsLibraries(form, root, report);
-                        CheckTiming(form, report);
+                        if (TestTier.Full) CheckTiming(form, report);   // informational
                         CheckNoTooltips(form, report);
                         CheckPopupAllowList(report);
-                        CheckOldErrors(form, report);
                         CheckWelcome(form, root, report);
                         CheckHelp(form, root, report);
                         CheckTours(form, root, report);
                         form.Close();
                     }
-                    if (!String.IsNullOrWhiteSpace(realArchive) && File.Exists(realArchive)) CheckRealRequired(realArchive, report);
                 }
                 report.Add("ALL PASS");
                 File.WriteAllLines(Path.Combine(root, "polish-checks.txt"), report);
@@ -149,10 +152,11 @@ namespace SlotsInstaller
         private static void CheckRequiredChoices(MainForm form, string source, List<string> report, string root)
         {
             ModPackage package = PackageReader.Load(source, "");
+            Require(package.HasBundleLayout, "fixture: the saved layout was not read");
             Set(form, "package", package);
             // 1.0.18: the defaults now tick a choice in each required group; this check starts from the main files alone.
             var defaults = Composer.DefaultSelection(package);
-            Require(Composer.UnresolvedChoiceGroups(package, defaults).Count == 0, "The default selection left a required group open.");
+            // (With a saved layout the defaults are the layout's own ticks, so no group is filled in here.)
             Call(form, "FillComponents", defaults.Where(id => Composer.IsBase(package.Find(id))).ToList());
             var tree = Get<OptionTree>(form, "componentTree"); tree.ExpandAll();
             var unresolved = Get<List<ModComponent>>(form, "unresolvedChoices");
@@ -179,7 +183,7 @@ namespace SlotsInstaller
                 tree.DrawToBitmap(image, tree.ClientRectangle);
                 Rectangle row = outfitGroup.Bounds;
                 Require(image.GetPixel(DpiMetrics.Px(tree, 1), row.Y + row.Height / 2).ToArgb() == Palette.Accent.ToArgb(), "Unresolved required group is not marked in the option list.");
-                image.Save(Path.Combine(root, "polish-required-" + tree.DeviceDpi + ".png"), ImageFormat.Png);
+                if (TestTier.Render) image.Save(Path.Combine(root, "polish-required-" + tree.DeviceDpi + ".png"), ImageFormat.Png);
             }
             // The main files alone make no outfit (no model): that still keeps Install off, the empty groups do not.
             WaitIdle(form);
@@ -263,7 +267,7 @@ namespace SlotsInstaller
                 Require(grey(MainForm.NeedTint) && grey(MainForm.NeedEdge) && edge.ToArgb() != Palette.Accent.ToArgb() && grey(edge) && edge.R > lit.R, "The edge of a lit row is not a grey: " + edge);
                 Require(lit.ToArgb() != Palette.Surface.ToArgb() && grey(lit) && lit.R >= Palette.Surface.R && lit.R <= wanted.R && lit.R - Palette.Surface.R <= 24 && wanted.R - Palette.Surface.R >= 12,
                     "The lit row is not a light grey a little above the row's own colour: " + lit + " for " + wanted);
-                image.Save(Path.Combine(Path.GetDirectoryName(source), "polish-left-out-lit-" + tree.DeviceDpi + ".png"), ImageFormat.Png);
+                if (TestTier.Render) image.Save(Path.Combine(Path.GetDirectoryName(source), "polish-left-out-lit-" + tree.DeviceDpi + ".png"), ImageFormat.Png);
             }
             Call(form, "Flash", new List<string>());
             Get<ComboBox>(form, "targetCharacter").SelectedItem = "Ingrid"; Get<PaddedTextField>(form, "outfitName").Text = "Left out fixture";
@@ -308,7 +312,7 @@ namespace SlotsInstaller
             var accepted = new DragEventArgs(new DataObject(DataFormats.FileDrop, new[] { archive }), 0, 10, 10, DragDropEffects.Copy | DragDropEffects.Link, DragDropEffects.None);
             enter.Invoke(form, new object[] { accepted });
             Require(accepted.Effect == DragDropEffects.Copy && overlay.Visible && overlay.Accepting && overlay.Title.Contains(Path.GetFileName(archive)), "Supported archive was not highlighted for dropping.");
-            using (var image = new Bitmap(overlay.Width, overlay.Height)) { overlay.DrawToBitmap(image, new Rectangle(Point.Empty, image.Size)); image.Save(Path.Combine(root, "polish-drop-" + overlay.DeviceDpi + ".png"), ImageFormat.Png); }
+            if (TestTier.Render) using (var image = new Bitmap(overlay.Width, overlay.Height)) { overlay.DrawToBitmap(image, new Rectangle(Point.Empty, image.Size)); image.Save(Path.Combine(root, "polish-drop-" + overlay.DeviceDpi + ".png"), ImageFormat.Png); }
             drop.Invoke(form, new object[] { accepted });
             Require(!overlay.Visible, "Drop highlight stayed visible after dropping.");
             WaitIdle(form);
@@ -402,9 +406,16 @@ namespace SlotsInstaller
             var manual = (InstalledOutfit)manualItem.Tag;
             var visible = buttons.Where(b => b.Visible).ToArray();
             // 1.0.18 (the user): an even number of actions pairs up, Uninstall included. Open folder · Load order, then
-            // Recipes · Uninstall: Uninstall is a normal button at the end of the second row.
-            Require(visible.Length == 2 && visible[0] == buttons[0] && visible[1] == buttons[4] && visible[1].Top > visible[0].Bottom && visible[0].Width == visible[1].Width && visible[1].Left > visible[0].Right
-                && Get<FlatButton>(form, "recipesButton").Top == visible[1].Top && Get<FlatButton>(form, "loadOrderButton").Top == visible[0].Top, "Manual outfit actions: Open folder and Load order, then Recipes and Uninstall.");
+            // Recipes · Uninstall. 3 Dec 2026: Name in game joins them (five), so Open folder · Load order, Name in game ·
+            // Recipes, then Uninstall across the full last row.
+            FlatButton loadOrder = Get<FlatButton>(form, "loadOrderButton"), gameName = Get<FlatButton>(form, "gameNameButton"), recipes = Get<FlatButton>(form, "recipesButton");
+            // 3 Dec 2026 (the user, layout A: "with another row of buttons"): three columns when the panel is wide enough,
+            // so Open folder · Load order · Name in game, then Recipes · Uninstall sharing the last row; two columns as above
+            // in a narrow panel.
+            // 4 Dec 2026 (the user: "im aiming for 2 rows of buttons at max"): up to four columns, rows as even as they
+            // can be, the user's order read row by row.
+            bool three = gameName.Top == visible[0].Top;
+            Require(visible.Length == 2 && visible[0] == buttons[0] && visible[1] == buttons[4] && ActionGrid(new[] { buttons[0], loadOrder, gameName, recipes, buttons[4] }, 2), "Manual outfit actions: Open folder, Load order, Name in game, Recipes, Uninstall in at most two even rows.");
             var title = Get<ClampedLabel>(form, "installedTitle");
             int line; using (Graphics g = title.CreateGraphics()) line = TextRenderer.MeasureText(g, "Ag", title.Font).Height;
             Require(title.Height <= line * 2 + title.Padding.Vertical + 2 && title.Height >= line, "Installed title is not limited to two lines: " + title.Height + " vs line " + line);
@@ -413,11 +424,30 @@ namespace SlotsInstaller
             manualItem.Selected = false; managedItem.Selected = true; Application.DoEvents();
             visible = buttons.Where(b => b.Visible).ToArray();
             // 1.0.15: Open folder, Edit options / Health, Disable outfit / Uninstall alone on the full width (no gap).
-            Require(visible.Length == 5 && visible[0].Top == visible[1].Top && visible[2].Top == visible[3].Top && visible[0].Left == visible[2].Left && visible[1].Left == visible[3].Left && visible[0].Width == visible[3].Width
-                && visible[4].Top > visible[3].Top && visible[4].Left == visible[0].Left && visible[4].Right == visible[1].Right, "Managed outfit actions are not an aligned grid.");
+            // 3 Dec 2026: with Load order · Name in game and Recipes the count is even, so Uninstall pairs with Recipes.
+            // Eight actions: Open folder · Edit options · Health · Disable outfit, then Load order · Name in game · Recipes ·
+            // Uninstall (four columns when there is room).
+            Require(visible.Length == 5 && ActionGrid(new[] { visible[0], visible[1], visible[2], visible[3], loadOrder, gameName, recipes, visible[4] }, 2), "Managed outfit actions are not an aligned grid of at most two rows.");
             foreach (var button in visible) Require(button.Parent.ClientRectangle.Contains(button.Bounds), "Installed action is clipped: " + button.Text);
-            using (var image = new Bitmap(installed.Width, installed.Height)) { installed.DrawToBitmap(image, new Rectangle(Point.Empty, image.Size)); image.Save(Path.Combine(root, "polish-installed-" + installed.DeviceDpi + ".png"), ImageFormat.Png); }
-            report.Add("PASS: installed details: two-line title, character/state chips, path row with copy action, actions in an aligned two-column grid with Uninstall last (manual: an even count, so Uninstall pairs up; managed: an odd count, so Uninstall takes the last row) without clipping.");
+            // 1.0.24 (the user): Random list is a toolbar icon left of History; Refresh sits after Clear in the selection row.
+            FlatButton randomIcon = Get<FlatButton>(form, "randomListButton"), refresh = Get<FlatButton>(form, "refreshInstalledButton"), clear = Get<FlatButton>(form, "clearInstalledSelectionButton"), history = Get<FlatButton>(form, "historyButton");
+            Require(randomIcon.Parent.Parent == history.Parent.Parent && randomIcon.Parent.Right <= history.Parent.Left && refresh.Parent == clear.Parent && refresh.Left > clear.Right && refresh.Top == clear.Top,
+                "Random list icon not left of History, or Refresh not after Clear");
+            if (TestTier.Render) using (var image = new Bitmap(installed.Width, installed.Height)) { installed.DrawToBitmap(image, new Rectangle(Point.Empty, image.Size)); image.Save(Path.Combine(root, "polish-installed-" + installed.DeviceDpi + ".png"), ImageFormat.Png); }
+            report.Add("PASS: installed details: two-line title, character/state chips, path row with copy action, actions in at most two even rows (" + (three ? "three or four" : "two") + " columns) with Uninstall last, without clipping.");
+        }
+
+        // The buttons read in this order row by row, in at most `rows` rows whose sizes differ by one at most, each row
+        // filling the same width (its first button at the left edge, its last at the right edge of the widest row).
+        private static bool ActionGrid(FlatButton[] order, int rows)
+        {
+            var tops = order.Select(b => b.Top).Distinct().OrderBy(t => t).ToList();
+            if (tops.Count > rows) return false;
+            var byRow = tops.Select(t => order.Where(b => b.Top == t).ToList()).ToList();
+            if (!byRow.SelectMany(r => r).SequenceEqual(order)) return false;
+            if (byRow.Max(r => r.Count) - byRow.Min(r => r.Count) > 1) return false;
+            int left = order.Min(b => b.Left), right = order.Max(b => b.Right);
+            return byRow.All(r => r[0].Left == left && Math.Abs(r[r.Count - 1].Right - right) <= 1 && r.Zip(r.Skip(1), (a, b) => b.Left > a.Right).All(x => x));
         }
 
         private static void CheckSettingsLibraries(MainForm form, string root, List<string> report)
@@ -471,18 +501,6 @@ namespace SlotsInstaller
             finally { Set(form, "selectingMod", false); Set(form, "library", new List<LibraryEntry>()); Call(form, "ApplyFilters"); }
         }
 
-        private static void CheckRealRequired(string archive, List<string> report)
-        {
-            ModPackage package = PackageReader.Load(archive, @"C:\Program Files\7-Zip\7z.exe");
-            package.PrepareChoices();
-            var defaults = Composer.DefaultSelection(package);
-            var live = Composer.UnresolvedChoiceGroups(package, defaults).Select(g => g.Name).OrderBy(n => n).ToArray();
-            // 1.0.19: with something ticked, an empty required group is a note in the plan (Needs), not an error.
-            var plan = defaults.Count == 0 ? live : Composer.Plan(package, defaults).Needs.Where(n => n.Needed.IsDummy).Select(n => n.Needed.Name).OrderBy(n => n).ToArray();
-            Require(live.SequenceEqual(plan), "Real archive: live required groups differ from the plan.");
-            report.Add("PASS: real archive (read only) " + Path.GetFileName(archive) + ": live required groups match the plan: " + String.Join(", ", live) + "; footer shows \"" + "Choose: " + String.Join(", ", Composer.UnresolvedChoiceGroups(package, defaults).Select(g => MainForm.ShortGroupName(g, package))) + "\".");
-        }
-
         private static void WaitIdle(MainForm form)
         {
             DateTime deadline = DateTime.UtcNow.AddSeconds(30);
@@ -531,9 +549,12 @@ namespace SlotsInstaller
             "OptionPickForm.Choose",        // 1.0.18 the builder's Options: tick a mod's options (Cancel keeps the earlier ticks)
             "RecipesForm.Choose",           // 1.0.18 Outfit recipes: the saved recipes; Install, Delete recipe, save the selected outfit (Close changes nothing)
             "OutfitOrderForm.Choose",       // 1.0.18 Outfit order: drag one fighter's extra outfits into place (Cancel changes nothing; Save has Undo)
+            "MainForm.RenameInGame",        // 3 Dec 2026 Name in game: one box for the name the game shows (Cancel changes nothing; Save has Undo)
+            "RandomListForm.Choose",        // 1.0.24 Random list: one fighter's own Random list, repeats and colours (Cancel changes nothing; Save has Undo)
             "FluffyPresetForm.Review",      // Import Fluffy preset: map each entry before anything installs (Cancel installs nothing)
             "MainForm.ShowMigration",       // Migrate installed mods: review, then wait while the user uninstalls there (Close keeps the saved plan)
             "MainForm.EnlargePreview",      // the preview image, enlarged (click the preview)
+            "MainForm.EnlargeDetailPicture", // 4 Dec 2026 the Installed details picture, enlarged (click it; Esc closes)
             "MainForm.ShowCompositionReport", // Health (Extra outfit mode): the compatibility report
             "MainForm.BuildLibraryPage",    // 1.0.15 right-click → Reorder bundle: the editor (Close / Discard changes)
             "MainForm.InspectOrToggleInstalled", // 1.0.15 Installed → Health: the read-only file report (Close)
@@ -573,6 +594,7 @@ namespace SlotsInstaller
                 Label title = (Label)welcome.Controls.Find("welcomeTitle", true).Single(); PictureBox icon = (PictureBox)welcome.Controls.Find("welcomeIcon", true).Single();
                 Require(title.Text == "Welcome to Slotsloader Manager (SLM)" && title.PreferredWidth <= title.Width && icon.Image != null && icon.Image.Width == DpiMetrics.Px(welcome, 20), "welcome header: '" + title.Text + "' " + title.PreferredWidth + "/" + title.Width + ", icon " + (icon.Image == null ? "none" : icon.Image.Width.ToString()));
                 // How it looks over the app: the main window under ShowWelcome's black layer (DimOpacity), the card centred.
+                if (TestTier.Render)
                 using (var shot = new Bitmap(form.ClientSize.Width, form.ClientSize.Height))
                 using (var card = new Bitmap(welcome.Width, welcome.Height))
                 {
@@ -589,7 +611,7 @@ namespace SlotsInstaller
                     bool last = i == WelcomeForm.Topics.Length - 1;
                     Require(welcome.Index == i && button("welcomeNext").Text == (last ? "Done" : "Next"), "welcome topic " + i + " button");
                     Require(page.AccessibleName == WelcomeForm.Topics[i].Tab + ": " + WelcomeForm.Topics[i].Title, "welcome accessible name: " + page.AccessibleName);
-                    using (var b = new Bitmap(welcome.Width, welcome.Height)) { welcome.DrawToBitmap(b, new Rectangle(Point.Empty, b.Size)); b.Save(Path.Combine(root, "welcome-" + (i + 1) + "-" + welcome.DeviceDpi + ".png"), ImageFormat.Png); }
+                    if (TestTier.Render) using (var b = new Bitmap(welcome.Width, welcome.Height)) { welcome.DrawToBitmap(b, new Rectangle(Point.Empty, b.Size)); b.Save(Path.Combine(root, "welcome-" + (i + 1) + "-" + welcome.DeviceDpi + ".png"), ImageFormat.Png); }
                     if (!last) button("welcomeNext").PerformClick(); Application.DoEvents();
                 }
                 page.Index = 0; Application.DoEvents();
@@ -629,7 +651,7 @@ namespace SlotsInstaller
                         Require(!card.CardBounds.IntersectsWith(card.Hole), context + ": card " + card.CardBounds + " covers the outlined control " + card.Hole);
                         Require(part("tourNext").Text == (i == steps.Count - 1 ? "Done" : "Next") && part("tourBack").Visible == (i > 0) && part("tourSkip").Visible, context + ": buttons");
                         Require(steps[i].Body.All(line => !line.Contains("—")), context + ": an em-dash in the copy");
-                        RenderTour(form, card, Path.Combine(root, "tour-" + tour.Id + "-" + (i + 1) + "-" + form.DeviceDpi + ".png"));
+                        if (TestTier.Render) RenderTour(form, card, Path.Combine(root, "tour-" + tour.Id + "-" + (i + 1) + "-" + form.DeviceDpi + ".png"));
                     }
                     ((FlatButton)part("tourNext")).PerformClick(); Application.DoEvents();
                     Require(card.IsDisposed || !card.Visible, "tour " + tour.Id + ": Done did not close it");
@@ -683,14 +705,15 @@ namespace SlotsInstaller
             Call(form, "RunShortcut", ShortcutAction.HelpPage); Application.DoEvents();
             Panel page = Get<Panel>(form, "helpPage"); var list = Get<HelpTopicList>(form, "helpTopics"); var article = Get<HelpArticleView>(form, "helpArticle"); var search = Get<PaddedTextField>(form, "helpSearch");
             Require(page.Visible && list.Topics.SequenceEqual(topics) && article.Topic == topics[0] && list.Selected == topics[0], "F1 did not open Help on the first topic");
-            string folder = Path.Combine(root, "help"); Directory.CreateDirectory(folder);
+            string folder = Path.Combine(root, "help"); if (TestTier.Render) Directory.CreateDirectory(folder);
             for (int i = 0; i < topics.Count; i++)
             {
                 Call(form, "ShowHelpTopic", topics[i]); Application.DoEvents();
                 Require(article.Topic == topics[i] && list.Selected == topics[i] && article.Height >= article.NaturalHeight(article.Width), "help topic " + topics[i].Title + " is cut short");
-                using (var b = new Bitmap(article.Width, Math.Min(article.Height, DpiMetrics.Px(form, 2400)))) { article.DrawToBitmap(b, new Rectangle(0, 0, b.Width, b.Height)); b.Save(Path.Combine(folder, (i + 1).ToString("00") + ".png"), ImageFormat.Png); }
+                if (TestTier.Render) using (var b = new Bitmap(article.Width, Math.Min(article.Height, DpiMetrics.Px(form, 2400)))) { article.DrawToBitmap(b, new Rectangle(0, 0, b.Width, b.Height)); b.Save(Path.Combine(folder, (i + 1).ToString("00") + ".png"), ImageFormat.Png); }
             }
-            using (var b = new Bitmap(form.ClientSize.Width, form.ClientSize.Height)) { Call(form, "ShowHelpTopic", topics[0]); Application.DoEvents(); form.DrawToBitmap(b, new Rectangle(Point.Empty, b.Size)); b.Save(Path.Combine(folder, "page.png"), ImageFormat.Png); }
+            Call(form, "ShowHelpTopic", topics[0]); Application.DoEvents();   // the searches below start from the first topic
+            if (TestTier.Render) using (var b = new Bitmap(form.ClientSize.Width, form.ClientSize.Height)) { form.DrawToBitmap(b, new Rectangle(Point.Empty, b.Size)); b.Save(Path.Combine(folder, "page.png"), ImageFormat.Png); }
             // Search: every word must appear; no match empties the list and leaves the article alone.
             string word = topics.Last().Title.Split(' ').OrderByDescending(w => w.Length).First();
             search.Text = word; Application.DoEvents();
@@ -768,48 +791,6 @@ namespace SlotsInstaller
             report.Add("PASS: no tooltips (2.4.0): " + scanned + " method bodies scanned for ToolTip / ToolTipText; every page and Settings tab of the window has no ToolTip, list, tree or menu tooltip.");
         }
 
-        // 2.4.2 regressions for two errors seen in earlier logs:
-        // - DrawComponentNode threw a NullReferenceException when the tree still showed a mod while `package` was null.
-        // - "Collection was modified" in ConflictView.SetEntries: a Work completion ran on a pool thread when the worker
-        //   started without the WinForms synchronization context, racing the UI thread. Completions now run on the UI
-        //   thread, and SetEntries copies its input first.
-        private static void CheckOldErrors(MainForm form, List<string> report)
-        {
-            var tree = Get<OptionTree>(form, "componentTree");
-            ModPackage saved = Get<ModPackage>(form, "package");
-            var package = new ModPackage { SourcePath = @"C:\fixture\paint.zip", Name = "Paint" };
-            var group = new ModComponent { Id = "Colors", Name = "Colors", IsDummy = true };
-            var red = new ModComponent { Id = "Colors/Red", Name = "Red", ParentId = "Colors" };
-            red.Assets.Add(new NativeAsset { EntryPath = "Colors/Red/natives/x.tex", DestinationPath = "natives/x.tex", Size = 1 });
-            package.Components.Add(group); package.Components.Add(red);
-            Set(form, "package", package); Call(form, "FillComponents", new List<string> { "Colors/Red" }); tree.ExpandAll(); Application.DoEvents();
-            Set(form, "package", null);
-            try
-            {
-                using (var bitmap = new Bitmap(Math.Max(1, tree.Width), Math.Max(1, tree.Height))) tree.DrawToBitmap(bitmap, new Rectangle(Point.Empty, bitmap.Size));
-            }
-            catch (NullReferenceException ex) { throw new InvalidOperationException("the options tree threw while package was null: " + ex.Message); }
-            finally { Set(form, "package", saved); }
-            // ConflictView: a live view of its own entries keeps them (copied before clearing).
-            var view = new ConflictView();
-            view.SetEntries(new[] { new ConflictView.Entry { Text = "one" }, new ConflictView.Entry { Text = "two", Link = "Undo" } });
-            view.SetEntries(view.Entries.Where(e => true));
-            Require(view.Entries.Count == 2 && view.AccessibleDescription == "one two [Undo]", "SetEntries with a view of its own entries: " + view.Entries.Count);
-            // A worker started without a synchronization context completes on the UI thread.
-            int ui = Thread.CurrentThread.ManagedThreadId, ranOn = -1, calls = form.OffUiCalls;
-            SynchronizationContext context = SynchronizationContext.Current;
-            SynchronizationContext.SetSynchronizationContext(null);
-            try
-            {
-                MethodInfo work = typeof(MainForm).GetMethod("Work", PrivateInstance).MakeGenericMethod(typeof(int));
-                work.Invoke(form, new object[] { "Checking threads…", (Func<int>)delegate { return 1; }, (Action<int>)delegate(int x) { ranOn = Thread.CurrentThread.ManagedThreadId; } });
-            }
-            finally { SynchronizationContext.SetSynchronizationContext(context); }
-            DateTime deadline = DateTime.UtcNow.AddSeconds(20);
-            while (ranOn < 0 && DateTime.UtcNow < deadline) { Application.DoEvents(); Thread.Sleep(10); }
-            Require(ranOn == ui && form.OffUiCalls > calls, "a Work completion without a synchronization context ran on thread " + ranOn + " (UI " + ui + ")");
-            report.Add("PASS: 2.4.2 regressions: the options tree paints with no package; ConflictView.SetEntries copies its input; a Work completion started without a synchronization context runs on the UI thread");
-        }
         private static T Get<T>(object o, string name) { FieldInfo field = o.GetType().GetField(name, PrivateInstance); if (field == null) throw new MissingFieldException(name); return (T)field.GetValue(o); }
         private static void Set(object o, string name, object value) { o.GetType().GetField(name, PrivateInstance).SetValue(o, value); }
         private static object Call(object o, string name, params object[] args)

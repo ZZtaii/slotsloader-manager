@@ -14,9 +14,10 @@ rem   costume_loader.exe paktool.exe loadtest.exe    costume tools
 rem   colourtest.exe                  colourtest --selftest: the colours following their outfit (colour_follow.hpp)
 rem   SF6_SlotsClean.exe              removes the loader's runtime paks and state (shipped next to amd_ags_x64.dll)
 rem   stagepak.exe stagetest.exe textest.exe         stage tools
-rem   SF6_ModSorter.exe               drop a downloaded mod on it: it says what it is and copies it into the game's right folder (tools\sorter\build.bat)
+rem   traininglab\SF6_TrainingLab.dll SF6 Training Lab: the hitbox display (traininglab\build.bat)
+rem   SF6_OVERDRIVE_Manager.exe       SF6 OVERDRIVE MANAGER: installs and updates the suite, puts downloaded mods into the game (tools\sorter\build.bat)
 rem "build.bat deps" rebuilds the archive decoders (build\archive_deps.lib) first; "build.bat archive_deps" builds only them, when missing (the Color Mod needs them).
-rem "build.bat <module>" builds one module only: loader (amd_ags_x64.dll + tools), plugin, core, colormod, crsm, profile, report, sorter.
+rem "build.bat <module>" builds one module only: loader (amd_ags_x64.dll + tools), plugin, core, colormod, crsm, profile, report, combos, traininglab, sorter.
 rem Every compile runs on all cores (/MP). Build only what changed; the full build is for releases.
 
 rem Visual Studio or Build Tools with the C++ workload, wherever it is installed
@@ -30,7 +31,7 @@ set CO=costumes\loader
 set ST=stages\loader
 set B=build
 set O=build\obj
-set CF=/nologo /MP /std:c++17 /O2 /MT /EHa /W3 /D_CRT_SECURE_NO_WARNINGS /I"%C%" /I"%C%\third_party" /I"%CO%" /I"%ST%" /I"proxy"
+set CF=/nologo /MP /bigobj /std:c++17 /O2 /MT /EHa /W3 /D_CRT_SECURE_NO_WARNINGS /I"%C%" /I"%C%\third_party" /I"%CO%" /I"%ST%" /I"proxy"
 set LK=/link /INCREMENTAL:NO
 rem Libraries the archive decoders may import. All of them are already loaded by the game's own
 rem executable, so importing them statically adds nothing at runtime.
@@ -43,6 +44,7 @@ if /i "%1"=="profile" goto :only_profile
 if /i "%1"=="report" goto :only_report
 if /i "%1"=="sorter" goto :only_sorter
 if /i "%1"=="combos" goto :only_combos
+if /i "%1"=="traininglab" goto :only_traininglab
 if /i "%1"=="plugin" goto :plugin
 
 rem ---------------------------------------------------------------------------------------------
@@ -76,7 +78,7 @@ echo === common + costume loader ===
 cl %CF% /c /Fo%O%\core\ %C%\third_party\zstddeclib.c %C%\third_party\miniz.c %C%\pak.cpp %C%\archive.cpp %C%\fighter_names.cpp %CO%\patch.cpp %CO%\swap_repairs.cpp %CO%\structural_scene.cpp %CO%\structural_msg.cpp %CO%\vanilla_inventory.cpp %CO%\colour_follow.cpp %CO%\loader_core.cpp
 if errorlevel 1 goto :failed
 echo === stage slots ===
-cl %CF% /c /Fo%O%\stage\ %ST%\stage_log.cpp %ST%\stage_loader.cpp %ST%\stage_classify.cpp %ST%\preview_tex.cpp %ST%\stage_redirect.cpp
+cl %CF% /c /Fo%O%\stage\ %ST%\stage_log.cpp %ST%\stage_loader.cpp %ST%\stage_classify.cpp %ST%\preview_tex.cpp %ST%\stage_redirect.cpp %ST%\music_wem.cpp %ST%\music_slots.cpp %ST%\title_audio.cpp
 if errorlevel 1 goto :failed
 set PAK=%O%\core\zstddeclib.obj %O%\core\miniz.obj %O%\core\pak.obj
 set CORE=%PAK% %O%\core\archive.obj %O%\core\fighter_names.obj %O%\core\patch.obj %O%\core\swap_repairs.obj %O%\core\structural_scene.obj %O%\core\structural_msg.obj %O%\core\vanilla_inventory.obj %O%\core\colour_follow.obj %O%\core\loader_core.obj
@@ -84,7 +86,7 @@ set CORE=%PAK% %O%\core\archive.obj %O%\core\fighter_names.obj %O%\core\patch.ob
 echo === amd_ags_x64.dll (costume slots + stage slots) ===
 cl %CF% /c /Fo%O%\proxy\ proxy\slots_proxy.cpp
 if errorlevel 1 goto :failed
-link /nologo /DLL /INCREMENTAL:NO /MACHINE:X64 /OUT:%B%\amd_ags_x64.dll %O%\proxy\slots_proxy.obj %CORE% %O%\stage\stage_log.obj %O%\stage\stage_loader.obj %O%\stage\stage_classify.obj %O%\stage\preview_tex.obj %O%\stage\stage_redirect.obj %B%\archive_deps.lib %SYSLIBS%
+link /nologo /DLL /INCREMENTAL:NO /MACHINE:X64 /OUT:%B%\amd_ags_x64.dll %O%\proxy\slots_proxy.obj %CORE% %O%\stage\stage_log.obj %O%\stage\stage_loader.obj %O%\stage\stage_classify.obj %O%\stage\preview_tex.obj %O%\stage\stage_redirect.obj %O%\stage\music_wem.obj %O%\stage\music_slots.obj %O%\stage\title_audio.obj %B%\archive_deps.lib %SYSLIBS%
 if errorlevel 1 goto :failed
 
 echo === costumes_only\amd_ags_x64.dll ===
@@ -110,7 +112,7 @@ cl %CF% /Fo%O%\tools\ stages\tools\stagepak.cpp %PAK% /Fe%B%\stagepak.exe %LK%
 if errorlevel 1 goto :failed
 cl %CF% /Fo%O%\tools\ stages\tools\textest.cpp %O%\stage\preview_tex.obj /Fe%B%\textest.exe %LK%
 if errorlevel 1 goto :failed
-cl %CF% /Fo%O%\tools\ stages\tools\stagetest.cpp %PAK% %O%\core\archive.obj %O%\core\patch.obj %O%\stage\stage_log.obj %O%\stage\stage_loader.obj %O%\stage\stage_classify.obj %O%\stage\preview_tex.obj /Fe%B%\stagetest.exe %LK% %B%\archive_deps.lib %SYSLIBS%
+cl %CF% /Fo%O%\tools\ stages\tools\stagetest.cpp %PAK% %O%\core\archive.obj %O%\core\patch.obj %O%\stage\stage_log.obj %O%\stage\stage_loader.obj %O%\stage\stage_classify.obj %O%\stage\preview_tex.obj %O%\stage\music_wem.obj %O%\stage\music_slots.obj %O%\stage\title_audio.obj %O%\core\structural_msg.obj /Fe%B%\stagetest.exe %LK% %B%\archive_deps.lib %SYSLIBS%
 if errorlevel 1 goto :failed
 
 if /i "%1"=="loader" goto :done_one
@@ -123,7 +125,7 @@ rem updater\src: the SF6 Mod Suite updater, also in the core (updater\src\update
 cl /nologo /c /O2 /MT /W0 /TC %C%\third_party\miniz.c /Fo%O%\plugin\miniz.obj >nul
 if errorlevel 1 goto :failed
 set UPD=updater\src\update_host.cpp updater\src\update_game.cpp updater\src\update_install.cpp updater\src\update_logic.cpp updater\src\update_fs.cpp updater\src\update_net.cpp updater\src\update_sys.cpp updater\src\update_text.cpp
-cl /nologo /MP /std:c++20 /EHa /O2 /W4 /LD /DSLOTS_LEGACY_UI_FALLBACK /I plugin\include /I core\include /external:I colormod\third_party /external:W0 /Fo%O%\plugin\ %UPD% plugin\src\common.cpp plugin\src\json.cpp plugin\src\costumes.cpp plugin\src\rto_data.cpp plugin\src\rto.cpp plugin\src\rto_menu.cpp plugin\src\rto_select.cpp plugin\src\rto_camera.cpp plugin\src\nsfw_option.cpp plugin\src\title_preview.cpp plugin\src\options_page.cpp plugin\src\ui_packs.cpp plugin\src\ui_packs_grid.cpp plugin\src\game_cell.cpp plugin\src\true_owner.cpp plugin\src\fs_name.cpp plugin\src\opp_summary.cpp plugin\src\stages.cpp plugin\src\codecheck.cpp plugin\src\main.cpp plugin\src\slots_ui.cpp plugin\src\slots_ui_legacy.cpp plugin\src\perf.cpp plugin\src\wjournal.cpp plugin\src\replay_outfits.cpp plugin\src\replay_tab.cpp plugin\src\replay_music.cpp plugin\src\name_scroll.cpp plugin\src\ui_retexture.cpp /Fe%B%\SF6_CostumeSlotsNative.dll /link /opt:ref %O%\plugin\miniz.obj winhttp.lib bcrypt.lib user32.lib
+cl /nologo /MP /std:c++20 /EHa /O2 /W4 /LD /DSLOTS_LEGACY_UI_FALLBACK /I plugin\include /I core\include /external:I colormod\third_party /external:W0 /Fo%O%\plugin\ %UPD% plugin\src\common.cpp plugin\src\json.cpp plugin\src\costumes.cpp plugin\src\rto_data.cpp plugin\src\rto.cpp plugin\src\rto_menu.cpp plugin\src\rto_select.cpp plugin\src\rto_camera.cpp plugin\src\nsfw_option.cpp plugin\src\title_preview.cpp plugin\src\options_page.cpp plugin\src\ui_packs.cpp plugin\src\ui_packs_grid.cpp plugin\src\game_cell.cpp plugin\src\true_owner.cpp plugin\src\fs_name.cpp plugin\src\opp_summary.cpp plugin\src\stages.cpp plugin\src\codecheck.cpp plugin\src\main.cpp plugin\src\slots_ui.cpp plugin\src\slots_ui_legacy.cpp plugin\src\perf.cpp plugin\src\wjournal.cpp plugin\src\replay_outfits.cpp plugin\src\replay_damage.cpp plugin\src\replay_faster.cpp plugin\src\replay_tab.cpp plugin\src\capture_preview.cpp plugin\src\popup_preview.cpp plugin\src\replay_music.cpp plugin\src\music_guard.cpp plugin\src\name_scroll.cpp plugin\src\music_titles.cpp plugin\src\music_volume.cpp plugin\src\ui_retexture.cpp /Fe%B%\SF6_CostumeSlotsNative.dll /link /opt:ref %O%\plugin\miniz.obj winhttp.lib bcrypt.lib user32.lib
 if errorlevel 1 goto :failed
 
 if /i "%1"=="plugin" goto :done_one
@@ -146,15 +148,18 @@ if errorlevel 1 goto :failed
 echo === Custom Combos (SF6_CustomCombos.dll) ===
 call custom_combos\build.bat
 if errorlevel 1 goto :failed
-echo === SF6_ModSorter.exe ===
+echo === SF6 Training Lab (SF6_TrainingLab.dll) ===
+call traininglab\build.bat
+if errorlevel 1 goto :failed
+echo === SF6_OVERDRIVE_Manager.exe ===
 call tools\sorter\build.bat
 if errorlevel 1 goto :failed
 
 echo.
 echo All OK: build\amd_ags_x64.dll, build\costumes_only\amd_ags_x64.dll, build\SF6_CostumeSlotsNative.dll,
 echo         build\core\sf6core_native.dll, build\colormod\SF6_ColorModNative.dll, build\crsm\SF6_CRSMNative.dll, build\report_mod\report_mod.dll,
-echo         build\custom_combos\SF6_CustomCombos.dll,
-echo         build\SF6_ModSorter.exe and the tools
+echo         build\custom_combos\SF6_CustomCombos.dll, build\traininglab\SF6_TrainingLab.dll,
+echo         build\SF6_OVERDRIVE_Manager.exe and the tools
 echo Replace the DLLs in the game folder only while the game is closed.
 exit /b 0
 
@@ -178,6 +183,9 @@ call tools\sorter\build.bat
 exit /b %errorlevel%
 :only_combos
 call custom_combos\build.bat
+exit /b %errorlevel%
+:only_traininglab
+call traininglab\build.bat
 exit /b %errorlevel%
 :done_one
 echo OK: %1 only

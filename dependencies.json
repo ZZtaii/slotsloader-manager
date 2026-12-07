@@ -4,19 +4,37 @@
   "packages": {
     "slots_loader": {
       "name": "SF6 Slots Loader",
-      "version": "1.27.4",
-      "release": "v1.38.0",
-      "file": "SF6_SlotsLoader_v1.27.4.zip",
-      "size": 5140963,
-      "sha256": "8b224d2a1b30b68c1aafe840d82da4e7ddb22296c6560176e50be7ec34fba73d"
+      "version": "1.38.0",
+      "release": "v1.69.0",
+      "file": "SF6_SlotsLoader_v1.38.0.zip",
+      "size": 6631308,
+      "sha256": "bf1f728872bd51f33c58ae34848e11677363feaa314f7124e77d6fb36da18b25",
+      "slim": {
+        "repository": "ZZtaii/slotsloader-manager",
+        "release": "slotsloader-v1.38.0",
+        "file": "SF6_SlotsLoader_v1.38.0-manager.zip",
+        "size": 3966925,
+        "sha256": "efb7f4869ee1abba23543918499b1eb03cda88a61237ddc604481fa419d76edb",
+        "from_sha256": "bf1f728872bd51f33c58ae34848e11677363feaa314f7124e77d6fb36da18b25",
+        "skip": [
+          "SF6_SlotsClean.exe",
+          "reframework/data/SF6_CostumeSlots_data/slots_loader_cover.jpg",
+          "reframework/plugins/report_mod.dll",
+          "reframework/data/SF6_ReportMod_data/",
+          "reframework/costume_mods/SF6_CostumeAudit.ps1",
+          "reframework/costume_mods/SF6_CostumeAudit.bat",
+          "reframework/costume_mods/LISEZMOI.txt",
+          "reframework/data/SF6_TitleSlots_Data/game_title.jpg"
+        ]
+      }
     },
     "native_core": {
       "name": "SF6 Native Core",
-      "version": "0.9.16",
-      "release": "v1.38.0",
-      "file": "SF6_NativeCore_0.9.16.zip",
-      "size": 691918,
-      "sha256": "bab7211ab6fff09db8ff5432fb740f45bfd712620f299d65f7de8350f57887fe"
+      "version": "0.9.65",
+      "release": "v1.69.0",
+      "file": "SF6_NativeCore_0.9.65.zip",
+      "size": 1074213,
+      "sha256": "685641d0b7c65e6ab479caf63b7efa2c46e4b3ffc2e0012664cdd3fcd8dd2d6d"
     }
   }
 }

@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
+#include <map>
 #include <set>
 
 #include "nlohmann/json.hpp"
@@ -86,6 +87,7 @@ const std::vector<KnownPackage>& known_packages() {
         { "recording_manager", "SF6 Recording Manager", "reframework/plugins/SF6_CRSMNative.dll" },
         { "profile_mod", "SF6 Profile Mod", "reframework/plugins/profile_mod.dll" },
         { "custom_combos", "SF6 Custom Combos", "reframework/plugins/SF6_CustomCombos.dll" },   // 1.37.0: updaters before it skip it
+        { "training_lab", "SF6 Training Lab", "reframework/plugins/SF6_TrainingLab.dll" },      // 1.52.0 (updater 9): updaters before it skip it
     };
     return k;
 }
@@ -190,6 +192,27 @@ bool parse_manifest(const std::string& text, Manifest* out, std::string* why) {
         if (sz == p.end() || !sz->is_number_integer()) return fail(mp.id + ": no size");
         mp.size = sz->get<int64_t>();
         if (mp.size <= 0 || mp.size > kAssetMaxBytes) return fail(mp.id + ": size out of range");
+        // the optional keys of updater 10: each one on its own, the manifest stays good
+        if (auto on = p.find("offer_new"); on != p.end()) {
+            if (on->is_boolean()) mp.offer_new = on->get<bool>();
+            else m.package_notes.push_back(mp.id + ": \"offer_new\" is not true or false: read as false");
+        }
+        if (auto rq = p.find("requires"); rq != p.end()) {
+            if (!rq->is_object() || rq->size() > kMaxRequires) {
+                mp.requires_bad = "\"requires\" is not an object of " + std::to_string(kMaxRequires) + " entries at most";
+            } else {
+                for (auto it = rq->begin(); it != rq->end() && mp.requires_bad.empty(); ++it) {
+                    const std::string& dep = it.key();
+                    bool name = !dep.empty() && dep.size() <= 40;
+                    for (char c : dep)
+                        if (!std::isalnum((unsigned char)c) && c != '_') name = false;
+                    if (!name) mp.requires_bad = "\"requires\" names a package id that is not a name";
+                    else if (!it->is_string() || !parse_version(it->get<std::string>())) mp.requires_bad = "\"requires\": " + dep + " without a version";
+                    else mp.needs.emplace_back(dep, it->get<std::string>());
+                }
+            }
+            if (!mp.requires_bad.empty()) { mp.needs.clear(); m.package_notes.push_back(mp.id + ": " + mp.requires_bad); }
+        }
         m.packages.push_back(std::move(mp));
     }
     // the tools: optional, each entry on its own (one that is not as expected is left out, the manifest stays good)
@@ -238,9 +261,17 @@ std::string manifest_json(const Manifest& m) {
     j["suite"] = m.suite;
     j["tag"] = m.tag;
     json arr = json::array();
-    for (auto& p : m.packages)
-        arr.push_back({ { "id", p.id }, { "name", p.name }, { "version", p.version }, { "asset", p.asset }, { "size", p.size },
-                        { "sha256", p.sha256 }, { "proof", p.proof } });
+    for (auto& p : m.packages) {
+        json e = { { "id", p.id }, { "name", p.name }, { "version", p.version }, { "asset", p.asset }, { "size", p.size },
+                   { "sha256", p.sha256 }, { "proof", p.proof } };
+        if (p.offer_new) e["offer_new"] = true;
+        if (!p.needs.empty()) {
+            json r = json::object();
+            for (auto& [dep, v] : p.needs) r[dep] = v;
+            e["requires"] = r;
+        }
+        arr.push_back(e);
+    }
     j["packages"] = arr;
     if (!m.tools.empty()) {
         json tools = json::array();
@@ -253,31 +284,128 @@ std::string manifest_json(const Manifest& m) {
 }
 
 // ---- the plan ----------------------------------------------------------------------------------------------------------------------
-Plan make_plan(const Manifest& m, const std::vector<Installed>& installed, bool manager_mode, const std::string& ignored) {
+Plan make_plan(const Manifest& m, const std::vector<Installed>& installed, bool manager_mode, const std::string& ignored,
+               const NewRules& rules) {
     Plan plan;
     plan.suite = m.suite;
     plan.tag = m.tag;
     for (auto& s : m.skipped) plan.notes.push_back(s + ": not a package this version knows");
     for (auto& s : m.tool_notes) plan.notes.push_back(s);
-    for (auto& p : m.packages) {
-        const Installed* in = nullptr;
+    for (auto& s : m.package_notes) plan.notes.push_back(s);
+    auto installed_of = [&](const std::string& id) -> const Installed* {
         for (auto& i : installed)
-            if (i.id == p.id) in = &i;
-        if (!in || !in->present) continue;
-        if (in->version.empty()) { plan.notes.push_back(p.id + ": installed, but its DLL reports no version: not offered"); continue; }
-        if (!parse_version(in->version)) { plan.notes.push_back(p.id + ": its DLL reports \"" + in->version + "\": not a version"); continue; }
-        if (!newer(p.version, in->version)) continue;
-        if (manager_mode && (in->managed || p.id == "slots_loader")) {   // nothing of this outside Manager mode
-            plan.notes.push_back(p.id + ": installed by the Slotsloader Manager: its updates are the Manager's");
+            if (i.id == id && i.present) return &i;
+        return nullptr;
+    };
+    auto listed = [](const std::vector<std::string>& v, const std::string& id) { return std::find(v.begin(), v.end(), id) != v.end(); };
+    bool any_installed = false;
+    for (auto& i : installed) any_installed |= i.present;
+    std::map<std::string, std::string> blocked;      // never planned this time, and why: a need on it cannot be met by planning it
+    // an installed package that cannot be updated says why ("" = it can, or it is current)
+    auto update_refused = [&](const Installed& in, const std::string& id) -> std::string {
+        if (in.version.empty()) return "installed, but its DLL reports no version: not offered";
+        if (!parse_version(in.version)) return "its DLL reports \"" + in.version + "\": not a version";
+        if (manager_mode && (in.managed || id == "slots_loader"))      // nothing of this outside Manager mode
+            return "installed by the Slotsloader Manager: its updates are the Manager's";
+        return "";
+    };
+    for (auto& p : m.packages) {
+        const Installed* in = installed_of(p.id);
+        if (in) {
+            if (const std::string no = update_refused(*in, p.id); !no.empty()) {
+                blocked[p.id] = no;
+                // a current package of the Manager's is no news: the note only when the release has a newer one, as before
+                if (in->version.empty() || !parse_version(in->version) || newer(p.version, in->version)) plan.notes.push_back(p.id + ": " + no);
+                continue;
+            }
+            if (!newer(p.version, in->version)) continue;
+            if (!p.requires_bad.empty()) { blocked[p.id] = p.requires_bad; plan.notes.push_back(p.id + " " + p.version + ": not offered (" + p.requires_bad + ")"); continue; }
+            plan.items.push_back({ p, in->version });
             continue;
         }
-        plan.items.push_back({ p, in->version });
+        if (!p.offer_new) continue;                  // a package not installed and not offered as new: left out, as always
+        std::string no;
+        if (!any_installed) no = "no package of the suite is installed";
+        else if (manager_mode) no = "the Slotsloader Manager's install: the updater adds no package there";
+        else if (listed(rules.declined, p.id)) no = "declined by the player (declined_new in state.json)";
+        else if (listed(rules.seen, p.id)) no = "installed before and removed since (seen_installed in state.json)";
+        else if (!p.requires_bad.empty()) no = p.requires_bad;
+        if (!no.empty()) { plan.notes.push_back(p.id + " " + p.version + ": new, not offered (" + no + ")"); continue; }
+        PlanItem it{ p, "" };
+        it.fresh = true;
+        plan.items.push_back(it);
     }
+    // the needs: met by what is installed or planned, else the needed package planned too, else the one that needs it left out
+    auto planned = [&](const std::string& id) -> const PlanItem* {
+        for (auto& it : plan.items)
+            if (it.pkg.id == id) return &it;
+        return nullptr;
+    };
+    auto release_of = [&](const std::string& id) -> const ManifestPackage* {
+        for (auto& p : m.packages)
+            if (p.id == id) return &p;
+        return nullptr;
+    };
+    // the item that would meet `dep` at `least`, or why there is none
+    auto pull = [&](const std::string& dep, const std::string& least, const std::string& by, PlanItem* out) -> std::string {
+        const ManifestPackage* r = release_of(dep);
+        if (!r) return find_known(dep) ? "the release has no " + dep : dep + " is not a package this version knows";
+        if (newer(least, r->version)) return "the release has " + dep + " " + r->version;
+        if (auto b = blocked.find(dep); b != blocked.end()) return dep + ": " + b->second;
+        if (!r->requires_bad.empty()) return dep + " " + r->requires_bad;
+        const Installed* in = installed_of(dep);
+        if (in) {                                    // installed but older than `least`, and allowed (else blocked): an update
+            *out = { *r, in->version };
+        } else {
+            if (manager_mode) return dep + " is not installed, and the updater adds no package to the Slotsloader Manager's install";
+            *out = { *r, "" };
+            out->fresh = true;
+        }
+        out->needed_by = by;
+        return "";
+    };
+    for (bool changed = true; changed;) {
+        changed = false;
+        for (size_t k = 0; k < plan.items.size() && !changed; ++k) {
+            const PlanItem it = plan.items[k];
+            for (auto& [dep, least] : it.pkg.needs) {
+                std::string have;
+                if (const PlanItem* q = planned(dep)) have = q->pkg.version;
+                else if (const Installed* in = installed_of(dep); in && parse_version(in->version)) have = in->version;
+                if (!have.empty() && !newer(least, have)) continue;
+                PlanItem add;
+                const std::string no = planned(dep) ? "the release has " + dep + " " + have : pull(dep, least, it.pkg.id, &add);
+                if (no.empty()) {
+                    plan.items.push_back(add);
+                } else {
+                    plan.notes.push_back(it.pkg.id + " " + it.pkg.version + ": needs " + dep + " " + least + " or newer (" + no + "): not offered");
+                    blocked[it.pkg.id] = "its own needs are not met";
+                    plan.items.erase(plan.items.begin() + (std::ptrdiff_t)k);
+                }
+                changed = true;
+                break;
+            }
+        }
+    }
+    std::stable_sort(plan.items.begin(), plan.items.end(), [&](const PlanItem& a, const PlanItem& b) {
+        auto at = [&](const std::string& id) {
+            for (size_t i = 0; i < m.packages.size(); ++i)
+                if (m.packages[i].id == id) return i;
+            return m.packages.size();
+        };
+        return at(a.pkg.id) < at(b.pkg.id);
+    });
     if (!plan.items.empty() && !ignored.empty() && ignored == m.suite) {
         plan.notes.push_back("suite " + m.suite + " was ignored by the player: not offered");
         plan.items.clear();
     }
     return plan;
+}
+
+std::string plan_item_text(const PlanItem& it) {
+    std::string s = it.pkg.id + (it.fresh ? " new " + it.pkg.version : " " + it.from + " -> " + it.pkg.version);
+    if (!it.needed_by.empty()) s += ", for " + it.needed_by;
+    return s;
 }
 
 // ---- zip entries -------------------------------------------------------------------------------------------------------------------
@@ -392,6 +520,21 @@ State parse_state(const std::string& text) {
         if (auto it = j.find("pending_cleanup"); it != j.end() && it->is_array())
             for (auto& e : *it)
                 if (e.is_string() && s.cleanup.size() < 256) s.cleanup.push_back(e.get<std::string>());
+        // the package ids of the answers about new packages: names only, 32 at most each
+        auto ids = [&](const char* key, std::vector<std::string>* out) {
+            auto it = j.find(key);
+            if (it == j.end() || !it->is_array()) return;
+            for (auto& e : *it) {
+                if (!e.is_string() || out->size() >= 32) continue;
+                std::string id = e.get<std::string>();
+                bool name = !id.empty() && id.size() <= 40;
+                for (char c : id)
+                    if (!std::isalnum((unsigned char)c) && c != '_') name = false;
+                if (name && std::find(out->begin(), out->end(), id) == out->end()) out->push_back(id);
+            }
+        };
+        ids("declined_new", &s.declined_new);
+        ids("seen_installed", &s.seen_installed);
     } catch (...) {
     }
     return s;
@@ -409,6 +552,9 @@ std::string state_json(const State& s) {
     j["check_for_updates"] = s.check;
     j["ignored_suite_version"] = s.ignored;
     j["pending_cleanup"] = s.cleanup;
+    // written once there is something to say: a state.json of an older updater keeps its keys as they were
+    if (!s.declined_new.empty() || j.contains("declined_new")) j["declined_new"] = s.declined_new;
+    if (!s.seen_installed.empty() || j.contains("seen_installed")) j["seen_installed"] = s.seen_installed;
     return j.dump(2, ' ', false, json::error_handler_t::replace) + "\n";
 }
 

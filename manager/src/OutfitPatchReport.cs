@@ -26,7 +26,7 @@ namespace SlotsInstaller
         private static bool Candidate(string path)
         {
             string p = path.ToLowerInvariant();
-            return p.Contains(".tex.") || p.Contains(".user.") || p.EndsWith(".scn.20");
+            return p.Contains(".tex.") || p.Contains(".user.") || p.EndsWith(".scn.20") || MaterialUpdate.IsMaterial(path);   // 7 Dec 2026: materials
         }
 
         private GameReference Reference(string game, IEnumerable<string> paths)
@@ -54,6 +54,7 @@ namespace SlotsInstaller
             try
             {
                 var reference = report.Reference(game, files.Select(f => f.Asset.DestinationPath));
+                reference.ModPaths = plan.Files.Values.Select(f => f.Asset.DestinationPath).ToList();   // 7 Dec 2026 (MaterialUpdate.cs)
                 var staged = files.Select((f, i) => new PlannedFile { Component = f.Component, Asset = new NativeAsset {
                     EntryPath = f.Asset.EntryPath, Size = f.Asset.Size, DestinationPath = i.ToString() } }).ToList();
                 using (var reader = new SourceReader(plan.Package.SourcePath, sevenZip, plan.Package.PreviewEntries, plan.Package.PreviewSourceStamp))
@@ -78,6 +79,7 @@ namespace SlotsInstaller
             try
             {
                 var reference = report.Reference(game, candidates);
+                reference.ModPaths = paths;   // 7 Dec 2026 (MaterialUpdate.cs)
                 foreach (string path in candidates)
                 {
                     string file = Safety.Under(outfit.Folder, path);
@@ -100,6 +102,7 @@ namespace SlotsInstaller
                 case "swatch": return "Uses outdated select-screen swatches. The rebuild preserves " + ReplacePlanner.N(fix.Count, "colour") + ".";
                 case "swap-scene": return "Uses an older character-swap scene. The patch preserves its body references.";
                 case "swap-user": return "Needs the current game resource layout. The patch preserves the swap's target costume.";
+                case "material": return "Uses an older shader layout in " + ReplacePlanner.N(fix.Count, "material") + ". The update keeps the mod's settings.";
                 default: return fix.Message;
             }
         }
@@ -118,7 +121,7 @@ namespace SlotsInstaller
                     if (new FileInfo(file).Length > 256L * 1024 * 1024) { Warnings.Add(path + " · Exceeds the 256 MB compatibility check limit."); return; }
                     byte[] bytes = File.ReadAllBytes(file);
                     string magic = path.IndexOf(".tex.", StringComparison.OrdinalIgnoreCase) >= 0 ? "TEX" :
-                        path.EndsWith(".scn.20", StringComparison.OrdinalIgnoreCase) ? "SCN" : "USR";
+                        path.EndsWith(".scn.20", StringComparison.OrdinalIgnoreCase) ? "SCN" : MaterialUpdate.IsMaterial(path) ? "MDF" : "USR";
                     if (bytes.Length < 4 || bytes[0] != magic[0] || bytes[1] != magic[1] || bytes[2] != magic[2] || bytes[3] != 0)
                     {
                         Warnings.Add(path + " · The file header is unrecognised. Automatic repair is unavailable.");

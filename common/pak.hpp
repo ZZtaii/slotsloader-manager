@@ -33,6 +33,12 @@ PatchPakKind classify_patch_pak(const char* path, uint32_t* entries = nullptr);
 // name in the row of patch paks, loads nothing, and is recognised as that loader's at the next scan.
 bool write_marker_pak(const char* path, PatchPakKind kind);
 
+// A pak updated in place (PakWriter::update_in_place) keeps <pak>.undo while it is being changed: what puts the pak back as it was
+// (size, header + table, dates) when the update was cut short. Applies it when there is one: true when there is nothing
+// to undo or it was undone; false when the pak is held by a program (the undo stays for the next call). Called before anything reads a patch pak
+// (classify_patch_pak, the stage loader).
+bool pak_undo_apply(const char* pak_path);
+
 // Which of these file names Fluffy Mod Manager's ArchiveList.bin ("ARCH" header, then NUL-separated
 // names) lists, compared on the file name alone, case-insensitively. Empty when the file is absent.
 std::vector<std::string> archive_list_hits(const std::string& archive_list_path,
@@ -97,6 +103,16 @@ public:
     // table is not sorted, or when this pak has the hash. read() reads them like any other entry.
     // From ZZtaii's Slotsloader fork (1.10.6), MIT.
     std::vector<const PakEntry*> turned_off_candidates(uint64_t hash) const;
+    // The same for this pak's own table alone, with the hashes of the two entries around the hash (0 / UINT64_MAX at
+    // the table's ends): every path whose row was turned off there hashes between those two, and the rows are in the
+    // order of the hashes they had. Nothing is noted.
+    std::vector<const PakEntry*> turned_off_between(uint64_t hash, uint64_t& after, uint64_t& before) const;
+    // An added pak has turned-off entries that can have held this hash. Nothing is noted.
+    bool overlay_turned_off(uint64_t hash) const;
+    // Every place of this pak's own table that holds turned-off entries: the hashes of the two entries around them and
+    // how many there are. Nothing is noted.
+    struct TurnedOffPlace { uint64_t after, before; size_t rows; };
+    std::vector<TurnedOffPlace> turned_off_places() const;
 
     // What was asked of this pak's own table (the added paks are not concerned): each hash find() was given, with
     // whether the table had it, and each hash turned_off_candidates() was asked for, with the offsets of the rows it
@@ -118,6 +134,10 @@ public:
 
     // Returns decompressed data.  Handles zstd / deflate / raw.
     std::vector<uint8_t> read(const PakEntry& e);
+
+    // The first n bytes of an entry's data (fewer when it is shorter), reading and decompressing only its start: what a
+    // file is can be told from them without unpacking a big one. Empty when they cannot be read; never throws.
+    std::vector<uint8_t> read_head(const PakEntry& e, size_t n);
 
     using EntryMap = std::unordered_map<uint64_t, PakEntry>;
     const EntryMap& entries() const { return entries_; }
@@ -164,6 +184,13 @@ public:
     // away, crash included. False (everything stays in memory) when it cannot be made. The pak written
     // is the same either way.
     bool spill_to(const char* path, uint64_t min_size = 1 << 20, uint64_t keep_in_memory = 0);
+    // The same, the scratch file being the pak itself (write() with this path): the big data is written once, at
+    // its place in the pak, after room left for the header and `rows` table rows (zeros between the table and
+    // the data, the offsets are absolute). write() then adds the rest and the table. More entries than rows:
+    // write() copies everything into a new file, as with spill_to. The file is deleted when the writer goes
+    // away without a write() that succeeded, crash included.
+    bool spill_into_pak(const char* pak_path, uint64_t min_size = 1 << 20, uint64_t keep_in_memory = 0,
+                        uint32_t rows = 1u << 16);
 
     // Store a pre-compressed blob verbatim (passthrough).
     void add_raw(uint64_t hash, std::vector<uint8_t> blob,
@@ -191,6 +218,33 @@ public:
     // A lasting source the previous pak holds: added from it, with the outcome push() would have had
     // with the source's bytes (the same bytes). False when the previous pak does not hold it.
     bool add_previous(uint64_t hash, const std::string& lasting);
+
+    // The costume pak is changed where it is (InPlacePak), instead of spill_into_pak + use_previous: the file is opened for
+    // writing and serves as the spill file (the big new data is appended past its end as it comes) and as the previous
+    // pak (add_previous gives offsets in this very file, nothing of it is copied). write() then adds the rest at the end and
+    // writes the header and the table again (inside the rows reserved at the first build: first data offset - 16 / 48), at
+    // the pak's own path, whatever path it is given. Before anything is written an undo file is made (<pak>.undo, see
+    // pak_undo_apply): a build cut short, a failed write or a writer that goes away without a successful write() put the
+    // pak back as it was, size and last-write time included. More entries than rows: write() writes a whole new pak at
+    // the path it is given, as without this mode (updated_in_place() false), after undoing.
+    // False, with why: the pak cannot be opened for writing (the game or another program holds it), has several
+    // links, is not a v4 pak, has under 256 free rows, holds more than max_dead unused bytes (data no entry points to
+    // any more), or the undo file cannot be written. Nothing is changed then.
+    bool update_in_place(const char* pak_path, std::unordered_map<std::string, SourceData> sources, uint64_t min_size,
+                         uint64_t keep_in_memory, uint64_t max_dead, std::string* why);
+    // update_in_place() done, write() not yet: the pak is put back as it was now (the build keeps the pak it has).
+    void cancel_update();
+    bool updated_in_place() const { return updated_; }
+    // After an update in place, at the very end of the build (the new table flushed, <pak>.undo gone, pak_sources.tsv and the
+    // registry saved: the undo needs the old data until then, and an older list naming the data would let a later build take zeros
+    // for a mod's bytes): the bytes no entry of the new table refers to any more are given back to the disk (the pak is sparse;
+    // FSCTL_SET_ZERO_DATA), the pak's size and dates left as they were. bytes / ranges: what was zeroed. False (a warning is
+    // enough: the data is unreferenced either way) with why.
+    bool give_back_unused(uint64_t* bytes, size_t* ranges, std::string* why);
+    uint32_t update_free_rows() const { return upd_free_rows_; }       // rows free before the update
+    uint64_t update_unused_before() const { return upd_dead_before_; }  // unused bytes in the pak before it
+    uint64_t update_appended() const { return upd_appended_; }          // after write(): bytes added at its end
+    uint64_t update_unused_after() const { return upd_dead_after_; }    // after write(): unused bytes in it
     // After write(): where the pak written holds each lasting source noted (entries replaced since left out).
     std::vector<std::pair<std::string, SourceData>> lasting_sources() const;
 
@@ -218,7 +272,10 @@ public:
     // Entries shared through add_same_source, and the bytes not read for them.
     size_t source_hits() const { return source_hits_; }
     uint64_t source_bytes() const { return source_bytes_; }
-    uint64_t spilled_bytes() const { return spill_end_; }
+    uint64_t spilled_bytes() const { return spill_end_ - spill_base_; }
+    // spill_into_pak: data written into the pak, then replaced (replace()) and so left there unused
+    uint64_t dead_bytes() const { return dead_bytes_; }
+    bool wrote_in_place() const { return wrote_in_place_; }
     // Entries taken from the previous pak, and the bytes not read from their sources.
     size_t previous_hits() const { return previous_hits_; }
     uint64_t previous_bytes() const { return previous_bytes_; }
@@ -246,6 +303,22 @@ private:
     uint64_t keep_in_memory_ = 0, kept_in_memory_ = 0;
     uint64_t spill_end_ = 0;
     uint64_t given_back_ = 0;  // spill bytes below this were given back by write()
+    std::string spill_pak_;    // spill_into_pak: the pak's path, else empty
+    uint64_t spill_base_ = 0;  // spill_into_pak: the first data byte (after the header and the rows), else 0
+    uint32_t spill_rows_ = 0;
+    uint64_t dead_bytes_ = 0;
+    bool wrote_in_place_ = false;
+    bool write_in_place(bool durable);
+    // update_in_place
+    bool upd_ = false, updated_ = false;
+    uint32_t upd_free_rows_ = 0;
+    uint64_t upd_dead_before_ = 0, upd_first_data_ = 0, upd_appended_ = 0, upd_dead_after_ = 0;
+    uint64_t upd_old_size_ = 0, upd_old_table_len_ = 0;
+    uint64_t upd_times_[3] = {0, 0, 0};          // creation, last access, last write (FILETIME) of the pak before
+    std::vector<std::pair<uint64_t, uint64_t>> upd_live_;   // [offset, end) of the data the new table uses, sorted, merged
+    uint64_t upd_new_size_ = 0;
+    std::vector<uint8_t> upd_old_table_;         // its header + table before
+    void undo_update();
     void* prev_ = nullptr;     // HANDLE of the previous pak (use_previous), closed by write()
     std::unordered_map<std::string, SourceData> prev_sources_;
     size_t previous_hits_ = 0;

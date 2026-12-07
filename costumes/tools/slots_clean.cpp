@@ -12,14 +12,20 @@
 // launch mutex in proxy/slots_proxy.cpp). So a pak of ours is deleted only when no pak that is not ours
 // has a higher number; otherwise it is replaced in place by a pak holding only the marker (same name):
 // the row stays unbroken, nothing of ours is loaded, and the loader finds it again as its own.
+//
+// Archives the SF6 OVERDRIVE Manager installed are emptied on the disk once the costume pak holds their files (the pak is then the
+// only copy: SF6_Costumes_Data\hollow_archives.txt, overdrive_installed.json). Deleting the costume pak or its list would lose
+// them: this tool lists them and asks first (type YES, or give --delete-hollow-archives); dry runs only list them.
 #include <windows.h>
 #include <tlhelp32.h>
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <string>
 #include <vector>
 #include "pak.hpp"
+#include "hollow_file.hpp"
 
 struct PatchPak { int num; std::string name, path; PatchPakKind kind; uint32_t entries; };
 
@@ -98,14 +104,70 @@ static std::string read_first_line(const std::string& path) {
     return s;
 }
 
+static std::wstring wide_path(const std::string& s) {
+    std::wstring w(s.begin(), s.end());
+    if (w.size() > 240 && w.compare(0, 4, L"\\\\?\\") != 0) w = L"\\\\?\\" + w;
+    return w;
+}
+
+static std::string read_whole(const std::string& path) {
+    std::string s;
+    if (FILE* f = fopen(path.c_str(), "rb")) {
+        char buf[8192]; size_t n;
+        while ((n = fread(buf, 1, sizeof(buf), f)) > 0) s.append(buf, n);
+        fclose(f);
+    }
+    return s;
+}
+
+// The archives the Manager installed that are emptied on the disk (the costume pak holds their files): from hollow_archives.txt
+// (a listed archive that is gone from its place counts: the Manager's Undo window) and from the sparse archives of
+// overdrive_installed.json whose bytes are zeros past their head
+static std::vector<std::string> hollow_installed_archives(const std::string& game, const std::string& costume_data) {
+    std::vector<std::string> out;
+    auto add = [&](const std::string& rel) {
+        for (auto& o : out) if (_stricmp(o.c_str(), rel.c_str()) == 0) return;
+        out.push_back(rel);
+    };
+    auto full_of = [&](std::string rel) { for (auto& c : rel) if (c == '/') c = '\\'; return game + "\\reframework\\" + rel; };
+    const std::string list = read_whole(costume_data + "\\hollow_archives.txt");
+    for (size_t a = 0; a < list.size();) {
+        size_t b = list.find('\n', a);
+        if (b == std::string::npos) b = list.size();
+        std::string l = list.substr(a, b - a);
+        a = b + 1;
+        while (!l.empty() && (l.back() == '\r' || l.back() == ' ')) l.pop_back();
+        const size_t bar = l.find('|');
+        if (bar == std::string::npos || bar == 0) continue;
+        const std::string rel = l.substr(0, bar), path = full_of(rel);
+        if (!file_exists(path) || hollow::tail_is_zero(wide_path(path))) add(rel);
+    }
+    const std::string js = read_whole(costume_data + "\\overdrive_installed.json");
+    for (size_t p = 0; (p = js.find("\"path\"", p)) != std::string::npos;) {
+        p += 6;
+        const size_t q1 = js.find('"', js.find(':', p));
+        if (q1 == std::string::npos) break;
+        const size_t q2 = js.find('"', q1 + 1);
+        if (q2 == std::string::npos) break;
+        std::string rel = js.substr(q1 + 1, q2 - q1 - 1);
+        p = q2;
+        for (auto& c : rel) if (c == '\\') c = '/';
+        const std::string path = full_of(rel);
+        uint64_t sz = 0;
+        if (file_exists(path) && hollow::is_sparse(wide_path(path), &sz) && sz > hollow::kKeepHead && hollow::tail_is_zero(wide_path(path))) add(rel);
+    }
+    return out;
+}
+
 int main(int argc, char** argv) {
     const bool wait = own_console();
-    bool dry = false;
+    bool dry = false, confirmed = false;
     std::string game;
     for (int i = 1; i < argc; i++) {
         if (eq_nocase(argv[i], "--dry-run")) dry = true;
+        else if (eq_nocase(argv[i], "--delete-hollow-archives")) confirmed = true;
         else if (argv[i][0] == '-') {
-            printf("Unknown option %s\nUsage: SF6_SlotsClean.exe [game folder] [--dry-run]\n", argv[i]);
+            printf("Unknown option %s\nUsage: SF6_SlotsClean.exe [game folder] [--dry-run] [--delete-hollow-archives]\n", argv[i]);
             return finish(2, wait);
         } else game = argv[i];
     }
@@ -124,6 +186,26 @@ int main(int argc, char** argv) {
     }
 
     int errors = 0, deleted = 0, replaced = 0, kept = 0, state_removed = 0;
+
+    // ---- 0. Installed archives that exist only in the costume pak ----
+    const std::vector<std::string> hollow_archives = hollow_installed_archives(game, game + "\\reframework\\data\\SF6_Costumes_Data");
+    if (!hollow_archives.empty()) {
+        printf("WARNING: %zu archive(s) installed by the SF6 OVERDRIVE Manager are emptied on the disk: their files now exist only in\n"
+               "the loader's costume pak (SF6_Costumes_Data\\hollow_archives.txt). Deleting that pak loses them for good; the loader\n"
+               "cannot rebuild them from reframework\\costume_mods, you would install each one again with the Manager:\n", hollow_archives.size());
+        for (auto& a : hollow_archives) printf("  %s\n", a.c_str());
+        if (dry) printf("(dry run: nothing is deleted)\n");
+        else if (!confirmed) {
+            printf("\nType YES (capitals) and press Enter to delete the pak anyway, anything else stops here and changes nothing: ");
+            fflush(stdout);
+            char ans[64] = {};
+            if (!fgets(ans, sizeof(ans), stdin) || strncmp(ans, "YES", 3) != 0 || (ans[3] != '\n' && ans[3] != '\r' && ans[3] != 0)) {
+                printf("\nStopped: nothing was changed.\n");
+                return finish(3, wait);
+            }
+        }
+        printf("\n");
+    }
 
     // ---- 1. Patch paks of the loader, found by their marker, never by number ----
     auto paks = list_patch_paks(game);
@@ -199,8 +281,11 @@ int main(int argc, char** argv) {
     printf("\n%s: %d pak(s) %s, %d replaced by a marker-only pak, %d already marker-only, %d state file(s) %s, %d error(s).\n",
            dry ? "Dry run" : "Done", deleted, dry ? "to delete" : "deleted", replaced, kept, state_removed,
            dry ? "to delete" : "deleted", errors);
-    if (!dry && !errors)
+    if (!dry && !errors) {
         printf("Next: let Fluffy re-read the game archives if it asks, then launch the game: the loader rebuilds the\n"
                "slots from reframework\\costume_mods.\n");
+        if (!hollow_archives.empty())
+            printf("The %zu emptied archive(s) listed above cannot be rebuilt: install them again with the Manager.\n", hollow_archives.size());
+    }
     return finish(errors ? 1 : 0, wait);
 }

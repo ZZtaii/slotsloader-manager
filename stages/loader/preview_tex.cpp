@@ -457,6 +457,44 @@ bool make_title_preview_tex(const std::wstring& image_path, std::vector<uint8_t>
     }
 }
 
+bool make_suite_picture_tex(const std::wstring& image_path, std::vector<uint8_t>& out_tex, std::string& err, bool* full) {
+    out_tex.clear();
+    if (full) *full = false;
+    try {
+        std::vector<uint8_t> file_data;
+        if (!read_whole_file(image_path, file_data) || file_data.empty()) { err = "cannot read image file"; return false; }
+        if (file_data.size() > (size_t)INT_MAX) { err = "image file too large"; return false; }
+        int img_w = 0, img_h = 0, img_n = 0;
+        uint8_t* pixels = stbi_load_from_memory(file_data.data(), (int)file_data.size(), &img_w, &img_h, &img_n, 4);
+        if (!pixels) {
+            const char* reason = stbi_failure_reason();
+            err = std::string("decode failed: ") + (reason ? reason : "unknown");
+            return false;
+        }
+        bool ok = false;
+        if (img_w >= 1280) {
+            if (full) *full = true;
+            ok = build_title_from_rgba(pixels, img_w, img_h, out_tex, err);
+        } else if (img_w < 4 || img_h < 4) {
+            err = "smaller than 4 x 4";
+        } else {
+            const double k = std::min(1.0, (double)SUITE_SMALL_MAX / (double)std::max(img_w, img_h));
+            const int w = std::max(4, (int)(img_w * k) / 4 * 4), h = std::max(4, (int)(img_h * k) / 4 * 4);
+            std::vector<uint8_t> px((size_t)w * h * 4);
+            if (w == img_w && h == img_h) memcpy(px.data(), pixels, px.size());
+            else resize_rgba(pixels, img_w, img_h, px.data(), w, h);
+            ok = rgba_tex(px, w, h, out_tex, err);
+        }
+        stbi_image_free(pixels);
+        if (!ok) out_tex.clear();
+        return ok;
+    } catch (...) {
+        err = "unexpected error building texture";
+        out_tex.clear();
+        return false;
+    }
+}
+
 bool make_check_box_tex(bool on, std::vector<uint8_t>& out_tex) {
     constexpr int N = 64;
     std::vector<uint8_t> px((size_t)N * N * 4);

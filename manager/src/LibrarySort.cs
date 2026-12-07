@@ -184,10 +184,13 @@ namespace SlotsInstaller
             return ascending ? "not installed first" : "installed first";
         }
 
-        // The list order. Installed keeps the search relevance (rank) first in both directions; Added and Last used
-        // replace it. Every tie falls back to the name (A–Z), then the path. `lastUsed` is only called for Last used
+        // The list order. The costume relevance (rank) comes first under every chip and in both directions; then, 1 Dec
+        // 2026, how well the text matched (`textRank`, LibrarySearch.TextRank: Added and Last used used to drop all
+        // relevance, so a search for "ken" listed new hadoken mods above every Ken mod). Installed keeps its 2.4.1
+        // promise: installed mods first among the same costume rank, then the text relevance; Added and Last used order
+        // mods of the same text relevance. Every tie falls back to the name (A–Z), then the path. `lastUsed` is only called for Last used
         // (0 = never used: last in ↓, first in ↑; LibrarySorting.Now = installed now).
-        internal static List<LibraryEntry> Order(IList<KeyValuePair<LibraryEntry, int>> ranked, LibrarySortKey key, bool ascending, Func<LibraryEntry, bool> installed, Func<LibraryEntry, long> lastUsed, Func<LibraryEntry, string> shownName = null)
+        internal static List<LibraryEntry> Order(IList<KeyValuePair<LibraryEntry, int>> ranked, LibrarySortKey key, bool ascending, Func<LibraryEntry, bool> installed, Func<LibraryEntry, long> lastUsed, Func<LibraryEntry, string> shownName = null, Func<LibraryEntry, int> textRank = null)
         {
             int n = ranked.Count;
             var rows = new Row[n];
@@ -198,14 +201,14 @@ namespace SlotsInstaller
                 if (key == LibrarySortKey.Added) primary = e.AddedUtc.Ticks;
                 else if (key == LibrarySortKey.LastUsed) primary = lastUsed(e);
                 else primary = installed(e) ? 1 : 0;
-                rows[i] = new Row { Entry = e, Rank = key == LibrarySortKey.Installed ? ranked[i].Value : 0, Key = ascending ? primary : -primary - 1, Name = (shownName == null ? e.Name : shownName(e)) ?? "", Path = e.SourcePath ?? "" };   // 1.0.6: the name the list shows
+                rows[i] = new Row { Entry = e, Rank = ranked[i].Value, Text = textRank == null ? 0 : textRank(e), InstalledFirst = key == LibrarySortKey.Installed, Key = ascending ? primary : -primary - 1, Name = (shownName == null ? e.Name : shownName(e)) ?? "", Path = e.SourcePath ?? "" };   // 1.0.6: the name the list shows
             }
             Array.Sort(rows, Compare);
             var result = new List<LibraryEntry>(n);
             foreach (Row r in rows) result.Add(r.Entry);
             return result;
         }
-        private struct Row { internal LibraryEntry Entry; internal int Rank; internal long Key; internal string Name, Path; }
+        private struct Row { internal LibraryEntry Entry; internal int Rank, Text; internal bool InstalledFirst; internal long Key; internal string Name, Path; }
         internal static List<LibraryEntry> SpecificFirst(List<LibraryEntry> ordered, IEnumerable<string> selected)
         {
             var codes = new HashSet<string>(selected ?? new string[0], StringComparer.OrdinalIgnoreCase);
@@ -220,6 +223,8 @@ namespace SlotsInstaller
         private static int Compare(Row a, Row b)
         {
             int c = a.Rank.CompareTo(b.Rank); if (c != 0) return c;
+            if (a.InstalledFirst) { c = a.Key.CompareTo(b.Key); if (c != 0) return c; }
+            c = a.Text.CompareTo(b.Text); if (c != 0) return c;
             c = a.Key.CompareTo(b.Key); if (c != 0) return c;
             c = StringComparer.OrdinalIgnoreCase.Compare(a.Name, b.Name); if (c != 0) return c;
             return StringComparer.OrdinalIgnoreCase.Compare(a.Path, b.Path);
@@ -373,7 +378,7 @@ namespace SlotsInstaller
 
         // ApplyFilters' order for the filtered rows (no disk access: the Added time is on the entry, Last used comes
         // from the cached index).
-        private List<LibraryEntry> SortLibraryRows(List<KeyValuePair<LibraryEntry, int>> ranked)
+        private List<LibraryEntry> SortLibraryRows(List<KeyValuePair<LibraryEntry, int>> ranked, Func<LibraryEntry, int> textRank = null)
         {
             // 1.0.19: a recipe's row (LibraryEntry.Recipe) is sorted like a mod's: installed = the recipe is installed,
             // last used = its last install (RecipesForm.cs), added = when it was made (its AddedUtc).
@@ -381,7 +386,7 @@ namespace SlotsInstaller
             Func<LibraryEntry, long> lastUsed = null;
             if (librarySort == LibrarySortKey.LastUsed)
                 lastUsed = delegate(LibraryEntry e) { if (e.Recipe != null) return RecipeLastUsedTicks(e.Recipe); DateTime? t = LibraryLastUsed(e); return t.HasValue ? t.Value.Ticks : 0; };
-            return LibrarySorting.SpecificFirst(LibrarySorting.Order(ranked, librarySort, librarySortAscending, isInstalled, lastUsed, LibraryRowName), filterPanel == null ? null : filterPanel.Grid.Selected);
+            return LibrarySorting.SpecificFirst(LibrarySorting.Order(ranked, librarySort, librarySortAscending, isInstalled, lastUsed, LibraryRowName, textRank), filterPanel == null ? null : filterPanel.Grid.Selected);
         }
 
         private LibraryUsageIndex UsageIndex()

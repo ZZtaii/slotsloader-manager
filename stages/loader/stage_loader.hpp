@@ -37,6 +37,9 @@ struct StageVariant {
     bool has_preview = false;
     bool has_thumb = false;
     std::vector<std::pair<uint64_t, uint64_t>> redirects;   // vanilla hash -> hash in our pak
+    // Files of other stages the mod lends its scenes (stage_classify.hpp, stage_group_builds): vanilla hash -> hash in our pak,
+    // served only while this variant's own stage loads (stage_loader_roots), so the stage they belong to stays itself.
+    std::vector<std::pair<uint64_t, uint64_t>> borrowed;
     // What it is (stage_classify.hpp): guessed from its files when the pak is built, kept in variants.tsv...
     bool tile_auto = false;
     std::string reason_auto;
@@ -48,7 +51,8 @@ struct StageVariant {
 };
 
 // The title screen's backgrounds, for the switch on a return to the title (stage_redirect.hpp): per background key (a pack's,
-// "game" the game's own), the real title files' hashes -> its copies' in the stage pak (only those the pak holds).
+// "game" the game's own), the real title files' hashes -> its copies' in the stage pak (only those the pak holds); a title file a
+// pack lacks and another background has -> the game's own copy (title_slots::fill_from_game).
 struct TitleTables {
     std::vector<std::pair<std::string, std::vector<std::pair<uint64_t, uint64_t>>>> backgrounds;
     std::string launch;                 // the background this launch wrote at the real paths ("game": none written)
@@ -68,6 +72,9 @@ void stage_loader_run(const wchar_t* game_dir, std::vector<StageVariant>& out);
 const TitleTables& stage_loader_titles();
 // What the last stage_loader_run found of the UI packs (not present without reframework\ui_mods)
 const ui_slots::Tables& stage_loader_ui();
+// Every stage's root level scenes (level/scene/ess/<ess>v.scn.20 and its _high copy, asked for before the stage's other scenes),
+// pak hash -> stage id, from the stage index: the redirect knows from them which stage loads (StageVariant::borrowed).
+const std::vector<std::pair<uint64_t, uint32_t>>& stage_loader_roots();
 
 // Path of the preview texture of a variant as the engine's resource API takes it.
 std::string stage_preview_resource(const std::string& key);

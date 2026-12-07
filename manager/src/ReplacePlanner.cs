@@ -104,9 +104,17 @@ namespace SlotsInstaller
             var renamed = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             HashSet<string> suppliedPaths = null;
             var modPaks = new List<PlannedFile>();   // 2.5.6: PAK mods (ReplacePakMods.cs)
+            int skippedLoader = 0;                   // 1.0.21: Slots Loader files the game doesn't need (ReplaceEngine.SkippedLoaderFiles)
+            bool core = ReplaceEngine.HasCorePlugin(composition.Files.Keys);   // 26 Nov 2026: and Native Core's (SkippedCoreFiles)
+            int skippedCore = 0;
+            var refusedLoader = new List<string>();  // 1.0.21 (the user): a Slots Loader file the Manager never installs is skipped, not refused
             foreach (PlannedFile f in composition.Files.Values)
             {
-                if (ReplaceEngine.IsModPak(f.Asset.DestinationPath)) { modPaks.Add(f); continue; }
+                if (ReplaceEngine.IsModPak(f.Asset.DestinationPath))
+                {
+                    if (plugin != null) { refusedLoader.Add(PakHash.Normalize(f.Asset.DestinationPath).TrimStart('/')); continue; }   // the loader makes its own PAK at run time
+                    modPaks.Add(f); continue;
+                }
                 string dest = PakHash.Normalize(f.Asset.DestinationPath).TrimStart('/');
                 bool native = dest.StartsWith("natives/", StringComparison.OrdinalIgnoreCase);
                 if (native) dest = ModFixes.NormalizeNativePath(dest);
@@ -118,12 +126,27 @@ namespace SlotsInstaller
                     if (suppliedPaths.Contains(upgraded)) { plan.Items.Add(new HealthItem("info", "Skipped " + Path.GetFileName(dest) + ": the mod also ships the current-version file.")); continue; }
                     renamed[upgraded] = dest; dest = upgraded;
                 }
+                if (plugin != null && ReplaceEngine.SkippedLoaderFile(dest)) { skippedLoader++; continue; }   // 1.0.21, before the program rule
+                if (core && ReplaceEngine.SkippedCoreFile(dest)) { skippedCore++; continue; }
                 if (ReplaceEngine.SkippedProgram(dest, engine.GameRoot)) { plan.Items.Add(new HealthItem("info", "Skipped " + dest + ": programs aren't installed into the game folder.")); continue; }
                 try { ReplaceEngine.ValidateDestination(dest); }
-                catch (IOException ex) { plan.Items.Add(new HealthItem("error", ex.Message)); continue; }
+                catch (IOException ex)
+                {
+                    // A file a later Slots Loader zip adds where the Manager never writes (a program, a game file): left out, the rest installs.
+                    if (plugin != null) { refusedLoader.Add(dest); continue; }
+                    plan.Items.Add(new HealthItem("error", ex.Message)); continue;
+                }
                 if (chosen.ContainsKey(dest)) { plan.Items.Add(new HealthItem("warn", "Two selected files map to " + dest + "; the later option wins.")); }
                 chosen[dest] = new PlannedFile { Component = f.Component, Asset = new NativeAsset { EntryPath = f.Asset.EntryPath, DestinationPath = dest, Size = f.Asset.Size } };
             }
+            if (skippedLoader + skippedCore > 0)
+            {
+                var kinds = new List<string>();
+                if (skippedLoader > 0) kinds.Add("cover and title screen pictures, Report a bug, clean-up and audit tools");
+                if (skippedCore > 0) kinds.Add("Native Core's crash report tool and News text");
+                plan.Items.Add(new HealthItem("info", "Skipped " + N(skippedLoader + skippedCore, "file") + " the game doesn't need (" + String.Join("; ", kinds) + ")."));
+            }
+            if (refusedLoader.Count > 0) plan.Items.Add(new HealthItem("info", "Skipped " + String.Join(", ", refusedLoader.Take(5)) + (refusedLoader.Count > 5 ? " and " + N(refusedLoader.Count - 5, "more file") : "") + ": the Manager doesn't install " + (refusedLoader.Count == 1 ? "this file" : "these files") + " into the game folder; the rest of Slotsloader installs."));
             // 2.5.6: each .pak becomes the next patch PAK, after every patch number in use (the game reads them in order).
             if (modPaks.Count > 0)
             {
@@ -188,6 +211,7 @@ namespace SlotsInstaller
                 }
                 if (archiveHash != null) { plan.ArchiveSha = Finished(archiveHash); plan.ArchiveSize = archiveSize; }
             }
+            if (reference != null) reference.ModPaths = chosen.Keys.ToList();   // 7 Dec 2026: a material's shader the mod ships (MaterialUpdate.cs)
             int fixedFiles = 0;
             IDisposable fixClock = InstallMetrics.Measure("prepare fixes");
             if (cached != null)
@@ -205,7 +229,8 @@ namespace SlotsInstaller
                 string low = pair.Key.ToLowerInvariant();
                 List<FixResult> quick;
                 if (prepared.Native && low.Contains(".tex.") && ModFixes.TextureFileOk(staged, out quick)) prepared.Fixes = quick;   // 1.0.1: header only
-                else if (prepared.Native && (low.Contains(".user.") || low.Contains(".tex.") || (reference != null && low.EndsWith(".scn.20"))) && prepared.Size <= 256L * 1024 * 1024)
+                else if ((prepared.Native && (low.Contains(".user.") || low.Contains(".tex.") || (reference != null && (low.EndsWith(".scn.20") || low.EndsWith(".pfb.17") || MaterialUpdate.IsMaterial(pair.Key)))) && prepared.Size <= 256L * 1024 * 1024)   // 7 Dec 2026: materials
+                    || (reference != null && ReplaceEngine.IsPatchPakPath(pair.Key) && prepared.Size <= PakModFixes.PakReadLimit))   // 25 Nov 2026: PakModFixes.cs
                 {
                     byte[] data = File.ReadAllBytes(staged);
                     prepared.Fixes = ModFixes.UpgradeModFile(ref data, reference, pair.Key);
@@ -230,6 +255,9 @@ namespace SlotsInstaller
                     : group.Key == "stale" ? first.Fix.Message + " (" + group.Count() + " file" + (group.Count() == 1 ? "" : "s") + ", e.g. " + Path.GetFileName(first.File.Path) + ")."
                     : group.Key == "swatch" ? N(group.Count(), "outdated colour swatch file") + " rebuilt for the current game (the mod's swatch colours kept)."   // 2.5.5
                     : group.Key == "swatch-stale" ? first.Fix.Message + " (" + Path.GetFileName(first.File.Path) + (group.Count() > 1 ? " …" : "") + ")."
+                    // 7 Dec 2026 (MaterialUpdate.cs)
+                    : group.Key == "material" ? N(group.Count(), "outdated material file") + " updated for the current game (" + N(group.Sum(x => x.Fix.Count), "material") + " moved to the current shader layout, the mod's settings kept)."
+                    : group.Key == "material-stale" ? first.Fix.Message + " (" + Path.GetFileName(first.File.Path) + (group.Count() > 1 ? " …" : "") + ")."
                     : first.Fix.Message;
                 plan.Items.Add(new HealthItem(level, text));
             }
@@ -285,6 +313,9 @@ namespace SlotsInstaller
                 }
             }
             plan.Affects = affects;
+            // 1.0.22: extra outfits made from a replaced outfit read its files where they don't ship their own.
+            foreach (string shared in SharedOutfitFiles.Warnings(engine.GameRoot, plan.Files.Where(f => f.Native).Select(f => f.Path), reference))
+                plan.Items.Add(new HealthItem("warn", shared));
             foreach (string folder in newUnknownFolders)
                 plan.Items.Add(new HealthItem("warn", folder + " is not a vanilla outfit folder, so a replacement there never loads. Use Extra outfit mode, or check the folder number."));
             if (newOther > 0) plan.Items.Add(new HealthItem("info", N(newOther, "new file") + " the game doesn't ship (custom textures or materials the mod uses)."));
@@ -689,7 +720,10 @@ namespace SlotsInstaller
             {
                 var result = new Dictionary<string, PreparedFile>(StringComparer.OrdinalIgnoreCase);
                 var missing = new List<KeyValuePair<string, PlannedFile>>();
-                Func<KeyValuePair<string, PlannedFile>, string> key = delegate(KeyValuePair<string, PlannedFile> p) { SourceEntry e; long ticks = reader.Entries.TryGetValue(p.Value.Asset.EntryPath, out e) ? e.WriteTicks : 0; return referenceKey + "|" + p.Value.Asset.EntryPath + "|" + p.Value.Asset.Size + "|" + ticks + "|" + p.Key; };
+                if (reference != null) reference.ModPaths = chosen.Keys.ToList();   // 7 Dec 2026: a material's shader the mod ships (MaterialUpdate.cs)
+                // 7 Dec 2026: a material's repair depends on the shaders the selection ships (MaterialUpdate.cs), so they are in its key.
+                string shaders = String.Join(",", chosen.Keys.Select(k => k.ToLowerInvariant()).Where(k => k.Contains(".mmtr.") || k.Contains(".mmtrs.")).OrderBy(k => k, StringComparer.Ordinal));
+                Func<KeyValuePair<string, PlannedFile>, string> key = delegate(KeyValuePair<string, PlannedFile> p) { SourceEntry e; long ticks = reader.Entries.TryGetValue(p.Value.Asset.EntryPath, out e) ? e.WriteTicks : 0; return referenceKey + "|" + p.Value.Asset.EntryPath + "|" + p.Value.Asset.Size + "|" + ticks + "|" + p.Key + (MaterialUpdate.IsMaterial(p.Key) ? "|" + shaders : ""); };
                 foreach (var pair in chosen)
                 {
                     Item item;
@@ -721,7 +755,8 @@ namespace SlotsInstaller
                         string low = pair.Key.ToLowerInvariant();
                         List<FixResult> quick;
                         if (low.StartsWith("natives/") && low.Contains(".tex.") && ModFixes.TextureFileOk(file, out quick)) item.Fixes = quick;   // 1.0.1: header only
-                        else if (low.StartsWith("natives/") && (low.Contains(".user.") || low.Contains(".tex.") || (reference != null && low.EndsWith(".scn.20"))) && item.Size <= 256L * 1024 * 1024)
+                        else if ((low.StartsWith("natives/") && (low.Contains(".user.") || low.Contains(".tex.") || (reference != null && (low.EndsWith(".scn.20") || low.EndsWith(".pfb.17") || MaterialUpdate.IsMaterial(pair.Key)))) && item.Size <= 256L * 1024 * 1024)   // 7 Dec 2026: materials
+                            || (reference != null && ReplaceEngine.IsPatchPakPath(pair.Key) && item.Size <= PakModFixes.PakReadLimit))   // 25 Nov 2026: PakModFixes.cs
                         {
                             byte[] data = System.IO.File.ReadAllBytes(file);
                             item.Fixes = ModFixes.UpgradeModFile(ref data, reference, pair.Key);

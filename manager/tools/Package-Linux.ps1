@@ -1,4 +1,5 @@
-# Package an already built, tested Linux-enabled Manager. Never reads installed Data.
+# Package an already built Linux-enabled Manager: the released build (a plain build.ps1, no -Checks) of the tested
+# source. Never reads installed Data.
 # Downloads and publishing are deliberately outside this packaging command.
 param(
     [Parameter(Mandatory = $true)][string]$BuildDirectory,
@@ -24,11 +25,24 @@ $list = $listText | ConvertFrom-Json
 $entry = $list.packages.slots_loader
 if ($list.format -ne 1 -or $list.source -ne 'Wael3rd/SF6-ModSuite' -or -not $entry) { throw 'dependencies.json: expected format 1, source Wael3rd/SF6-ModSuite and a slots_loader entry.' }
 if (-not $entry.version -or [string]$entry.release -notmatch '^[A-Za-z0-9][A-Za-z0-9._+-]{0,99}$' -or [string]$entry.file -notmatch '^[A-Za-z0-9][A-Za-z0-9._+-]{0,199}\.zip$' -or [string]$entry.sha256 -notmatch '^[0-9a-fA-F]{64}$' -or -not ([long]$entry.size -gt 0)) { throw 'dependencies.json: the slots_loader entry is malformed.' }
-$pin = [ordered]@{ name = $(if ($entry.name) { [string]$entry.name } else { 'SF6 Slots Loader' }); version = [string]$entry.version; release = [string]$entry.release; asset = [string]$entry.file; size = [long]$entry.size; sha256 = ([string]$entry.sha256).ToUpperInvariant() }
+$pin = [ordered]@{ name = $(if ($entry.name) { [string]$entry.name } else { 'SF6 Slots Loader' }); version = [string]$entry.version; release = [string]$entry.release; asset = [string]$entry.file; size = [long]$entry.size; sha256 = ([string]$entry.sha256).ToUpperInvariant(); host = [string]$list.source; suiteRelease = [string]$entry.release; slim = $false }
+# 1.0.21 (as tools\Package-Release.ps1): when the list has slots_loader.slim, the Manager's slim zip (the same loader
+# without the files the game doesn't need, made by the sync Action from the full zip) is the one bundled: the app's
+# bundled-copy lookup (LoaderRelease) asks for that file name.
+$slim = $entry.slim
+if ($slim) {
+    if ([string]$slim.repository -ne 'ZZtaii/slotsloader-manager' -or [string]$slim.release -notmatch '^slotsloader-v[A-Za-z0-9._+-]{1,90}$' -or [string]$slim.file -notmatch '^[A-Za-z0-9][A-Za-z0-9._+-]{0,199}\.zip$' -or [string]$slim.sha256 -notmatch '^[0-9a-fA-F]{64}$' -or -not ([long]$slim.size -gt 0) -or ([string]$slim.from_sha256).ToUpperInvariant() -ne $pin.sha256) { throw 'dependencies.json: slots_loader.slim is malformed or made from another zip.' }
+    $pin.release = [string]$slim.release; $pin.asset = [string]$slim.file; $pin.size = [long]$slim.size; $pin.sha256 = ([string]$slim.sha256).ToUpperInvariant(); $pin.host = [string]$slim.repository; $pin.slim = $true
+}
 if ((Get-Item -LiteralPath $LoaderZip).Length -ne $pin.size -or (Get-FileHash -LiteralPath $LoaderZip -Algorithm SHA256).Hash -ne $pin.sha256) { throw "Loader archive does not match the approved slots_loader entry of dependencies.json ($($pin.asset), $($pin.size) bytes, SHA-256 $($pin.sha256))." }
 # The built Manager must embed this same list, or its bundled-copy lookup would not accept the zip.
 $exeBytes = [IO.File]::ReadAllBytes((Join-Path $BuildDirectory 'Slotsloader Manager.exe'))
-$embedded = [Reflection.Assembly]::ReflectionOnlyLoad($exeBytes).GetManifestResourceStream('SlotsInstaller.Dependencies.json')
+$assembly = [Reflection.Assembly]::ReflectionOnlyLoad($exeBytes)
+# 1.0.28: only the released build (a plain build.ps1) is packaged; the -Checks build that test.ps1 runs holds the checks.
+foreach ($checkType in @('SlotsInstaller.IntegrationTests', 'SlotsInstaller.LinuxPlatformChecks', 'SlotsInstaller.LinuxVisualChecks')) {
+    if ($assembly.GetType($checkType, $false) -ne $null) { throw "The build holds check code ($checkType): package a plain build.ps1, never -Checks." }
+}
+$embedded = $assembly.GetManifestResourceStream('SlotsInstaller.Dependencies.json')
 if ($embedded -eq $null) { throw 'The build has no embedded dependencies.json.' }
 $reader = New-Object IO.StreamReader($embedded); $embeddedText = $reader.ReadToEnd(); $reader.Dispose()
 if ($embeddedText.Replace("`r`n", "`n").Trim() -ne $listText.Replace("`r`n", "`n").Trim()) { throw 'The build embeds another dependencies.json than the repository has: rebuild and retest.' }
@@ -84,8 +98,10 @@ The bundled 7-Zip/License.txt contains the applicable LGPL and unRAR restriction
 SF6 Slots Loader: by Wael3rd, from the SF6 Mod Suite releases
 (https://github.com/Wael3rd/SF6-ModSuite/releases), under the MIT License. The
 release archive approved in this repository's dependencies.json is included
-unmodified under app/Slotsloader, checked by size and SHA-256. Its license and
-third-party notices are appended below.
+under app/Slotsloader, checked by size and SHA-256: either unmodified, or the
+Manager's slim copy of it (the same files, without the ones the game does not
+need, as listed in dependencies.json). Its license and third-party notices are
+appended below.
 
 Bottles, Wine, Microsoft .NET Framework and Microsoft GDI+ are NOT redistributed
 in this package. GDI+ is downloaded by Bottles under Microsoft's EULA and copied
@@ -98,7 +114,7 @@ Linux launcher and host helper are supplied as readable Python source alongside
 the application. See the repository licence.
 '@
 $noticePath = Join-Path $stage 'THIRD_PARTY_NOTICES.md'
-$loaderLine = "$($pin.name) $($pin.version), SF6 Mod Suite release $($pin.release), app/Slotsloader/$($pin.asset), $($pin.size) bytes, SHA-256 $($pin.sha256)."
+$loaderLine = "$($pin.name) $($pin.version), SF6 Mod Suite release $($pin.suiteRelease)" + $(if ($pin.slim) { " (slim copy: $($pin.host) release $($pin.release))" } else { "" }) + ", app/Slotsloader/$($pin.asset), $($pin.size) bytes, SHA-256 $($pin.sha256)."
 $combined = [IO.File]::ReadAllText($noticePath) + "`n`n## Linux package components`n`n" + $notices + "`n`n## Bundled SF6 Slots Loader license`n`n" + $loaderLine + "`n`n" + [IO.File]::ReadAllText((Join-Path (Split-Path -Parent $project) 'LICENSE')) + "`n`n## Bundled SF6 Slots Loader third-party notices`n`n" + [IO.File]::ReadAllText((Join-Path (Split-Path -Parent $project) 'THIRD_PARTY.md'))
 [IO.File]::WriteAllText($noticePath, $combined.Replace("`r`n", "`n") + "`n", $utf8)
 $script = @'

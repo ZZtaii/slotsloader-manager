@@ -9,6 +9,7 @@
 #endif
 #include <windows.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cstdio>
 #include <ctime>
@@ -28,7 +29,7 @@ namespace sf6up::host {
 
 namespace {
 
-enum class St : int { Idle, Dormant, Checking, Offer, AskInstall, Installing, AskRestart, WaitRestart, AskFailed, WaitFailed, Done };
+enum class St : int { Idle, Dormant, Checking, Offer, AskInstall, Details, Installing, AskRestart, WaitRestart, AskFailed, WaitFailed, Done };
 
 constexpr uint64_t kPollEvery = 30;              // frames between two looks at the screen
 constexpr uint64_t kStableFrames = 300;          // a screen held 5 s: the player is in a menu
@@ -114,13 +115,14 @@ void check_worker() {
     if (std::string off; !check_allowed(s, managed, &off)) { log(off); set_state(St::Done); return; }
     std::string text, why;
     if (!fetch_manifest(&text, &why)) { log("no manifest from the latest release: " + why); set_state(St::Done); return; }
+    if (g_info.notes) { try { g_info.notes(text.c_str()); } catch (...) {} }
     const std::wstring root = p.root;
     CheckResult r = run_check(p, [root](const KnownPackage& k) { return game::package_version(k, root); }, text, s.ignored);
     if (!r.ok) { log("the latest release's manifest was refused: " + r.why); set_state(St::Done); return; }
     for (auto& n : r.plan.notes) log(n);
     if (r.plan.items.empty()) { log("nothing newer to offer (latest release " + r.plan.suite + ")"); set_state(St::Done); return; }
     std::string offer = "release " + r.plan.suite + " offers:";
-    for (auto& it : r.plan.items) offer += " " + it.pkg.id + " " + it.from + " -> " + it.pkg.version + ";";
+    for (auto& it : r.plan.items) offer += " " + plan_item_text(it) + ";";
     log(offer);
     {
         std::lock_guard lk(g_mx);
@@ -162,12 +164,20 @@ void install_worker() {
 
 void ignore_worker() {
     std::string suite;
+    std::vector<std::string> fresh;                  // the packages offered as new: declined for good (a later release does not ask again)
     {
         std::lock_guard lk(g_mx);
         suite = g_plan.suite;
+        for (auto& it : g_plan.items)
+            if (it.fresh) fresh.push_back(it.pkg.id);
     }
-    const bool ok = update_state(*g_paths, [&](State& s) { s.ignored = suite; });
+    const bool ok = update_state(*g_paths, [&](State& s) {
+        s.ignored = suite;
+        for (auto& id : fresh)
+            if (std::find(s.declined_new.begin(), s.declined_new.end(), id) == s.declined_new.end()) s.declined_new.push_back(id);
+    });
     log("release " + suite + (ok ? " ignored: not offered again" : " ignored, but state.json could not be written"));
+    for (auto& id : fresh) log(id + (ok ? ": declined, never offered as new again (declined_new)" : ": declined, but state.json could not be written"));
 }
 
 void show_zip_worker() {
@@ -255,9 +265,17 @@ std::string failure_text(const std::string& lang) {
     return text::failed(lang, g_result.fail, g_result.what);
 }
 
+// The update box's Details key: the host gives a changelog page (all of its functions)
+bool details_on() {
+    return g_info.details_open && g_info.details_busy && g_info.details_shown && g_info.details_give_up && g_info.details_key && g_info.text_guid;
+}
+uint64_t g_details_at = 0;
+
 bool open_box(const std::string& body, const std::string& lang, const char* what, game::Buttons buttons = game::Buttons::YesNo,
-              const std::string& third = {}) {
-    if (game::box_open(body, text::title(lang), buttons, third)) { log(std::string("box shown: ") + what); return true; }
+              const std::string& third = {}, bool details = false) {
+    game::DetailsKey dk;
+    if (details && details_on()) { dk.word = "Details"; dk.key = g_info.details_key; dk.guid = g_info.text_guid; }
+    if (game::box_open(body, text::title(lang), buttons, third, dk)) { log(std::string("box shown: ") + what); return true; }
     log(std::string("the game's message box could not be opened (") + what + "): nothing done");
     return false;
 }
@@ -287,6 +305,15 @@ void frame() {
         if (s == St::Idle) {
             if (!elected()) { set_state(St::Dormant); return; }
             log("this copy runs the updater (rank " + std::to_string(sf6suite_updater_rank()) + ")");
+            // the strips' hook now, at the start, never at the moment an install begins (update_game.hpp, ticker_prepare). Only in a
+            // session that can install: with the off switch, or on the Slotsloader Manager's installs (check_allowed, the same rule
+            // check_worker applies), nothing is fetched or offered, so the game's method is left as it is.
+            std::string off;
+            if (!check_allowed(load_state(*g_paths), manager_mode(g_paths->root), &off))
+                log("the ticker's hook is not placed: the check is " + off);
+            else
+                log(game::ticker_prepare() ? "the ticker's hook is placed (at the start)"
+                                           : "the ticker's hook could not be placed at the start: an install will show no progress on screen");
             set_state(St::Checking);
             spawn(check_worker);
             return;
@@ -305,18 +332,41 @@ void frame() {
             if (!g_menu_idle) break;
             const std::string lang = game::language();
             g_lang = lang;
-            set_state(open_box(offer_text(lang), lang, "offer", game::Buttons::YesNoThird, text::ignore(lang)) ? St::AskInstall : St::Done);
+            set_state(open_box(offer_text(lang), lang, "offer", game::Buttons::YesNoThird, text::ignore(lang), true) ? St::AskInstall : St::Done);
             break;
         }
         case St::AskInstall: {
             const int a = game::box_poll();
             if (a == -1) break;
+            if (a == 3) {                            // Details: the changelog page, then the box again
+                std::string suite;
+                {
+                    std::lock_guard lk(g_mx);
+                    suite = g_plan.suite;
+                }
+                g_details_at = g_frames;
+                if (details_on() && g_info.details_open(suite.c_str())) { log("Details chosen: the changelog of " + suite); set_state(St::Details); }
+                else { log("Details chosen, but the changelog page did not open: the box comes back"); set_state(St::Offer); }
+                break;
+            }
             if (a == 1) { log("Install chosen"); set_state(St::Installing); spawn(install_worker); }
             else if (a == 2) { log("Ignore chosen"); set_state(St::Done); spawn(ignore_worker); }
             else if (a == 0) { log("No chosen: asked again at the next start"); set_state(St::Done); }
             else { log("the box went away without an answer: asked again at the next start"); set_state(St::Done); }
             break;
         }
+        case St::Details:                            // the page up: the box comes back once it is closed
+            if (g_info.details_busy()) {
+                if (!g_info.details_shown() && g_frames - g_details_at > 600) {
+                    g_info.details_give_up();
+                    log("the changelog page never came up: the box comes back");
+                    set_state(St::Offer);
+                }
+                break;
+            }
+            log("the changelog page is closed: the box comes back");
+            set_state(St::Offer);
+            break;
         case St::Installing:
             show_progress();
             break;

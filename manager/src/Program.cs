@@ -1,5 +1,4 @@
 using System;
-using System.Drawing;
 using System.IO;
 using System.Runtime;
 using System.Threading;
@@ -31,22 +30,35 @@ namespace SlotsInstaller
             try
             {
                 if (args.Length == 2 && args[0] == "--linux-runtime-probe") { Headless = true; return LinuxPlatform.RuntimeProbe(args[1]); }
+#if CHECKS
+                // The Linux checks are check sources too (build.ps1 -Checks); the released exe answers them with exit code 2 below.
                 if (args.Length == 2 && args[0] == "--linux-check") { Headless = true; return LinuxPlatformChecks.Run(args[1]); }
                 if (args.Length == 2 && args[0] == "--linux-ui-check")
                 {
                     Headless = true; UiFonts.Initialize(); Application.EnableVisualStyles(); Application.SetCompatibleTextRenderingDefault(false);
                     return LinuxControlChecks.Run(args[1]);
                 }
+#endif
                 LinuxPlatform.Initialize();
                 UiFonts.Initialize();
                 if (LinuxPlatform.IsLinux) RecycleBin.Current = new LinuxRecycleBin();
                 if (args.Length > 0 && CommandLine.Handles(args[0])) { Headless = true; Environment.ExitCode = CommandLine.Run(args); return Environment.ExitCode; }
                 Headless = args.Length > 0 && args[0].StartsWith("--") && args[0] != "--open";
                 // 1.0.1: the checks never use the real Recycle Bin (uninstall recycles source-less mods); --delete-check has its own stub.
+#if CHECKS
                 if (Headless && args[0] != "--delete-check") RecycleBin.Current = new CheckRecycleBin();
                 if (args.Length == 2 && args[0] == "--root-option-audit") return RootOptionChoices.Audit(args[1]);
                 if (args.Length == 2 && args[0] == "--install-speed-check") return InstallSpeedChecks.Run(args[1]);
                 if (args.Length == 3 && args[0] == "--install-speed-check" && args[2] == "large") return InstallSpeedChecks.Run(args[1], true);
+#else
+                // 1.0.28: the released exe holds no checks and no screenshot mode (build.ps1 leaves the check sources
+                // out; build.ps1 -Checks builds the exe test.ps1 runs). Such an argument ends here instead of opening the window.
+                if (Headless && (args[0].EndsWith("-check") || args[0].StartsWith("--self-test") || args[0].StartsWith("--screenshot") || args[0] == "--make-replace-fixture" || args[0] == "--root-option-audit"))
+                {
+                    Console.Error.WriteLine("This build has no checks or screenshot mode: build with build.ps1 -Checks (test.ps1 does).");
+                    return 2;
+                }
+#endif
                 // 1.0.11: start-up code compiles on spare cores from a profile of the earlier starts (Data\startup.jitprofile,
                 // rewritten by .NET as the app runs). Building the window took about 40% less time in tests.
                 if (!Headless)
@@ -59,13 +71,17 @@ namespace SlotsInstaller
                 Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
                 Application.ThreadException += delegate(object sender, ThreadExceptionEventArgs e) { ShowError(e.Exception); };
                 AppDomain.CurrentDomain.UnhandledException += delegate(object sender, UnhandledExceptionEventArgs e) { Log(e.ExceptionObject as Exception); };
+#if CHECKS
                 if ((args.Length == 2 || args.Length == 3) && args[0] == "--linux-visual-check")
                     return LinuxVisualChecks.Run(args[1], args.Length == 3 && args[2] == "external");
                 if (args.Length > 0 && args[0] == "--self-test")
                 {
                     Headless = true;
                     if (args.Length < 2) throw new ArgumentException("--self-test requires a workspace test directory.");
-                    return IntegrationTests.Run(args[1]);
+                    // A third argument `generated` runs the generated-fixture tests (group backend); without it only the
+                    // real-archive tests run (group real-backend, which reads tests.local.json).
+                    if (args.Length > 2 && args[2] != "generated") throw new ArgumentException("--self-test takes `generated` or nothing after the directory.");
+                    return IntegrationTests.Run(args[1], args.Length > 2);
                 }
                 if (args.Length > 0 && args[0] == "--assistant-check")
                 {
@@ -129,31 +145,22 @@ namespace SlotsInstaller
                     if (args.Length < 2) throw new ArgumentException("--set-ui-check requires a fixture output directory.");
                     return InstalledSetUiChecks.Run(args[1]);
                 }
-                if (args.Length > 0 && args[0] == "--smoke-ui")
-                {
-                    Headless = true;
-                    using (MainForm form = new MainForm(AppConfig.Load()))
-                    {
-                        form.CreateControl();
-                        using (Bitmap bitmap = new Bitmap(1460, 920)) form.DrawToBitmap(bitmap, new Rectangle(0, 0, bitmap.Width, bitmap.Height));
-                    }
-                    return 0;
-                }
-                if (args.Length > 0 && args[0] == "--exercise-ui")
-                {
-                    Headless = true;
-                    if (args.Length < 2) throw new ArgumentException("--exercise-ui requires the Goth Juri archive path.");
-                    return MainForm.ExerciseUI(args[1]);
-                }
                 if (args.Length > 0 && args[0] == "--layout-check")
                 {
                     Headless = true;
                     return LayoutChecks.Run(args.Length > 1 ? args[1] : null);
                 }
+                if (args.Length > 0 && args[0] == "--tab-timing-check")
+                {
+                    // Read-only on a real game folder: page and Settings tab switches timed in a hidden window.
+                    Headless = true;
+                    if (args.Length < 3) throw new ArgumentException("--tab-timing-check requires an output directory and the game folder.");
+                    return TabTimingChecks.Run(args[1], args[2]);
+                }
                 if (args.Length > 0 && args[0] == "--polish-check")
                 {
                     if (args.Length < 2) throw new ArgumentException("--polish-check requires a fixture output directory.");
-                    return PolishChecks.Run(args[1], args.Length > 2 ? args[2] : null);
+                    return PolishChecks.Run(args[1]);
                 }
                 if (args.Length > 0 && args[0] == "--filter-check")
                 {
@@ -203,6 +210,20 @@ namespace SlotsInstaller
                     Headless = true;
                     if (args.Length < 2) throw new ArgumentException("--convert-check requires a fixture output directory.");
                     return ConvertChecks.Run(args[1]);
+                }
+                if (args.Length > 0 && args[0] == "--material-check")
+                {
+                    // 7 Dec 2026: the outdated-material repair on generated material files (hidden window).
+                    Headless = true;
+                    if (args.Length < 2) throw new ArgumentException("--material-check requires a fixture output directory.");
+                    return MaterialChecks.Run(args[1]);
+                }
+                if (args.Length > 0 && args[0] == "--material-real-check")
+                {
+                    // Read-only: every listed game material round trips and the repair changes none of them.
+                    Headless = true;
+                    if (args.Length < 3) throw new ArgumentException("--material-real-check requires an output directory and the game folder.");
+                    return MaterialChecks.RunReal(args[1], args[2]);
                 }
                 if (args.Length > 0 && args[0] == "--convert-real-check")
                 {
@@ -258,14 +279,17 @@ namespace SlotsInstaller
                     if (args.Length < 2) throw new ArgumentException("--field-check requires a fixture output directory.");
                     return TextFieldChecks.Run(args[1]);
                 }
+#endif
                 MainForm main = new MainForm(AppConfig.Load());
                 if (args.Length > 1 && args[0] == "--open") main.ConfigureOpeningSource(args[1]);
+#if CHECKS
                 if (args.Length > 0 && (args[0] == "--screenshot" || args[0] == "--screenshot-available"))
                 {
                     Headless = true;
                     if (args.Length < 2) throw new ArgumentException("--screenshot requires an output PNG path.");
                     main.ConfigureScreenshot(args[1], args.Length > 2 ? args[2] : null, args.Length > 3 ? args[3] : null, args[0] == "--screenshot-available");
                 }
+#endif
                 Application.Run(main);
                 return Environment.ExitCode;
             }

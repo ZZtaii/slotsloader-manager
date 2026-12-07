@@ -1,12 +1,14 @@
 #include <windows.h>
 #include <stdarg.h>
 #include <stdio.h>
+#include <string.h>
 
 #include "stage_log.hpp"
 
 static wchar_t g_log_path[MAX_PATH];
 static CRITICAL_SECTION g_log_cs;
 static bool g_log_ready = false;
+static volatile LONG g_log_errors = 0;
 
 void slog_open(const wchar_t* game_dir) {
     if (g_log_ready) return;
@@ -20,6 +22,7 @@ void slog_open(const wchar_t* game_dir) {
 
 void slog(const char* fmt, ...) {
     if (!g_log_ready) return;
+    if (strncmp(fmt, "ERROR", 5) == 0) InterlockedIncrement(&g_log_errors);
     EnterCriticalSection(&g_log_cs);
     FILE* f = nullptr;
     if (_wfopen_s(&f, g_log_path, L"a") == 0 && f) {
@@ -35,6 +38,8 @@ void slog(const char* fmt, ...) {
     }
     LeaveCriticalSection(&g_log_cs);
 }
+
+int slog_errors() { return (int)g_log_errors; }
 
 std::string narrow(const std::wstring& w) {
     if (w.empty()) return std::string();

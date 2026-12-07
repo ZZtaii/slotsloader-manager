@@ -28,7 +28,31 @@ namespace SlotsInstaller
         private string AddonSourceLine(ModComponent component)
         {
             AddonPart part = component == null ? null : LibraryAddons.PartOf(package, component.Id);
-            return part == null ? "" : "\n\nAdd-on from " + part.FileName + ". Right-click the option to open it in Explorer.";
+            if (part == null) return "";
+            string own = part.OwnId(component.Id);
+            string line = "\n\nAdd-on from " + CopyLabel(part.SourcePath, part.Written) + ". Right-click the option to open it in Explorer.";
+            // 23 Nov 2026 (LibraryAddons.PickCopies): an option with the same files in other add-on files is shown once; one
+            // name with other files in another add-on file is shown from each, the older marked.
+            List<string> copies;
+            if (part.Copies != null && part.Copies.TryGetValue(own, out copies) && copies.Count > 0)
+                line += "\nThe same files are also in " + (copies.Count == 1 ? "another copy" : copies.Count + " other copies") + ", shown once: " + String.Join(", ", copies.Select(p => CopyLabel(p, DateTime.MinValue))) + ".";
+            if (part.Older != null && part.Older.Contains(own)) line += "\nOlder version: a newer add-on file has an option with this name and different files.";
+            else if (part.Newer != null && part.Newer.Contains(own)) line += "\nNewest version: an older add-on file has an option with this name and different files (marked older).";
+            return line;
+        }
+        // The add-on tag on an option row: "Add-on", or "Add-on · older" for an older version of a name shown twice.
+        private string AddonTagText(ModComponent component)
+        {
+            AddonPart part = component == null ? null : LibraryAddons.PartOf(package, component.Id);
+            return part != null && part.Older != null && part.Older.Contains(part.OwnId(component.Id)) ? AddonTag + " · older" : AddonTag;
+        }
+        private static string CopyLabel(string path, DateTime writtenUtc)
+        {
+            var notes = new List<string>();
+            string folder = Path.GetDirectoryName(path ?? "");
+            if (!String.IsNullOrEmpty(folder)) notes.Add("in " + folder);
+            if (writtenUtc > DateTime.MinValue) notes.Add("saved " + writtenUtc.ToLocalTime().ToString("d MMM yyyy HH:mm", System.Globalization.CultureInfo.InvariantCulture));
+            return Path.GetFileName(path ?? "") + (notes.Count == 0 ? "" : " (" + String.Join(", ", notes) + ")");
         }
         private ContextMenuStrip BuildOptionMenu()
         {
@@ -70,13 +94,15 @@ namespace SlotsInstaller
                 string full = Path.GetFullPath(path);
                 if (!File.Exists(full) && !Directory.Exists(full)) throw new IOException("Mod not found: " + full);
                 if (RevealHook != null) { RevealHook(full); return; }
+                if (LinuxPlatform.IsLinux) { LinuxPlatform.OpenPath(full, true); return; }
                 System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", "/select," + ProcessUtil.Quote(full)) { UseShellExecute = true });
             }
             catch (Exception e) { Error(e); }
         }
 
         // A library row as the worker sees it (copied on the UI thread).
-        private sealed class AddonCandidate { internal string SourcePath, Name; internal List<string> OptionNames; }
+        // Nameless: an add-on archive without a mod name of its own, matched by its AddonFor= (LibraryAddons.IsNameless).
+        private sealed class AddonCandidate { internal string SourcePath, Name; internal List<string> OptionNames; internal bool Installed, Nameless; }
 
         // UI thread: the library's other archives with a known mod name and option names (the worker reads those named
         // like the open mod).
@@ -88,17 +114,32 @@ namespace SlotsInstaller
             LibraryEntry listed = library.FirstOrDefault(e => e != null && String.Equals(e.SourcePath, opened.SourcePath, StringComparison.OrdinalIgnoreCase));
             string known = listed != null && !String.IsNullOrWhiteSpace(listed.DisplayName) ? listed.DisplayName : opened.DisplayName;
             openedName = (known ?? "").Trim();
+            LibraryAddonIndex index = null;
             foreach (LibraryEntry e in library)
             {
-                if (e == null || String.IsNullOrEmpty(e.SourcePath) || e.NamesPending || String.IsNullOrWhiteSpace(e.DisplayName) || e.OptionNames == null || e.OptionNames.Count == 0) continue;
+                if (e == null || String.IsNullOrEmpty(e.SourcePath) || e.NamesPending || e.OptionNames == null || e.OptionNames.Count == 0) continue;
                 if (String.Equals(e.SourcePath, opened.SourcePath, StringComparison.OrdinalIgnoreCase)) continue;
+                // 26 Nov 2026: a row without a mod name (an add-on archive with no menu folder, like "Bison Cammy Barefoot
+                // Addon.zip") is a candidate when the index gives it one main mod and that is the open mod's name (a
+                // generic AddonFor=Outfit several mods have joins none); the package check (LibraryAddons.IsNameless,
+                // IsAddonOf) decides once it is read.
+                bool nameless = String.IsNullOrWhiteSpace(e.DisplayName);
+                if (nameless)
+                {
+                    if (openedName.Length == 0 || e.AddonFors == null || e.AddonFors.Count == 0) continue;
+                    if (index == null) index = new LibraryAddonIndex(library);
+                    if (!String.Equals(index.NamelessMain(e), openedName, StringComparison.OrdinalIgnoreCase)) continue;
+                }
                 // A known name: only rows named the same (the package name is checked again once it is read).
-                if (openedName.Length > 0 && !String.Equals(e.DisplayName.Trim(), openedName, StringComparison.OrdinalIgnoreCase)) continue;
+                if (!nameless && openedName.Length > 0 && !String.Equals(e.DisplayName.Trim(), openedName, StringComparison.OrdinalIgnoreCase)) continue;
                 // 17 Nov 2026 (the user's Mod library was slow on robhal's base packs: 20 archives named "!BASE FILES (for swap by
                 // robhal)", each read in full, about 18.7 s per open): an addon has an AddonFor= (LibraryAddons.IsAddonOf), so a
                 // mod known to have none is never read for this. Not known yet (an older index record): read, as before.
                 if (e.AddonFors != null && e.AddonFors.Count == 0) continue;
-                list.Add(new AddonCandidate { SourcePath = e.SourcePath, Name = e.DisplayName.Trim(), OptionNames = e.OptionNames.ToList() });
+                // Installed (a Replace record or an outfit's added part from this file): kept among copies (DropCopies).
+                bool used = gameRows.Any(r => r.Mod != null && ReplacePlanner.SameSource(r.Mod.SourcePath, e.SourcePath))
+                    || installed.Any(o => o != null && o.Parts != null && o.Parts.Any(g => ReplacePlanner.SameSource(g.SourcePath, e.SourcePath)));
+                list.Add(new AddonCandidate { SourcePath = e.SourcePath, Name = (e.DisplayName ?? "").Trim(), OptionNames = e.OptionNames.ToList(), Installed = used, Nameless = nameless });
             }
             return list;
         }
@@ -112,7 +153,7 @@ namespace SlotsInstaller
             Func<string, bool> named = name => String.Equals(name, (loaded.Name ?? "").Trim(), StringComparison.OrdinalIgnoreCase) || (openedName.Length > 0 && String.Equals(name, openedName, StringComparison.OrdinalIgnoreCase));
             var own = new HashSet<string>(loaded.Components.Select(c => (c.Name ?? "").Trim()), StringComparer.OrdinalIgnoreCase);
             var addons = new List<ModPackage>();
-            foreach (AddonCandidate candidate in candidates.Where(c => named(c.Name) && c.OptionNames.Any(n => !own.Contains(n.Trim()))).OrderBy(c => c.SourcePath, StringComparer.OrdinalIgnoreCase))
+            foreach (AddonCandidate candidate in candidates.Where(c => (c.Nameless || named(c.Name)) && c.OptionNames.Any(n => !own.Contains(n.Trim()))).OrderBy(c => c.SourcePath, StringComparer.OrdinalIgnoreCase))
             {
                 OperationContext.ThrowIfCancellationRequested();
                 try
@@ -126,7 +167,16 @@ namespace SlotsInstaller
                 catch (OperationCanceledException) { throw; }
                 catch (Exception ex) { if (ex is OutOfMemoryException) throw; Program.Log(ex); }   // an unreadable addon: the main mod alone
             }
-            return addons.Count == 0 ? loaded : LibraryAddons.Merge(loaded, addons);
+            if (addons.Count == 0) return loaded;
+            // 23 Nov 2026: an option with the same files as one already shown (another copy of the addon) is shown once.
+            var used = new HashSet<string>(candidates.Where(c => c.Installed).Select(c => c.SourcePath), StringComparer.OrdinalIgnoreCase);
+            List<AddonPick> picks = LibraryAddons.PickCopies(loaded, addons, path => path != null && used.Contains(path), WrittenUtc);
+            return picks.Count == 0 ? loaded : LibraryAddons.Merge(loaded, picks);
+        }
+        private static DateTime WrittenUtc(string path)
+        {
+            try { return Directory.Exists(path) ? Directory.GetLastWriteTimeUtc(path) : File.GetLastWriteTimeUtc(path); }
+            catch (Exception ex) { if (ex is OutOfMemoryException) throw; return DateTime.MinValue; }
         }
 
         // 1.0.16 (PR #22 review, F1): the addon records whose ticks this open of the mod showed (restored when it opened,

@@ -25,6 +25,18 @@ namespace SlotsInstaller
         }
         internal static string PatchPakName(int number) { return "re_chunk_000.pak.patch_" + number.ToString("D3") + ".pak"; }
 
+        // Slotsloader 1.38.0 updates its costume pak in place and keeps <pak>.undo meanwhile. A build cut short (the game
+        // killed) leaves it, and the loader's next start writes that old table over whatever pak then has the name, unless
+        // the pak is smaller. A pak the Manager writes, empties or removes is not the loader's pak of that build: its undo
+        // file is stale and goes first. Throws when it cannot be deleted (the change is then not made).
+        internal static void DropLoaderUndo(string fullPak)
+        {
+            string undo = fullPak + ".undo";
+            if (!File.Exists(undo)) return;
+            File.Delete(undo);
+            Program.LogLine("Removed Slotsloader's leftover " + Path.GetFileName(undo) + " (an outfit build cut short), so it cannot be applied to another PAK.");
+        }
+
         private string CurrentSha(string relative, string full)
         {
             if (IsPatchPakPath(relative) && IsFluffyDummy(full)) return null;

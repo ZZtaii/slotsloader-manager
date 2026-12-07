@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "archive.hpp"
+#include "cache_dirs.hpp"
 #include "pak.hpp"
 #include "patch.hpp"          // texture_mip_check, shared with the costume loader
 #include "preview_tex.hpp"
@@ -24,8 +25,11 @@
 #include "stage_loader.hpp"
 #include "stage_log.hpp"
 #include "title_slots.hpp"
+#include "music_slots.hpp"
+#include "title_audio.hpp"
 #include "ui_slots.hpp"
 #include "pic_cache.hpp"
+#include "build_progress.hpp"
 
 namespace {
 
@@ -33,8 +37,9 @@ const char* STAGE_MARKER = STAGE_SLOTS_MARKER;
 const char* COSTUME_MARKER = COSTUME_SLOTS_MARKER;
 // Part of the fingerprint: bump it when the pak layout, the preview conversion or the checks of the
 // mods' files change. 5: GUI files kept out of the redirection. 7: tile / variation guess and banner source in the table,
-// previews from the mod's own menu pictures first.
-const char* FORMAT_VERSION = "stageslots-7";
+// previews from the mod's own menu pictures first. 8: a stage the mod only lends files to its scenes is no variant of its own
+// (its files go with the stage that uses them, "B" lines), the stages' root level scenes in the table ("L" lines).
+const char* FORMAT_VERSION = "stageslots-8";
 // The game's menu pictures (stage select image and thumbnail, arcade images, their prefabs...)
 const char* GUI_PREFIX = "natives/stm/product/gui/";
 const char* TEX_SUFFIX = ".tex.241101895";
@@ -213,6 +218,10 @@ std::vector<PatchPak> classify_patch_paks(const std::wstring& game_dir) {
         int num = _wtoi(e.name.c_str() + 23);
         if (num <= 0) continue;
         std::wstring p = game_dir + L"\\" + e.name;
+        {   // an update in place of the costume pak cut short: the pak as it was, before it is read (pak.hpp)
+            const std::string ap = ascii_path(game_dir, e.name);
+            if (!ap.empty()) pak_undo_apply(ap.c_str());
+        }
         PakKind kind = PakKind::Mod;
         size_t entries = 0;
         FILE* f = nullptr;
@@ -524,9 +533,13 @@ std::string compute_fingerprint(const std::vector<Source>& sources, const std::w
     return hex16(fnv64(acc));
 }
 
-// Archives are unpacked once into stage_mods\.cache\<key>\, reused while the archive is unchanged.
+// Archives are unpacked once into stage_mods\.cache\<key>\ (title_mods, ui_mods: the same), reused while the archive is unchanged.
+// The keys asked for in a pass, per cache folder (lower case): what prune_archive_caches keeps once the pass completed.
+std::map<std::wstring, std::set<std::wstring>> g_unpacked;
+
 bool unpack_archive(const Source& s, const std::wstring& cache_root, std::wstring& out_dir) {
     std::string key = hex16(fnv64(narrow(s.name) + "|" + std::to_string(s.size) + "|" + std::to_string(s.mtime)));
+    g_unpacked[lower_w(cache_root)].insert(widen(key));
     out_dir = cache_root + L"\\" + widen(key);
     std::wstring done = out_dir + L"\\.complete";
     if (file_exists(done)) return true;
@@ -544,7 +557,10 @@ bool unpack_archive(const Source& s, const std::wstring& cache_root, std::wstrin
 // Saved table (variants.tsv)
 // ---------------------------------------------------------------------------------------------
 
-bool load_table(const std::wstring& path, std::string& fingerprint, size_t& pak_entries, std::vector<StageVariant>& out) {
+std::vector<std::pair<uint64_t, uint32_t>> g_roots;   // stage_loader_roots: saved with the table ("L" lines)
+
+bool load_table(const std::wstring& path, std::string& fingerprint, size_t& pak_entries, std::vector<StageVariant>& out,
+                std::vector<std::pair<uint64_t, uint32_t>>& roots) {
     std::vector<uint8_t> data;
     if (!read_file(path, data)) return false;
     std::string text(data.begin(), data.end());
@@ -581,24 +597,30 @@ bool load_table(const std::wstring& path, std::string& fingerprint, size_t& pak_
             if (f.size() >= 13) v.banner = f[12];
             by_key[v.key] = out.size();
             out.push_back(v);
-        } else if (f[0] == "R" && f.size() >= 4) {
+        } else if ((f[0] == "R" || f[0] == "B") && f.size() >= 4) {
             auto it = by_key.find(f[1]);
             if (it == by_key.end()) continue;
-            out[it->second].redirects.push_back({ strtoull(f[2].c_str(), nullptr, 16), strtoull(f[3].c_str(), nullptr, 16) });
+            auto& list = f[0] == "R" ? out[it->second].redirects : out[it->second].borrowed;
+            list.push_back({ strtoull(f[2].c_str(), nullptr, 16), strtoull(f[3].c_str(), nullptr, 16) });
+        } else if (f[0] == "L" && f.size() >= 3) {
+            roots.push_back({ strtoull(f[1].c_str(), nullptr, 16), (uint32_t)strtoul(f[2].c_str(), nullptr, 10) });
         }
     }
     return !fingerprint.empty();
 }
 
 // variants.tsv: the build's result (the mod's own names, the automatic tile / variation guess)
-bool save_table(const std::wstring& data_dir, const std::string& fingerprint, size_t pak_entries, const std::vector<StageVariant>& vars) {
+bool save_table(const std::wstring& data_dir, const std::string& fingerprint, size_t pak_entries, const std::vector<StageVariant>& vars,
+                const std::vector<std::pair<uint64_t, uint32_t>>& roots) {
     std::string tsv = "#fingerprint\t" + fingerprint + "\n#pak\t" + std::to_string(pak_entries) + "\n";
+    for (auto& [h, id] : roots) tsv += "L\t" + hex16(h) + "\t" + std::to_string(id) + "\n";
     for (auto& v : vars) {
         tsv += "V\t" + v.key + "\t" + std::to_string(v.stage_id) + "\t" + v.ess + "\t" + (v.has_preview ? "1" : "0") + "\t" +
                tsv_clean(v.mod_name.empty() ? v.name : v.mod_name) + "\t" + tsv_clean(v.author) + "\t" + tsv_clean(v.source) + "\t" +
                tsv_clean(v.bundle) + "\t" + (v.has_thumb ? "1" : "0") + "\t" + (v.tile_auto ? "tile" : "variation") + "\t" +
                tsv_clean(v.reason_auto) + "\t" + tsv_clean(v.banner) + "\n";
         for (auto& r : v.redirects) tsv += "R\t" + v.key + "\t" + hex16(r.first) + "\t" + hex16(r.second) + "\n";
+        for (auto& r : v.borrowed) tsv += "B\t" + v.key + "\t" + hex16(r.first) + "\t" + hex16(r.second) + "\n";
     }
     return write_text(data_dir + L"\\loader\\variants.tsv", tsv);
 }
@@ -696,10 +718,17 @@ bool retire_pak(const std::wstring& game_dir, const PatchPak& p, int max_mod, bo
 // ---------------------------------------------------------------------------------------------
 
 // Part of the title packs' fingerprint: bump it when what is written of a pack changes.
-const char* TITLE_FORMAT_VERSION = "titleslots-11";      // 2: the packs' pictures; 3: at 1920x1080, and the game's own; 4: Random's mosaic;
+const char* TITLE_FORMAT_VERSION = "titleslots-18";      // 2: the packs' pictures; 3: at 1920x1080, and the game's own; 4: Random's mosaic;
                                                         // 5: every background's title files at private paths (the live switch);
                                                         // 6: streamed copies under natives/stm/streaming/_titleslots (the core's playlist);
-                                                        // 7: their resource files beside them; 11: packs shipped as a .pak
+                                                        // 7: their resource files beside them; 11: packs shipped as a .pak;
+                                                        // 12: the title's sound banks are title files (private copies, the game's own);
+                                                        // 13: a pack's banks checked against the game's sounds (adapted event banks, refused banks);
+                                                        // 14: no adaptation (kAdaptTitleSounds): a differing bank is refused;
+                                                        // 15: adaptation on again, with the PCM media's channel field rewritten;
+                                                        // 16: only a size of the game's codec adapted (kAdaptTitleSizes);
+                                                        // 17: a pack's plain audio media (WAV / Ogg / MP3) converted (title_audio);
+                                                        // 18: a music bank that cannot be used: the pack's movie's PCM track instead
 
 struct TitlePack { title_slots::Pack info; Option opt; };   // opt: its natives files, listed, not read
 
@@ -822,7 +851,8 @@ TitleScan scan_titles(const std::wstring& game_dir) {
 
     // What the pak would hold: the resolved choice (after the draw) and the sources, by name, size and date
     t.fingerprint = std::string(TITLE_FORMAT_VERSION) + "\npack|" + title_key(t, t.choice.title) + "\nstartup|" +
-                    title_key(t, t.choice.startup) + "\nskip|" + (t.settings.skip_intro ? "1" : "0") + "\n";
+                    title_key(t, t.choice.startup) + "\nskip|" + (t.settings.skip_intro ? "1" : "0") + "\nsound|" +
+                    (t.settings.sound_pcm ? "pcm" : "adpcm") + "\n";
     for (auto& s : sources) {
         const std::string n = narrow(s.name);
         if (s.dir) fingerprint_dir(s.path, "title_mods/" + n, t.fingerprint);
@@ -872,7 +902,7 @@ bool open_game_paks(const std::wstring& game_dir, PakReader& base, std::vector<s
     return true;
 }
 
-// Every pack's title files at their private paths (title_slots::private_title_path: the switch on a return to the title),
+// Every pack's title files (movies and title sound banks) at their private paths (title_slots::private_title_path: the switch on a return to the title),
 // the chosen pack's at their real paths too (this launch's title, served before any hook: the same data, stored once), and,
 // with skip_intro, the chosen startup pack's startup files at their real paths. Read now, one pack at a time; their textures
 // checked like a stage mod's. Then the game's own title files (re_chunk_000.pak and its sub paks) at the private paths of
@@ -890,13 +920,229 @@ void add_title_files(TitleScan& t, PakWriter& writer, const std::wstring& game_d
         check_textures(sel);
     };
     std::map<std::string, uint64_t> title_paths;          // every title file a pack has: the game's own copy of each
+    PakReader base;
+    std::vector<std::unique_ptr<PakReader>> subs;
+    const bool game_ok = !t.packs.empty() && open_game_paks(game_dir, base, subs);
+    // The game's title event banks (the sounds that play the title's media), read once, when a pack has a title bank
+    std::vector<title_slots::EventBank> game_events;
+    std::vector<title_slots::wwise::Media> game_media;     // the game's own title media (their formats)
+    bool events_read = false;
+    auto read_game_events = [&] {
+        if (events_read || !game_ok) return;
+        events_read = true;
+        for (auto& path : title_slots::known_paths()) {
+            if (!title_slots::is_title_sound(path)) continue;
+            const PakEntry* e = base.find(pak_path_hash(std::string_view(path)));
+            if (!e) continue;
+            title_slots::EventBank eb{ path, base.read(*e), false };
+            std::vector<title_slots::wwise::Sound> s;
+            std::vector<title_slots::wwise::Media> m;
+            if (title_slots::wwise::sounds_of(eb.data, s)) game_events.push_back(std::move(eb));
+            else if (title_slots::wwise::media_of(eb.data, m)) game_media.insert(game_media.end(), m.begin(), m.end());
+        }
+    };
+    // A listed file's bytes as the game reads them (a pack's .pak may store them compressed)
+    auto plain = [](const OptFile& f) {
+        const int comp = int(f.attrib & 0xFF);
+        return comp ? pak_decompress(f.data, comp, f.dsize) : f.data;
+    };
+    size_t adapted_packs = 0;
     for (size_t i = 0; i < t.packs.size(); ++i) {
         TitlePack& p = t.packs[i];
         Option sel;
         read_sel(p, true, sel);
         const bool chosen = (int)i == t.choice.title;
-        for (auto& f : sel.files) {
+        // Its title sound banks against the sounds that play them (title_slots::check_title_bank): a bank that cannot play is
+        // not written (the game's own plays), a codec or size that differs is adapted in copies of the game's event banks
+        std::set<size_t> refused;
+        std::vector<std::pair<std::string, std::vector<uint8_t>>> adapted;   // event bank path -> its patched copy
+        std::map<size_t, std::vector<std::pair<size_t, uint32_t>>> fields_of; // a media bank (index in sel.files) -> its channel fields rewritten
+        std::map<size_t, std::vector<uint8_t>> converted_of;  // a media bank whose plain audio media were converted (title_audio): its new bytes
+        if (std::any_of(sel.files.begin(), sel.files.end(), [](const OptFile& f) { return title_slots::is_title_sound(f.path); })) {
+            read_game_events();
+            std::vector<title_slots::EventBank> events = game_events;          // the pack's own event banks replace the game's
+            for (auto& f : sel.files) {
+                if (!title_slots::is_title_sound(f.path)) continue;
+                title_slots::EventBank own{ f.path, plain(f), true };
+                std::vector<title_slots::wwise::Sound> s;
+                if (!title_slots::wwise::sounds_of(own.data, s)) continue;
+                events.erase(std::remove_if(events.begin(), events.end(), [&](const title_slots::EventBank& e) { return e.path == f.path; }),
+                             events.end());
+                events.push_back(std::move(own));
+            }
+            std::vector<title_slots::SoundPatch> patches;
+            std::string note;
+            std::vector<std::string> refused_what, reasons;    // "music", "narrator"; why, each once
+            size_t media = 0, channel_fixed = 0, converted = 0, from_movie = 0, silences = 0;
+            uint32_t from = 0, to = 0;
+            const title_audio::Codec codec = t.settings.sound_pcm ? title_audio::Codec::Pcm : title_audio::Codec::Adpcm;
+            auto leaf_of = [&](size_t k) {
+                const std::string& fp = sel.files[k].path;
+                return fp.substr(fp.rfind('/') + 1, fp.find(".sbnk") - fp.rfind('/') - 1);
+            };
+            auto is_music = [&](size_t k) { return leaf_of(k).compare(0, 3, "ui_") == 0; };   // ui_title_m; narration_title_m: the narrator
+            std::map<size_t, std::string> why_of;              // a refused bank: why
+            for (size_t k = 0; k < sel.files.size(); ++k) {
+                const OptFile& f = sel.files[k];
+                if (!title_slots::is_title_sound(f.path)) continue;
+                const title_slots::BankVerdict v = title_slots::check_title_bank(plain(f), events, game_media);
+                const std::string leaf = leaf_of(k);
+                // A plain audio file (WAV / Ogg / MP3) as a media: converted to a Wwise media the game plays, same ids (title_audio)
+                if (v.refuse) {
+                    title_audio::Converted c = title_audio::convert_title_bank(plain(f), events, codec);
+                    for (auto& line : c.info) slog("    %s: %s", leaf.c_str(), line.c_str());
+                    if (c.ok) {
+                        converted_of[k] = std::move(c.bank);
+                        converted += c.media;
+                        if (!from) { from = title_slots::wwise::kVorbis; to = title_audio::plugin_of(codec); }
+                        media += c.media;
+                        patches.insert(patches.end(), c.patches.begin(), c.patches.end());
+                        continue;
+                    }
+                    if (!c.why.empty()) slog("    %s: not converted: %s", leaf.c_str(), c.why.c_str());
+                }
+                if (v.refuse) {
+                    refused.insert(k);
+                    why_of[k] = v.why;
+                    continue;
+                }
+                if (!v.fields.empty()) { fields_of[k] = v.fields; channel_fixed += v.fields.size(); }
+                for (auto& line : v.media_info) slog("    %s: %s", leaf.c_str(), line.c_str());
+                if (v.patches.empty()) continue;
+                if (!from) { from = v.from; to = v.to; }
+                media += v.adapted;
+                patches.insert(patches.end(), v.patches.begin(), v.patches.end());
+            }
+            // Its music bank cannot be used: the pack's title movie's own audio track (PCM in the container) becomes the music,
+            // what else of its refused banks cannot be used (the narrator's too) silence of its own length; all of them or none
+            // (title_audio, titleslots-18). A movie whose track is not PCM: said, the game's own sounds are kept.
+            if (std::any_of(refused.begin(), refused.end(), is_music)) {
+                title_audio::Pcm track;
+                std::string movie, what;
+                title_audio::Track got = title_audio::Track::None;
+                for (const char* name : { "/title_start.", "/title_loop.", "/title_end." }) {
+                    for (const OptFile& f : sel.files) {
+                        if (!title_slots::is_title_movie(f.path) || title_slots::detail::lower(f.path).find(name) == std::string::npos) continue;
+                        const int comp = int(f.attrib & 0xFF);
+                        std::vector<uint8_t> unpacked;
+                        if (comp) unpacked = pak_decompress(f.data, comp, f.dsize);
+                        const std::vector<uint8_t>& d = comp ? unpacked : f.data;
+                        got = title_audio::movie_track(d.data(), d.size(), track, &what);
+                        movie = std::string(name).substr(1, strlen(name) - 2);
+                        break;
+                    }
+                    if (got != title_audio::Track::None) break;
+                }
+                if (got == title_audio::Track::Pcm) {
+                    title_audio::downmix_stereo(track);
+                    std::map<size_t, title_audio::Converted> done;
+                    std::string fail;
+                    for (size_t k : refused) {
+                        title_audio::Converted c = title_audio::convert_title_bank(plain(sel.files[k]), events, codec, &track, is_music(k));
+                        if (!c.ok) { fail = leaf_of(k) + ": " + (c.why.empty() ? "nothing to convert" : c.why); break; }
+                        if (is_music(k) && !c.movie_used) { fail = leaf_of(k) + ": the movie's track has no media to take"; break; }
+                        done[k] = std::move(c);
+                    }
+                    if (fail.empty()) {
+                        slog("  title sounds: %s: its music taken from %s's own audio track (%s), converted to %s", p.info.name.c_str(),
+                             movie.c_str(), what.c_str(), title_audio::codec_label(codec));
+                        for (auto& [k, c] : done) {
+                            for (auto& line : c.info) slog("    %s: %s", leaf_of(k).c_str(), line.c_str());
+                            converted_of[k] = std::move(c.bank);
+                            from_movie += c.movie_used ? 1 : 0;
+                            silences += c.silenced;
+                            media += c.media;
+                            if (!from) { from = title_slots::wwise::kVorbis; to = title_audio::plugin_of(codec); }
+                            patches.insert(patches.end(), c.patches.begin(), c.patches.end());
+                            refused.erase(k);
+                        }
+                    } else {
+                        slog("  title sounds: %s: %s's audio track (%s) not used: %s", p.info.name.c_str(), movie.c_str(), what.c_str(), fail.c_str());
+                    }
+                } else if (got == title_audio::Track::Other) {
+                    slog("  title sounds: %s: %s's audio track not read (%s): the game's own sounds are kept", p.info.name.c_str(),
+                         movie.c_str(), what.c_str());
+                }
+            }
+            for (size_t k : refused) {
+                const std::string leaf = leaf_of(k);
+                const std::string what = leaf.find("narration") != std::string::npos ? "narrator" : is_music(k) ? "music" : leaf;
+                if (std::find(refused_what.begin(), refused_what.end(), what) == refused_what.end()) refused_what.push_back(what);
+                if (std::find(reasons.begin(), reasons.end(), why_of[k]) == reasons.end()) reasons.push_back(why_of[k]);
+            }
+            std::string banks;
+            for (size_t e = 0; e < events.size(); ++e) {
+                if (std::none_of(patches.begin(), patches.end(), [&](const title_slots::SoundPatch& sp) { return sp.bank == e; })) continue;
+                std::vector<uint8_t> copy = events[e].data;
+                title_slots::apply_sound_patches(copy, e, patches);
+                const size_t n = (size_t)std::count_if(patches.begin(), patches.end(), [&](const title_slots::SoundPatch& sp) { return sp.bank == e; });
+                const std::string& ep = events[e].path;
+                banks += (banks.empty() ? "" : ", ") + ep.substr(ep.rfind('/') + 1, ep.find(".sbnk") - ep.rfind('/') - 1) + " (" +
+                         std::to_string(n) + " sound" + (n == 1 ? "" : "s") + ")";
+                adapted.push_back({ ep, std::move(copy) });
+            }
+            if (!adapted.empty() || channel_fixed) {
+                ++adapted_packs;
+                std::string what;
+                if (!adapted.empty() && from == to)
+                    what = std::to_string(media) + " media in the game's codec (" + title_slots::wwise::codec_name(to) + ") of another size";
+                else if (!adapted.empty())
+                    what = std::to_string(media) + " media in " + title_slots::wwise::codec_name(to) + " where the game plays " +
+                           title_slots::wwise::codec_name(from) + " (or of another size)";
+                if (channel_fixed) what += (what.empty() ? "" : ", ") + std::string("channel field rewritten for ") + std::to_string(channel_fixed) + " media";
+                if (converted) what += (what.empty() ? "" : ", ") + std::to_string(converted) + " plain audio media converted to " +
+                                       title_audio::codec_label(codec);
+                if (from_movie || silences)
+                    what += (what.empty() ? "" : ", ") + std::string(from_movie ? "the movie's audio track" : "") +
+                            (from_movie && silences ? " and " : "") + (silences ? std::to_string(silences) + " silence(s)" : "") + " written in " +
+                            title_audio::codec_label(codec);
+                if (!adapted.empty()) what += "; the game's " + banks + " adapted for this pack";
+                slog("  title sounds: %s: adapted: %s", p.info.name.c_str(), what.c_str());
+            }
+            if (!refused_what.empty()) {
+                std::string what, why;
+                std::stable_partition(refused_what.begin(), refused_what.end(), [](const std::string& w) { return w == "music"; });
+                for (size_t k = 0; k < refused_what.size(); ++k)
+                    what += (k == 0 ? "" : k + 1 == refused_what.size() ? " and " : ", ") + refused_what[k];
+                for (auto& r : reasons) why += (why.empty() ? "" : "; ") + r;
+                slog("  title sounds: %s: its %s %s not in the game's format (%s): the game's own sounds are kept", p.info.name.c_str(),
+                     what.c_str(), refused_what.size() == 1 ? "is" : "are", why.c_str());
+            }
+        }
+        for (size_t k = 0; k < sel.files.size(); ++k) {
+            OptFile& f = sel.files[k];
             title_paths[f.path] = f.hash;
+            if (refused.count(k)) continue;
+            const auto cv = converted_of.find(k);
+            if (cv != converted_of.end()) {                // its media converted: the new bytes, the zip untouched
+                std::vector<uint8_t> copy = std::move(cv->second);
+                const std::string src = "title:" + p.info.key + ":" + f.path + (t.settings.sound_pcm ? ":converted-pcm" : ":converted-adpcm");
+                const uint64_t priv = pak_path_hash(std::string_view(title_slots::private_title_path(p.info.key, f.path)));
+                if (chosen) writer.add_uncompressed(priv, copy);
+                else writer.add_uncompressed(priv, std::move(copy));
+                writer.note_source(src);
+                ++n_private;
+                if (!chosen) continue;
+                writer.add_uncompressed(f.hash, std::move(copy));
+                ++n_title;
+                continue;
+            }
+            const auto fx = fields_of.find(k);
+            if (fx != fields_of.end()) {                   // its channel fields rewritten: a copy of its bytes, the zip untouched
+                std::vector<uint8_t> copy = plain(f);
+                title_slots::apply_media_fields(copy, fx->second);
+                const std::string src = "title:" + p.info.key + ":" + f.path + ":wwise-channels";
+                const int64_t size = int64_t(copy.size());
+                const uint64_t priv = pak_path_hash(std::string_view(title_slots::private_title_path(p.info.key, f.path)));
+                if (chosen) writer.add_raw(priv, copy, 0, size);
+                else writer.add_raw(priv, std::move(copy), 0, size);
+                writer.note_source(src);
+                ++n_private;
+                if (!chosen) continue;
+                if (!writer.add_same_source(f.hash, src)) writer.add_raw(f.hash, std::move(copy), 0, size);
+                ++n_title;
+                continue;
+            }
             const std::string src = "title:" + p.info.key + ":" + f.path;
             writer.add_raw(pak_path_hash(std::string_view(title_slots::private_title_path(p.info.key, f.path))), std::move(f.data), f.attrib, f.dsize);
             writer.note_source(src);
@@ -906,7 +1152,16 @@ void add_title_files(TitleScan& t, PakWriter& writer, const std::wstring& game_d
             OptFile again = f;                             // not shared after all: read again for the real path
             if (read_listed(again)) { writer.add_raw(f.hash, std::move(again.data), f.attrib, f.dsize); ++n_title; }
         }
+        // the adapted event banks: this pack's title files like the rest (make_title_tables finds them by their private paths)
+        for (auto& [path, data] : adapted) {
+            const uint64_t real = pak_path_hash(std::string_view(path));
+            title_paths[path] = real;
+            if (chosen) { writer.add_uncompressed(real, data); ++n_title; }
+            writer.add_uncompressed(pak_path_hash(std::string_view(title_slots::private_title_path(p.info.key, path))), std::move(data));
+            ++n_private;
+        }
     }
+    if (adapted_packs) slog("  title sounds: %zu pack(s) played through adapted copies of the game's event banks", adapted_packs);
     if (t.choice.startup >= 0) {
         Option sel;
         read_sel(t.packs[size_t(t.choice.startup)], false, sel);
@@ -916,9 +1171,7 @@ void add_title_files(TitleScan& t, PakWriter& writer, const std::wstring& game_d
         }
     }
     if (title_paths.empty()) return;
-    PakReader base;
-    std::vector<std::unique_ptr<PakReader>> subs;
-    if (!open_game_paks(game_dir, base, subs)) {
+    if (!game_ok) {
         slog("  the game's own title files: re_chunk_000.pak not readable, no switch back to it on a return to the title");
         return;
     }
@@ -968,49 +1221,92 @@ void make_title_tables(const TitleScan& t, const std::wstring& pak_path) {
         if (kpka_index(f, idx)) for (auto& k : idx) held[k.hash] = true;
         fclose(f);
     }
-    std::map<std::string, uint64_t> title_paths;
-    size_t entries = 0;
+    std::map<std::string, uint64_t> title_paths;          // every title file a pack has (the game's own copy of each is in the pak)
+    for (auto& p : t.packs)
+        for (auto& file : p.opt.files)
+            if (title_slots::is_title_file(file.path)) title_paths[file.path] = file.hash;
+    // The core's playlist gives the title's three movies a background's own copies (title.cpp: _titleslots/<key>/.../title_start,
+    // title_loop and title_end, always the three): each one whole in the pak (data + resource file), or the background is left out
+    // of the playlist. A pack that lacks a movie has no copy of it under its key; its visits, through the switch, show the game's
+    // own copy of what it lacks (below).
+    auto playable = [&](const std::string& key) {
+        for (auto& path : title_slots::known_paths()) {
+            const std::string res = title_slots::resource_file_of(path);
+            if (!title_slots::is_title_file(path) || res.empty()) continue;
+            if (!held.count(pak_path_hash(std::string_view(title_slots::private_title_path(key, path)))) ||
+                !held.count(pak_path_hash(std::string_view(title_slots::private_title_path(key, res)))))
+                return false;
+        }
+        return true;
+    };
+    size_t entries = 0, with_sound = 0;
     for (auto& p : t.packs) {
         std::vector<std::pair<uint64_t, uint64_t>> r;
+        size_t movies = 0, sounds = 0;
+        bool music_off = false, narrator_off = false;      // a bank the build refused (add_title_files said why): not in the pak
+        size_t adapted_banks = 0;                          // the game's event banks adapted for this pack, in the pak
         for (auto& file : p.opt.files) {
             if (!title_slots::is_title_file(file.path)) continue;
-            title_paths[file.path] = file.hash;
             const uint64_t h = pak_path_hash(std::string_view(title_slots::private_title_path(p.info.key, file.path)));
-            if (held.count(h)) r.push_back({ file.hash, h });
+            if (held.count(h)) {
+                r.push_back({ file.hash, h });
+                ++(title_slots::is_title_sound(file.path) ? sounds : movies);
+            } else if (title_slots::is_title_sound(file.path)) {
+                (file.path.find("narration") != std::string::npos ? narrator_off : music_off) = true;
+            }
             if (file.path.find("/title_start.") != std::string::npos &&
                 std::find(g_titles.start_hashes.begin(), g_titles.start_hashes.end(), file.hash) == g_titles.start_hashes.end())
                 g_titles.start_hashes.push_back(file.hash);
         }
+        // the game's event banks adapted for this pack (add_title_files): in the pak under its key, not among its files
+        for (auto& path : title_slots::known_paths()) {
+            if (!title_slots::is_title_sound(path)) continue;
+            const uint64_t real = pak_path_hash(std::string_view(path));
+            const uint64_t h = pak_path_hash(std::string_view(title_slots::private_title_path(p.info.key, path)));
+            if (!held.count(h) || std::any_of(r.begin(), r.end(), [&](const std::pair<uint64_t, uint64_t>& e) { return e.first == real; })) continue;
+            if (std::any_of(p.opt.files.begin(), p.opt.files.end(), [&](const OptFile& f) { return f.hash == real; })) continue;
+            r.push_back({ real, h });
+            ++sounds;
+            ++adapted_banks;
+            title_paths[path] = real;
+        }
+        if (adapted_banks)
+            slog("  title sounds: %s: played through %zu adapted cop%s of the game's event banks", p.info.name.c_str(), adapted_banks,
+                 adapted_banks == 1 ? "y" : "ies");
+        if (music_off || narrator_off)
+            slog("  title sounds: %s: its %s not in the game's format: the game's own sounds are kept", p.info.name.c_str(),
+                 music_off && narrator_off ? "music and narrator are" : music_off ? "music is" : "narrator is");
         if (r.empty()) continue;
         entries += r.size();
-        g_titles.random_pool.push_back(p.info.key);
-        bool playable = true;                         // the core's playlist: every streamed title file whole (data + resource file)
-        for (auto& file : p.opt.files) {
-            if (!title_slots::is_title_file(file.path)) continue;
-            const std::string res = title_slots::resource_file_of(file.path);
-            if (res.empty()) continue;
-            playable = playable && held.count(pak_path_hash(std::string_view(title_slots::private_title_path(p.info.key, file.path)))) &&
-                       held.count(pak_path_hash(std::string_view(title_slots::private_title_path(p.info.key, res))));
+        if (sounds) {
+            ++with_sound;
+            slog("  title_mods: %s: %zu title sound bank(s), switched with its movies", p.opt.rel.c_str(), sounds);
         }
-        if (playable) g_titles.playlist_pool.push_back(p.info.key);
+        g_titles.random_pool.push_back(p.info.key);
+        if (playable(p.info.key)) g_titles.playlist_pool.push_back(p.info.key);
+        else slog("  title_mods: %s: %zu of the 3 title movies: left out of the playlist on the title screen", p.opt.rel.c_str(), movies);
         g_titles.backgrounds.push_back({ p.info.key, std::move(r) });
     }
     std::vector<std::pair<uint64_t, uint64_t>> game;
+    size_t game_movies = 0, game_sounds = 0;
     for (auto& [path, hash] : title_paths) {
         const uint64_t h = pak_path_hash(std::string_view(title_slots::private_title_path(title_slots::kGamePictureKey, path)));
-        if (held.count(h)) game.push_back({ hash, h });
+        if (!held.count(h)) continue;
+        game.push_back({ hash, h });
+        ++(title_slots::is_title_sound(path) ? game_sounds : game_movies);
     }
+    if (with_sound) slog("  the game's own title sound banks: %zu copied (the music and narrator of the packs without them)", game_sounds);
+    // A pack that lacks a title file another background has: the game's own copy of it (title_slots::fill_from_game), what the
+    // real path holds when that pack is the launch's. Without it the switch left there the file of the pack the launch wrote.
+    size_t from_game = 0;
+    for (auto& [key, r] : g_titles.backgrounds) from_game += title_slots::fill_from_game(r, game);
+    entries += from_game;
+    if (from_game) slog("  title switch: %zu title file(s) of the packs that lack them served from the game's own copies", from_game);
     entries += game.size();
     if (!game.empty()) {
-        bool playable = true;                         // the game's own copies for the playlist: data + resource file
-        for (auto& [path, hash] : title_paths) {
-            const std::string res = title_slots::resource_file_of(path);
-            if (res.empty()) continue;
-            playable = playable && held.count(pak_path_hash(std::string_view(title_slots::private_title_path(title_slots::kGamePictureKey, path)))) &&
-                       held.count(pak_path_hash(std::string_view(title_slots::private_title_path(title_slots::kGamePictureKey, res))));
-        }
         g_titles.random_pool.insert(g_titles.random_pool.begin(), title_slots::kGamePictureKey);
-        if (playable) g_titles.playlist_pool.insert(g_titles.playlist_pool.begin(), title_slots::kGamePictureKey);
+        if (playable(title_slots::kGamePictureKey)) g_titles.playlist_pool.insert(g_titles.playlist_pool.begin(), title_slots::kGamePictureKey);
+        else slog("  the game's own title: %zu of the 3 title movies copied (only those a pack has): left out of the playlist", game_movies);
         g_titles.backgrounds.push_back({ title_slots::kGamePictureKey, std::move(game) });
     }
     g_titles.has_selection = t.settings.has_pool;
@@ -1087,6 +1383,43 @@ void pic_prune(PicCache& c) {
         if (!e.dir && !c.used.count(e.name) && DeleteFileW(lp(c.dir + L"\\" + e.name).c_str())) ++removed;
     if (removed) slog("  picture cache %s: %zu unused file(s) removed", narrow(c.dir.substr(c.dir.find(L"reframework"))).c_str(), removed);
     c.active = false;
+}
+
+// Once a pass completed (its pak written, or none needed): in the archive cache of stage_mods, title_mods and ui_mods, the unpacked
+// archives no archive of this pass asked for (removed, or changed: another key) go. They used to stay for ever (a player's caches
+// reached 27.4 GB, 11/2026). Only the folders unpack_archive makes (cache_dirs::is_hex16): the pictures' folder (pic_prune), any other
+// name, every file and every link are left alone, a link is never followed (common/cache_dirs.hpp). One that cannot be removed is
+// said once and tried again at the next pass that rebuilds the pak, not at every launch.
+void prune_archive_caches(const std::wstring& game_dir) {
+    std::string summary;
+    for (const wchar_t* folder : { L"stage_mods", L"title_mods", L"ui_mods", L"music_mods" }) {
+        const std::wstring root = game_dir + L"\\reframework\\" + folder + L"\\.cache";
+        const std::set<std::wstring>& used = g_unpacked[lower_w(root)];
+        const cache_dirs::Pruned r = cache_dirs::prune(root, cache_dirs::is_hex16, [&](const std::wstring& n) { return used.count(n) > 0; });
+        const std::string where = narrow(folder) + "\\.cache";
+        std::string s = narrow(folder) + " ";
+        if (!r.there) {
+            s += "none";
+        } else if (r.link) {
+            s += "not looked at";
+            slog("  WARN: %s is a link to another folder: nothing removed there", where.c_str());
+        } else if (r.list_error) {
+            s += "not read";
+            slog("  WARN: %s cannot be listed (error %lu): nothing removed", where.c_str(), r.list_error);
+        } else {
+            char b[96];
+            snprintf(b, sizeof(b), "%zu in use, %zu removed (%.1f MB)", r.kept, r.removed.size(), r.bytes / 1048576.0);
+            s += b;
+            if (!r.failed.empty()) s += ", " + std::to_string(r.failed.size()) + " could not be";
+        }
+        for (auto& [name, f] : r.failed) {
+            const std::wstring p = f.path.compare(0, 4, L"\\\\?\\") == 0 ? f.path.substr(4) : f.path;
+            slog("  WARN: %s\\%s not removed (error %lu on %s): tried again at the next rebuild", where.c_str(), narrow(name).c_str(), f.error,
+                 narrow(p).c_str());
+        }
+        summary += (summary.empty() ? "" : "; ") + s;
+    }
+    slog("  archive caches: %s", summary.c_str());
 }
 
 // Every pack's picture, at natives/stm/<preview_resource>.<tex version>: 1280x720 from its screenshot. One that cannot
@@ -1544,6 +1877,55 @@ bool save_ui_registry(const std::wstring& game_dir, const UIScan& u) {
 }
 
 // ---------------------------------------------------------------------------------------------
+// The suite's own pictures: reframework\data\SF6_SuitePictures\<name>.png / .jpg (the Profile Mod's Zen screen: zen_bg, zen_dot),
+// each at natives/stm/_suite/<name>.tex (make_suite_picture_tex). What the pak holds is listed in packed.txt there (one name a
+// line), written once the pak is: a module loads a picture only when it is listed (a resource the game does not have is never asked
+// for). Removed at the start of every rebuild, so it never lists what an older pak had.
+// ---------------------------------------------------------------------------------------------
+constexpr const char* SUITE_FORMAT_VERSION = "suite pictures 1";
+struct SuiteScan {
+    struct Pic { std::string name; std::wstring path; };
+    std::vector<Pic> pics;
+    std::string fingerprint;           // added to the stage pak's ("" without pictures)
+    std::wstring dir;
+};
+SuiteScan scan_suite(const std::wstring& game_dir) {
+    SuiteScan s;
+    s.dir = game_dir + L"\\reframework\\data\\SF6_SuitePictures";
+    if (!dir_exists(s.dir)) return s;
+    std::vector<DirEntry> files = list_dir(s.dir);
+    std::sort(files.begin(), files.end(), [](const DirEntry& a, const DirEntry& b) { return a.name < b.name; });
+    for (const DirEntry& e : files) {
+        if (e.dir) continue;
+        const std::wstring ext = lower_w(e.name.substr(stem(e.name).size()));
+        if (ext != L".png" && ext != L".jpg" && ext != L".jpeg") continue;
+        std::string name = narrow(lower_w(stem(e.name)));
+        bool plain = !name.empty();
+        for (char c : name) plain = plain && ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-');
+        if (!plain) { slog("  suite pictures: %s skipped (a name of a-z, 0-9, _ and - only)", narrow(e.name).c_str()); continue; }
+        s.pics.push_back({ name, s.dir + L"\\" + e.name });
+        s.fingerprint += "suite/" + narrow(e.name) + "|" + std::to_string(e.size) + "|" + std::to_string(e.mtime) + "\n";
+    }
+    if (!s.fingerprint.empty()) s.fingerprint = std::string(SUITE_FORMAT_VERSION) + "\n" + s.fingerprint;
+    return s;
+}
+size_t add_suite_pictures(const SuiteScan& s, PakWriter& writer, std::string& packed) {
+    size_t n = 0;
+    for (const SuiteScan::Pic& p : s.pics) {
+        std::vector<uint8_t> tex;
+        std::string err;
+        bool full = false;
+        if (!make_suite_picture_tex(p.path, tex, err, &full)) { slog("  suite pictures: %s: not added (%s)", p.name.c_str(), err.c_str()); continue; }
+        const size_t bytes = tex.size();
+        writer.add_uncompressed(pak_path_hash(std::string_view("natives/stm/_suite/" + p.name + TEX_SUFFIX)), std::move(tex));
+        packed += p.name + "\n";
+        ++n;
+        slog("  suite pictures: %s (%s, %zu KB)", p.name.c_str(), full ? "the whole screen" : "its own size", bytes / 1024);
+    }
+    return n;
+}
+
+// ---------------------------------------------------------------------------------------------
 // The pass
 // ---------------------------------------------------------------------------------------------
 
@@ -1560,11 +1942,15 @@ void run(const std::wstring& game_dir, std::vector<StageVariant>& out) {
     CreateDirectoryW((game_dir + L"\\reframework\\data").c_str(), nullptr);
     CreateDirectoryW(data_dir.c_str(), nullptr);
     CreateDirectoryW((data_dir + L"\\loader").c_str(), nullptr);
+    g_unpacked.clear();
+    g_roots.clear();
 
     auto sources = list_sources(mods_dir);
     TitleScan title = scan_titles(game_dir);
     UIScan ui = scan_ui(game_dir);
-    const std::string fp = compute_fingerprint(sources, index_path, title.fingerprint + ui.fingerprint);
+    const music_slots::Scan music = music_slots::scan(game_dir);   // reframework\music_mods: added music ("" without any)
+    const SuiteScan suite = scan_suite(game_dir);                   // reframework\data\SF6_SuitePictures ("" without any)
+    const std::string fp = compute_fingerprint(sources, index_path, title.fingerprint + ui.fingerprint + music.fingerprint + suite.fingerprint);
 
     auto paks = classify_patch_paks(game_dir);
     int max_mod = 0;
@@ -1590,13 +1976,15 @@ void run(const std::wstring& game_dir, std::vector<StageVariant>& out) {
         std::string saved_fp;
         size_t saved_entries = 0;
         std::vector<StageVariant> saved;
-        if (load_table(table_path, saved_fp, saved_entries, saved) && saved_fp == fp) {
+        std::vector<std::pair<uint64_t, uint32_t>> roots;
+        if (load_table(table_path, saved_fp, saved_entries, saved, roots) && saved_fp == fp) {
             const bool had_pak = !saved.empty() || saved_entries > 0;
             bool pak_ok = !had_pak ? stage_paks.empty()
                                    : (stage_paks.size() == 1 && stage_paks[0].num == target
                                       && stage_paks[0].entries == saved_entries);
             if (pak_ok) {
                 out = std::move(saved);
+                g_roots = std::move(roots);
                 apply_overrides(mods_dir, out);
                 if (!save_registry(data_dir, fp, out)) slog("ERROR: cannot write the registry");
                 if (!save_title_registry(game_dir, title)) slog("ERROR: cannot write the title packs' registry");
@@ -1609,16 +1997,35 @@ void run(const std::wstring& game_dir, std::vector<StageVariant>& out) {
         }
     }
 
+    // A rebuild: the suite pictures' list goes until this pak is written (it would name what the old pak had)
+    const std::wstring suite_list = suite.dir + L"\\packed.txt";
+    if (file_exists(suite_list) && !DeleteFileW(lp(suite_list).c_str())) slog("  WARN: %s not removed", narrow(suite_list).c_str());
+
     // The stage index is needed for stage mods only (title or UI packs alone build without it)
     std::unordered_map<uint64_t, std::string> index, gui_index, index_paths;
     if (!load_stage_index(index_path, index, gui_index, index_paths) && !sources.empty()) {
         slog("ERROR: %s missing or empty: stage mods cannot be recognised", narrow(index_path).c_str());
         return;
     }
+    // Every stage's root level scenes: level/scene/ess/<ess>v.scn.* and <ess>v_high.scn.*
+    {
+        const std::string level = "natives/stm/product/level/scene/ess/";
+        for (auto& [h, p] : index_paths) {
+            if (p.compare(0, level.size(), level) != 0) continue;
+            auto code = index.find(h);
+            if (code == index.end()) continue;
+            const std::string rest = p.substr(level.size()), ess = lower_a(code->second);
+            if (rest.compare(0, ess.size() + 6, ess + "v.scn.") == 0 || rest.compare(0, ess.size() + 11, ess + "v_high.scn.") == 0)
+                g_roots.push_back({ h, stage_id_of(code->second) });
+        }
+        std::sort(g_roots.begin(), g_roots.end());
+    }
 
     // Options of every source
     std::vector<Option> options;
+    uint64_t scanned = 0;   // build_progress.hpp: a source each
     for (auto& s : sources) {
+        build_progress::report("stages.scan", scanned++, sources.size());
         std::string n = narrow(s.name);
         if (s.dir) {
             collect_options(s.path, n, n, true, 0, options);
@@ -1645,7 +2052,9 @@ void run(const std::wstring& game_dir, std::vector<StageVariant>& out) {
     // the title packs' movies are hundreds of MB: big data waits in a scratch file instead of memory (deleted with the writer)
     writer.spill_to(ascii_path(data_dir + L"\\loader", L"stage_spill.tmp").c_str(), 1 << 20, 64ull << 20);
     std::vector<StageVariant> vars;
+    uint64_t made = 0;   // build_progress.hpp: an option each
     for (auto& opt : options) {
+        build_progress::report("stages.variants", made++, options.size());
         check_textures(opt);
         std::map<std::string, std::vector<size_t>> by_ess, gui_by_ess;
         std::vector<size_t> shared, gui_shared;
@@ -1667,11 +2076,69 @@ void run(const std::wstring& game_dir, std::vector<StageVariant>& out) {
             const std::string& p = !f.path.empty() ? f.path : g != gui_index.end() ? g->second : std::string();
             return p.empty() ? hex16(f.hash) : p.substr(p.find_last_of('/') + 1);
         };
+        // The game path of a file (lower case): its own, else the stage index's (a pak entry)
+        auto path_of = [&](size_t i) -> std::string {
+            const OptFile& f = opt.files[i];
+            if (!f.path.empty()) return lower_a(f.path);
+            auto ip = index_paths.find(f.hash);
+            return ip != index_paths.end() ? ip->second : std::string();
+        };
+        // Stages the mod only lends files to the scenes it builds (stage_classify.hpp, stage_group_builds): every file of the
+        // group sits in a folder that a file of the mod outside the group names. lent[ess] = the stages whose variants take them.
+        std::map<std::string, std::set<std::string>> lent;
+        if (by_ess.size() > 1) {
+            std::set<std::string> builders;
+            for (auto& [ess, idx] : by_ess) {
+                std::vector<std::string> paths;
+                for (size_t i : idx) paths.push_back(path_of(i));
+                if (stage_group_builds(ess, paths)) builders.insert(ess);
+            }
+            // The texts that may name the lent files, lowered: the builders' and the new files' (a new file is in every variant)
+            std::vector<std::pair<std::string, std::vector<uint8_t>>> texts;   // group ("" a new file), bytes
+            auto add_text = [&](const std::string& group, size_t i) {
+                const OptFile& f = opt.files[i];
+                const std::string p = path_of(i);
+                if (p.empty() ? f.dsize > (16 << 20) : !may_name_files(p)) return;
+                const int comp = int(f.attrib & 0xFF);
+                std::vector<uint8_t> t = comp ? pak_decompress(f.data, comp, f.dsize) : f.data;
+                for (auto& c : t) if (c >= 'A' && c <= 'Z') c = uint8_t(c + 32);
+                texts.push_back({ group, std::move(t) });
+            };
+            if (!builders.empty() && builders.size() < by_ess.size()) {
+                for (auto& b : builders) for (size_t i : by_ess[b]) add_text(b, i);
+                for (size_t i : shared) add_text(std::string(), i);
+            }
+            for (auto& [ess, idx] : by_ess) {
+                if (builders.count(ess) || texts.empty()) continue;
+                std::set<std::string> users;
+                bool all = true;
+                for (size_t i : idx) {
+                    const std::string folder = resource_folder(path_of(i));
+                    bool named = false;
+                    for (auto& [group, t] : texts) {
+                        if (folder.empty() || !data_names(t, folder)) continue;
+                        named = true;
+                        if (group.empty()) users.insert(builders.begin(), builders.end());
+                        else users.insert(group);
+                    }
+                    if (!named) { all = false; break; }
+                }
+                if (!all) continue;
+                lent[ess] = users;
+                std::string to;
+                for (auto& u : users) to += (to.empty() ? "" : ", ") + u;
+                slog("  %s: its %zu file(s) of %s are used by its %s scenes: no variant of their own, served with %s only while %s",
+                     opt.rel.c_str(), idx.size(), ess.c_str(), to.c_str(), users.size() > 1 ? "those variants" : "that variant",
+                     users.size() > 1 ? "their stages load" : "its stage loads");
+            }
+        }
+        const size_t variants_of_opt = by_ess.size() - lent.size();
         for (auto& [ess, idx] : by_ess) {
+            if (lent.count(ess)) continue;
             StageVariant v;
             v.ess = ess;
             v.stage_id = stage_id_of(ess);
-            v.name = by_ess.size() > 1 ? opt.name + " (" + ess + ")" : opt.name;
+            v.name = variants_of_opt > 1 ? opt.name + " (" + ess + ")" : opt.name;
             v.author = opt.author;
             v.bundle = opt.bundle;
             v.source = opt.rel;
@@ -1687,6 +2154,16 @@ void run(const std::wstring& game_dir, std::vector<StageVariant>& out) {
                 auto ip = index_paths.find(f.hash);
                 if (!f.path.empty()) kind_paths.push_back(lower_a(f.path));
                 else if (ip != index_paths.end()) kind_paths.push_back(ip->second);
+            }
+            // The files other stages of the mod lend this one: served only while this stage loads (stage_redirect.cpp)
+            for (auto& [from, users] : lent) {
+                if (!users.count(ess)) continue;
+                for (size_t i : by_ess[from]) {
+                    const OptFile& f = opt.files[i];
+                    uint64_t moved = pak_path_hash(std::string_view("natives/stm/_stageslots/" + v.key + "/" + hex16(f.hash)));
+                    writer.add_raw(moved, f.data, f.attrib, f.dsize);
+                    v.borrowed.push_back({ f.hash, moved });
+                }
             }
             const StageKind kind = classify_stage_variant(ess, kind_paths, shared.size());
             v.tile_auto = kind.tile;
@@ -1751,8 +2228,10 @@ void run(const std::wstring& game_dir, std::vector<StageVariant>& out) {
                 }
                 if (made && v.banner.empty()) v.banner = "screenshot";
             }
-            slog("  variant %s: \"%s\" -> %s (stage %u), %zu files (%zu of the stage)%s%s, %s (%s)", v.key.c_str(), v.name.c_str(),
-                 ess.c_str(), v.stage_id, all.size(), idx.size(), v.has_preview ? (v.has_thumb ? ", preview+thumb" : ", preview") : "",
+            slog("  variant %s: \"%s\" -> %s (stage %u), %zu files (%zu of the stage%s)%s%s, %s (%s)", v.key.c_str(), v.name.c_str(),
+                 ess.c_str(), v.stage_id, all.size() + v.borrowed.size(), idx.size(),
+                 v.borrowed.empty() ? "" : (", " + std::to_string(v.borrowed.size()) + " of other stages while it loads").c_str(),
+                 v.has_preview ? (v.has_thumb ? ", preview+thumb" : ", preview") : "",
                  v.banner.empty() ? "" : (" from " + v.banner).c_str(), v.tile_auto ? "TILE" : "variation", v.reason_auto.c_str());
             std::vector<size_t> kept = gui_shared;
             if (auto g = gui_by_ess.find(ess); g != gui_by_ess.end()) kept.insert(kept.begin(), g->second.begin(), g->second.end());
@@ -1792,6 +2271,26 @@ void run(const std::wstring& game_dir, std::vector<StageVariant>& out) {
     const size_t ui_pictures = add_ui_previews(ui, writer);
     if (ui.present) slog("  ui packs: %zu private copies, %zu picture(s) (%.0f ms in all)", ui_private, ui_pictures, ms() - t_ui);
 
+    // Added music (music_slots.cpp): its tracks', series' and the game tables' files at their real paths
+    music_slots::Result music_res;
+    if (!music.fingerprint.empty()) {
+        PakReader mbase;
+        std::vector<std::unique_ptr<PakReader>> msubs;
+        if (open_game_paks(game_dir, mbase, msubs)) {
+            auto unpack = [&](const music_slots::Source& m, std::wstring& out_dir) {
+                Source src{ m.name, m.path, false, archive_sniff(m.path), m.size, m.mtime };
+                return src.archive != ArchiveKind::None && unpack_archive(src, game_dir + L"\\reframework\\music_mods\\.cache", out_dir);
+            };
+            music_slots::build(music, writer, mbase, unpack, music_res);
+        } else {
+            slog("  music: re_chunk_000.pak not readable: no added music");
+        }
+    }
+
+    // The suite's own pictures (the Profile Mod's Zen screen)
+    std::string suite_packed;
+    const size_t suite_pictures = add_suite_pictures(suite, writer, suite_packed);
+
     // Our old pak goes; the costume loader's pak moves up when it sits where ours goes (it is
     // rebuilt right after us anyway, its mod list having changed).
     for (auto& p : stage_paks) {
@@ -1804,7 +2303,7 @@ void run(const std::wstring& game_dir, std::vector<StageVariant>& out) {
              narrow(leaf(p.path)).c_str());
     }
     size_t pak_entries = 0;
-    if (!vars.empty() || title_files + startup_files + title_pictures + title_private + ui_private + ui_real + ui_game + ui_pictures > 0) {
+    if (!vars.empty() || title_files + startup_files + title_pictures + title_private + ui_private + ui_real + ui_game + ui_pictures + music_res.files + suite_pictures > 0) {
         if (file_exists(target_path)) {
             std::wstring up = patch_path(game_dir, target + 1);
             if (file_exists(up) || !MoveFileW(target_path.c_str(), up.c_str())) {
@@ -1824,25 +2323,29 @@ void run(const std::wstring& game_dir, std::vector<StageVariant>& out) {
         }
         slog("  wrote %s (%zu entries)", narrow(leaf(target_path)).c_str(), writer.entry_count());
         pak_entries = writer.entry_count();
-        pic_prune(g_pic_title);                      // the pass completed: the pictures nobody asked for go
-        pic_prune(g_pic_ui);
+        if (!suite_packed.empty() && !write_text(suite_list, suite_packed)) slog("ERROR: cannot write %s", narrow(suite_list).c_str());
     }
-    if (!save_table(data_dir, fp, pak_entries, vars)) slog("ERROR: cannot write the table");
+    if (!save_table(data_dir, fp, pak_entries, vars, g_roots)) slog("ERROR: cannot write the table");
     apply_overrides(mods_dir, vars);
     if (!save_registry(data_dir, fp, vars)) slog("ERROR: cannot write the registry");
     if (!save_title_registry(game_dir, title)) slog("ERROR: cannot write the title packs' registry");
     make_title_tables(title, target_path);
     make_ui_tables(ui, target_path);
     if (!save_ui_registry(game_dir, ui)) slog("ERROR: cannot write the UI packs' registry");
+    // The pass completed (its pak written, or none needed): what the caches hold for no source of this pass goes
+    pic_prune(g_pic_title);
+    pic_prune(g_pic_ui);
+    prune_archive_caches(game_dir);
     out = std::move(vars);
-    slog("built: %zu variant(s) from %zu option(s), %zu title pack file(s), %zu UI pack file(s), %.1f ms", out.size(), options.size(),
-         title_files + startup_files, ui_private + ui_real + ui_game, ms());
+    slog("built: %zu variant(s) from %zu option(s), %zu title pack file(s), %zu UI pack file(s), %zu added track(s), %.1f ms", out.size(), options.size(),
+         title_files + startup_files, ui_private + ui_real + ui_game, music_res.tracks, ms());
 }
 
 } // namespace
 
 const TitleTables& stage_loader_titles() { return g_titles; }
 const ui_slots::Tables& stage_loader_ui() { return g_ui; }
+const std::vector<std::pair<uint64_t, uint32_t>>& stage_loader_roots() { return g_roots; }
 
 std::string stage_thumb_resource(const std::string& key) {
     return "_stageslots/" + key + "/thumb.tex";
