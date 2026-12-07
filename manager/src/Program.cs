@@ -195,7 +195,8 @@ namespace SlotsInstaller
                     Headless = true;
                     if (args.Length < 3) throw new ArgumentException("--material-real-check requires an output directory and the game folder.");
                     return MaterialChecks.RunReal(args[1], args[2]);
-                }                if (args.Length > 0 && args[0] == "--convert-real-check")
+                }
+                if (args.Length > 0 && args[0] == "--convert-real-check")
                 {
                     // Read-only for the real archive: a copy of a real RAR is converted inside the output directory.
                     Headless = true;

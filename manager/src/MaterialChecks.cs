@@ -36,6 +36,7 @@ namespace SlotsInstaller
                 check("regression guard: a changed value, texture or flag is reported; the repair's own result passes", Guard);
                 check("Extra outfit install: the outdated material of the outfit's own mod is rebuilt in the staged copy; the manifest records it (RebuiltMaterials) and the health check lists it as applied; the result counts it", delegate { InstallFlow(Path.Combine(root, "install")); });
                 check("review fixes: a guess that misses a listed file does not hide its turned-off row; a moved shader is rebuilt on its game materials; a repeated texture slot keeps its last path and passes the guard", ReviewFixes);
+                check("health report wording: a material repair is the Manager's at install (fixed by Reinstall, on install), not the loader's at slot build", HealthWording);
                 check("costume options switched in the game: every option's outdated material is rebuilt (the worn one in the outfit, the others in manager_parts), each keeping its own values; a second sync changes nothing", delegate { InGameOptions(Path.Combine(root, "ingame")); });
             }
             finally { MaterialUpdate.TableOverride = null; Installer.MaterialReference = null; }
@@ -79,6 +80,16 @@ namespace SlotsInstaller
         }
 
         // ---- fixtures
+        private static void HealthWording()
+        {
+            var r = new OutfitPatchReport();
+            r.Patches.Add(new OutfitPatchReport.Patch("material", Material, "older shader layout", 2));
+            r.Patches.Add(new OutfitPatchReport.Patch("crc", "natives/stm/product/model/esf/esf032/001/01/x.user.3", "colour signature", 1));
+            string installed = MainForm.PatchCounts(r, true), library = MainForm.PatchCounts(r, false);
+            Require(installed == "1 file patched by Slotsloader · 1 file fixed by Reinstall", "installed outfit: " + installed);
+            Require(library == "2 files to patch", "Mod library: " + library);
+            Require(MainForm.ManagerPatch("material") && MainForm.ManagerPatch("swatch") && !MainForm.ManagerPatch("crc"), "ManagerPatch kinds");
+        }
         private static void Require(bool condition, string message) { if (!condition) throw new InvalidOperationException(message); }
         private static MdfProperty P(string name, int padding, params float[] values) { return new MdfProperty { Name = name, Values = values, Padding = padding }; }
         private static MdfMaterial M(string name, string shader, MdfProperty[] props, params string[] textures)

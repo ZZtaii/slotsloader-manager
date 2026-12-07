@@ -252,11 +252,12 @@ namespace SlotsInstaller
         }
 
         // "3 files to patch" (Mod library) or "3 files patched by Slotsloader · 1 file fixed by Reinstall" (installed: the
-        // loader applies them when it builds the slot; only swatches wait for a reinstall).
-        private static string PatchCounts(OutfitPatchReport health, bool installed)
+        // loader applies them when it builds the slot; only swatches and, 7 Dec 2026, materials wait for a reinstall).
+        internal static bool ManagerPatch(string kind) { return kind == "swatch" || kind == "material"; }   // repaired by the Manager's install (FixSwatches, FixMaterials), not by the loader
+        internal static string PatchCounts(OutfitPatchReport health, bool installed)
         {
             int files = health.Patches.Select(p => p.Path).Distinct(StringComparer.OrdinalIgnoreCase).Count();
-            int onReinstall = health.Patches.Where(p => p.Kind == "swatch").Select(p => p.Path).Distinct(StringComparer.OrdinalIgnoreCase).Count();
+            int onReinstall = health.Patches.Where(p => ManagerPatch(p.Kind)).Select(p => p.Path).Distinct(StringComparer.OrdinalIgnoreCase).Count();
             return !installed ? ReplacePlanner.N(files, "file") + " to patch"
                 : ReplacePlanner.N(files - onReinstall, "file") + " patched by Slotsloader" + (onReinstall > 0 ? " · " + ReplacePlanner.N(onReinstall, "file") + " fixed by Reinstall" : "");
         }
@@ -278,12 +279,14 @@ namespace SlotsInstaller
                     case "suffix": caption = "Texture filename update · " + ReplacePlanner.N(count, "file"); break;
                     case "swap-scene": caption = "Character-swap scenes · " + ReplacePlanner.N(count, "file"); break;
                     case "swap-user": caption = "Character-swap resources · " + ReplacePlanner.N(count, "file"); break;
+                    case "material": caption = "Material layout · " + ReplacePlanner.N(count, "file"); break;   // 7 Dec 2026 (MaterialUpdate.cs)
                     default: caption = "Compatibility repair · " + ReplacePlanner.N(count, "file"); break;
                 }
-                caption += group.Key == "swatch" ? (installed ? " · on reinstall" : " · on install") : " · on slot build";
+                caption += ManagerPatch(group.Key) ? (installed ? " · on reinstall" : " · on install") : " · on slot build";
                 w.Fold(caption, group.OrderBy(p => p.Path, StringComparer.OrdinalIgnoreCase).Select(p => p.Path + " · " + p.Description));
             }
-            if (health.Applied.Count > 0) w.Fold("Installed patches · " + ReplacePlanner.N(health.Applied.Count, "rebuilt swatch file"), health.Applied);
+            // 7 Dec 2026: Applied also lists repaired materials (Installer.CheckInstalledHealth)
+            if (health.Applied.Count > 0) w.Fold("Installed patches · " + ReplacePlanner.N(health.Applied.Count, health.Applied.All(a => a.EndsWith("select-screen colours.", StringComparison.Ordinal)) ? "rebuilt swatch file" : "rebuilt file"), health.Applied);
         }
         private static void FileFolds(OutfitPatchReport health, HealthWriter w)
         {

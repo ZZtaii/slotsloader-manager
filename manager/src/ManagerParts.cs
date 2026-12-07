@@ -487,7 +487,8 @@ namespace SlotsInstaller
                             foreach (Want w in group)
                             {
                                 string got = Safety.Under(to, w.Planned.Asset.DestinationPath);
-                                if (SizeOf(got) != w.Size) throw new IOException("a mod changed while its part was read");                                if (w.Material) w.Size = RepairMaterial(got, w.Planned.Asset.DestinationPath, game(), m);
+                                if (SizeOf(got) != w.Size) throw new IOException("a mod changed while its part was read");
+                                if (w.Material) w.Size = RepairMaterial(got, w.Planned.Asset.DestinationPath, game(), m);
                                 Directory.CreateDirectory(Path.GetDirectoryName(w.Target));
                                 if (File.Exists(w.Target)) File.Delete(w.Target);
                                 File.Move(got, w.Target);
