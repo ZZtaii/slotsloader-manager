@@ -362,10 +362,11 @@ namespace SlotsInstaller
             settingsUpdateSkipped = new NoteLabel { Height = 0, ForeColor = Palette.Muted, Font = Palette.Small, Name = "settingsUpdateSkipped" };
             add(settingsUpdateSkipped);
             add(Rhythm.Gap(Rhythm.Related));
-            // Linux (1.0.19): the loader check reads the approved list on this repository's main branch and downloads its
-            // file from the suite's releases; the Linux app itself updates from this repository's Linux test releases.
+            // Linux (1.0.19): the loader check reads the approved list on this repository's main branch; since 1.0.21 its
+            // file is the slim zip on this repository's slotsloader-v* releases (or the suite's own zip), so the note names
+            // no download host. The Linux app itself updates from this repository's Linux test releases.
             add(new NoteLabel { Height = LinuxPlatform.IsLinux ? 52 : 26, ForeColor = Palette.Muted, Font = Palette.Small, Name = "settingsUpdatePrivacy", Text = LinuxPlatform.IsLinux
-                ? "Checks GitHub at start and once a day: the approved Slotsloader on " + LoaderPin.Repo + ", downloaded from the " + LoaderPin.Source + " releases. Nothing installs without your OK. Linux app updates come from " + LoaderPin.Repo + "'s own test releases and are checked at launch; Check Linux app updates closes and reopens Manager."
+                ? "Checks GitHub (" + LoaderPin.Repo + ") at start and once a day for the approved Slotsloader of " + LoaderPin.Source + ". Nothing installs without your OK. Linux app updates come from " + LoaderPin.Repo + "'s own test releases and are checked at launch; Check Linux app updates closes and reopens Manager."
                 : "Checks GitHub (" + LoaderPin.Repo + ") at start and once a day. Nothing installs without your OK." });
         }
         // 1.0.19: the choice is saved at once and written to the game folder when nothing else is changing it (else at
