@@ -45,6 +45,7 @@ $testCases = @(
     @{ Name='variants'; Arguments=@('--variants-check', ('"' + $testFixtures + '"')) },
     @{ Name='slots'; Arguments=@('--slots-check', ('"' + $testFixtures + '"')) },
     @{ Name='queue'; Arguments=@('--queue-check', ('"' + (Join-Path $OutputDirectory 'queue-check') + '"')) },
+    @{ Name='material'; Arguments=@('--material-check', ('"' + (Join-Path $OutputDirectory 'material-check') + '"')) },
     @{ Name='wording'; Arguments=@('--wording-check', ('"' + $testFixtures + '"')) }
 )
 $realCases = @(
@@ -54,7 +55,8 @@ $realCases = @(
     @{Name='filter-real'; Arguments=@('--filter-real-check', ('"' + (Join-Path $OutputDirectory 'filter-real') + '"'), ('"' + $realGame + '"'))},
     @{Name='loader-real'; Arguments=@('--loader-real-check', ('"' + (Join-Path $OutputDirectory 'loader-real') + '"'))},
     @{Name='convert-real'; Arguments=@('--convert-real-check', ('"' + (Join-Path $OutputDirectory 'convert-real') + '"'), ('"' + $realRar + '"'))},
-    @{Name='history-real'; Arguments=@('--history-real-check', ('"' + (Join-Path $OutputDirectory 'history-real') + '"'), ('"' + $realGame + '"'))}
+    @{Name='history-real'; Arguments=@('--history-real-check', ('"' + (Join-Path $OutputDirectory 'history-real') + '"'), ('"' + $realGame + '"'))},
+    @{Name='material-real'; Arguments=@('--material-real-check', ('"' + (Join-Path $OutputDirectory 'material-real') + '"'), ('"' + $realGame + '"'))}
 )
 if ($Only) {
     $allCases = $testCases + $realCases

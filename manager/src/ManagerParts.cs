@@ -209,6 +209,20 @@ namespace SlotsInstaller
             var failed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             string sevenZip = null;
             Func<string> zip = delegate { return sevenZip ?? (sevenZip = SevenZip() ?? ""); };
+            // 7 Dec 2026: the game reference for the outdated-material repair, read once when a build needs it (MaterialUpdate.cs).
+            GameReference reference = null; bool referenceRead = false;
+            Func<GameReference> game = delegate
+            {
+                if (referenceRead) return reference;
+                referenceRead = true;
+                try
+                {
+                    if (Installer.MaterialReference != null) reference = Installer.MaterialReference(costumes);   // tests
+                    else { GamePaks paks = GamePaks.Load(gameRoot); reference = GameReference.Load(gameRoot, paks.Base, paks.Dlc); }
+                }
+                catch (Exception ex) { if (ex is OutOfMemoryException) throw; Program.Log(ex); reference = null; }
+                return reference;
+            };
             foreach (var o in outfits.OrderBy(x => x.Value, StringComparer.OrdinalIgnoreCase))
             {
                 InstallManifest m = o.Key.Manifest;
@@ -222,7 +236,7 @@ namespace SlotsInstaller
                     // The mods the files came from must be as they were too (a mod that is not there now keeps the build)
                     if (intact() && SourcesAsBuilt(before))
                     { listed.Add(new Listed { Source = o.Value, Key = key, Entry = before.Entry }); continue; }
-                    ManagerPartsBuilt made = Build(o.Key, o.Value, home, key, stamp, before, zip, ref touched);
+                    ManagerPartsBuilt made = Build(o.Key, o.Value, home, key, stamp, before, zip, game, ref touched);
                     listed.Add(new Listed { Source = o.Value, Key = key, Entry = made.Entry });
                 }
                 catch (Exception ex)
@@ -294,9 +308,9 @@ namespace SlotsInstaller
 
         private sealed class Opened { internal SourceReader Reader; internal ModPackage Package; internal bool Folder; internal string Stamp; }
         // One file to have under the outfit's folder: from the outfit's folder (Copy) or from a mod (Planned of Source).
-        private sealed class Want { internal string Rel, Target, From, Copy; internal long Size; internal PlannedFile Planned; internal Opened Source; internal string Group; }
+        private sealed class Want { internal string Rel, Target, From, Copy; internal long Size; internal PlannedFile Planned; internal Opened Source; internal string Group; internal bool Material; }   // 7 Dec 2026: Material = an own-mod material file the repair goes over
 
-        private static ManagerPartsBuilt Build(Installer.ManagedManifestSnapshot snapshot, string rel, string home, string key, string stamp, ManagerPartsBuilt before, Func<string> sevenZip, ref bool changed)
+        private static ManagerPartsBuilt Build(Installer.ManagedManifestSnapshot snapshot, string rel, string home, string key, string stamp, ManagerPartsBuilt before, Func<string> sevenZip, Func<GameReference> game, ref bool changed)
         {
             Builds++;
             InstallManifest m = snapshot.Manifest;
@@ -333,10 +347,21 @@ namespace SlotsInstaller
                     return "mod|" + o.Reader.Source.ToLowerInvariant() + "|" + f.Asset.EntryPath + "|" + f.Asset.Size + "|" + (o.Folder ? o.Reader.Entries[f.Asset.EntryPath].WriteTicks.ToString() : o.Stamp);
                 };
                 var wants = new Dictionary<string, Want>(StringComparer.OrdinalIgnoreCase);
+                // 7 Dec 2026: a material file of the outfit's own mod (its options switched in the game, its files under a
+                // part) gets the outdated-material repair, as at install; its origin names the game it was repaired for.
+                string ownSource = String.IsNullOrEmpty(m.SourcePath) ? null : Path.GetFullPath(m.SourcePath);
+                string materialStamp = null;
+                Func<string> materialFor = delegate
+                {
+                    if (materialStamp != null) return materialStamp;
+                    GameReference g = game();
+                    return materialStamp = g == null ? "" : "|material|" + ReplaceEngine.Sha(Encoding.UTF8.GetBytes(g.OfficialStamp)).Substring(0, 16);
+                };
                 Action<string, string, Opened, PlannedFile> fromMod = delegate(string dir, string path, Opened o, PlannedFile f)
                 {
                     string r = dir + "/" + path;
-                    wants[r] = new Want { Rel = r, Target = Safety.Under(home, r), From = from(o, f), Size = f.Asset.Size, Planned = f, Source = o, Group = dir + "|" + o.Reader.Source };
+                    bool material = ownSource != null && MaterialUpdate.IsMaterial(path) && String.Equals(Path.GetFullPath(o.Reader.Source), ownSource, StringComparison.OrdinalIgnoreCase) && materialFor().Length > 0;
+                    wants[r] = new Want { Rel = r, Target = Safety.Under(home, r), From = from(o, f) + (material ? materialFor() : ""), Size = f.Asset.Size, Planned = f, Source = o, Group = dir + "|" + o.Reader.Source, Material = material };
                 };
 
                 // 3 Dec 2026: the options switched in the game are parts of the outfit's own mod, laid over its other
@@ -376,7 +401,8 @@ namespace SlotsInstaller
                     foreach (var kv in ownFiles.Where(f => !owner.ContainsKey(f.Key)))
                     {
                         long size = SizeOf(Safety.Under(outfit, kv.Key));
-                        bool rebuilt = m.RebuiltSwatches != null && m.RebuiltSwatches.Keys.Any(s => String.Equals(Norm(s), kv.Key, StringComparison.OrdinalIgnoreCase));
+                        bool rebuilt = (m.RebuiltSwatches != null && m.RebuiltSwatches.Keys.Any(s => String.Equals(Norm(s), kv.Key, StringComparison.OrdinalIgnoreCase)))
+                            || (m.RebuiltMaterials != null && m.RebuiltMaterials.Keys.Any(s => String.Equals(Norm(s), kv.Key, StringComparison.OrdinalIgnoreCase)));   // 7 Dec 2026
                         if (size < 0 || (size != kv.Value.Asset.Size && !rebuilt)) throw new IOException("the outfit's own mod changed since the install (" + Path.GetFileName(kv.Key) + ")");
                     }
                     foreach (var kv in ownFiles.Where(f => owner.ContainsKey(f.Key))) { baseDir = BaseName; fromMod(BaseName, kv.Key, own, kv.Value); }
@@ -434,7 +460,7 @@ namespace SlotsInstaller
                 foreach (Want w in wants.Values)
                 {
                     ManagerPartsFile was;
-                    if (before != null && before.Files != null && before.Files.TryGetValue(w.Rel, out was) && was != null && was.From == w.From && was.Size == w.Size && SizeOf(w.Target) == w.Size) continue;
+                    if (before != null && before.Files != null && before.Files.TryGetValue(w.Rel, out was) && was != null && was.From == w.From && (w.Material ? SizeOf(w.Target) == was.Size : was.Size == w.Size && SizeOf(w.Target) == w.Size)) { if (w.Material) w.Size = was.Size; continue; }   // a repaired material keeps its own size
                     make.Add(w);
                 }
                 if (make.Count > 0)
@@ -461,7 +487,7 @@ namespace SlotsInstaller
                             foreach (Want w in group)
                             {
                                 string got = Safety.Under(to, w.Planned.Asset.DestinationPath);
-                                if (SizeOf(got) != w.Size) throw new IOException("a mod changed while its part was read");
+                                if (SizeOf(got) != w.Size) throw new IOException("a mod changed while its part was read");                                if (w.Material) w.Size = RepairMaterial(got, w.Planned.Asset.DestinationPath, game(), m);
                                 Directory.CreateDirectory(Path.GetDirectoryName(w.Target));
                                 if (File.Exists(w.Target)) File.Delete(w.Target);
                                 File.Move(got, w.Target);
@@ -488,6 +514,22 @@ namespace SlotsInstaller
             finally { foreach (Opened o in open.Values) if (o.Reader != null) o.Reader.Dispose(); }
         }
 
+        // 7 Dec 2026: the outdated-material repair over a copied own-mod material file (never a reason the build fails); its size.
+        private static long RepairMaterial(string file, string path, GameReference reference, InstallManifest m)
+        {
+            try
+            {
+                if (reference != null && new FileInfo(file).Length <= 256L * 1024 * 1024)
+                {
+                    byte[] data = File.ReadAllBytes(file);
+                    reference.ModPaths = m.Sha256 == null ? null : m.Sha256.Keys.ToList();
+                    List<FixResult> fixes = MaterialUpdate.Repair(ref data, reference, path, reference.ModPaths);
+                    if (fixes.Any(x => x.Changed)) { File.WriteAllBytes(file, data); Program.LogLine(path + " (costume option or part): " + fixes.First(x => x.Changed).Message); }
+                }
+            }
+            catch (Exception ex) { if (ex is OutOfMemoryException || ex is OperationCanceledException) throw; Program.Log(ex); }
+            return SizeOf(file);
+        }
         private static void PruneEmpty(string folder)
         {
             foreach (string child in Directory.EnumerateDirectories(folder).ToList())

@@ -214,6 +214,7 @@ namespace SlotsInstaller
                     if (hit == null) return false;
                     sizedPaks.Remove(hit);
                 }
+                if (reference != null) reference.ModPaths = plan.Files.Keys.ToList();   // 7 Dec 2026: as at install (MaterialUpdate.cs: a mod's own shader)
                 foreach (var pair in refixed)
                 {
                     byte[] data = reader.ReadBytes(pair.Value.Asset.EntryPath, 256 * 1024 * 1024);   // Prepare fixes files up to 256 MB

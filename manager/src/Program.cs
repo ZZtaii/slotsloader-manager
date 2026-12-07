@@ -182,7 +182,20 @@ namespace SlotsInstaller
                     if (args.Length < 2) throw new ArgumentException("--convert-check requires a fixture output directory.");
                     return ConvertChecks.Run(args[1]);
                 }
-                if (args.Length > 0 && args[0] == "--convert-real-check")
+                if (args.Length > 0 && args[0] == "--material-check")
+                {
+                    // 7 Dec 2026: the outdated-material repair on generated material files (hidden window).
+                    Headless = true;
+                    if (args.Length < 2) throw new ArgumentException("--material-check requires a fixture output directory.");
+                    return MaterialChecks.Run(args[1]);
+                }
+                if (args.Length > 0 && args[0] == "--material-real-check")
+                {
+                    // Read-only: every listed game material round trips and the repair changes none of them.
+                    Headless = true;
+                    if (args.Length < 3) throw new ArgumentException("--material-real-check requires an output directory and the game folder.");
+                    return MaterialChecks.RunReal(args[1], args[2]);
+                }                if (args.Length > 0 && args[0] == "--convert-real-check")
                 {
                     // Read-only for the real archive: a copy of a real RAR is converted inside the output directory.
                     Headless = true;

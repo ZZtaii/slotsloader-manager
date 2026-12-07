@@ -1678,8 +1678,9 @@ namespace SlotsInstaller
                     // 25 Nov 2026: also a PAK mod's patch PAK and prefabs (PakModFixes.cs: outdated type signatures inside).
                     var candidates = mod.Files.Where(f => (f.Path.StartsWith("natives/", StringComparison.OrdinalIgnoreCase) && f.Size <= 256L * 1024 * 1024 &&
                         (f.Path.IndexOf(".user.", StringComparison.OrdinalIgnoreCase) >= 0 || f.Path.IndexOf(".tex.", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                        f.Path.EndsWith(".scn.20", StringComparison.OrdinalIgnoreCase) || f.Path.EndsWith(".pfb.17", StringComparison.OrdinalIgnoreCase)))
+                        f.Path.EndsWith(".scn.20", StringComparison.OrdinalIgnoreCase) || f.Path.EndsWith(".pfb.17", StringComparison.OrdinalIgnoreCase) || MaterialUpdate.IsMaterial(f.Path)))   // 7 Dec 2026: materials
                         || (IsPatchPakPath(f.Path) && f.Size <= PakModFixes.PakReadLimit)).ToList();
+                    reference.ModPaths = mod.Files.Select(x => x.Path).ToList();   // 7 Dec 2026 (MaterialUpdate.cs)
                     var paths = new Dictionary<ModFile,string>();
                     var missing = new List<ModFile>();
                     foreach (ModFile f in candidates)

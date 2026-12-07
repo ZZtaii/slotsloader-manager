@@ -38,6 +38,7 @@
     <Compile Include="src\*.cs" Exclude="@(CheckSource)" />
     <EmbeddedResource Include="assets\slotsloader.ico"><LogicalName>SlotsInstaller.AppIcon</LogicalName></EmbeddedResource>
     <EmbeddedResource Include="..\dependencies.json"><LogicalName>SlotsInstaller.Dependencies.json</LogicalName></EmbeddedResource>
+    <EmbeddedResource Include="assets\material-references.txt"><LogicalName>SlotsInstaller.MaterialReferences.txt</LogicalName></EmbeddedResource>
     <None Include="assets\slotsloader.png" /><None Include="assets\README.md" />
     <None Include="src\app.config" /><None Include="src\app.manifest" />
   </ItemGroup>

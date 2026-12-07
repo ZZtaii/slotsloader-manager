@@ -15,6 +15,8 @@ For bundles, choose options explicitly with repeated `--select '<ID>'`, or save 
 
 Use `--character 'A.K.I'` or `--character esf013` to resolve ambiguity; this does not retarget assets. Use `--json -` for machine-readable stdout. A report file must be new and outside the source/game. Exit codes: **0** passed, **1** validation failure, **2** invalid arguments, **130** Ctrl+C cancellation.
 
+`install-extra`, `list-extras`, `uninstall-extra`, `material-update`: Extra outfits and the material repair; see `--help`.
+
 ## Run the actual loader
 
 ```powershell

@@ -185,7 +185,7 @@ namespace SlotsInstaller
                     grafts.RemoveAll(g => SamePart(g, added));   // 1.0.18: the same options with other parts are another addition
                     grafts.Add(graft); fileCount += graft.Files.Count;
                 }
-                var manifest = new InstallManifest { Id = m.Id, Name = m.Name, Character = m.Character, SourcePath = m.SourcePath, CreatedUtc = m.CreatedUtc, SelectedIds = m.SelectedIds, Sha256 = hashes, Parts = grafts, OffParts = m.OffParts, RecipeId = m.RecipeId, RebuiltSwatches = m.RebuiltSwatches, MenuIds = m.MenuIds, EveryOptionInGame = m.EveryOptionInGame, GameName = m.GameName };
+                var manifest = new InstallManifest { Id = m.Id, Name = m.Name, Character = m.Character, SourcePath = m.SourcePath, CreatedUtc = m.CreatedUtc, SelectedIds = m.SelectedIds, Sha256 = hashes, Parts = grafts, OffParts = m.OffParts, RecipeId = m.RecipeId, RebuiltSwatches = m.RebuiltSwatches, RebuiltMaterials = m.RebuiltMaterials, MenuIds = m.MenuIds, EveryOptionInGame = m.EveryOptionInGame, GameName = m.GameName };
                 Json.Write(Path.Combine(stage, ManifestName), manifest);
                 OperationContext.ThrowIfCancellationRequested();
                 using (OperationContext.NonCancellable())

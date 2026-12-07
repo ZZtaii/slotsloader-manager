@@ -211,6 +211,7 @@ namespace SlotsInstaller
                 }
                 if (archiveHash != null) { plan.ArchiveSha = Finished(archiveHash); plan.ArchiveSize = archiveSize; }
             }
+            if (reference != null) reference.ModPaths = chosen.Keys.ToList();   // 7 Dec 2026: a material's shader the mod ships (MaterialUpdate.cs)
             int fixedFiles = 0;
             IDisposable fixClock = InstallMetrics.Measure("prepare fixes");
             if (cached != null)
@@ -228,7 +229,7 @@ namespace SlotsInstaller
                 string low = pair.Key.ToLowerInvariant();
                 List<FixResult> quick;
                 if (prepared.Native && low.Contains(".tex.") && ModFixes.TextureFileOk(staged, out quick)) prepared.Fixes = quick;   // 1.0.1: header only
-                else if ((prepared.Native && (low.Contains(".user.") || low.Contains(".tex.") || (reference != null && (low.EndsWith(".scn.20") || low.EndsWith(".pfb.17")))) && prepared.Size <= 256L * 1024 * 1024)
+                else if ((prepared.Native && (low.Contains(".user.") || low.Contains(".tex.") || (reference != null && (low.EndsWith(".scn.20") || low.EndsWith(".pfb.17") || MaterialUpdate.IsMaterial(pair.Key)))) && prepared.Size <= 256L * 1024 * 1024)   // 7 Dec 2026: materials
                     || (reference != null && ReplaceEngine.IsPatchPakPath(pair.Key) && prepared.Size <= PakModFixes.PakReadLimit))   // 25 Nov 2026: PakModFixes.cs
                 {
                     byte[] data = File.ReadAllBytes(staged);
@@ -254,6 +255,9 @@ namespace SlotsInstaller
                     : group.Key == "stale" ? first.Fix.Message + " (" + group.Count() + " file" + (group.Count() == 1 ? "" : "s") + ", e.g. " + Path.GetFileName(first.File.Path) + ")."
                     : group.Key == "swatch" ? N(group.Count(), "outdated colour swatch file") + " rebuilt for the current game (the mod's swatch colours kept)."   // 2.5.5
                     : group.Key == "swatch-stale" ? first.Fix.Message + " (" + Path.GetFileName(first.File.Path) + (group.Count() > 1 ? " …" : "") + ")."
+                    // 7 Dec 2026 (MaterialUpdate.cs)
+                    : group.Key == "material" ? N(group.Count(), "outdated material file") + " updated for the current game (" + N(group.Sum(x => x.Fix.Count), "material") + " moved to the current shader layout, the mod's settings kept)."
+                    : group.Key == "material-stale" ? first.Fix.Message + " (" + Path.GetFileName(first.File.Path) + (group.Count() > 1 ? " …" : "") + ")."
                     : first.Fix.Message;
                 plan.Items.Add(new HealthItem(level, text));
             }
@@ -716,7 +720,10 @@ namespace SlotsInstaller
             {
                 var result = new Dictionary<string, PreparedFile>(StringComparer.OrdinalIgnoreCase);
                 var missing = new List<KeyValuePair<string, PlannedFile>>();
-                Func<KeyValuePair<string, PlannedFile>, string> key = delegate(KeyValuePair<string, PlannedFile> p) { SourceEntry e; long ticks = reader.Entries.TryGetValue(p.Value.Asset.EntryPath, out e) ? e.WriteTicks : 0; return referenceKey + "|" + p.Value.Asset.EntryPath + "|" + p.Value.Asset.Size + "|" + ticks + "|" + p.Key; };
+                if (reference != null) reference.ModPaths = chosen.Keys.ToList();   // 7 Dec 2026: a material's shader the mod ships (MaterialUpdate.cs)
+                // 7 Dec 2026: a material's repair depends on the shaders the selection ships (MaterialUpdate.cs), so they are in its key.
+                string shaders = String.Join(",", chosen.Keys.Select(k => k.ToLowerInvariant()).Where(k => k.Contains(".mmtr.") || k.Contains(".mmtrs.")).OrderBy(k => k, StringComparer.Ordinal));
+                Func<KeyValuePair<string, PlannedFile>, string> key = delegate(KeyValuePair<string, PlannedFile> p) { SourceEntry e; long ticks = reader.Entries.TryGetValue(p.Value.Asset.EntryPath, out e) ? e.WriteTicks : 0; return referenceKey + "|" + p.Value.Asset.EntryPath + "|" + p.Value.Asset.Size + "|" + ticks + "|" + p.Key + (MaterialUpdate.IsMaterial(p.Key) ? "|" + shaders : ""); };
                 foreach (var pair in chosen)
                 {
                     Item item;
@@ -748,7 +755,7 @@ namespace SlotsInstaller
                         string low = pair.Key.ToLowerInvariant();
                         List<FixResult> quick;
                         if (low.StartsWith("natives/") && low.Contains(".tex.") && ModFixes.TextureFileOk(file, out quick)) item.Fixes = quick;   // 1.0.1: header only
-                        else if ((low.StartsWith("natives/") && (low.Contains(".user.") || low.Contains(".tex.") || (reference != null && (low.EndsWith(".scn.20") || low.EndsWith(".pfb.17")))) && item.Size <= 256L * 1024 * 1024)
+                        else if ((low.StartsWith("natives/") && (low.Contains(".user.") || low.Contains(".tex.") || (reference != null && (low.EndsWith(".scn.20") || low.EndsWith(".pfb.17") || MaterialUpdate.IsMaterial(pair.Key)))) && item.Size <= 256L * 1024 * 1024)   // 7 Dec 2026: materials
                             || (reference != null && ReplaceEngine.IsPatchPakPath(pair.Key) && item.Size <= PakModFixes.PakReadLimit))   // 25 Nov 2026: PakModFixes.cs
                         {
                             byte[] data = System.IO.File.ReadAllBytes(file);

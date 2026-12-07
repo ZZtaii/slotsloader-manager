@@ -406,6 +406,8 @@ namespace SlotsInstaller
             // 25 Nov 2026: a PAK mod (staged as its patch PAK) and loose scene, user and prefab files: documented
             // signature migrations (PakModFixes.cs). Their types are not the colour types, so the repairs below still apply.
             if (path != null && ReplaceEngine.IsPatchPakPath(path)) return PakModFixes.UpgradePak(ref data, reference);
+            // 7 Dec 2026: a material file saved for an older shader layout (MaterialUpdate.cs).
+            if (MaterialUpdate.IsMaterial(path)) return MaterialUpdate.Repair(ref data, reference, path, reference == null ? null : reference.ModPaths);
             if (path != null && PakModFixes.IsSceneLike(path)) results.AddRange(PakModFixes.UpgradeFile(ref data, reference));
             if (path != null && path.EndsWith(".pfb.17", StringComparison.OrdinalIgnoreCase)) return results;
             if (path != null && path.EndsWith(".scn.20", StringComparison.OrdinalIgnoreCase))
@@ -480,6 +482,32 @@ namespace SlotsInstaller
         internal string TexVersion { get { string v; return Suffixes.TryGetValue("tex", out v) ? v : "241101895"; } }
         // 2.5.5: a game file by its natives path (base PAK, then DLC), for the swatch repair; null when unreadable.
         internal Func<string, byte[]> GameFile;
+        // 7 Dec 2026 (MaterialUpdate.cs): whether the game has a file (no read); a known game file another mod manager
+        // turned off (its row found between its neighbours in the hash-sorted table); the parsed game materials read so
+        // far; the natives paths of the mod being fixed (a material whose shader the mod ships is left as it is).
+        internal Func<string, bool> HasGameFile;
+        internal Func<string, byte[]> TurnedOffGameFile;
+        internal readonly Dictionary<string, Mdf2File> Materials = new Dictionary<string, Mdf2File>(StringComparer.Ordinal);
+        internal ICollection<string> ModPaths;
+        internal void UsePaks(PakIndex basePak, IList<PakIndex> dlc)
+        {
+            GameFile = PakReader(basePak, dlc);
+            var all = new List<PakIndex>(); if (basePak != null) all.Add(basePak); if (dlc != null) all.AddRange(dlc.Where(p => p != null));
+            HasGameFile = delegate(string path) { ulong h = PakHash.PathHash(path); return all.Any(p => p.Contains(h)); };
+            TurnedOffGameFile = delegate(string path)
+            {
+                ulong h = PakHash.PathHash(path);
+                foreach (PakIndex p in all)
+                {
+                    List<int> rows = p.TurnedOffCandidates(h);
+                    if (rows.Count != 1) continue;
+                    PakEntry e = p.Entry(rows[0]);
+                    if (e.DecompressedSize <= 0 || e.DecompressedSize > 64L * 1024 * 1024) continue;
+                    return p.Read(e);
+                }
+                return null;
+            };
+        }
         private readonly Dictionary<string, byte[]> gameFiles = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
         internal byte[] ReadGameFile(string path)
         {
@@ -521,7 +549,7 @@ namespace SlotsInstaller
             var official = new List<PakIndex>(); if (basePak != null) official.Add(basePak); if (dlc != null) official.AddRange(dlc);
             r.OfficialStamp = String.Join(";", official.Select(p => p.Path + "|" + p.Length + "|" + p.LastWriteUtc.Ticks + "|" + p.Fingerprint.ToString("X8")));
             r.LoadTables(gameRoot);
-            r.GameFile = PakReader(basePak, dlc);   // 2.5.5: the swatch repair
+            r.UsePaks(basePak, dlc);   // 2.5.5: the swatch repair; 7 Dec 2026: the material repair
             try
             {
                 byte[] cmd = null;
