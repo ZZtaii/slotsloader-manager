@@ -217,7 +217,8 @@ namespace SlotsInstaller
             StageMods.LibraryGameRoot = delegate { return this.config.GameRoot; };   // 25 Nov 2026: PAK stage mods are listed as Stage (StageMods.cs)
             assistantSettings = AssistantSettings.Load(AppConfig.DataDir); assistantKeys = new AssistantKeyStore(AppConfig.DataDir);
             assistantTabShown = AssistantSettings.ResolveShowTab(AppConfig.DataDir, assistantSettings);
-            Text = "Slotsloader Manager · " + GetType().Assembly.GetName().Version.ToString(3);
+            // 1.1: the version as written (two parts allowed), like About.
+            Text = "Slotsloader Manager · " + UpdateCheck.ShortVersion(SafeHttp.AppVersion());
             AppBranding.Apply(this);
             Font = Palette.Normal;
             BackColor = Palette.Background;
