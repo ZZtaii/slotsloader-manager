@@ -80,7 +80,9 @@ $exe = Join-Path $build 'Slotsloader Manager.exe'
 # 1.0.28: the packed exe is the released build, without the checks: it refuses a check argument with exit code 2.
 $refused = Start-Process -FilePath $exe -ArgumentList '--self-test', 'x' -Wait -PassThru -WindowStyle Hidden
 if ($refused.ExitCode -ne 2) { throw "The built exe is not the released build (a check argument gave exit code $($refused.ExitCode), not 2): package only a plain build.ps1, never -Checks." }
-$version =([version](Get-Item -LiteralPath $exe).VersionInfo.FileVersion).ToString(3)
+# 1.1: the version as written in AssemblyInformationalVersion ("1.1" stays "1.1"; was always three parts).
+$version = [string](Get-Item -LiteralPath $exe).VersionInfo.ProductVersion
+if ($version -notmatch '^\d+\.\d+(\.\d+)?$') { throw "The exe's product version '$version' is not a plain version." }
 $stage = Join-Path $OutputDirectory 'stage'; New-Item -ItemType Directory -Path (Join-Path $stage 'Slotsloader') -Force | Out-Null
 foreach ($f in @('Slotsloader Manager.exe', 'Slotsloader Manager.exe.config')) {
     Copy-Item -LiteralPath (Join-Path $build $f) -Destination $stage
