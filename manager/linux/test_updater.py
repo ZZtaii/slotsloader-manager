@@ -70,6 +70,24 @@ class LinuxUpdateTests(unittest.TestCase):
             self.assertIsNone(updater.find_offer([dict(self.release, tag_name=tag)], "1.0.12-linux-beta2"))
         self.assertIsNone(updater.find_offer([dict(self.release, draft=True)], "1.0.12-linux-beta2"))
 
+    def test_plain_versions_from_1_1(self):
+        # 1.1: "manager-linux-v1.1" / "1.1-linux" beside the betas; a plain release sorts after its own betas.
+        keys = ["1.0.29-linux-beta1", "1.1-linux-beta1", "1.1-linux", "1.1.1-linux", "1.2-linux", "1.10-linux"]
+        self.assertEqual(sorted(keys, key=updater.version_key), keys)
+        self.assertEqual(updater.version_key("1.1-linux"), updater.version_key("1.1.0-linux"))
+        for bad in ("1.1", "1.1-linux-beta0", "1-linux", "1.1-linux-evil", "1.1-windows"):
+            with self.assertRaises(updater.UpdateError):
+                updater.version_key(bad)
+        name = "SlotsLoader-Manager-1.1-linux.zip"
+        url = "https://github.com/" + updater.REPO + "/releases/download/manager-linux-v1.1/" + name
+        plain = dict(self.release, tag_name="manager-linux-v1.1", assets=[dict(self.release["assets"][0], name=name, browser_download_url=url)])
+        offer = updater.find_offer([self.release, plain], "1.0.29-linux-beta1")
+        self.assertEqual((offer["version"], offer["name"], offer["url"]), ("1.1-linux", name, url))
+        self.assertIsNone(updater.find_offer([plain], "1.1-linux"))
+        self.assertIsNone(updater.find_offer([dict(plain, tag_name="manager-linux-v1.1-evil")], "1.0.29-linux-beta1"))
+        wrong = dict(plain, assets=[dict(plain["assets"][0], name="SlotsLoader-Manager-1.1-linux-beta1.zip")])
+        self.assertIsNone(updater.find_offer([wrong], "1.0.29-linux-beta1"))
+
     def test_unverified_ambiguous_external_and_oversized_assets_refused(self):
         asset = self.release["assets"][0]
         for change in ({"digest": ""}, {"digest": "sha256:bad"}, {"size": True}, {"size": updater.MAX_DOWNLOAD + 1},

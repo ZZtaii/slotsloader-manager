@@ -51,7 +51,9 @@ $sevenSource = Get-Content -LiteralPath (Join-Path $project 'src\SevenZipTool.cs
 $sevenHash = [regex]::Match($sevenSource, 'Sha256 = "([A-Fa-f0-9]{64})"').Groups[1].Value
 $sevenSize = [regex]::Match($sevenSource, 'Asset = "7-Zip-[^"]+", Size = (\d+)').Groups[1].Value
 if (-not $sevenHash -or -not $sevenSize -or (Get-Item -LiteralPath $SevenZipZip).Length -ne [long]$sevenSize -or (Get-FileHash -LiteralPath $SevenZipZip -Algorithm SHA256).Hash -ne $sevenHash) { throw '7-Zip archive does not match the source release pin.' }
-$version = ([version](Get-Item -LiteralPath (Join-Path $BuildDirectory 'Slotsloader Manager.exe')).VersionInfo.FileVersion).ToString(3)
+# 1.1: the version as written (AssemblyInformationalVersion), so 1.1 stays 1.1: "SlotsLoader-Manager-1.1-linux".
+$version = [string](Get-Item -LiteralPath (Join-Path $BuildDirectory 'Slotsloader Manager.exe')).VersionInfo.ProductVersion
+if ($version -notmatch '^\d+\.\d+(\.\d+)?$') { throw "The exe's product version '$version' is not a plain version." }
 foreach ($name in @('Inter-Regular.ttf', 'Inter-Bold.ttf', 'Inter-Italic.ttf', 'Inter-BoldItalic.ttf', 'OFL-Inter.txt', 'LiberationMono-Regular.ttf', 'LiberationMono-Bold.ttf', 'LiberationMono-Italic.ttf', 'LiberationMono-BoldItalic.ttf', 'OFL-Liberation.txt')) {
     $font = Join-Path (Join-Path $BuildDirectory 'Fonts') $name
     $sourceFont = Join-Path (Join-Path $project 'assets\fonts') $name

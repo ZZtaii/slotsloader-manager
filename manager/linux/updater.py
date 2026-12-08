@@ -18,8 +18,10 @@ REPO = "ZZtaii/slotsloader-manager"
 API_URL = "https://api.github.com/repos/" + REPO + "/releases?per_page=100"
 MAX_DOWNLOAD = 128 * 1024 * 1024
 MAX_EXPANDED = 512 * 1024 * 1024
-TAG = re.compile(r"manager-linux-v(\d+\.\d+\.\d+)-beta([1-9]\d*)\Z")
-VERSION = re.compile(r"(\d+)\.(\d+)\.(\d+)-linux-beta([1-9]\d*)\Z")
+# 1.1: releases may be "manager-linux-v1.1" (package "1.1-linux") as well as the betas "manager-linux-v1.0.29-beta1"
+# (package "1.0.29-linux-beta1"). A release without a beta number sorts after every beta of the same version.
+TAG = re.compile(r"manager-linux-v(\d+\.\d+(?:\.\d+)?)(?:-beta([1-9]\d*))?\Z")
+VERSION = re.compile(r"(\d+)\.(\d+)(?:\.(\d+))?-linux(?:-beta([1-9]\d*))?\Z")
 
 
 class UpdateError(Exception):
@@ -30,7 +32,8 @@ def version_key(value):
     match = VERSION.fullmatch(str(value))
     if not match:
         raise UpdateError("The installed Linux package version could not be read.")
-    return tuple(int(part) for part in match.groups())
+    major, minor, patch, beta = match.groups()
+    return (int(major), int(minor), int(patch or 0), 0 if beta else 1, int(beta or 0))
 
 
 def trusted_url(url):
@@ -88,7 +91,7 @@ def find_offer(releases, current):
         match = TAG.fullmatch(str(release.get("tag_name", "")))
         if not match:
             continue  # Windows and loader releases can never replace Linux integration.
-        version = match[1] + "-linux-beta" + match[2]
+        version = match[1] + "-linux" + ("-beta" + match[2] if match[2] else "")
         if version_key(version) <= version_key(current):
             continue
         name = "SlotsLoader-Manager-" + version + ".zip"
