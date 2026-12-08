@@ -12,7 +12,11 @@ A Windows mod manager for Street Fighter 6. It installs mods from your ZIP, RAR,
 
 ## What changed
 
-- 1.1 (1.0.29):
+- 1.1:
+  - A new setup starts with "Settings tab in the Replays menu", "Mod names in the costume lists" and "Mod name on Fighter Settings" on. Existing setups keep their choices.
+  - Options tab: Reset options and Add-on mode no longer cover Merged files in a narrow window; they take short names when space runs out.
+
+- 1.0.29:
   - Comes with Slotsloader 1.38.0: your Manager names show in the game; Replays AutoPlay, Faster Replay; outfit changes build faster, with less disk space.
   - Older mods whose colours or shine look wrong today (materials made for an older game version, such as Bosch Over Luke) are updated on install and on Reapply. The mod's own settings stay as they are.
 
