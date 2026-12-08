@@ -54,6 +54,17 @@ inline int step(int v, int dir) {
     return clamp_volume(v);
 }
 
+// A held key: acts on its first frame, then after kRepeatWait frames every kRepeatEvery frames (Left / Right, L2 / R2)
+constexpr uint32_t kRepeatWait = 18, kRepeatEvery = 5;
+inline bool repeat_fires(uint32_t held) { return held == 1 || (held > kRepeatWait && (held - kRepeatWait) % kRepeatEvery == 0); }
+
+// Two keys of a pair held together act as neither; one held gives its direction (-1 the lower key, +1 the higher), 0 nothing
+inline int pair_dir(uint32_t held_low, uint32_t held_high, bool low_down, bool high_down) {
+    if (repeat_fires(held_low) && !high_down) return -1;
+    if (repeat_fires(held_high) && !low_down) return 1;
+    return 0;
+}
+
 // A track number written as the file's key: decimal digits only, not 0
 inline bool parse_key(const std::string& s, uint32_t& out) {
     if (s.empty() || s.size() > 10) return false;
