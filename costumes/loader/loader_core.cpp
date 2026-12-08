@@ -179,7 +179,7 @@ static const int   N_OLD_TEX = 1;
 // (apply_outfit_labels), "Outfit VII" when it has none. Id of the static table's first name message ("Outfit I"),
 // static_meta.json msg_id_base.
 static const uint32_t STATIC_MSG_ID_BASE = 5000;
-static const char* LOADER_PAK_ID = "2026-12-07-free-tex";   // was "2026-12-06-outfit-words"; textures a mod ships outside the fighters' model folders (g_free_tex)
+static const char* LOADER_PAK_ID = "2026-12-08-own-names";   // was "2026-12-07-free-tex"; the mod that keeps a content id shared with another (same files and sizes) shows its own name
 static const char* LOADER_META_ID = "2026-11-27-swatch-area";   // was "2026-10-20-fastpak"; swatches weigh by triangles
 // The rules of game_swatches.json, in its key after the meta id: another value makes it again at the next launch, the pak
 // kept ("|ccvd|": a game outfit's colours in its colour list's order, Ex / Dx files included, 27/11)
@@ -2248,6 +2248,10 @@ struct RtoGame {
     RtoSlotOut out;
 };
 static std::vector<RtoGame> g_rto_game;
+// Every mod's runtime options as the scan made them, each once, those of the variants turned off included
+// (apply_variant_choices, before it takes them out): write_options_json counts the outfits a mod makes from them
+struct RtoMade { std::string fighter_dir; std::shared_ptr<const RtoMod> mod; bool nsfw_dir = false; };
+static std::vector<RtoMade> g_rto_made;
 static std::string rel_tail(const std::string& rel);
 
 // Whether a game costume loads a file (lowercase pak path): its scene or material files name it, or it is a file of
@@ -2432,9 +2436,15 @@ static void write_options_json(const std::string& path, const std::vector<SlotIn
     // the label variants.json gives the variant, its path below costume_mods, lower case: the same through a mod update),
     // so each starts on its own combination and a change on one never dresses the others. Each such key is a mod entry
     // of its own (same groups and variants). Outside Manager mode, or with one outfit per mod, one choice per mod as before.
+    // A mod's outfits are counted from its variants (variants.json's rows, the ones turned off in the Manager included), not
+    // from the outfits built now: turning every variant but one off never sends that one back to the mod's key (and to the
+    // choice saved there), and turning them on again never moves it back to its own
     if (g_manager_mode && g_rto_layout != RtoLayout::One) {
-        std::map<std::string, int> per_key;
-        for (auto& o : outs) if (!o.game) ++per_key[o.key];
+        std::map<std::string, int> per_key, built;
+        for (auto& r : g_rto_made)
+            for (auto& v : r.mod->variants) if (!v.row.empty()) ++per_key[key_of(r.fighter_dir, *r.mod, r.nsfw_dir)];
+        for (auto& o : outs) if (!o.game) ++built[o.key];
+        for (auto& [k, n] : built) per_key[k] = std::max(per_key[k], n);   // (two mods under one key: at least the outfits built)
         for (auto& o : outs)
             if (!o.game && !o.mod_id.empty() && per_key[o.key] > 1) o.key += "#" + str_lower(mod_label(o.mod_id));
     }
@@ -11999,6 +12009,14 @@ static void finalize_units(ScanOutputs& o) {
             std::sort(v.begin(), v.end(), [](size_t a, size_t b) {
                 const auto& ua = g_units[a].u; const auto& ub = g_units[b].u;
                 return ua.nsfw != ub.nsfw ? !ua.nsfw : ua.rel < ub.rel; });
+            // The scan named the id after the last of these mods it read (g_mod_names), so the one that keeps the id gets its
+            // own name back, else its outfit wears its own files under another's name (Mai WT Swimwear 6 and 7: same names
+            // and sizes, other colours; both outfits were named "Mai WT Swimwear 7" in the game and in the log). In both
+            // modes: two such folders are two outfits in the normal mode too, and the name is also the outfit's options key
+            {
+                const auto& keep = g_units[v[0]];
+                g_mod_names[id] = keep.name.empty() ? rel_tail(keep.u.rel) : keep.name;
+            }
             for (size_t k = 1; k < v.size(); ++k) {
                 auto& u = g_units[v[k]];
                 char idb[24];
@@ -13606,6 +13624,13 @@ static void scan_costume_mods(
 static void apply_variant_choices(std::vector<std::pair<std::string, std::vector<ModCostume>>>& mods,
                                   std::unordered_map<std::string, ModFileRef>& all_mod_files) {
     g_variant_archives.clear();
+    g_rto_made.clear();
+    {
+        std::set<const RtoMod*> seen;
+        for (auto& [mid, cs] : mods)
+            for (auto& c : cs)
+                if (c.rto && seen.insert(c.rto.get()).second) g_rto_made.push_back({c.fighter_dir, c.rto, mod_in_nsfw_dir(mid)});
+    }
     std::unordered_set<std::string> off_ids, on_ids;
     auto row_of = [&](const std::string& source, const std::string& fighter_dir, const std::string& label) -> VariantRow& {
         auto ar = std::find_if(g_variant_archives.begin(), g_variant_archives.end(),
@@ -14922,7 +14947,9 @@ static int costume_loader_run_once(const wchar_t* game_dir_w, const wchar_t* bas
     // part's file must have the date of the outfit folder's copy as well as its size.
     // 9: extra outfits ignore the replacements installed over the game (own_find, detach_from_replacements): a pak built
     // before that has slots that follow them. Only Manager mode builds again; LOADER_PAK_ID and LOADER_META_ID are kept.
-    if (g_manager_mode) new_fp += ";manager_mode9";
+    // 10: the mod that keeps a content id shared with others (same files and sizes, finalize_units) shows its own name, not
+    // the last one's: a pak built before that names its outfit after another mod (the normal mode too: LOADER_PAK_ID).
+    if (g_manager_mode) new_fp += ";manager_mode10";
     if (!g_outfit_labels) new_fp += ";names=outfit";   // Manager mode's "menu_outfit_names": false: turning it on or off rebuilds
     if (g_swap_repairs) new_fp += "|swap_repairs";    // turning them on or off rebuilds
     if (nsfw_kw_set) {   // NsfwKeywords= changes which outfits are NSFW (the default list: part of LOADER_PAK_ID)

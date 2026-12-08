@@ -2,6 +2,14 @@
   "format": "sf6suite-notes-1",
   "releases": [
     {
+      "version": "1.70.1",
+      "date": "2026-12-08",
+      "fixed": [
+        "[Slots Loader] Two outfit mods with the same files and sizes (e.g. two colour versions of one outfit) each show their own name in the game.",
+        "[Slots Loader] Slotsloader Manager mode: an outfit made from one of a mod's variants keeps its own costume options choice when the mod's other variants are turned off."
+      ]
+    },
+    {
       "version": "1.70.0",
       "date": "2026-12-08",
       "new": [

@@ -171,7 +171,9 @@ Everything of contract 1, and:
      `mods` entry of that key (the mod's groups and variants); `costume_choices.json` saves under it. Each outfit
      starts on its own variant's options, and a change on one never dresses the others. Choices saved under the mod's
      own key before are not read for these outfits. A mod with one outfit, a game outfit given options and the
-     one-outfit layout keep the mod's key, as outside Manager mode;
+     one-outfit layout keep the mod's key, as outside Manager mode. A mod's outfits are counted from its `variants.json`
+     rows, the ones `variant_choices.json` turns off included: turning every variant but one off leaves that one on its
+     own key and choice;
    - no NSFW detection by keywords;
    - a modular mod with one menu level ("01 Main files" and its options) keeps the fork's variant labels, made from its path
      below `costume_mods` (`Ryu/Sakura as Ryu C1.zip/01 Main files - Sakura as Ryu C1 - Combined hair`, not `Sakura as Ryu C1 -
@@ -245,6 +247,11 @@ Everything of contract 1, and:
      only (`;manager_mode9` in the fingerprint; `LOADER_PAK_ID` and `LOADER_META_ID` are kept, so nobody else rebuilds).
      `SF6_COSTUME_TEST_FOLLOW_REPLACEMENTS=1` builds as before, for tests, and `SF6_COSTUME_TEST_OWN_DEBUG=1` logs each
      lookup under a replacement with how it was decided;
+   - two mods with the same file names and sizes (one content id; the second by path gets an id of its own) each give
+     their outfit their own name: the first no longer shows the name of the last one read (two colour tests of one
+     costume were both listed under the second's name). The normal mode makes two outfits of them too and names them
+     the same way. A pak built before this is built again once (`LOADER_PAK_ID` `2026-12-08-own-names`; `;manager_mode10`
+     in the fingerprint, in place of `;manager_mode9`);
    - the costume pak in place is kept after a replacement is installed over the game, or removed, when no outfit was built
      from the files it touches (as ZZtaii's Slotsloader fork keeps it). The Manager's "Replace original" turns rows of
      `re_chunk_000.pak` off, puts its files in the game's `natives` folder and writes `manager_installs.json` again; the
