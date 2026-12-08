@@ -217,7 +217,8 @@ namespace SlotsInstaller
             StageMods.LibraryGameRoot = delegate { return this.config.GameRoot; };   // 25 Nov 2026: PAK stage mods are listed as Stage (StageMods.cs)
             assistantSettings = AssistantSettings.Load(AppConfig.DataDir); assistantKeys = new AssistantKeyStore(AppConfig.DataDir);
             assistantTabShown = AssistantSettings.ResolveShowTab(AppConfig.DataDir, assistantSettings);
-            Text = "Slotsloader Manager · " + GetType().Assembly.GetName().Version.ToString(3);
+            // 1.1: the version as written (two parts allowed), like About.
+            Text = "Slotsloader Manager · " + UpdateCheck.ShortVersion(SafeHttp.AppVersion());
             AppBranding.Apply(this);
             Font = Palette.Normal;
             BackColor = Palette.Background;
@@ -791,15 +792,15 @@ namespace SlotsInstaller
 
             Panel choices = new Panel { Dock = DockStyle.Fill, Margin = new Padding(0), Padding = new Padding(0, 0, 0, 9) };
             Panel choiceTabs = new Panel { Dock = DockStyle.Top, Height = 36 };
-            componentTab = Button("Options", false, 102, delegate { ShowDetailTab(false); }); componentTab.Dock = DockStyle.Left;
-            filesTab = Button("Merged files", false, 116, delegate { ShowDetailTab(true); if (plan == null && !ReviewPending && package != null) RequestReview(1); }); filesTab.Dock = DockStyle.Left;
-            selectedLabel = new Label { UseMnemonic=false, Dock = DockStyle.Fill, Text = "0 selected", TextAlign = ContentAlignment.MiddleRight, ForeColor = Palette.Muted, Font = Palette.Small, Padding = new Padding(0, 0, 9, 0) };
+            componentTab = Button("Options", false, 102, delegate { ShowDetailTab(false); });
+            filesTab = Button("Merged files", false, 116, delegate { ShowDetailTab(true); if (plan == null && !ReviewPending && package != null) RequestReview(1); });
+            selectedLabel = new Label { UseMnemonic=false, Text = "0 selected", TextAlign = ContentAlignment.MiddleRight, ForeColor = Palette.Muted, Font = Palette.Small, Padding = new Padding(0, 0, 9, 0) };
             choiceTabs.Controls.Add(selectedLabel);
             choiceTabs.Controls.Add(BuildResetOptions());
             choiceTabs.Controls.Add(BuildAddonModeButton());   // 3 Dec 2026 (MainFormAddonMode.cs)
             choiceTabs.Controls.Add(filesTab);
-            choiceTabs.Controls.Add(new Panel { Dock = DockStyle.Left, Width = Rhythm.Related });
             choiceTabs.Controls.Add(componentTab);
+            WireChoiceTabs(choiceTabs);   // 9 Dec 2026: laid out by width so nothing overlaps (MainFormChoiceTabs.cs)
             componentPanel = new Panel { Dock = DockStyle.Fill, Padding = new Padding(0, 6, 0, 0) };
             // 1.0.19 (the user, 13 Nov 2026: "i preferred options and arrows being in line", then "yes no indent"): no
             // level is indented; every arrow is in one column at the left edge, the tick boxes a little to its right

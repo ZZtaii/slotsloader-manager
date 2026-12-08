@@ -15,7 +15,7 @@ $ErrorActionPreference = 'Stop'
 $maxPackTokens = 28200
 $utf8 = New-Object System.Text.UTF8Encoding($false)
 function Read-Doc([string]$path) { if (-not (Test-Path -LiteralPath $path)) { return $null }; return ([IO.File]::ReadAllText($path, $utf8)).Replace("`r`n", "`n").Replace("`r", "`n") }
-$versionBullet = '^- (\d+\.\d+\.\d+)( |\(|:)'   # 1.0.11: the README writes "- 1.0.11:" (the colon wasn't matched, so no version was ever left out)
+$versionBullet = '^- (\d+\.\d+(?:\.\d+)?)( |\(|:)'   # 1.1: two-part versions too. 1.0.11: the README writes "- 1.0.11:" (the colon wasn't matched, so no version was ever left out)
 
 function Limit-WhatChanged([string]$text, [int]$keep) {
     $out = New-Object System.Collections.Generic.List[string]; $inSection = $false; $seen = 0; $dropping = $false
@@ -97,7 +97,7 @@ foreach ($required in @('# Source: Slotsloader Manager screens', '# Source: Slot
 foreach ($banned in @('DEVELOPMENT.md checks', '## 2.4.0 checks', 'Bumping the Slotsloader pin', 'HANDOFF')) { if ($pack.IndexOf($banned, [StringComparison]::OrdinalIgnoreCase) -ge 0) { throw "The Assistant knowledge pack would contain developer text: '$banned'." } }
 if ($pack -match '[0-9A-Fa-f]{64}' -or $pack.Contains("`r") -or $pack -match '\b20\d\d-\d\d-\d\dT\d\d:' -or $pack -match '\b[A-Za-z]:\\') { throw 'The Assistant knowledge pack would contain a hash, a CR, a time stamp or a local path.' }
 $whatChanged = $pack.IndexOf('## What changed'); $nextSection = $pack.IndexOf("`n## ", $whatChanged + 5); if ($nextSection -lt 0) { $nextSection = $pack.Length }
-$changedVersions = [regex]::Matches($pack.Substring($whatChanged, $nextSection - $whatChanged), '(?m)^- \d+\.\d+\.\d+( \(|:)').Count
+$changedVersions = [regex]::Matches($pack.Substring($whatChanged, $nextSection - $whatChanged), '(?m)^- \d+\.\d+(?:\.\d+)?( \(|:)').Count
 if ($changedVersions -lt 1 -or $changedVersions -gt 3) { throw ('What changed in the Assistant knowledge pack has ' + $changedVersions + ' versions; it keeps the newest one to three.') }
 $packTokens = [Math]::Floor($pack.Length / 4)
 if ($pack.Length -le 20000 -or $packTokens -gt $maxPackTokens) { throw ('The Assistant knowledge pack is ' + $pack.Length + ' characters (about ' + $packTokens + ' tokens): more than ' + $maxPackTokens + ' tokens (or under 20,000 characters). Shorten the docs or raise $maxPackTokens.') }

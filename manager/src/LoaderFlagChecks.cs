@@ -18,6 +18,8 @@ namespace SlotsInstaller
         }
         private static Dictionary<string, object> Obj(string text) { return Json.Serializer().DeserializeObject(text) as Dictionary<string, object>; }
         private static void Require(bool condition, string message) { ReplaceChecks.Require(condition, message); }
+        // 1.1: three switches start on (LoaderFlagChoices); the checks below that mean "nothing chosen" use every switch off.
+        internal static LoaderFlagChoices Off() { return new LoaderFlagChoices { OutfitNames = false, FighterSettingsName = false, ReplaySettings = false }; }
 
         internal static void Run(string root)
         {
@@ -66,6 +68,15 @@ namespace SlotsInstaller
             string metadata = Path.Combine(f.Mod("tool"), "Tool Pack", "modinfo.ini");
             string state = Path.Combine(f.Game, LoaderFlags.UpdateStateRelative), settings = Path.Combine(f.Game, LoaderFlags.PluginSettingsRelative);
 
+            // 1.1 (the user, 8 Dec 2026): no choices file yet = the Replays tab, the mod names and the mod name on Fighter
+            // Settings on, the other three off; a file that says false keeps false
+            LoaderFlagChoices fresh = LoaderFlags.Load(f.Data);
+            Require(!File.Exists(Path.Combine(f.Data, LoaderFlags.FileName)) && fresh.ReplaySettings && fresh.OutfitNames && fresh.FighterSettingsName && !fresh.OnlineOutfitRow && !fresh.TitleScreen && !fresh.InterfacePacks
+                && String.Join(",", LoaderFlags.MenuKeys(fresh).Where(k => k.Value).Select(k => k.Key).OrderBy(k => k, StringComparer.Ordinal)) == "menu_fighter_settings_name,menu_outfit_names,menu_outfit_options,menu_replay_settings", "the 1.1 defaults");
+            File.WriteAllText(Path.Combine(f.Data, LoaderFlags.FileName), "{\"Format\":\"sf6-loader-flags-v1\",\"ReplaySettings\":false,\"OutfitNames\":false,\"FighterSettingsName\":false}");
+            LoaderFlagChoices saidOff = LoaderFlags.Load(f.Data);
+            Require(!saidOff.ReplaySettings && !saidOff.OutfitNames && !saidOff.FighterSettingsName, "a choices file that says off stays off");
+            LoaderFlags.Save(f.Data, Off());
             File.WriteAllText(metadata, "name=Slotsloader Fork\r\nauthor=ZZtaii, Wael3rd\r\nversion=1.10.9\r\n");
             ReplaceMod fork = ReplaceChecks.Install(f, "tool", "Fork loader");
             Require(!File.Exists(state) && !File.Exists(settings) && !LoaderFlags.SuiteLoaderInstalled, "the Manager's own Slotsloader: nothing written");
@@ -99,10 +110,10 @@ namespace SlotsInstaller
             Require(LoaderFlags.Sync(f.Engine) && File.ReadAllText(settings) == "{\n    \"menu_additions\": false," + String.Concat(LoaderMenu.All.Select(m => "\n    \"" + m.Key + "\": " + keyValue(m) + ",")) + plugin.Substring(1),
                 "the plugin's own file gets the keys and keeps the rest: " + File.ReadAllText(settings));
             // the user picks two of them: only those reach the game, the update check inside the game stays off (not a choice)
-            LoaderFlags.Save(f.Data, new LoaderFlagChoices { OnlineOutfitRow = true, ReplaySettings = true });
+            LoaderFlags.Save(f.Data, new LoaderFlagChoices { OutfitNames = false, FighterSettingsName = false, OnlineOutfitRow = true, ReplaySettings = true });
             Require(LoaderFlags.Sync(f.Engine) && menus() == "1100100" && LoaderFlags.Read(settings, LoaderFlags.MenuKey) == false && LoaderFlags.Read(state, LoaderFlags.UpdateKey) == false
                 && LoaderFlags.Read(state, LoaderFlags.UpdateManagedKey) == false && File.ReadAllText(settings).EndsWith(plugin.Substring(1)), "two additions chosen: " + menus());
-            LoaderFlags.Save(f.Data, new LoaderFlagChoices { OutfitNames = true, FighterSettingsName = true, TitleScreen = true, InterfacePacks = true });
+            LoaderFlags.Save(f.Data, new LoaderFlagChoices { OutfitNames = true, FighterSettingsName = true, TitleScreen = true, InterfacePacks = true, ReplaySettings = false });
             Require(LoaderFlags.Sync(f.Engine) && menus() == "1011011" && LoaderFlags.Read(settings, LoaderFlags.MenuKey) == false, "the other four: " + menus());
             // the game folder still holds only the first trial build's single key: the six are added beside it
             File.WriteAllText(settings, "{ \"display_nsfw\": false, \"menu_additions\": false }");
@@ -119,7 +130,7 @@ namespace SlotsInstaller
                 && LoaderFlags.WithoutKeys(plugin, LoaderFlags.RetiredMenuKeys) == plugin && LoaderFlags.WithoutKeys("garbage", LoaderFlags.RetiredMenuKeys) == "garbage" && LoaderFlags.WithoutKeys(null, LoaderFlags.RetiredMenuKeys) == null
                 && LoaderFlags.WithoutKeys("{ \"menu_nsfw_row\": \"text\" }", LoaderFlags.RetiredMenuKeys) == "{ \"menu_nsfw_row\": \"text\" }", "taking a key out: last key, compact, only key, none, not an object, not a boolean");
             // a choices file of that build (it has NsfwRow) reads as the other six
-            File.WriteAllText(Path.Combine(f.Data, LoaderFlags.FileName), "{\"Format\":\"sf6-loader-flags-v1\",\"OutfitNames\":true,\"NsfwRow\":true,\"ReplaySettings\":true}");
+            File.WriteAllText(Path.Combine(f.Data, LoaderFlags.FileName), "{\"Format\":\"sf6-loader-flags-v1\",\"OutfitNames\":true,\"NsfwRow\":true,\"ReplaySettings\":true,\"FighterSettingsName\":false}");
             Require(LoaderFlags.Sync(f.Engine) && menus() == "1110000", "a choices file with NsfwRow: " + menus());
             // a choices file of the first trial build (one switch for everything, and the update check as a choice): every
             // addition on, the update check off whatever it says
@@ -129,7 +140,7 @@ namespace SlotsInstaller
             Require(six.All(m => m.Get(old)) && old.OutfitOptions == null && !old.MenuAdditions && LoaderFlags.Sync(f.Engine) && menus() == "1111111" && LoaderFlags.Read(settings, LoaderFlags.MenuKey) == false
                 && LoaderFlags.Read(state, LoaderFlags.UpdateKey) == false && LoaderFlags.Read(state, LoaderFlags.UpdateManagedKey) == false,
                 "the first trial build's choices: every addition of that build on (the costume options always), its update check ignored: " + menus());
-            LoaderFlags.Save(f.Data, new LoaderFlagChoices());
+            LoaderFlags.Save(f.Data, Off());
             Require(LoaderFlags.Sync(f.Engine) && menus() == "1000000" && LoaderFlags.Read(state, LoaderFlags.UpdateKey) == false, "and all off again but the costume options");
             Require(LoaderMenu.ById("Online-Outfit") == LoaderMenu.All[4] && LoaderMenu.ById("replays") == LoaderMenu.All[1] && LoaderMenu.ById("options") == LoaderMenu.All[0] && LoaderMenu.All[0].Key == "menu_outfit_options" && LoaderMenu.ById("stage-select") == null, "a menu by its name on the command line");
             CostumeOptions(f, settings, plugin, menus);
@@ -183,12 +194,12 @@ namespace SlotsInstaller
             f.Engine.Uninstall(suite.Id);
             ReplaceChecks.SameSnapshot(original, ReplaceChecks.Snapshot(f.Game), "uninstall leaves the game folder as it was");
             // the costume options chosen in the Manager: its key is one of the Manager's and goes with the file
-            LoaderFlags.Save(f.Data, new LoaderFlagChoices { OutfitOptions = true });
+            LoaderFlags.Save(f.Data, new LoaderFlagChoices { OutfitOptions = true, OutfitNames = false, FighterSettingsName = false, ReplaySettings = false });
             suite = ReplaceChecks.Install(f, "tool", "Suite loader");
             Require(LoaderFlags.Read(settings, "menu_outfit_options") == true, "installed again with the costume options chosen: " + File.ReadAllText(settings));
             f.Engine.Uninstall(suite.Id);
             ReplaceChecks.SameSnapshot(original, ReplaceChecks.Snapshot(f.Game), "uninstall with the costume options chosen leaves the game folder as it was");
-            LoaderFlags.Save(f.Data, new LoaderFlagChoices());
+            LoaderFlags.Save(f.Data, Off());
             ReplayOwnChecks(f, original);
 
             // the Native Core alone (beside the Manager's own Slotsloader): its updater is told, the plugin's settings are not touched
@@ -283,7 +294,7 @@ namespace SlotsInstaller
             // ends as it began: nothing chosen, nothing left behind (the registry is the loader's: gone before the uninstall,
             // as it would be with the loader's own files)
             File.Delete(registry);
-            LoaderFlags.Save(f.Data, new LoaderFlagChoices());
+            LoaderFlags.Save(f.Data, Off());
             f.Engine.Uninstall(suite.Id);
             Require(!File.Exists(file), "the last uninstall takes the tick's file");
             // the fake registry made the loader's data folder, so the Manager kept its own records there (ManagerInstalls,
@@ -310,13 +321,13 @@ namespace SlotsInstaller
             Func<bool> on = delegate { return LoaderFlags.IsOn(options, LoaderFlags.Load(f.Data), f.Game); };
             Require(options.Always && options.Unchosen == null && LoaderMenu.All.Count(m => m.Always) == 1 && options.Label == "Costume options in the game" && options.About.Contains("Always on"), "the costume options are the one always-on switch");
             // a choices file of an earlier build (no such field) and false in the game folder: on, true written in place
-            File.WriteAllText(choicesFile, "{\"Format\":\"sf6-loader-flags-v1\",\"OutfitNames\":true,\"ReplaySettings\":true}");
+            File.WriteAllText(choicesFile, "{\"Format\":\"sf6-loader-flags-v1\",\"OutfitNames\":true,\"ReplaySettings\":true,\"FighterSettingsName\":false}");
             File.WriteAllText(settings, plugin.Replace("{\n", "{\n    \"menu_outfit_options\": false,\n"));
             Require(on() && LoaderFlags.Sync(f.Engine) && LoaderFlags.Read(settings, options.Key) == true && menus() == "1110000" && File.ReadAllText(settings).Contains("\n    \"menu_outfit_options\": true,\n"),
                 "false in the game folder: true written in place: " + File.ReadAllText(settings));
             Require(!LoaderFlags.Sync(f.Engine), "a second sync writes nothing");
             // off chosen by an earlier build (the choices file says false), and off set here: still on
-            File.WriteAllText(choicesFile, "{\"Format\":\"sf6-loader-flags-v1\",\"OutfitOptions\":false}");
+            File.WriteAllText(choicesFile, "{\"Format\":\"sf6-loader-flags-v1\",\"OutfitOptions\":false,\"OutfitNames\":false,\"FighterSettingsName\":false,\"ReplaySettings\":false}");
             LoaderFlagChoices chosen = LoaderFlags.Load(f.Data); options.Set(chosen, false); LoaderFlags.Save(f.Data, chosen);
             Require(options.Get(chosen) && on() && LoaderFlags.Sync(f.Engine) && LoaderFlags.Read(settings, options.Key) == true && menus() == "1000000", "off chosen: still on: " + menus());
             // no key, and a new file: written true, in the table's order (first)
@@ -325,7 +336,7 @@ namespace SlotsInstaller
             File.Delete(settings);
             Require(LoaderFlags.Sync(f.Engine) && File.ReadAllText(settings) == "{\n  \"online_outfit\": \"DriveTech\",\n  \"menu_additions\": false,\n" + String.Join(",\n", LoaderMenu.All.Select(m => "  \"" + m.Key + "\": " + (m.Get(chosen) ? "true" : "false"))) + "\n}\n"
                 && File.ReadAllText(settings).Contains("\"menu_additions\": false,\n  \"menu_outfit_options\": true,\n"), "a new settings.json: seven keys in the table's order, the costume options on: " + File.ReadAllText(settings));
-            LoaderFlags.Save(f.Data, new LoaderFlagChoices());
+            LoaderFlags.Save(f.Data, Off());
             File.WriteAllText(settings, plugin); LoaderFlags.Sync(f.Engine);
         }
     }
