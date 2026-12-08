@@ -13,6 +13,7 @@ A Windows mod manager for Street Fighter 6. It installs mods from your ZIP, RAR,
 ## What changed
 
 - 1.1:
+  - Comes with Slotsloader 1.39.0: Battle Settings > Online Music plays one of your Music Player playlists online; Master Volume goes up to 20; L2 / R2 set a playlist track's volume; mods that keep textures outside the fighters' folders show the modded outfit.
   - A new setup starts with "Settings tab in the Replays menu", "Mod names in the costume lists" and "Mod name on Fighter Settings" on. Existing setups keep their choices.
   - Options tab: Reset options and Add-on mode no longer cover Merged files in a narrow window; they take short names when space runs out.
 
