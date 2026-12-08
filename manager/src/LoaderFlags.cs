@@ -8,7 +8,7 @@ using System.Text.RegularExpressions;
 namespace SlotsInstaller
 {
     // 1.0.19: what the user wants of a Slots Loader of the SF6 Mod Suite line (Data\loader-flags.json). Off unless the
-    // user turns it on: the game's menus stay the game's. The update check inside the game is not a choice (the user,
+    // user turns it on: the game's menus stay the game's (1.1: three additions start on, see the switches below). The update check inside the game is not a choice (the user,
     // 12 Nov 2026: "I don't even want it as option"): the Manager always keeps it off, its users update in the Manager.
     public sealed class LoaderFlagChoices
     {
@@ -17,7 +17,10 @@ namespace SlotsInstaller
         // different options so i can pick and choose"). False: left out of the game.
         // (13 Nov 2026: no switch for the Display NSFW Outfits row any more. In Manager mode the loader marks no outfit
         // NSFW and leaves the row out, so there is nothing for it to show. A choices file that still has "NsfwRow" reads fine.)
-        public bool OutfitNames, FighterSettingsName, OnlineOutfitRow, TitleScreen, InterfacePacks, ReplaySettings;
+        // 1.1 (the user, 8 Dec 2026): a Manager with no choices file yet starts with the Replays tab, the mod names in the
+        // costume lists and the mod name on Fighter Settings on; Outfit Others See, Title Screen and Interface Packs off.
+        // The serializer starts from these values, so a choices file of an earlier build keeps every switch it names.
+        public bool OutfitNames = true, FighterSettingsName = true, ReplaySettings = true, OnlineOutfitRow, TitleScreen, InterfacePacks;
         // 13 Nov 2026 (the user's game already had "menu_outfit_options": true written by hand before this switch was
         // there, and it must not be switched off behind their back): the in-game costume options. Null: never chosen in
         // the Manager (a choices file of an earlier build has no such field). The switch then is what the game folder's
