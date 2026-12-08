@@ -179,7 +179,7 @@ static const int   N_OLD_TEX = 1;
 // (apply_outfit_labels), "Outfit VII" when it has none. Id of the static table's first name message ("Outfit I"),
 // static_meta.json msg_id_base.
 static const uint32_t STATIC_MSG_ID_BASE = 5000;
-static const char* LOADER_PAK_ID = "2026-12-06-outfit-words";   // was "2026-11-28-own-material"; the slots' placeholder names in the game's word for Outfit, per language
+static const char* LOADER_PAK_ID = "2026-12-07-free-tex";   // was "2026-12-06-outfit-words"; textures a mod ships outside the fighters' model folders (g_free_tex)
 static const char* LOADER_META_ID = "2026-11-27-swatch-area";   // was "2026-10-20-fastpak"; swatches weigh by triangles
 // The rules of game_swatches.json, in its key after the meta id: another value makes it again at the next launch, the pak
 // kept ("|ccvd|": a game outfit's colours in its colour list's order, Ex / Dx files included, 27/11)
@@ -5770,6 +5770,15 @@ static void add_restorations(PakWriter& writer,
     printf("\n");
 }
 
+// Textures a folder mod ships outside the fighters' model folders, at their own path ("natives/stm/product/model/SIM/
+// ClothC_alb.tex.*": BLACK STIGMA Sim Elena, Nexus 4447, ships them in its "Pants Base" option, and its "Pants" option's
+// material file names them). They belong to no outfit: before 1.38.1 they were ignored, the slot check found the texture
+// missing and rebuilt the part from the original outfit. The slot check now takes one from here when a slot's material
+// file names it and the game has nothing at that path (restore_missing_textures); a path the game has stays the game's
+// (folder mods cannot provide global files). Filled by scan_folder_mod for the mods' folders and archives, never from the
+// game's own natives tree; emptied before each scan.
+static std::unordered_map<std::string, ModFileRef> g_free_tex;
+
 // ============================================================================
 // Slot check
 // ============================================================================
@@ -6057,7 +6066,19 @@ static int restore_missing_textures(Ctx& c, const std::vector<uint8_t>& mdf, con
         std::vector<uint8_t> data;
         auto it = c.all_mod->find(p);
         if (it != c.all_mod->end()) data = it->second.read_data();
-        else if (p.find(sd) != std::string::npos) {
+        else if (auto ft = g_free_tex.find(p); ft != g_free_tex.end()) {
+            // a texture a mod ships outside the fighters' model folders (g_free_tex), with its high-resolution twin
+            put_mod_data(*c.gf.writer, pak_path_hash(std::string_view(p)), ft->second);
+            printf("      check: %s taken from %s (a texture the mod ships outside the fighter's folders)\n", p.c_str(),
+                   ft->second.source().c_str());
+            if (p.compare(0, strlen(BASE_PFX), BASE_PFX) == 0) {
+                const std::string sp = std::string(STREAM_PFX) + p.substr(strlen(BASE_PFX));
+                if (auto tw = g_free_tex.find(sp); tw != g_free_tex.end() && !c.gf.exists(sp))
+                    put_mod_data(*c.gf.writer, pak_path_hash(std::string_view(sp)), tw->second);
+            }
+            n++;
+            continue;
+        } else if (p.find(sd) != std::string::npos) {
             std::string v = p;
             v.replace(v.find(sd), sd.size(), od);
             auto k = v.find(ss);
@@ -7183,9 +7204,11 @@ static void walk_dir_w(const std::wstring& dir,
 }
 
 // Scan a natives-based folder mod. Returns {pak_path: ModFileRef}.
-// Non-costume files (outside model/esf) are ignored. Old tex suffixes upgraded.
+// Non-costume files (outside model/esf) are ignored, except the textures of product/ outside it: those go to free_tex
+// when given (g_free_tex: a slot's material file may name one). Old tex suffixes upgraded.
 static std::unordered_map<std::string, ModFileRef> scan_folder_mod(
-    const std::string& mod_dir, const VanillaIndex& inv, int& ignored_count, int& upgraded_count) {
+    const std::string& mod_dir, const VanillaIndex& inv, int& ignored_count, int& upgraded_count,
+    std::unordered_map<std::string, ModFileRef>* free_tex = nullptr) {
     ignored_count = 0; upgraded_count = 0;
     std::unordered_map<std::string, ModFileRef> result;
 
@@ -7277,7 +7300,7 @@ static std::unordered_map<std::string, ModFileRef> scan_folder_mod(
     }
 
     // Second pass: classify
-    int extra_count = 0;
+    int extra_count = 0, free_count = 0;
     for (auto& item : pak_items) {
         if (item.pak_path.find("/product/model/esf/") != std::string::npos
             || item.pak_path.find("/streaming/product/model/esf/") != std::string::npos) {
@@ -7297,6 +7320,20 @@ static std::unordered_map<std::string, ModFileRef> scan_folder_mod(
                 ModFileRef mf; mf.disk_path = item.full_path; mf.pak_path = item.pak_path;
                 result[item.pak_path] = mf;
                 extra_count++;
+            } else if (free_tex && item.pak_path.find(".tex.") != std::string::npos
+                       && (item.pak_path.compare(0, strlen(BASE_PFX), BASE_PFX) == 0
+                           || item.pak_path.compare(0, strlen(STREAM_PFX), STREAM_PFX) == 0)) {
+                ModFileRef mf; mf.disk_path = item.full_path; mf.pak_path = item.pak_path;
+                auto [ft, fresh] = free_tex->emplace(item.pak_path, mf);
+                if (!fresh && ft->second.disk_path != mf.disk_path) {
+                    uint64_t a = 0, b = 0, mt = 0;
+                    file_stat_long(ft->second.disk_path, a, mt);
+                    file_stat_long(mf.disk_path, b, mt);
+                    if (a != b)
+                        printf("    WARN: %s: another mod ships a different texture at this path, the first one is used (%s)\n",
+                               item.pak_path.c_str(), ft->second.disk_path.c_str());
+                }
+                free_count++;
             } else {
                 ignored_count++;
             }
@@ -7304,6 +7341,8 @@ static std::unordered_map<std::string, ModFileRef> scan_folder_mod(
     }
     if (extra_count)
         printf("    %d extra-model files attached by name\n", extra_count);
+    if (free_count)
+        printf("    %d textures outside the fighters' model folders kept for the material files that name them\n", free_count);
     return result;
 }
 
@@ -8331,7 +8370,7 @@ static bool load_unit(const ModUnit& u, int source, ScanOutputs& o) {
         uf.info_path = pak_path;
     } else {
         int ignored = 0, upgraded = 0;
-        uf.files = scan_folder_mod(u.dir, inv, ignored, upgraded);
+        uf.files = scan_folder_mod(u.dir, inv, ignored, upgraded, u.game_install ? nullptr : &g_free_tex);
         if (u.game_install) {
             // Mods the Slotsloader Manager installed over the game's outfits (Replace original): no outfit
             const auto& claimed = manager_claimed(inv);
@@ -11842,7 +11881,7 @@ static void added_parts_units(ScanOutputs& o, std::map<size_t, AddedParts>& out)
             if ((at & FILE_ATTRIBUTE_REPARSE_POINT) || holds_reparse_point(a2w_path(abs)))
                 return "folder \"" + rel + "\" is or holds a junction or a link, not followed";
             int ignored = 0, upgraded = 0;
-            files = scan_folder_mod(abs, o.inv, ignored, upgraded);
+            files = scan_folder_mod(abs, o.inv, ignored, upgraded, &g_free_tex);
             drop_stale_user_files(files);   // as the outfit's own folder was read (load_unit)
             if (files.empty()) return "folder \"" + rel + "\" holds no costume file";
             return {};
@@ -15122,6 +15161,7 @@ static int costume_loader_run_once(const wchar_t* game_dir_w, const wchar_t* bas
     load_managed_archives(game_dir, registry_dir);
     load_previous_for_hollow(game_dir, base_path, registry_dir + "\\" + PAK_SOURCES_FILE, our_paks);
     // 5b. Scan costume_mods folders (merged after paks, alphabetical order), then natives
+    g_free_tex.clear();
     if (has_costume_mods || has_nsfw_mods || has_loose || !g_fluffy.picks.empty()) {
         g_scan_base_pak = &base_pak;   // retouches are checked against the game's files
         scan_costume_mods(game_dir, inv, mods_with_costumes, all_mod_files,

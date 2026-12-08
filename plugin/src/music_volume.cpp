@@ -52,6 +52,7 @@
 #include <mutex>
 #include <set>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #pragma comment(lib, "user32.lib")   // GetForegroundWindow / GetAsyncKeyState / MapVirtualKeyW
@@ -67,11 +68,11 @@ constexpr const char* kItem = "p_BGMListItem_";
 constexpr const char* kDetail = "c_detail";
 constexpr const char* kTitle = "e_text_name";
 constexpr uint32_t kWaitGone = 2;            // frames without the Wait state's OnUpdate: the Music Player is not waiting for keys
-constexpr uint32_t kRepeatWait = 18, kRepeatEvery = 5;
 constexpr uint32_t kDecideWindow = 20;       // a track the game starts this soon after a confirm on the Music Player: the focused row's
 constexpr uint32_t kDiagEvery = 30;          // test build only: SoundPlayerManager's playing track looked at, for the log
 constexpr int kModeGamepad = 1, kModeKeyboard = 2;   // app.InputGuideMode
 constexpr int kIdYMenus = 295;               // app.InputAssign.Digital.Id UIOpenCharaBgmSelectSetting: the menus' Y (T on a keyboard)
+constexpr int kIdChildTabL = 75, kIdChildTabR = 76;   // app.InputAssign.Digital.Id UIChildTabL / R: the menus' L2 / R2 (pad BtnL2 / BtnR2, keyboard W / C on AZERTY)
 constexpr int kIdDecide = 63, kIdCancel = 64, kIdUp = 65, kIdDown = 66, kIdLeft = 67, kIdRight = 68;
 
 // ---- hooks --------------------------------------------------------------------------------------------------------------
@@ -524,10 +525,10 @@ Obj* param_now() {
 
 // The keys: pad bits (via.hid.GamePadButton) and the keyboard keys the game binds (its symbols: "<ICON KeyT>" = the key at
 // QWERTY T's place, the game reads places; named keys by virtual key)
-struct Pad { bool init = false; Method* merged = nullptr; Method* button = nullptr; uint32_t y = 0, b = 0, a = 0, l = 0, r = 0, el = 0, er = 0, u = 0, d = 0, eu = 0, ed = 0; };
+struct Pad { bool init = false; Method* merged = nullptr; Method* button = nullptr; uint32_t y = 0, b = 0, a = 0, l = 0, r = 0, el = 0, er = 0, u = 0, d = 0, eu = 0, ed = 0, l2 = 0, r2 = 0; };
 Pad g_pad;
 struct KbKey { std::vector<unsigned> scans; std::vector<int> vks; };
-KbKey kb_y, kb_back, kb_left, kb_right, kb_up, kb_down, kb_decide;
+KbKey kb_y, kb_back, kb_left, kb_right, kb_up, kb_down, kb_decide, kb_l2, kb_r2;
 Method* m_symbol = nullptr;
 
 std::string symbol_of(int id, int mode) {
@@ -536,7 +537,9 @@ std::string symbol_of(int id, int mode) {
     if (!m_symbol) m_symbol = method_of(gm->get_type_definition(), "GetSymbolText(app.InputAssign.Digital.Id, app.InputGuideMode, System.Int32, app.EConfigInputType)", 4);
     return m_symbol ? str(call_obj(m_symbol, gm, { arg_i32(id), arg_i32(mode), arg_i32(0), arg_i32(0) })) : std::string();
 }
-KbKey kb_of(const std::string& sym) {
+// labels: the symbol names the key by its label on the player's layout (the game writes "<ICON KeyW>" for the key labelled W: the
+// AZERTY key at QWERTY Z's place), so a letter is that virtual key; else (the older readings above) the key at QWERTY's place
+KbKey kb_of(const std::string& sym, bool labels = false) {
     static const struct { const char* name; int vk; } named[] = {
         { "Esc", VK_ESCAPE }, { "Enter", VK_RETURN }, { "NumEnter", VK_RETURN }, { "Tab", VK_TAB }, { "BS", VK_BACK }, { "Space", VK_SPACE },
         { "ArrowU", VK_UP }, { "ArrowD", VK_DOWN }, { "ArrowL", VK_LEFT }, { "ArrowR", VK_RIGHT }, { "Shift", VK_SHIFT }, { "Ctrl", VK_CONTROL },
@@ -552,6 +555,7 @@ KbKey kb_of(const std::string& sym) {
         const std::string n = sym.substr(at + tag.size(), end - at - tag.size());
         if (n.size() == 1) {
             const char c = static_cast<char>(toupper(static_cast<unsigned char>(n[0])));
+            if (labels) { if ((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')) k.vks.push_back(c); continue; }
             for (int r = 0; r < 3; ++r)
                 for (const char* p = rows[r]; *p; ++p)
                     if (*p == c) k.scans.push_back(base[r] + static_cast<unsigned>(p - rows[r]));
@@ -594,17 +598,23 @@ void read_bindings(const char* why) {
     kb_down.vks.push_back(VK_DOWN);
     kb_decide = kb_of(symbol_of(kIdDecide, kModeKeyboard));
     kb_decide.vks.push_back(VK_RETURN);
+    const std::string kl2 = symbol_of(kIdChildTabL, kModeKeyboard), kr2 = symbol_of(kIdChildTabR, kModeKeyboard);
+    kb_l2 = kb_of(kl2, true);
+    if (kb_l2.vks.empty()) kb_l2.vks.push_back('W');
+    kb_r2 = kb_of(kr2, true);
+    if (kb_r2.vks.empty()) kb_r2.vks.push_back('C');
     auto scans = [](const KbKey& k) { std::string s; for (unsigned x : k.scans) { char b[12]; snprintf(b, sizeof b, " 0x%X", x); s += b; } return s; };
     if (g_bindings_said && !g_log) return;
     g_bindings_said = true;
     logf("music volume: keys (%s): Y = pad Y (bit %u) or the keyboard key at scan%s (symbol \"%s\"); Left / Right: pad bits %u+%u / %u+%u, "
-         "arrows, scan%s / scan%s; Back: pad B (bit %u), Esc, scan%s", why, g_pad.y, scans(kb_y).c_str(), ky.c_str(), g_pad.l, g_pad.el, g_pad.r,
-         g_pad.er, scans(kb_left).c_str(), scans(kb_right).c_str(), g_pad.b, scans(kb_back).c_str());
+         "arrows, scan%s / scan%s; Back: pad B (bit %u), Esc, scan%s; L2 / R2: pad bits %u / %u, keyboard \"%s\" / \"%s\" (virtual key %d / %d)", why, g_pad.y,
+         scans(kb_y).c_str(), ky.c_str(), g_pad.l, g_pad.el, g_pad.r, g_pad.er, scans(kb_left).c_str(), scans(kb_right).c_str(), g_pad.b,
+         scans(kb_back).c_str(), g_pad.l2, g_pad.r2, kl2.c_str(), kr2.c_str(), kb_l2.vks.empty() ? 0 : kb_l2.vks[0], kb_r2.vks.empty() ? 0 : kb_r2.vks[0]);
 }
 struct Keys {
-    bool y_pad = false, y_kb = false, left = false, right = false, up = false, down = false, back = false, decide = false;
+    bool y_pad = false, y_kb = false, left = false, right = false, up = false, down = false, back = false, decide = false, l2 = false, r2 = false;
     bool y() const { return y_pad || y_kb; }
-    bool any() const { return y() || left || right || up || down || back || decide; }
+    bool any() const { return y() || left || right || up || down || back || decide || l2 || r2; }
 };
 Keys read_keys() {
     Keys k;
@@ -616,6 +626,7 @@ Keys read_keys() {
             g_pad.y = bit("RUp", 16); g_pad.b = bit("RRight", 128); g_pad.a = bit("RDown", 32);
             g_pad.l = bit("LLeft", 4); g_pad.r = bit("LRight", 8); g_pad.el = bit("EmuLleft", 0); g_pad.er = bit("EmuLright", 0);
             g_pad.u = bit("LUp", 1); g_pad.d = bit("LDown", 2); g_pad.eu = bit("EmuLup", 0); g_pad.ed = bit("EmuLdown", 0);
+            g_pad.l2 = bit("LTrigBottom", 512); g_pad.r2 = bit("RTrigBottom", 2048);
         }
     }
     uint32_t pad = 0;
@@ -632,6 +643,8 @@ Keys read_keys() {
     k.down = (pad & g_pad.d) || (g_pad.ed && (pad & g_pad.ed));
     k.back = (pad & g_pad.b) != 0;
     k.decide = (pad & g_pad.a) != 0;
+    k.l2 = (pad & g_pad.l2) != 0;
+    k.r2 = (pad & g_pad.r2) != 0;
     if (game_in_front()) {
         k.y_kb = kb_held(kb_y);
         k.left = k.left || kb_held(kb_left);
@@ -640,6 +653,8 @@ Keys read_keys() {
         k.down = k.down || kb_held(kb_down);
         k.back = k.back || kb_held(kb_back);
         k.decide = k.decide || kb_held(kb_decide);
+        k.l2 = k.l2 || kb_held(kb_l2);
+        k.r2 = k.r2 || kb_held(kb_r2);
     }
     return k;
 }
@@ -1059,14 +1074,14 @@ int shown_tab() {
     const Ret r = call(tabs, "get_SelectedIndex");
     return r.exception_thrown ? -1 : static_cast<int32_t>(r.dword);
 }
-void enter(Obj* cm, Obj* agent, const Keys&) {
+void enter(Obj* cm, Obj* agent, const Keys&, bool any_tab = false) {
     Obj* tt = detail_title(cm);
     const std::string title = msg_of(tt);
     if (title.empty()) { logf("music volume: Y refused: the panel shows no title"); return; }
     // only on the "All" tab (the tab list's first): a playlist tab binds the game's Edit Playlist to that very button (pad Y, T),
     // seen 06/12: the first build took it there. A tab not read: refused (the game's key is never taken).
     const int tab = shown_tab();
-    if (tab != 0) {
+    if (tab != 0 && !any_tab) {   // L2 / R2 (any_tab): the game gives them no use on any tab
         if (P.refused_logged.insert("tab|" + std::to_string(tab)).second)
             logf("music volume: Y left to the game: %s", tab < 0 ? "the tab shown not read (param.partsTab)" : ("tab " + std::to_string(tab) + " shown (a playlist: the game's Edit Playlist)").c_str());
         return;
@@ -1103,43 +1118,44 @@ void enter(Obj* cm, Obj* agent, const Keys&) {
          "the playing track: %u", title.c_str(), fo.key, fo.how.c_str(), P.pct, P.text_what.c_str(), P.text_orig.c_str(),
          P.blocked ? "blocked" : "NOT blocked", g_skip_ok.load() ? "skipped" : "NOT skipped (it returns a value)", g_cur.valid ? g_cur.key : 0);
 }
+// One step of the volume mode, heard at once when the track is the one playing
+void mode_step(int dir) {
+    if (!dir) return;
+    const int before = P.pct;
+    P.pct = step(P.pct, dir);
+    if (P.pct == before) return;
+    P.dirty = true;
+    g_file.tracks[P.key].volume = P.pct;               // heard at once: apply() reads the file's table
+    if (g_file.tracks[P.key].title.empty()) g_file.tracks[P.key].title = P.title;
+    const bool playing = g_cur.valid && g_cur.key == P.key;
+    const std::string done = playing ? apply(false) : std::string("not the track playing: heard at its next start");
+    logf("music volume: \"%s\" (%u): %d %% -> %d %%: %s", P.title.c_str(), P.key, before, P.pct, done.c_str());
+}
 void mode_frame(Obj* cm, const Keys& k) {
     const std::string title = msg_of(detail_title(cm));
     if (title != P.title) { leave("another track on the panel", false); return; }
     const char* why = k.y() && !P.prev.y() ? "Y" : k.back && !P.prev.back ? "Back" : k.decide && !P.prev.decide ? "Confirm"
                     : (k.up && !P.prev.up) || (k.down && !P.prev.down) ? "Up / Down (the press moves nothing: the input comes back once released)" : nullptr;
     if (why) { leave(why, false); return; }
-    P.held_l = k.left ? P.held_l + 1 : 0;
-    P.held_r = k.right ? P.held_r + 1 : 0;
-    auto rep = [](uint32_t h) { return h == 1 || (h > kRepeatWait && (h - kRepeatWait) % kRepeatEvery == 0); };
-    int dir = 0;
-    if (rep(P.held_l) && !k.right) dir = -1;
-    else if (rep(P.held_r) && !k.left) dir = 1;
-    if (dir) {
-        const int before = P.pct;
-        P.pct = step(P.pct, dir);
-        if (P.pct != before) {
-            P.dirty = true;
-            g_file.tracks[P.key].volume = P.pct;               // heard at once: apply() reads the file's table
-            if (g_file.tracks[P.key].title.empty()) g_file.tracks[P.key].title = P.title;
-            const bool playing = g_cur.valid && g_cur.key == P.key;
-            const std::string done = playing ? apply(false) : std::string("not the track playing: heard at its next start");
-            logf("music volume: \"%s\" (%u): %d %% -> %d %%: %s", P.title.c_str(), P.key, before, P.pct, done.c_str());
-        }
-    }
+    P.held_l = (k.left || k.l2) ? P.held_l + 1 : 0;
+    P.held_r = (k.right || k.r2) ? P.held_r + 1 : 0;
+    mode_step(pair_dir(P.held_l, P.held_r, k.left || k.l2, k.right || k.r2));
     show_line();
 }
 
 // The guide bar's entry "<Y> Volume" (the core's guide_entry, 0.9.65): asked every frame the All tab is shown (or the volume mode
 // holds the screen), so the core takes it away as soon as the tab or the screen goes. An older core: no entry (logged once).
+void guide_lr();
 void guide_frame() {
-    if (!menus::shown(menus::MusicVolume) || (!P.mode && shown_tab() != 0)) return;
+    if (!menus::shown(menus::MusicVolume)) return;
     const SF6CoreAPI* a = A();
     static bool logged = false;
     if (!a || !C() || !SF6CORE_HAS(a, guide_entry)) {
         if (!logged) { logged = true; logf("music volume: the Native Core has no guide_entry (0.9.65): no Y entry in the guide bar"); }
         return;
     }
+    guide_lr();                                          // L2 / R2: every tab
+    if (!P.mode && shown_tab() != 0) return;             // Y: the All tab only
     const SF6CoreStatus st = a->guide_entry(C(), 0, kIdYMenus, words::tr(words::W::MusicVolumeGuide));
     if (st != SF6CORE_OK && !logged) { logged = true; logf("music volume: the guide bar entry refused by the core (%d)", (int)st); }
 }
@@ -1182,9 +1198,167 @@ void player_frame() {
         mode_frame(cm, k);
     } else if (k.y() && !P.prev.y() && menus::shown(menus::MusicVolume)) {
         enter(cm, agent, k);
+    } else if (((k.l2 && !P.prev.l2) || (k.r2 && !P.prev.r2)) && menus::shown(menus::MusicVolume)) {
+        enter(cm, agent, k, true);                          // L2 / R2: the same mode, on every tab, and the first press already steps
+        if (P.mode) { P.held_l = k.l2 ? 1 : 0; P.held_r = k.r2 ? 1 : 0; mode_step(pair_dir(P.held_l, P.held_r, k.l2, k.r2)); show_line(); }
     }
     P.prev = k;
     guide_frame();
+}
+
+// ---- L2 / R2 on a track: the playlist dialog (app.UIFlowCharaBgmSelect, Character Music and Replay Music's Custom list) ----
+// Read in game 08/12: the dialog's param (UIFlowManager's handle of app.UIFlowCharaBgmSelect.UIParam) holds mDispBgmDataList (the
+// records of the tracks the tab lists, BgmUiDataUserDataRecord, ManageId) and mBgmList (UIPartsScrollGrid: SelectedIndex, _Grid
+// the via.gui.ScrollGrid whose children are the rows, each a SelectItem with its ListIndex, its title the text e_txt_title).
+// L2 / R2 (the menus' UIChildTabL / R: nothing in this dialog uses them, its tabs are L1 / R1) lower / raise the focused track by
+// 5 (music_volume_logic.hpp), heard at once when it is the track playing. The value is shown on the row: the game's own title
+// text preceded by the percent for a track not at 100 (the text is the game's, only its content changes; music_titles.cpp's
+// scroller sees it as the row's title). Written back to the file a moment after the last press and when the dialog closes.
+TD* t_dlg = nullptr;                         // app.UIFlowCharaBgmSelect.UIParam
+Method* m_list_index = nullptr;              // via.gui.SelectItem.get_ListIndex
+Method* m_guide_mode = nullptr;              // app.InputGuideManager.GetMode(Int32)
+constexpr const char* kRowTitle = "e_txt_title";
+constexpr uint32_t kRowsEvery = 2, kSaveAfter = 20;
+struct RowTxt { std::string base, written; };
+struct Dialog {
+    bool up = false;
+    Keys prev;
+    uint32_t held_l = 0, held_r = 0, dirty_at = 0, rows_at = 0, said = 0;
+    bool dirty = false, focus_logged = false;
+    std::unordered_map<uintptr_t, RowTxt> rows;
+};
+Dialog D;
+
+Obj* running_param(TD* t) {
+    auto* fm = api().get_managed_singleton("app.UIFlowManager");
+    Obj* hs = fm ? get_obj(fm, "_Handles") : nullptr;
+    for (int i = 0, n = list_count(hs); i < n; ++i) {
+        Obj* h = list_item(hs, i);
+        Obj* p = h ? get_obj(h, "<Param>k__BackingField") : nullptr;
+        if (!p || p->get_type_definition() != t || !m_fm_active) continue;
+        const Ret r = call(m_fm_active, nullptr, { arg_obj(h) });
+        if (!r.exception_thrown && (r.dword & 0xFF)) return p;
+    }
+    return nullptr;
+}
+int dlg_selected(Obj* dp) {
+    Obj* grid = get_obj(dp, "mBgmList");
+    if (!alive(grid)) return -1;
+    const Ret r = call(grid, "get_SelectedIndex");
+    return r.exception_thrown ? -1 : static_cast<int32_t>(r.dword);
+}
+Obj* dlg_record(Obj* dp, int index) {
+    Obj* list = get_obj(dp, "mDispBgmDataList");
+    if (!list || index < 0 || index >= count_of(list)) return nullptr;
+    return item_of(list, index);
+}
+// A track's percent moved one step. False: nothing changed (at the end of its range).
+bool adjust_track(uint32_t key, const std::string& title, int dir, const char* where) {
+    reload_if_changed("L2 / R2");
+    const int before = volume_of(g_file, key);
+    const int after = step(before, dir);
+    if (after == before) return false;
+    Track& tr = g_file.tracks[key];
+    tr.volume = after;
+    if (tr.title.empty()) tr.title = title;
+    const bool playing = g_cur.valid && g_cur.key == key;
+    const std::string done = playing ? apply(false) : std::string("not the track playing: heard at its next start");
+    logf("music volume: %s: \"%s\" (%u): %d %% -> %d %%: %s", where, title.c_str(), key, before, after, done.c_str());
+    return true;
+}
+// The rows' titles: the game's text, then the percent for a track not at 100
+void dlg_rows(Obj* dp) {
+    Obj* grid = get_obj(dp, "mBgmList");
+    Obj* g = alive(grid) ? get_obj(grid, "_Grid") : nullptr;
+    if (!g || !m_list_index) return;
+    int guard = 0;
+    for (Obj* row = call_obj(g, "get_Child"); row && guard < 64; row = call_obj(row, "get_Next"), ++guard) {
+        const Ret li = call(m_list_index, row);
+        const int idx = li.exception_thrown ? -1 : static_cast<int32_t>(li.dword);
+        bool vis_ok = false;
+        const bool visible = idx >= 0 && call_bool(row, "get_Visible", {}, &vis_ok) && vis_ok && shown(row);
+        Obj* t = visible ? static_cast<Obj*>(A()->ui_find_child(row, kRowTitle, 2)) : nullptr;
+        if (!t) continue;
+        Obj* rec = dlg_record(dp, idx);
+        const uint32_t key = rec ? manage_id(rec) : 0;
+        const std::string msg = msg_of(t);
+        if (!key || msg.empty()) continue;
+        auto it = D.rows.find(reinterpret_cast<uintptr_t>(t));
+        const std::string base = (it != D.rows.end() && msg == it->second.written) ? it->second.base : msg;   // else the game wrote it
+        const int pct = volume_of(g_file, key);
+        const std::string want = pct == kDefault ? base : words::trf(words::W::MusicRowVolume, { std::to_string(pct), base });
+        if (msg != want) {
+            namescroll::release(t);
+            ui::set_text(t, want.c_str());
+        }
+        if (pct == kDefault) { if (it != D.rows.end()) D.rows.erase(it); }
+        else D.rows[reinterpret_cast<uintptr_t>(t)] = RowTxt{ base, want };
+    }
+}
+std::string guide_word() {
+    std::string sym;
+    if (!m_guide_mode) {
+        if (auto* gm = api().get_managed_singleton("app.InputGuideManager"))
+            m_guide_mode = method_of(gm->get_type_definition(), "GetMode", 1);
+    }
+    int mode = kModeKeyboard;
+    if (m_guide_mode)
+        if (auto* gm = api().get_managed_singleton("app.InputGuideManager")) {
+            const Ret r = call(m_guide_mode, gm, { arg_i32(0) });
+            if (!r.exception_thrown && (r.dword == kModeGamepad || r.dword == kModeKeyboard)) mode = static_cast<int>(r.dword);
+        }
+    sym = symbol_of(kIdChildTabR, mode);
+    return (sym.empty() ? std::string() : sym + " ") + words::tr(words::W::MusicVolumeGuide);
+}
+// The guide bar's entry "<L2> <R2> Volume" (core guide_entry, id 1; the Y entry is id 0)
+void guide_lr() {
+    const SF6CoreAPI* a = A();
+    static bool logged = false;
+    if (!a || !C() || !SF6CORE_HAS(a, guide_entry)) return;   // said once by guide_frame
+    const SF6CoreStatus st = a->guide_entry(C(), 1, kIdChildTabL, guide_word().c_str());
+    if (st != SF6CORE_OK && !logged) { logged = true; logf("music volume: the L2 / R2 guide entry refused by the core (%d)", (int)st); }
+}
+void dlg_save_now(const char* why) {
+    if (!D.dirty) return;
+    D.dirty = false;
+    reload_if_changed("before writing");
+    save_file(why);
+}
+void dlg_close(const char* why) {
+    // the rows are the game's and freed with the dialog (it writes every title again when it opens): nothing touched, only forgotten
+    dlg_save_now("a track's volume set with L2 / R2");
+    logf("music volume: the playlist dialog closed (%s); %zu row title(s) had a percent", why, D.rows.size());
+    D = Dialog{};
+}
+void dialog_frame() {
+    if (!t_dlg || !menus::shown(menus::MusicVolume)) return;
+    if (!D.up && (g_frame % 6) != 0) return;
+    Obj* dp = running_param(t_dlg);
+    if (!dp) { if (D.up) dlg_close("the screen is gone"); return; }
+    const Keys k = read_keys();
+    if (!D.up) {
+        D.up = true;
+        D.prev = k;                                         // a key held while the dialog came acts only once released
+        reload_if_changed("the playlist dialog's visit");
+        read_bindings("the playlist dialog's visit");
+        logf("music volume: the playlist dialog is up (mDispBgmDataList %d track(s), SelectedIndex %d)", count_of(get_obj(dp, "mDispBgmDataList")), dlg_selected(dp));
+        return;
+    }
+    D.held_l = k.l2 ? D.held_l + 1 : 0;
+    D.held_r = k.r2 ? D.held_r + 1 : 0;
+    const int dir = pair_dir(D.held_l, D.held_r, k.l2, k.r2);
+    bool changed = false;
+    if (dir) {
+        Obj* rec = dlg_record(dp, dlg_selected(dp));
+        const uint32_t key = rec ? manage_id(rec) : 0;
+        if (key) {
+            if (adjust_track(key, record_title(rec), dir, "the playlist dialog")) { changed = true; D.dirty = true; D.dirty_at = g_frame; }
+        } else if (D.said++ < 3) logf("music volume: L2 / R2 refused: the focused track's number not read (SelectedIndex %d)", dlg_selected(dp));
+    }
+    if (changed || g_frame - D.rows_at >= kRowsEvery) { D.rows_at = g_frame; dlg_rows(dp); }
+    if (D.dirty && g_frame - D.dirty_at >= kSaveAfter) dlg_save_now("a track's volume set with L2 / R2");
+    D.prev = k;
+    guide_lr();
 }
 
 // ---- the music starts and stops ------------------------------------------------------------------------------------------
@@ -1319,6 +1493,8 @@ void find_sound() {
     }
     t_wait = tdb->find_type("app.UIFlowMusicPlayer.Wait");
     t_param = tdb->find_type("app.UIFlowMusicPlayer.Param");
+    t_dlg = tdb->find_type("app.UIFlowCharaBgmSelect.UIParam");
+    if (TD* si = tdb->find_type("via.gui.SelectItem")) m_list_index = method_of(si, "get_ListIndex", 0);
     t_digital = tdb->find_type("app.InputAssign.Digital.Id");
     if (TD* fm = tdb->find_type("app.UIFlowManager")) m_fm_active = method_of(fm, "Active", 1);
     if (!m_key || !m_set || !f_base)
@@ -1396,6 +1572,7 @@ void frame() {
         }
         if (!g_ready) return;
         g_game_tid = GetCurrentThreadId();
+        dialog_frame();
         player_frame();                                    // first: a confirm pressed this frame is known to the music start it made
         drain();
         diag_poll();

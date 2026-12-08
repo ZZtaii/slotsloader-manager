@@ -2,6 +2,20 @@
   "format": "sf6suite-notes-1",
   "releases": [
     {
+      "version": "1.70.0",
+      "date": "2026-12-08",
+      "new": [
+        "[Custom Combos] Share your combo trials and download the community's, as with drills: sort by recent, popular or downloads, and vote for the ones you like.",
+        "[Slots Loader] Character Music playlists: L2 / R2 lower or raise the selected track's volume.",
+        "[Slots Loader] Master Volume goes up to 20: above 10 the game plays louder than its maximum.",
+        "[Slots Loader] Battle Settings > Online Music: one of your Music Player playlists can be chosen for online matches."
+      ],
+      "fixed": [
+        "[Training Lab] SF Alpha 3 battle HUD: each part of the Super Art gauge fills with its own level.",
+        "[Slots Loader] Mods that keep textures in their own folders outside the fighters' folders show the modded outfit."
+      ]
+    },
+    {
       "version": "1.69.0",
       "date": "2026-12-06",
       "new": [
