@@ -4,7 +4,7 @@
 
 ### Manager 1.1: new numbering, new-setup defaults, option row that never overlaps (9 Dec 2026, 1.1)
 
-- Slotsloader 1.39.0 (Mod Suite v1.70.0, sync PR #80, merged on the user's word 9 Dec 2026) is the approved and bundled loader.
+- Slotsloader 1.39.0 (Mod Suite v1.70.0, sync PR #80) shipped first; the same day Slotsloader 1.39.1 (v1.70.1, sync PR #82, same-content outfit names) replaced it, both merged on the user's word, and the 1.1 download was rebuilt with it (same version, asset swap).
 - Versions now go 1.1, 1.2, 1.3 for every release (the user, 8 Dec 2026). The window title shows the written version.
 - A setup with no `loader-flags.json` starts with the Replays Settings tab, Mod names in the costume lists and Mod name on Fighter Settings on.
 - The user: with options changed, Reset options covered Merged files. The Options / Merged files row (`MainFormChoiceTabs.cs`) lays itself out by label width: as it narrows the "N selected" count goes, then Reset options and Add-on mode become Reset and Add-on, then the tabs shrink to their labels, then the padding. Layout check sweeps the row down to 300 px with Reset shown.
