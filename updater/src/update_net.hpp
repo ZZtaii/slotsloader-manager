@@ -16,6 +16,7 @@ struct HttpResult {
     int status = 0;
     std::string why;              // when not ok
     std::string final_host;
+    std::string first_location;   // the address of the first redirect, made absolute ("" when there was none)
 };
 // The body into `body` (max_bytes at most: more = failure)
 HttpResult http_get(const std::string& url, size_t max_bytes, std::string* body);

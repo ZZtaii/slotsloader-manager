@@ -13,6 +13,18 @@ compressed, so the loader needs a decompressor to read them.
 [miniz](https://github.com/richgel999/miniz) by Rich Geldreich and contributors, MIT licence. Provides the
 deflate and zip handling used when a costume mod is delivered as an archive.
 
+## Monocypher — `common/third_party/monocypher/`
+
+[Monocypher](https://monocypher.org) 4.0.3 by Loup Vaillant, Michael Savage and Fabio Scotoni, dual licensed
+CC0-1.0 (public domain) or BSD 2-Clause (`common/third_party/monocypher/LICENCE.md`). Only `src/monocypher.c`,
+`src/monocypher.h` and the optional `src/optional/monocypher-ed25519.{c,h}` (Ed25519 with SHA-512, RFC 8032) of the
+release tarball, unmodified. Taken from https://monocypher.org/download/monocypher-4.0.3.tar.gz (SHA-512
+`40904ada5c7ee4f7741733e38b69a30a4b0561cbffba5ffe7c2dce16136d540251ec0d9056ff606510d3b5b708fb8a40db7e0870d4a0b2dc17ba2bfb880f8965`,
+as published beside it), byte for byte the asset of the GitHub release 4.0.3 (SHA-256
+`8cc9bc341a66249016db9bd70e9142d8d0aef9945973744b1ac05dbc55d8ee66`, the digest GitHub reports); its four files equal the git
+tag 4.0.3 but for their version line. The in-game updater and SF6 OVERDRIVE MANAGER check the release manifest's signature with
+it (`updater/src/update_sign.cpp`), and `tools/sign` (sf6sign.exe) makes that signature.
+
 ## bcdec — `common/third_party/bcdec.h`
 
 [bcdec](https://github.com/iOrange/bcdec) by Sergii Kudlai, dual licensed MIT or public domain (Unlicense).

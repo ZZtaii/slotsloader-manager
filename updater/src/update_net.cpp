@@ -100,6 +100,7 @@ HttpResult get(const std::string& first_url, int64_t max_bytes, const Sink& sink
             std::wstring loc = header(req.h, WINHTTP_QUERY_LOCATION);
             if (loc.empty()) { r.why = "a redirect without its address"; return r; }
             if (loc[0] == L'/') loc = L"https://" + host + loc;        // a path on the same host
+            if (hop == 0) r.first_location = narrow(loc);
             url = loc;
             continue;
         }

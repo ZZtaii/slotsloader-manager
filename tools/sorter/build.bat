@@ -7,6 +7,9 @@ rem probe_costume.cpp and probe_stage.cpp include loader_core.cpp and stage_load
 rem pak_build.cpp builds the paks with the game's own amd_ags_x64.dll (pak_build.hpp): the exe exports SF6SlotsLoader_BuildHost
 rem (/NOIMPLIB /NOEXP: no .lib nor .exp for that).
 rem Needs build\archive_deps.lib (the archive decoders, built by "build.bat archive_deps" when missing).
+rem Also links build\update_tests\SF6_OVERDRIVE_Manager_testkeys.exe: the same objects, but the updater's signature check
+rem (updater\src\update_sign.cpp) compiled with SF6UP_TEST_KEYS, so that it trusts the TEST keys only (updater\tests\test_keys.hpp),
+rem never the release keys. For the offline tests (tools\sorter\tests\manager_install_test.py); never packaged, never shipped.
 setlocal
 set "VSDIR=C:\Program Files\Microsoft Visual Studio\2022\Community"
 set "VSWHERE=%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe"
@@ -35,21 +38,31 @@ cl %CF% /c /Fo%O%\ %S%\probe_costume.cpp %S%\probe_stage.cpp %S%\classify.cpp %S
 if errorlevel 1 exit /b 1
 echo === SF6_OVERDRIVE_Manager.exe: the suite's updater ===
 set U=updater\src
-cl /nologo /MP /std:c++20 /O2 /MT /EHa /utf-8 /W3 /D_CRT_SECURE_NO_WARNINGS /DNOMINMAX /DWIN32_LEAN_AND_MEAN /external:I colormod\third_party /external:W0 /c /Fo%O%\ %U%\update_logic.cpp %U%\update_fs.cpp %U%\update_install.cpp %U%\update_net.cpp %U%\update_sys.cpp %U%\update_text.cpp %U%\update_pe.cpp %S%\suite_update.cpp %S%\keep_pak.cpp
+set MC=%C%\third_party\monocypher
+cl /nologo /c /O2 /MT /W0 /TC %MC%\monocypher.c %MC%\monocypher-ed25519.c /Fo%O%\
+if errorlevel 1 exit /b 1
+set UF=/nologo /MP /std:c++20 /O2 /MT /EHa /utf-8 /W3 /D_CRT_SECURE_NO_WARNINGS /DNOMINMAX /DWIN32_LEAN_AND_MEAN /external:I colormod\third_party /external:W0
+cl %UF% /c /Fo%O%\ %U%\update_logic.cpp %U%\update_fs.cpp %U%\update_install.cpp %U%\update_net.cpp %U%\update_sys.cpp %U%\update_text.cpp %U%\update_pe.cpp %U%\update_sign.cpp %S%\suite_update.cpp %S%\keep_pak.cpp
+if errorlevel 1 exit /b 1
+if not exist %O%\testkeys mkdir %O%\testkeys
+cl %UF% /DSF6UP_TEST_KEYS /c /Fo%O%\testkeys\ %U%\update_sign.cpp
 if errorlevel 1 exit /b 1
 echo === SF6_OVERDRIVE_Manager.exe: its icon and version info (res\manager.rc, the version of version.hpp) ===
 for /f "tokens=6 delims==; " %%v in ('findstr /c:"kSorterVersion =" %S%\version.hpp') do set "SV=%%~v"
 for /f "tokens=1-3 delims=." %%a in ("%SV%") do (set "SV1=%%a" & set "SV2=%%b" & set "SV3=%%c")
 rc /nologo /d VER_MAJ=%SV1% /d VER_MIN=%SV2% /d VER_PAT=%SV3% /d "VER_STR=\"%SV%\"" /fo %O%\manager.res %S%\res\manager.rc
 if errorlevel 1 exit /b 1
-link /nologo /INCREMENTAL:NO /MACHINE:X64 /SUBSYSTEM:WINDOWS /NOIMPLIB /NOEXP /OUT:%B%\SF6_OVERDRIVE_Manager.exe ^
-  %O%\manager.res %O%\main.obj %O%\pak_build.obj %O%\mod_remove.obj %O%\ui.obj %O%\classify.obj %O%\place.obj %O%\gamedir.obj %O%\pictures.obj %O%\music.obj %O%\crash_report.obj %O%\this_pc.obj %O%\update_push.obj %O%\probe_costume.obj %O%\probe_stage.obj ^
+set OBJS=%O%\manager.res %O%\main.obj %O%\pak_build.obj %O%\mod_remove.obj %O%\ui.obj %O%\classify.obj %O%\place.obj %O%\gamedir.obj %O%\pictures.obj %O%\music.obj %O%\crash_report.obj %O%\this_pc.obj %O%\update_push.obj %O%\probe_costume.obj %O%\probe_stage.obj ^
   %O%\zstddeclib.obj %O%\miniz.obj %O%\pak.obj %O%\archive.obj %O%\fighter_names.obj %O%\patch.obj %O%\swap_repairs.obj ^
   %O%\structural_scene.obj %O%\structural_msg.obj %O%\vanilla_inventory.obj %O%\colour_follow.obj ^
   %O%\stage_log.obj %O%\stage_classify.obj %O%\preview_tex.obj %O%\music_wem.obj %O%\music_slots.obj %O%\title_audio.obj ^
   %O%\suite_update.obj %O%\keep_pak.obj %O%\update_logic.obj %O%\update_fs.obj %O%\update_install.obj %O%\update_net.obj %O%\update_sys.obj ^
-  %O%\update_text.obj %O%\update_pe.obj ^
-  %B%\archive_deps.lib winhttp.lib bcrypt.lib advapi32.lib shell32.lib ole32.lib user32.lib gdi32.lib d2d1.lib dwrite.lib windowscodecs.lib dwmapi.lib version.lib dxgi.lib
+  %O%\update_text.obj %O%\update_pe.obj %O%\monocypher.obj %O%\monocypher-ed25519.obj
+set LIBS=%B%\archive_deps.lib winhttp.lib bcrypt.lib advapi32.lib shell32.lib ole32.lib user32.lib gdi32.lib d2d1.lib dwrite.lib windowscodecs.lib dwmapi.lib version.lib dxgi.lib
+link /nologo /INCREMENTAL:NO /MACHINE:X64 /SUBSYSTEM:WINDOWS /NOIMPLIB /NOEXP /OUT:%B%\SF6_OVERDRIVE_Manager.exe %OBJS% %O%\update_sign.obj %LIBS%
 if errorlevel 1 exit /b 1
-echo OK: build\SF6_OVERDRIVE_Manager.exe
+if not exist %B%\update_tests mkdir %B%\update_tests
+link /nologo /INCREMENTAL:NO /MACHINE:X64 /SUBSYSTEM:WINDOWS /NOIMPLIB /NOEXP /OUT:%B%\update_tests\SF6_OVERDRIVE_Manager_testkeys.exe %OBJS% %O%\testkeys\update_sign.obj %LIBS%
+if errorlevel 1 exit /b 1
+echo OK: build\SF6_OVERDRIVE_Manager.exe (and build\update_tests\SF6_OVERDRIVE_Manager_testkeys.exe, tests only)
 exit /b 0

@@ -6215,6 +6215,9 @@ static std::string addon_fit(PakWriter& writer, PakReader& base_pak, const std::
 // pak turned off). The slot then takes the game's own file from the turned-off row, in its own folder under the file's own
 // name (only the folder changes, so it never meets the slot's renamed files), and the references follow, same length, in
 // place. A file of the game that names such a file (a material naming a replaced texture) comes into the slot with it.
+// The weapon list (battle_ud/<fd>vNN_model_parts.user) is followed too: the scene names the weapons and props only through
+// it, and a slot whose mod ships no weapon keeps the game's list. When a file it names comes into the slot, the slot gets
+// its own copy of the list in battle<NNN>/ (same length, where Phase 3b puts one) and the scene names that copy.
 // Every path the slot keeps at the game's path is asked "strict": a replacement installed over it later, or removed, builds
 // again. Not followed: the first reference of a user file whose copy the slot has (report_outside), files of other fighters
 // and outside the model folders, and a replacement installed as loose files only (its row stays on).
@@ -6268,6 +6271,16 @@ static int detach_from_replacements(Ctx& c, const SlotInfo& slot) {
     };
     auto row_off = [&](const std::string& p) { AskQuiet quiet; return base.find(hash_of(p)) == nullptr; };
     auto can_come = [&](const std::string& p) { return movable(p) || named(p); };
+    // the game's weapon list the scene names, and the slot's copy of it (only the folder changes, same length)
+    const std::string shared_ud = "/" + fd + "/battle_ud/";
+    auto parts_list = [&](const std::string& p) {
+        return p.find(shared_ud) != std::string::npos && p.find("_model_parts.user.") != std::string::npos;
+    };
+    auto list_in_slot = [&](const std::string& p) {
+        std::string t = p;
+        t.replace(t.find(shared_ud), shared_ud.size(), "/" + fd + "/battle" + new_f + "/");
+        return t;
+    };
     // the game's own file of a path the slot names (own_find: only under a replacement's file at that very path), or nullptr
     auto own_of = [&](const std::string& p) -> const PakEntry* { return own_find(base, hash_of(p)); };
     // the game would read a replacement's file there (own_of() says whether the game's own is under it)
@@ -6287,13 +6300,14 @@ static int detach_from_replacements(Ctx& c, const SlotInfo& slot) {
     std::set<std::string> taken_paths;
     std::set<std::string> leaks;    // a file of the game a replacement is installed over, its own not found
     std::set<std::string> unread;   // a row that was found and could not be read: left where it is
+    std::set<std::string> lists;    // the slot's copies of the game's weapon list
     for (int round = 0; round < 8; round++) {
         std::vector<std::string> todo{scene_p};
         std::set<std::string> seen{scene_p};
         std::vector<std::pair<std::string, std::string>> edges;   // a followed file -> a file it names
         for (size_t i = 0; i < todo.size() && i < 8000; i++) {
             const std::string p = todo[i];
-            const bool follow = i == 0 || p.find(".mdf2.") != std::string::npos
+            const bool follow = i == 0 || p.find(".mdf2.") != std::string::npos || parts_list(p)
                              || (p.find(".user.") != std::string::npos && (is_slot(p) || (movable(p) && !has_twin(p))));
             if (!follow) continue;
             for (auto& s : utf16_strings(content(p))) {
@@ -6359,6 +6373,43 @@ static int detach_from_replacements(Ctx& c, const SlotInfo& slot) {
         if (!done) break;   // nothing more can follow
         touched.insert(scene_p);
         for (auto& [from, to] : edges) if (is_slot(from) && need.count(to)) touched.insert(from);
+        // the game's weapon list naming a file that came into the slot: the slot's own copy, which the scene names
+        for (auto& [from, to] : edges) {
+            if (!parts_list(from) || !need.count(to) || unread.count(to)) continue;
+            const std::string copy = list_in_slot(from);
+            if (!c.gf.writer->find(hash_of(copy))) {
+                auto d = content(from);
+                if (d.empty()) continue;
+                // every reference of the scene to the game's list: "battle_ud" -> "battle<NNN>", in place
+                auto sd = c.gf.writer->get(hash_of(scene_p));
+                const std::string key = str_lower(from.substr(strlen("natives/stm/"), from.rfind('.') - strlen("natives/stm/")));
+                size_t n = 0;
+                for (size_t i = 0; i + 1 < sd.size(); i += 2) {
+                    size_t j = i;
+                    std::string s;
+                    while (j + 1 < sd.size() && sd[j + 1] == 0 && sd[j] >= 0x20 && sd[j] < 0x7f) { s += (char)sd[j]; j += 2; }
+                    const size_t lead = s.find_first_not_of("@ ");
+                    if (lead != std::string::npos && str_lower(s.substr(lead)) == key) {
+                        const size_t at = str_lower(s).find(shared_ud) + shared_ud.size() - 4;   // the "_ud" of "battle_ud/"
+                        for (size_t k = 0; k < 3; k++) sd[i + 2 * (at + k)] = (uint8_t)new_f[k];
+                        n++;
+                    }
+                    i = j;
+                }
+                // the copy goes into the slot only with a scene that names it: a scene naming the list in another form keeps the
+                // game's list (and says so), never a copy nothing reads under a line saying the scene names it
+                if (!n) {
+                    printf("      WARN: slot %s/%s (%s): the scene does not name the weapon list %s in the form followed: the "
+                           "list stays the game's, the slot reads its weapon where the game reads it\n",
+                           fd.c_str(), new_f.c_str(), mod_label(slot.mod_id).c_str(), from.c_str());
+                    continue;
+                }
+                put_file(*c.gf.writer, copy, std::move(d));
+                lists.insert(copy);
+                put_file(*c.gf.writer, scene_p, std::move(sd));
+            }
+            touched.insert(copy);
+        }
         // a reference to a renamed file: the three digits of the folder in its name, in place
         auto repoint_renamed = [&](std::vector<uint8_t>& d) {
             size_t n = 0;
@@ -6396,6 +6447,9 @@ static int detach_from_replacements(Ctx& c, const SlotInfo& slot) {
                "game, the slot shows the game's own (%s)\n", fd.c_str(), new_f.c_str(), mod_label(slot.mod_id).c_str(), taken,
                names.c_str());
     }
+    for (auto& l : lists)
+        printf("      slot %s/%s (%s): the weapon list comes into the slot with them (%s), the scene names it\n", fd.c_str(),
+               new_f.c_str(), mod_label(slot.mod_id).c_str(), l.substr(strlen(BASE_PFX)).c_str());
     int shown = 0;
     for (auto& p : leaks)
         if (!c.gf.writer->find(hash_of(in_slot(p))) && shown++ < 6)
@@ -14949,7 +15003,10 @@ static int costume_loader_run_once(const wchar_t* game_dir_w, const wchar_t* bas
     // before that has slots that follow them. Only Manager mode builds again; LOADER_PAK_ID and LOADER_META_ID are kept.
     // 10: the mod that keeps a content id shared with others (same files and sizes, finalize_units) shows its own name, not
     // the last one's: a pak built before that names its outfit after another mod (the normal mode too: LOADER_PAK_ID).
-    if (g_manager_mode) new_fp += ";manager_mode10";
+    // 11: an extra outfit that ships no weapon takes the game's weapon from under a replacement too (the weapon list the
+    // scene names, battle_ud/<fd>vNN_model_parts.user, followed by detach_from_replacements): a pak built before that shows
+    // the replacement's weapon. Only Manager mode builds again.
+    if (g_manager_mode) new_fp += ";manager_mode11";
     if (!g_outfit_labels) new_fp += ";names=outfit";   // Manager mode's "menu_outfit_names": false: turning it on or off rebuilds
     if (g_swap_repairs) new_fp += "|swap_repairs";    // turning them on or off rebuilds
     if (nsfw_kw_set) {   // NsfwKeywords= changes which outfits are NSFW (the default list: part of LOADER_PAK_ID)

@@ -3,6 +3,7 @@ rem updater\tests\build_update_tests.bat -- builds the updater's tests into buil
 rem   update_test.exe   the guards: versions, the manifest as hostile input, the plan, zip slip, the all-or-nothing swap, the journal,
 rem                     the clean-up, the "ignored" memory, the restart's waiter (run on a short process). --work <folder>: its files there
 rem   update_e2e.exe    a whole update on a fake game folder (a release's zips in, the next release's out), and one real HTTPS fetch
+rem Both are built with SF6UP_TEST_KEYS: the manifest's signature is checked against the TEST keys (tests\test_keys.hpp) only.
 rem No game, never the game folder.
 setlocal enabledelayedexpansion
 set "VSW=%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe"
@@ -19,11 +20,14 @@ set "OUT=..\build\update_tests"
 if not exist "%OUT%\obj" mkdir "%OUT%\obj"
 cl /nologo /c /O2 /W0 /MT /TC ..\common\third_party\miniz.c /Fo:"%OUT%\obj\miniz.obj"
 if errorlevel 1 exit /b 1
-set "COMMON=/nologo /std:c++20 /EHa /utf-8 /W4 /MT /D_CRT_SECURE_NO_WARNINGS /DNOMINMAX /DWIN32_LEAN_AND_MEAN /external:I ..\colormod\third_party /external:W0"
-set "SRC=src\update_logic.cpp src\update_fs.cpp src\update_install.cpp src\update_net.cpp src\update_sys.cpp src\update_text.cpp src\update_pe.cpp"
-cl %COMMON% /Od tests\update_test.cpp %SRC% "%OUT%\obj\miniz.obj" /Fe:"%OUT%\update_test.exe" /Fo:"%OUT%\obj\\" /link /nologo
+cl /nologo /c /O2 /W0 /MT /TC ..\common\third_party\monocypher\monocypher.c ..\common\third_party\monocypher\monocypher-ed25519.c /Fo"%OUT%\obj\\"
 if errorlevel 1 exit /b 1
-cl %COMMON% /O2 /external:I ..\plugin\include tests\update_e2e.cpp src\update_game.cpp %SRC% "%OUT%\obj\miniz.obj" /Fe:"%OUT%\update_e2e.exe" /Fo:"%OUT%\obj\\" /link /nologo
+set "MONO="%OUT%\obj\monocypher.obj" "%OUT%\obj\monocypher-ed25519.obj""
+set "COMMON=/nologo /std:c++20 /EHa /utf-8 /W4 /MT /D_CRT_SECURE_NO_WARNINGS /DNOMINMAX /DWIN32_LEAN_AND_MEAN /DSF6UP_TEST_KEYS /external:I ..\colormod\third_party /external:W0"
+set "SRC=src\update_logic.cpp src\update_fs.cpp src\update_install.cpp src\update_net.cpp src\update_sys.cpp src\update_text.cpp src\update_pe.cpp src\update_sign.cpp"
+cl %COMMON% /Od tests\update_test.cpp %SRC% "%OUT%\obj\miniz.obj" %MONO% /Fe:"%OUT%\update_test.exe" /Fo:"%OUT%\obj\\" /link /nologo
+if errorlevel 1 exit /b 1
+cl %COMMON% /O2 /external:I ..\plugin\include tests\update_e2e.cpp src\update_game.cpp %SRC% "%OUT%\obj\miniz.obj" %MONO% /Fe:"%OUT%\update_e2e.exe" /Fo:"%OUT%\obj\\" /link /nologo
 if errorlevel 1 exit /b 1
 echo OK: build\update_tests\update_test.exe, update_e2e.exe
 exit /b 0

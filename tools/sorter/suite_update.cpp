@@ -12,6 +12,7 @@
 #include "../../updater/src/update_logic.hpp"
 #include "../../updater/src/update_net.hpp"
 #include "../../updater/src/update_pe.hpp"
+#include "../../updater/src/update_sign.hpp"
 #include "../../updater/src/update_sys.hpp"
 #include "../../updater/src/update_text.hpp"
 #include "nlohmann/json.hpp"
@@ -20,12 +21,20 @@
 
 using namespace sf6up;
 
+// gamedir.cpp (sorter.hpp): the Manager's own settings.ini
+std::string settings_value(const char* key);
+void save_settings_value(const char* key, const std::string& value);
+
 struct SuitePlan {
-    std::string manifest;      // the text the check read
+    SignedManifest manifest;   // the manifest the check read, its signature checked (update_sign.hpp): nothing installs without it
     bool local = false;        // from a file (tests): installed only from an assets folder
 };
 
 namespace {
+
+// settings.ini: the highest suite of a signed manifest this Manager read; a lower one (an older signed manifest replayed) is refused,
+// with or without a game folder (the game folder's state.json keeps its own, run_check)
+constexpr const char* kSeenSuiteSetting = "highest_verified_suite";
 
 constexpr const char* kSelfId = "mod_sorter";   // the Manager's entry in the manifest's "tools" (the Mod Sorter's id, kept)
 constexpr const char* kBaseProof = "dinput8.dll";                 // REFramework is there: any build, never touched
@@ -214,13 +223,13 @@ Plan manager_plan(const Manifest& m, const ManifestPackage* base, const std::wst
 }
 
 // REFramework's zip into the staging tree: its dinput8.dll and its licence, nothing else (the all-in-one's layout); the packages'
-// zips as the game's updater unpacks them (every entry checked)
-bool unpack_item(const PlanItem& it, const std::wstring& zip, const std::wstring& tree, Staged* out, std::string* why) {
-    if (it.pkg.id != kBaseId) return extract_zip(zip, tree, it.pkg.id, it.from, out, why);
+// zips as the game's updater unpacks them (every entry checked). From the zip's bytes run_install has just checked.
+bool unpack_item(const PlanItem& it, const std::string& zip, const std::wstring& tree, Staged* out, std::string* why) {
+    if (it.pkg.id != kBaseId) return extract_zip_data(zip, tree, it.pkg.id, it.from, out, why);
     if (!make_dirs(tree)) { if (why) *why = "the staging folder cannot be made"; return false; }
     for (const char* f : kBaseFiles) {
         std::string w;
-        if (!extract_one(zip, f, join(tree, f), &w)) {
+        if (!extract_one_data(zip, f, join(tree, f), &w)) {
             if (std::string(f) == kBaseProof) { if (why) *why = w; return false; }
             continue;                                  // the licence: kept when the zip has it
         }
@@ -297,14 +306,33 @@ SuiteCheck suite_check(const std::wstring& game_dir, bool asked, const std::wstr
     const LogFn log = suite_wants ? manager_log(p) : LogFn([](const std::string&) {});
     auto plan = std::make_shared<SuitePlan>();
     std::string why;
+    // the manifest with its signature (manifest.json.sig of the same release), checked before anything of it is read: no valid
+    // signature by a key this exe trusts = no manifest. A manifest file (tests) is checked the same way, its signature beside it
+    // (<file>.sig): the released exe trusts the release keys only, so a file is no way around the check; the offline tests run
+    // the test build (build\update_tests\SF6_OVERDRIVE_Manager_testkeys.exe), which trusts the test keys only.
     if (!manifest_file.empty()) {
         plan->local = true;
-        if (!read_file(manifest_file, &plan->manifest, 1u << 20)) why = "the manifest file cannot be read";
+        std::string text, sig;
+        if (!read_file(manifest_file, &text, kManifestMaxBytes)) why = "the manifest file cannot be read";
+        else if (!read_file(manifest_file + L".sig", &sig, kSignatureMaxBytes)) why = std::string("no ") + kSignatureAsset + " beside the manifest file";
+        else if (!verify_manifest(text, sig, &plan->manifest, &why) && why.empty()) why = "not signed";
     } else if (!tag.empty()) {
-        const HttpResult h = http_get(asset_url("v" + tag, "manifest.json"), kManifestMaxBytes, &plan->manifest);
-        if (!h.ok) why = h.why;
+        fetch_manifest_at("v" + tag, &plan->manifest, &why);
     } else {
         fetch_manifest(&plan->manifest, &why);
+    }
+    if (why.empty() && !plan->manifest.verified()) why = "its signature was not checked";
+    Manifest m;
+    std::string bad;
+    bool parsed = false;
+    if (why.empty()) {
+        parsed = parse_manifest(plan->manifest.text(), &m, &bad);
+        const std::string seen = settings_value(kSeenSuiteSetting);
+        const bool seen_ok = !seen.empty() && parse_version(seen);
+        if (parsed && seen_ok && newer(seen, m.suite))
+            why = "suite " + m.suite + " is older than " + seen + ", already read by this Manager (an older signed manifest): refused";
+        else if (parsed && (!seen_ok || newer(m.suite, seen)))
+            save_settings_value(kSeenSuiteSetting, m.suite);
     }
     if (!why.empty()) {
         if (suite_wants || fresh_wants) { c.state = SuiteCheck::Failed; c.why = why; }
@@ -312,9 +340,7 @@ SuiteCheck suite_check(const std::wstring& game_dir, bool asked, const std::wstr
         log("no manifest from the latest release: " + why);
         return c;
     }
-    Manifest m;
-    std::string bad;
-    const bool parsed = parse_manifest(plan->manifest, &m, &bad);
+    log("the release's manifest: signature valid (the " + plan->manifest.key() + " key)");
     if (self_wants) {
         if (!parsed) {
             self->state = SelfCheck::Failed;
@@ -331,7 +357,7 @@ SuiteCheck suite_check(const std::wstring& game_dir, bool asked, const std::wstr
     }
     if (fresh_wants) {
         if (!parsed) { c.state = SuiteCheck::Failed; c.why = bad; return c; }
-        fill_release(c, m, plan->manifest, installed, p.root);
+        fill_release(c, m, plan->manifest.text(), installed, p.root);
         c.plan = plan;
         return c;
     }
@@ -343,7 +369,7 @@ SuiteCheck suite_check(const std::wstring& game_dir, bool asked, const std::wstr
         log("the latest release's manifest was refused: " + r.why);
         return c;
     }
-    fill_release(c, m, plan->manifest, installed, p.root);
+    fill_release(c, m, plan->manifest.text(), installed, p.root);
     c.plan = plan;
     c.latest = r.plan.suite;
     for (auto& it : r.plan.items) c.lines.push_back({it.pkg.name, it.from, it.pkg.version});
@@ -391,6 +417,7 @@ SuiteInstall suite_install(const std::wstring& game_dir, const SuiteCheck& c, co
         return out;
     };
     if (game_dir.empty() || !c.plan) return refuse("nothing to install");
+    if (!c.plan->manifest.verified()) return refuse("the manifest's signature was not checked: nothing installed");
     if (!chosen && c.state != SuiteCheck::Available) return refuse("nothing to install");
     if (chosen && c.state != SuiteCheck::Available && c.state != SuiteCheck::Current && c.state != SuiteCheck::NotInstalled)
         return refuse("nothing to install");
@@ -408,15 +435,18 @@ SuiteInstall suite_install(const std::wstring& game_dir, const SuiteCheck& c, co
     } else {
         Manifest m;
         std::string why;
-        if (!parse_manifest(c.plan->manifest, &m, &why)) return refuse(why);
+        if (!parse_manifest(c.plan->manifest.text(), &m, &why)) return refuse(why);
+        if (const State st = load_state(p); !st.verified_suite.empty() && newer(st.verified_suite, m.suite))
+            return refuse("suite " + m.suite + " is older than " + st.verified_suite + ", already read here (an older signed manifest)");
         ManifestPackage base;
         std::string base_why;
-        const bool has_base = parse_base(c.plan->manifest, m, &base, &base_why);
+        const bool has_base = parse_base(c.plan->manifest.text(), m, &base, &base_why);
         if (!has_base && !base_why.empty()) log("the manifest's REFramework is left out: " + base_why);
         const std::vector<Installed> installed = detect_installed(p.root, file_versions(p.root));
         bool any = false;
         for (auto& i : installed) any |= i.present;
         plan = manager_plan(m, has_base ? &base : nullptr, p.root, installed, any && manager_mode(p.root), *chosen, &out.left_out);
+        plan.verified = c.plan->manifest.verified();
         std::string asked = "the Home's choice:";
         for (auto& id : *chosen) asked += " " + id;
         log(asked);
@@ -485,10 +515,11 @@ SelfInstall self_install(const SelfCheck& c, const std::string& lang, Progress* 
         return out;
     };
     if (c.state != SelfCheck::Available || !c.plan) return fail(Fail::Package, "nothing to install");
+    if (!c.plan->manifest.verified()) return fail(Fail::Package, "the manifest's signature was not checked: nothing installed");
     if (c.plan->local && assets.empty()) return fail(Fail::Package, "a manifest read from a file is never installed");
     Manifest m;
     std::string why;
-    if (!parse_manifest(c.plan->manifest, &m, &why)) return fail(Fail::Package, why);
+    if (!parse_manifest(c.plan->manifest.text(), &m, &why)) return fail(Fail::Package, why);
     const ManifestTool* t = find_tool(m, kSelfId);
     if (!t || !newer(t->version, kSorterVersion)) return fail(Fail::Package, "the release ships no newer OVERDRIVE Manager");
     const std::wstring exe = exe_given.empty() ? self_exe_path() : exe_given;
@@ -514,12 +545,15 @@ SelfInstall self_install(const SelfCheck& c, const std::string& lang, Progress* 
         if (!h.ok) return fail(Fail::Download, t->asset + ": " + h.why);
     }
     if (progress) { progress->done.store(t->size); progress->step.store(Progress::Install); }
-    if (!verify_file(zip, t->size, t->sha256, &why)) return fail(Fail::Check, t->asset + ": " + why);
+    // read once: these bytes checked and these bytes unpacked (the file changed on disk after its check is never what is unpacked)
+    std::string data;
+    if (!read_file(zip, &data, (size_t)kAssetMaxBytes)) return fail(Fail::Check, t->asset + ": the zip cannot be read");
+    if (!verify_bytes(data, t->size, t->sha256, &why)) return fail(Fail::Check, t->asset + ": " + why);
 
     // the exe out of it, next to the one it replaces (the same volume: the swap is two renames), judged by Smart App Control
     fresh = exe + L".new";
     DeleteFileW(fresh.c_str());
-    if (!extract_one(zip, t->file, fresh, &why)) return fail(Fail::Package, t->asset + ": " + why);
+    if (!extract_one_data(data, t->file, fresh, &why)) return fail(Fail::Package, t->asset + ": " + why);
     const SacResult sac = sac_check(fresh);
     if (sac.verdict == Sac::Blocked) return fail(Fail::Blocked, "Smart App Control blocks " + t->file, t->file);
     if (sac.verdict != Sac::Ok) return fail(Fail::Package, t->file + " is no program Windows loads (error " + std::to_string(sac.error) + ")");

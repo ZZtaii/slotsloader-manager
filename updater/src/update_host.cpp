@@ -113,12 +113,16 @@ void check_worker() {
     if (!mode_why.empty())
         log(std::string("manager_installs.json: ") + mode_why + (managed ? ": installed by the Slotsloader Manager" : ": normal mode (not the Slotsloader Manager's install)"));
     if (std::string off; !check_allowed(s, managed, &off)) { log(off); set_state(St::Done); return; }
-    std::string text, why;
-    if (!fetch_manifest(&text, &why)) { log("no manifest from the latest release: " + why); set_state(St::Done); return; }
-    if (g_info.notes) { try { g_info.notes(text.c_str()); } catch (...) {} }
+    // the manifest and its signature (manifest.json.sig, the same release): one not signed by a key compiled in is no manifest
+    SignedManifest manifest;
+    std::string why;
+    if (!fetch_manifest(&manifest, &why)) { log("no manifest from the latest release: " + why); set_state(St::Done); return; }
+    log("the latest release's manifest: signature valid (the " + manifest.key() + " key)");
     const std::wstring root = p.root;
-    CheckResult r = run_check(p, [root](const KnownPackage& k) { return game::package_version(k, root); }, text, s.ignored);
+    CheckResult r = run_check(p, [root](const KnownPackage& k) { return game::package_version(k, root); }, manifest, s.ignored);
     if (!r.ok) { log("the latest release's manifest was refused: " + r.why); set_state(St::Done); return; }
+    // its notes to the News tab: only a manifest signed, read and not older than one read before
+    if (g_info.notes) { try { g_info.notes(manifest.text().c_str()); } catch (...) {} }
     for (auto& n : r.plan.notes) log(n);
     if (r.plan.items.empty()) { log("nothing newer to offer (latest release " + r.plan.suite + ")"); set_state(St::Done); return; }
     std::string offer = "release " + r.plan.suite + " offers:";

@@ -2,6 +2,18 @@
   "format": "sf6suite-notes-1",
   "releases": [
     {
+      "version": "1.71.0",
+      "date": "2026-12-09",
+      "new": [
+        "[Suite] Updates are signed: the game and SF6 OVERDRIVE MANAGER install a release only after checking its signature."
+      ],
+      "fixed": [
+        "[Suite] Community content (drills, shared combo trials, Doctor's Office, News) is checked more strictly before it is shown or saved.",
+        "[Custom Combos] Doctor's Office: when your sign-in has expired, it signs you in again by itself.",
+        "[Slots Loader] Slotsloader Manager mode: an added outfit without a weapon of its own shows the game's weapon, not the one of a mod that replaces the original outfit."
+      ]
+    },
+    {
       "version": "1.70.1",
       "date": "2026-12-08",
       "fixed": [
