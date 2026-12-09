@@ -266,6 +266,7 @@ namespace SlotsInstaller
             var affects = new List<string>(); var newUnknownFolders = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             int newOther = 0;
             var inLoaderCache = new List<string>(); string loaderCache = null;
+            var patchOwners = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             foreach (PreparedFile f in plan.Files)
             {
                 plan.Bytes += f.Size;
@@ -287,7 +288,12 @@ namespace SlotsInstaller
                         ? new HealthItem("error", what + ", so the game reads Slotsloader's copy while it has extra outfits: the PAK method can't replace it.")
                         : new HealthItem("warn", what + ". REFramework's loose file loader loads this mod's copy instead, so Slotsloader's extra outfits may not show while it's installed."));
                 }
-                else if (patch != null) plan.Items.Add(new HealthItem(plan.Method == ReplaceMethods.Pak ? "error" : "warn", f.Path + " is also in the patch PAK " + Path.GetFileName(patch.Path) + (plan.Method == ReplaceMethods.Pak ? ", which is never modified: the PAK method can't replace it." : "; the loose file loader may still prefer the loose copy.")));
+                else if (patch != null)
+                {
+                    string owner;   // 9 Dec 2026: whose PAK it is (ReplaceEngine.PatchPakOwner), read once per PAK
+                    if (!patchOwners.TryGetValue(patch.Path, out owner)) patchOwners[patch.Path] = owner = engine.PatchPakOwner(patch.Path, state, fluffy);
+                    plan.Items.Add(new HealthItem(plan.Method == ReplaceMethods.Pak ? "error" : "warn", f.Path + " is also in the patch PAK " + Path.GetFileName(patch.Path) + " (" + owner + ")" + (plan.Method == ReplaceMethods.Pak ? ", which is never modified: the PAK method can't replace it." : "; the loose file loader may still prefer the loose copy.")));
+                }
                 else
                 {
                     PakIndex loaderPak = paks.LoaderCacheContaining(f.Path);   // 1.0.18: never a refusal (GamePaks.IsLoaderCache)

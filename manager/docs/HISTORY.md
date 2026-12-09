@@ -2,6 +2,12 @@
 
 ## Next
 
+### A refusal names whose patch PAK holds the file (9 Dec 2026, for 1.2)
+
+- A player's report: Replace original of a stage mod (SiRN Training Room) was refused because two VS walkout textures were "also in the patch PAK re_chunk_000.pak.patch_001.pak, which is never modified", with no word of whose PAK that was. It was the Slots Loader's: Native Core had taken the two textures as a Round Announcement UI (a Slots Loader issue, not the Manager's).
+- The Report's line and the install step's refusal now say whose PAK it is, as replace-status does: Slotsloader's stage PAK, Slotsloader's costume PAK (left behind, or not rebuilt while Slotsloader is incomplete), this Manager's mod, the external mod manager's mod, a leftover PAK no mod manager lists, or a PAK no mod in this Manager lists (`ReplaceEngine.PatchPakOwner`, read once per PAK in `ReplacePlanner`).
+- Checks: the replace group's leftover check names each owner; the Slotsloader costume pak check expects the owner in the incomplete-loader, stage and orphan refusals, and a PAK copied in by hand refuses re-enabling a disabled replacement with its owner named and the game folder unchanged.
+
 ### Manager 1.1: new numbering, new-setup defaults, option row that never overlaps (9 Dec 2026, 1.1)
 
 - Slotsloader 1.39.0 (Mod Suite v1.70.0, sync PR #80) shipped first; the same day Slotsloader 1.39.1 (v1.70.1, sync PR #82, same-content outfit names) replaced it, both merged on the user's word, and the 1.1 download was rebuilt with it (same version, asset swap).

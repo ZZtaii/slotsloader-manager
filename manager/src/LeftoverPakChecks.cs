@@ -77,6 +77,13 @@ namespace SlotsInstaller
             PatchPak two = LoaderCostumePak.Scan(f.Game).Single(p => p.Number == 2);
             string label = ReplaceCommandLine.PatchPakLabel(two, new HashSet<string>(), ReplaceCommandLine.PakOwners(f.Engine.LoadState()), f.Engine.Fluffy());
             Require(label == "this Manager's mod '" + owned.Name + "', disabled, empty placeholder", "the Manager's PAK mod in replace-status: " + label);
+            // 9 Dec 2026: the same owners in words, for a refusal of a file a patch PAK holds (ReplaceEngine.PatchPakOwner).
+            ReplaceState ownerState = f.Engine.LoadState(); FluffyInstalls managers = f.Engine.Fluffy(), none = FluffyInstalls.Load(new string[0]);
+            Func<int, FluffyInstalls, string> owner = (n, fl) => f.Engine.PatchPakOwner(Pak(f, n), ownerState, fl);
+            Require(owner(1, managers) == "a leftover PAK no mod manager lists" && owner(2, managers) == "this Manager's mod '" + owned.Name + "', disabled"
+                && owner(3, managers) == "the external mod manager's mod 'Pak A'" && owner(6, managers) == "Slotsloader's costume PAK, left behind: Slotsloader isn't installed"
+                && owner(7, none) == "a PAK no mod in this Manager lists",
+                "patch PAK owners: " + String.Join(" | ", new[] { 1, 2, 3, 6 }.Select(n => owner(n, managers))) + " | " + owner(7, none));
 
             // Refused while SF6 or the external manager runs, and for a PAK that isn't a leftover; nothing changes.
             var before = ReplaceChecks.Snapshot(f.Game); string folder;

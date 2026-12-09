@@ -44,6 +44,28 @@ namespace SlotsInstaller
         internal static string LeftoverDetail(PatchPak p) { return LeftoverReason + " · " + Utilities.FriendlyBytes(p.Length); }
         internal static string LeftoverStatusText(List<string> names) { return ReplacePlanner.N(names.Count, "leftover PAK") + " " + LeftoverReason + " (SF6 still loads " + (names.Count == 1 ? "it" : "them") + "): " + String.Join(", ", names.Take(6)) + (names.Count > 6 ? ", …" : ""); }
 
+        // 9 Dec 2026 (a player's report: Replace original of a stage mod refused because two of its textures were "also in
+        // the patch PAK re_chunk_000.pak.patch_001.pak", which named no owner; it was the Slots Loader's stage PAK, where
+        // Native Core had put them as a Round Announcement UI): whose patch PAK holds a file, said in the refusal. The same
+        // owners as replace-status (PatchPakLabel), in words for the Report and the install step.
+        internal string PatchPakOwner(string pakPath, ReplaceState state, FluffyInstalls fluffy)
+        {
+            uint entries; long length;
+            PatchPakKind kind = LoaderCostumePak.Classify(pakPath, out entries, out length);
+            if (kind == PatchPakKind.Stage) return "Slotsloader's stage PAK, rebuilt at SF6 start from the mods in the reframework folder";
+            if (kind == PatchPakKind.Costume)
+                return !LoaderCostumePak.LoaderPresent(GameRoot) ? "Slotsloader's costume PAK, left behind: Slotsloader isn't installed"
+                    : !LoaderCostumePak.Rebuilds(GameRoot) ? "Slotsloader's costume PAK, which nothing rebuilds while Slotsloader is incomplete"
+                    : "Slotsloader's costume PAK";
+            string name = Path.GetFileName(pakPath);
+            ReplaceMod mine;
+            if (ReplaceCommandLine.PakOwners(state).TryGetValue(name, out mine)) return "this Manager's mod '" + mine.Name + "'" + (mine.Enabled ? "" : ", disabled");
+            List<string> theirs = (fluffy == null ? new List<FluffyMod>() : fluffy.OwnersOf(name)).Select(o => "'" + (o.Name ?? o.Section) + "'").Distinct().ToList();
+            if (theirs.Count > 0) return "the external mod manager's mod" + (theirs.Count == 1 ? " " : "s ") + String.Join(", ", theirs);
+            if (fluffy != null && fluffy.Roots.Count > 0 && fluffy.Warnings.Count == 0) return "a leftover PAK no mod manager lists";
+            return "a PAK no mod in this Manager lists";
+        }
+
         // Moves the PAK into Data\leftover-paks (`copyFolder`, for Undo). Refused while SF6 or the external mod manager runs.
         internal string RemoveLeftoverPak(string name, out string copyFolder)
         {

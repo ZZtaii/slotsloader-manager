@@ -1051,7 +1051,7 @@ namespace SlotsInstaller
                                 was != null && String.Equals(was.Owner, want.Key.Id, StringComparison.OrdinalIgnoreCase) &&
                                 actual == was.Sha256 && actual == want.Value.Sha256 && rows.Count == 0 &&
                                 was.Zeroed.All(z => rowValid(z) && pakByName(z.Pak).Entry(z.Index).Zeroed);
-                            if (!unchanged) throw new IOException(path + " is in the patch PAK " + Path.GetFileName(patch.Path) + ", which is never modified: the PAK method can't replace it.");
+                            if (!unchanged) throw new IOException(path + " is in the patch PAK " + Path.GetFileName(patch.Path) + " (" + PatchPakOwner(patch.Path, current, fluffy) + "), which is never modified: the PAK method can't replace it.");
                         }
                         foreach (var row in rows)
                         {
