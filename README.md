@@ -6,7 +6,7 @@ A mod manager made for Street Fighter 6. Add mods as extra outfits next to the o
 
 Windows 10 or 11 (64-bit), with a beta for Linux and Steam Deck.
 
-![Slotsloader Manager's mod library: Leon RE9 on Luke C1 selected, with its options, preview and Install as Extra outfit](docs/images/screens/00-mod-library.webp)
+![Slotsloader Manager's mod library: Chun-Li Sleeveless C2 selected, with its options, preview and Install as Extra outfit](docs/images/screens/00-mod-library.webp)
 
 > Not affiliated with or endorsed by Capcom or any other publisher. Mods change game files, so keep backups and use them at your own risk.
 
