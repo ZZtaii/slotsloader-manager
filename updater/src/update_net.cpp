@@ -10,6 +10,7 @@
 #include <windows.h>
 #include <winhttp.h>
 
+#include <atomic>
 #include <cstdio>
 #include <functional>
 #include <vector>
@@ -26,6 +27,7 @@ namespace {
 constexpr int kTimeoutMs = 20000;
 constexpr ULONGLONG kWholeMs = 180000;      // one download, redirects included
 constexpr int kMaxHops = 5;
+std::atomic<RequestGate> g_gate{nullptr};
 
 struct H {
     HINTERNET h = nullptr;
@@ -55,6 +57,7 @@ using Sink = std::function<bool(const char*, size_t)>;
 
 HttpResult get(const std::string& first_url, int64_t max_bytes, const Sink& sink) {
     HttpResult r;
+    if (const RequestGate gate = g_gate.load(); gate && !gate()) { r.why = kGateRefused; return r; }
     std::wstring url = widen(first_url);
     const ULONGLONG start = GetTickCount64();
     H session(WinHttpOpen(L"SF6ModSuite-Updater/1", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0));
@@ -100,6 +103,7 @@ HttpResult get(const std::string& first_url, int64_t max_bytes, const Sink& sink
             std::wstring loc = header(req.h, WINHTTP_QUERY_LOCATION);
             if (loc.empty()) { r.why = "a redirect without its address"; return r; }
             if (loc[0] == L'/') loc = L"https://" + host + loc;        // a path on the same host
+            if (hop == 0) r.first_location = narrow(loc);
             url = loc;
             continue;
         }
@@ -123,6 +127,8 @@ HttpResult get(const std::string& first_url, int64_t max_bytes, const Sink& sink
 }
 
 }  // namespace
+
+void set_request_gate(RequestGate gate) { g_gate.store(gate); }
 
 HttpResult http_get(const std::string& url, size_t max_bytes, std::string* body) {
     body->clear();

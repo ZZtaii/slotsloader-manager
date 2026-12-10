@@ -1,15 +1,20 @@
 // update_e2e - the updater's own steps (update_install.cpp) on a fake game folder, outside the game. Not shipped.
 //
 //   update_e2e.exe update --game <fake game folder> --manifest <the new release's manifest.json> --reports <a manifest whose versions the
-//                  installed DLLs "report"> --assets <folder holding the new release's zips>
-//       The check (installed packages against the manifest), the install from local copies of the zips (sizes and sha256 checked, every
+//                  installed DLLs "report"> --assets <folder holding the new release's zips> [--sig <its signature>]
+//       The manifest's signature first (--sig, default <manifest>.sig; this exe is built with SF6UP_TEST_KEYS: the test keys only):
+//       no valid signature, nothing read (exit 1). Then the check (installed packages against the manifest; an older suite than the
+//       state.json's highest_verified_suite refused), the install from local copies of the zips (sizes and sha256 checked, every
 //       entry checked, Smart App Control on every program, the swap), then the next start (journal, clean-up of the old copies) and a
 //       second check that must offer nothing. The versions come from --reports because the DLLs of a release made before the updater
 //       carry no sf6suite_package_version export (in game the loaded DLLs answer).
 //   update_e2e.exe fetch --url <https address> --size <bytes> --sha256 <hex> --out <file>
 //       One real download through the updater's HTTPS code (redirects checked against its host list), then its size and sha256.
-//   update_e2e.exe manifest
-//       The latest release's manifest.json, as the game asks for it (prints the outcome).
+//   update_e2e.exe manifest [--tag <v1.70.1>]
+//       The latest release's manifest.json and its manifest.json.sig, as the game asks for them (the .sig from the release the latest
+//       address redirects to), the signature checked against the RELEASE keys (manifest_keys.hpp), as a player's updater checks it;
+//       --tag: that release's, as the Manager reads a release the server announced (fetch_manifest_at). Prints the outcome
+//       ("signed by the active release key" or "no manifest: <why>").
 //   update_e2e.exe versions --game <folder holding packages' DLLs in reframework/plugins>
 //       Each main DLL there loaded into this process, then asked its version as the game's host asks it (update_game.cpp): the
 //       sf6suite_package_version export, the Native Core's get_version for a core without it. Prints what each one reports.
@@ -33,6 +38,7 @@
 #include "../src/update_logic.hpp"
 #include "../src/update_net.hpp"
 #include "../src/update_pe.hpp"
+#include "../src/update_sign.hpp"
 
 using namespace sf6up;
 
@@ -52,8 +58,13 @@ static bool read_manifest(const std::string& path, Manifest* m) {
 
 static int cmd_update(std::map<std::string, std::string> a) {
     const Paths p(widen(a["--game"]));
-    std::string text;
+    std::string text, sig, sig_why;
     if (!read_file(widen(a["--manifest"]), &text, kManifestMaxBytes + 1)) { out("no manifest"); return 1; }
+    const std::string sig_path = a.count("--sig") ? a["--sig"] : a["--manifest"] + ".sig";
+    SignedManifest manifest;
+    if (!read_file(widen(sig_path), &sig, kSignatureMaxBytes)) { out("no signature beside the manifest: nothing read"); return 1; }
+    if (!verify_manifest(text, sig, &manifest, &sig_why)) { out("signature refused: " + sig_why); return 1; }
+    out("signature valid (" + manifest.key() + ")");
     Manifest reports;
     if (!read_manifest(a["--reports"], &reports)) return 1;
     auto reader_of = [](const Manifest& m) {
@@ -66,7 +77,7 @@ static int cmd_update(std::map<std::string, std::string> a) {
     auto log = [](const std::string& l) { out("  log: " + l); };
     recover(p, log);
     const State st = load_state(p);
-    CheckResult c = run_check(p, reader_of(reports), text, st.ignored);
+    CheckResult c = run_check(p, reader_of(reports), manifest, st.ignored);
     if (!c.ok) { out("check refused the manifest: " + c.why); return 1; }
     for (auto& n : c.plan.notes) out("  note: " + n);
     out("offered by " + c.plan.suite + ": " + std::to_string(c.plan.items.size()) + " package(s)");
@@ -101,7 +112,7 @@ static int cmd_update(std::map<std::string, std::string> a) {
     cleanup(p, log);
     const State after = load_state(p);
     out("pending clean-up after the next start: " + std::to_string(after.cleanup.size()));
-    CheckResult again = run_check(p, reader_of(now), text, after.ignored);
+    CheckResult again = run_check(p, reader_of(now), manifest, after.ignored);
     out("offered at the next start: " + std::to_string(again.plan.items.size()));
     return c.plan.items.empty() || !again.plan.items.empty() || !after.cleanup.empty() ? 1 : 0;
 }
@@ -129,13 +140,16 @@ static int cmd_fetch(std::map<std::string, std::string> a) {
     return ok && !other.ok && !plain.ok ? 0 : 1;
 }
 
-static int cmd_manifest() {
-    std::string text, why;
-    const bool ok = fetch_manifest(&text, &why);
-    out(std::string("latest release's manifest.json: ") + (ok ? "found, " + std::to_string(text.size()) + " bytes" : "not found: " + why));
+static int cmd_manifest(std::map<std::string, std::string> a) {
+    SignedManifest manifest;
+    std::string why;
+    const bool at = a.count("--tag") != 0;
+    const bool ok = at ? fetch_manifest_at(a["--tag"], &manifest, &why, release_keys()) : fetch_manifest(&manifest, &why, release_keys());
+    out((at ? a["--tag"] + "'s" : std::string("latest release's")) + " manifest.json: " + (ok ? "signed by the " + manifest.key() + " release key, " + std::to_string(manifest.text().size()) + " bytes"
+                                                              : "no manifest: " + why));
     if (ok) {
         Manifest m;
-        out(parse_manifest(text, &m, &why) ? "  valid, suite " + m.suite : "  refused: " + why);
+        out(parse_manifest(manifest.text(), &m, &why) ? "  valid, suite " + m.suite : "  refused: " + why);
     }
     return 0;
 }
@@ -163,7 +177,7 @@ int main(int argc, char** argv) {
     const std::string c = argv[1];
     if (c == "update") return cmd_update(args(argc, argv));
     if (c == "fetch") return cmd_fetch(args(argc, argv));
-    if (c == "manifest") return cmd_manifest();
+    if (c == "manifest") return cmd_manifest(args(argc, argv));
     if (c == "versions") return cmd_versions(args(argc, argv));
     out("unknown command");
     return 2;

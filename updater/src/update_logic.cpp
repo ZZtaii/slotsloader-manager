@@ -535,6 +535,10 @@ State parse_state(const std::string& text) {
         };
         ids("declined_new", &s.declined_new);
         ids("seen_installed", &s.seen_installed);
+        if (auto it = j.find("highest_verified_suite"); it != j.end() && it->is_string()) {
+            const std::string v = it->get<std::string>();
+            if (v.size() <= 32 && parse_version(v)) s.verified_suite = v;
+        }
     } catch (...) {
     }
     return s;
@@ -555,6 +559,7 @@ std::string state_json(const State& s) {
     // written once there is something to say: a state.json of an older updater keeps its keys as they were
     if (!s.declined_new.empty() || j.contains("declined_new")) j["declined_new"] = s.declined_new;
     if (!s.seen_installed.empty() || j.contains("seen_installed")) j["seen_installed"] = s.seen_installed;
+    if (!s.verified_suite.empty()) j["highest_verified_suite"] = s.verified_suite;
     return j.dump(2, ' ', false, json::error_handler_t::replace) + "\n";
 }
 
@@ -591,8 +596,24 @@ std::string asset_url(const std::string& tag, const std::string& asset) {
     return std::string("https://github.com/") + kRepo + "/releases/download/" + tag + "/" + asset;
 }
 
+std::string release_tag_of(const std::string& url, const std::string& asset) {
+    const std::string head = std::string("https://github.com/") + kRepo + "/releases/download/";
+    const std::string tail = "/" + asset;
+    if (url.size() <= head.size() + tail.size() || url.compare(0, head.size(), head) != 0 ||
+        url.compare(url.size() - tail.size(), tail.size(), tail) != 0)
+        return "";
+    const std::string tag = url.substr(head.size(), url.size() - head.size() - tail.size());
+    if (tag.empty() || tag.size() > 40 || tag.find("..") != std::string::npos) return "";
+    for (char c : tag)
+        if (!std::isalnum((unsigned char)c) && c != '.' && c != '_' && c != '-') return "";
+    return tag;
+}
+
 bool host_allowed(const std::string& host) {
     const std::string h = lower(host);
+#ifdef SF6UP_LOCAL_TEST_SERVER   // update_host_test.exe only (build_update_tests.bat defines it): its counting server on 127.0.0.1:443
+    if (h == "127.0.0.1") return true;
+#endif
     return h == "github.com" || h == "objects.githubusercontent.com" || h == "release-assets.githubusercontent.com";
 }
 

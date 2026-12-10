@@ -99,6 +99,8 @@ struct Plan {
     std::string suite, tag;
     std::vector<PlanItem> items;
     std::vector<std::string> notes;          // why a package is not offered, for the log
+    bool verified = false;                   // made from a manifest whose signature was checked (update_install.hpp run_check, the
+                                             // Manager's plans): run_install refuses a plan without it. make_plan leaves it false.
 };
 // The player's past answers about packages new to them (state.json, State): what make_plan leaves out of a fresh offer
 struct NewRules {
@@ -146,6 +148,8 @@ struct State {
     std::vector<std::string> declined_new;   // "declined_new": packages offered as new and answered Ignore: never offered fresh again
     std::vector<std::string> seen_installed; // "seen_installed": packages a check saw installed (one gone since is not offered fresh)
     std::vector<std::string> cleanup;        // "pending_cleanup": the .old-<version> files of the last update, deleted at the next start
+    std::string verified_suite;              // "highest_verified_suite" (updater 11): the highest suite of a signed manifest read here; a
+                                             // manifest of a lower suite (an old signed one replayed) is refused (run_check)
     std::string raw;                         // the text it was read from: unknown keys are kept when written back
 };
 State parse_state(const std::string& text);
@@ -162,7 +166,13 @@ bool is_backup_name(const std::string& file_name);
 // ---- the GitHub addresses: fixed, nothing in a file changes them ----
 constexpr const char* kRepo = "Wael3rd/SF6-ModSuite";
 constexpr const char* kManifestUrl = "https://github.com/Wael3rd/SF6-ModSuite/releases/latest/download/manifest.json";
+// Its signature (update_sign.hpp) when the release it came from is not known (fetch_manifest reads the tag from the redirect)
+constexpr const char* kManifestSigUrl = "https://github.com/Wael3rd/SF6-ModSuite/releases/latest/download/manifest.json.sig";
 std::string asset_url(const std::string& tag, const std::string& asset);
+// The tag of a release asset's address on github.com, as the latest address redirects to it
+// ("https://github.com/Wael3rd/SF6-ModSuite/releases/download/v1.70.1/manifest.json" -> "v1.70.1"); "" for any other address, or a
+// tag that is not 1 to 40 of [A-Za-z0-9._-] (".." refused). `asset`: the file name the address must end with.
+std::string release_tag_of(const std::string& url, const std::string& asset);
 // The hosts a request may reach, the redirects included (exact names, https only)
 bool host_allowed(const std::string& host);
 
