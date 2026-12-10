@@ -16,6 +16,7 @@ struct HttpResult {
     int status = 0;
     std::string why;              // when not ok
     std::string final_host;
+    std::string first_location;   // the address of the first redirect, made absolute ("" when there was none)
 };
 // The body into `body` (max_bytes at most: more = failure)
 HttpResult http_get(const std::string& url, size_t max_bytes, std::string* body);
@@ -23,5 +24,11 @@ HttpResult http_get(const std::string& url, size_t max_bytes, std::string* body)
 using BytesFn = std::function<void(int64_t)>;
 // The body into a file (written beside it, then moved in place); more than max_bytes = failure, the file removed
 HttpResult http_get_file(const std::string& url, int64_t max_bytes, const std::wstring& path, const BytesFn& bytes = {});
+// Asked before every request of both calls above (the one choke point): false = nothing is sent, the result says why. Set by the
+// in-game host (update_host.cpp: the player's Disable Online, common/online_gate.hpp); never set in the Manager nor in the tests that
+// do not set it themselves: every request may leave.
+using RequestGate = bool (*)();
+void set_request_gate(RequestGate gate);
+constexpr const char* kGateRefused = "not sent: Disable Online is on";
 
 }  // namespace sf6up

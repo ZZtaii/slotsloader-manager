@@ -167,6 +167,28 @@ std::string sha256_file(const std::wstring& p) {
     return out;
 }
 
+std::string sha256_bytes(const std::string& data) {
+    BCRYPT_ALG_HANDLE alg = nullptr;
+    BCRYPT_HASH_HANDLE hash = nullptr;
+    std::string out;
+    if (BCryptOpenAlgorithmProvider(&alg, BCRYPT_SHA256_ALGORITHM, nullptr, 0) == 0 && BCryptCreateHash(alg, &hash, nullptr, 0, nullptr, 0, 0) == 0) {
+        bool ok = true;
+        for (size_t at = 0; ok && at < data.size();) {
+            const ULONG n = (ULONG)std::min<size_t>(data.size() - at, 1u << 20);
+            ok = BCryptHashData(hash, reinterpret_cast<PUCHAR>(const_cast<char*>(data.data() + at)), n, 0) == 0;
+            at += n;
+        }
+        unsigned char d[32];
+        if (ok && BCryptFinishHash(hash, d, sizeof d, 0) == 0) {
+            static const char* hx = "0123456789abcdef";
+            for (unsigned char c : d) { out += hx[c >> 4]; out += hx[c & 15]; }
+        }
+    }
+    if (hash) BCryptDestroyHash(hash);
+    if (alg) BCryptCloseAlgorithmProvider(alg, 0);
+    return out;
+}
+
 void remove_tree(const std::wstring& dir) {
     std::error_code ec;
     fs::remove_all(fs::path(dir), ec);
@@ -260,12 +282,30 @@ bool verify_file(const std::wstring& p, int64_t size, const std::string& sha256,
     return true;
 }
 
+bool verify_bytes(const std::string& data, int64_t size, const std::string& sha256, std::string* why) {
+    if ((int64_t)data.size() != size) {
+        if (why) *why = "size " + std::to_string(data.size()) + ", the release says " + std::to_string(size);
+        return false;
+    }
+    const std::string h = sha256_bytes(data);
+    if (h != sha256) {
+        if (why) *why = "sha256 " + (h.empty() ? std::string("unreadable") : h.substr(0, 12)) + ", the release says " + sha256.substr(0, 12);
+        return false;
+    }
+    return true;
+}
+
 // ---- extraction --------------------------------------------------------------------------------------------------------------------
 bool extract_zip(const std::wstring& zip, const std::wstring& tree, const std::string& package, const std::string& from, Staged* out,
                  std::string* why) {
-    auto fail = [&](const std::string& w) { if (why) *why = w; return false; };
     std::string data;
-    if (!read_file(zip, &data, (size_t)kAssetMaxBytes)) return fail("the zip cannot be read");
+    if (!read_file(zip, &data, (size_t)kAssetMaxBytes)) { if (why) *why = "the zip cannot be read"; return false; }
+    return extract_zip_data(data, tree, package, from, out, why);
+}
+
+bool extract_zip_data(const std::string& data, const std::wstring& tree, const std::string& package, const std::string& from,
+                      Staged* out, std::string* why) {
+    auto fail = [&](const std::string& w) { if (why) *why = w; return false; };
     mz_zip_archive z{};
     if (!mz_zip_reader_init_mem(&z, data.data(), data.size(), 0)) return fail("not a zip");
     struct Item { mz_uint index; EntryRule rule; uint64_t size; };
@@ -325,9 +365,13 @@ bool extract_zip(const std::wstring& zip, const std::wstring& tree, const std::s
 }
 
 bool extract_one(const std::wstring& zip, const std::string& name, const std::wstring& dest, std::string* why) {
-    auto fail = [&](const std::string& w) { if (why) *why = w; return false; };
     std::string data;
-    if (!read_file(zip, &data, (size_t)kAssetMaxBytes)) return fail("the zip cannot be read");
+    if (!read_file(zip, &data, (size_t)kAssetMaxBytes)) { if (why) *why = "the zip cannot be read"; return false; }
+    return extract_one_data(data, name, dest, why);
+}
+
+bool extract_one_data(const std::string& data, const std::string& name, const std::wstring& dest, std::string* why) {
+    auto fail = [&](const std::string& w) { if (why) *why = w; return false; };
     mz_zip_archive z{};
     if (!mz_zip_reader_init_mem(&z, data.data(), data.size(), 0)) return fail("not a zip");
     const std::string want = lower(name);

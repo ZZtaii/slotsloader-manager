@@ -14,6 +14,7 @@
 #include <ctime>
 #include <regex>
 
+#include "../../common/net_guard.hpp"   // https only, the token to the configured server's host only
 #include "crash_report.hpp"
 #include "miniz.h"
 #include "sorter.hpp"
@@ -522,12 +523,18 @@ CrashSignin crash_signin(const std::wstring& game) {
     CrashSignin s;
     s.api = env_utf8(L"SF6CR_API");
     s.token = env_utf8(L"SF6CR_TOKEN");
+    std::string identity_api;                       // the server the Recording Manager's token was issued by
     if (s.api.empty() || s.token.empty()) {
         const std::string j = text_of(game + L"\\reframework\\data\\SF6_Community_data\\identity.json");
-        if (s.api.empty()) s.api = json_field(j, "api_base");
+        identity_api = json_field(j, "api_base");
+        if (s.api.empty()) s.api = identity_api;
         if (s.token.empty()) s.token = json_field(j, "token");
     }
-    s.ok = !s.api.empty() && !s.token.empty();
+    // https only (plain http to this PC only). The identity's token goes to the identity's own server and no other, so an
+    // SF6CR_API (or a hand-edited address) cannot receive it; a token given in SF6CR_TOKEN is the caller's own choice.
+    const bool token_from_identity = env_utf8(L"SF6CR_TOKEN").empty();
+    s.ok = !s.api.empty() && !s.token.empty() && sf6net::base_ok(s.api) &&
+           (!token_from_identity || sf6net::credentials_ok(s.api + "/", identity_api + "/"));
     return s;
 }
 
@@ -577,6 +584,7 @@ CrashSent crash_send(const CrashReport& r, const CrashSignin& s) {
     if (body.size() > 1900000) { out.why = {T_CR_WHY_TOO_LARGE, {}}; return out; }
     std::string base = s.api;
     while (!base.empty() && base.back() == '/') base.pop_back();
+    if (!sf6net::base_ok(base)) { out.why = {T_CR_WHY_UNREACHABLE, {cause("bad address")}}; return out; }   // (the token only goes over https)
     const std::wstring url = from_utf8(base + "/api/report/crash");
     URL_COMPONENTS uc{sizeof uc};
     wchar_t host[256] = {}, path[2048] = {};
@@ -591,7 +599,9 @@ CrashSent crash_send(const CrashReport& r, const CrashSignin& s) {
                                              uc.nScheme == INTERNET_SCHEME_HTTPS ? WINHTTP_FLAG_SECURE : 0) : nullptr;
     if (ses) WinHttpSetTimeouts(ses, 60000, 60000, 60000, 60000);   // -TimeoutSec 60
     if (req) {
-        const std::wstring hdr = L"Content-Type: application/json; charset=utf-8\r\nAuthorization: Bearer " + from_utf8(s.token) +
+        DWORD no_redirect = WINHTTP_DISABLE_REDIRECTS;      // a 3xx is the answer: the token never goes to a next hop
+        WinHttpSetOption(req, WINHTTP_OPTION_DISABLE_FEATURE, &no_redirect, sizeof no_redirect);
+        const std::wstring hdr =L"Content-Type: application/json; charset=utf-8\r\nAuthorization: Bearer " + from_utf8(s.token) +
                                  L"\r\nx-client-version: crash-bat 1\r\n";
         if (WinHttpSendRequest(req, hdr.c_str(), (DWORD)-1L, (LPVOID)body.data(), (DWORD)body.size(), (DWORD)body.size(), 0) &&
             WinHttpReceiveResponse(req, nullptr)) {

@@ -25,10 +25,14 @@
 #include "../src/update_fs.hpp"
 #include "../src/update_install.hpp"
 #include "../src/update_logic.hpp"
+#include "../src/update_net.hpp"
 #include "../src/update_pe.hpp"
+#include "../src/update_sign.hpp"
 #include "../src/update_sys.hpp"
 #include "../src/update_text.hpp"
 #include "../../common/third_party/miniz.h"
+#include "../../common/third_party/monocypher/monocypher-ed25519.h"
+#include "test_keys.hpp"
 
 using namespace sf6up;
 namespace fs = std::filesystem;
@@ -58,6 +62,27 @@ static std::map<std::string, std::string> snapshot(const std::wstring& root) {
         const std::string rel = narrow(fs::relative(it->path(), fs::path(root)).wstring());
         m[rel + (it->is_directory() ? "/" : "")] = it->is_directory() ? "" : get(it->path().wstring());
     }
+    return m;
+}
+
+// ---- the manifest's signature: hex, a signature by a test key, a text signed as fetch_manifest hands it over ----
+static std::string from_hex(const std::string& h) {
+    std::string out;
+    for (size_t i = 0; i + 1 < h.size(); i += 2) out += (char)std::stoi(h.substr(i, 2), nullptr, 16);
+    return out;
+}
+static std::string sign_text(const unsigned char seed_in[32], const std::string& msg) {
+    unsigned char seed[32], secret[64], pub[32], sig[64];
+    std::memcpy(seed, seed_in, 32);
+    crypto_ed25519_key_pair(secret, pub, seed);
+    crypto_ed25519_sign(sig, secret, reinterpret_cast<const uint8_t*>(msg.data()), msg.size());
+    return signature_text(sig);
+}
+// A manifest's text as a signed one (the test active key), as fetch_manifest hands it over
+static SignedManifest signed_of(const std::string& text, const unsigned char* seed = test_keys::kActiveSeed) {
+    SignedManifest m;
+    std::string why;
+    check(verify_manifest(text, sign_text(seed, text), &m, &why), "signed_of: " + why);
     return m;
 }
 
@@ -1093,7 +1118,7 @@ static void test_new_packages() {
         if (q.id == "slots_loader" || q.id == "native_core") q.version = "9.9.9";
     }
     const std::string live_text = manifest_json(live);
-    CheckResult c = run_check(p, reader, live_text, "");
+    CheckResult c = run_check(p, reader, signed_of(live_text), "");
     check(c.ok && ids_of(c.plan) == "training_lab(new)", "run_check: training_lab offered as new: " + ids_of(c.plan));
     State st = load_state(p);
     check(st.seen_installed.size() == 2 && st.declined_new.empty(), "run_check: the installed packages seen (2)");
@@ -1119,27 +1144,27 @@ static void test_new_packages() {
     check(exists(join(p.downloads, "SF6_TrainingLab_1.0.0.zip")) && !exists(p.staging), "its zip kept in downloads/, no staging left");
     // the next start: the new package reports its version, nothing offered; seen
     reports["training_lab"] = "1.0.0";
-    c = run_check(p, reader, live_text, "");
+    c = run_check(p, reader, signed_of(live_text), "");
     check(c.ok && c.plan.items.empty(), "the next start: nothing offered: " + ids_of(c.plan));
     st = load_state(p);
     check(std::find(st.seen_installed.begin(), st.seen_installed.end(), "training_lab") != st.seen_installed.end(), "training_lab now seen installed");
     // updated like any other from then on
     for (auto& q : live.packages) if (q.id == "training_lab") q.version = "1.0.1";
-    c = run_check(p, reader, manifest_json(live), "");
+    c = run_check(p, reader, signed_of(manifest_json(live)), "");
     check(has_item(c.plan, "training_lab", false) && c.plan.items[0].from == "1.0.0", "a later version: an update as for any package");
     for (auto& q : live.packages) if (q.id == "training_lab") q.version = "1.0.0";
     // the player removes it (Fluffy Mod Manager turned it off): never offered back as new
     DeleteFileW(join(root, "reframework/plugins/SF6_TrainingLab.dll").c_str());
     reports.erase("training_lab");
-    c = run_check(p, reader, live_text, "");
+    c = run_check(p, reader, signed_of(live_text), "");
     check(c.ok && c.plan.items.empty() && has_note(c.plan, "removed since"), "removed by the player: not offered again");
     // a fresh game folder of the same player who answered Ignore: declined_new keeps it out
     remove_tree(p.data);
     update_state(p, [](State& s) { s.declined_new = { "training_lab" }; });
-    c = run_check(p, reader, live_text, "");
+    c = run_check(p, reader, signed_of(live_text), "");
     check(c.ok && c.plan.items.empty() && has_note(c.plan, "declined by the player"), "declined_new in state.json: not offered");
     remove_tree(p.data);
-    c = run_check(p, reader, live_text, "");
+    c = run_check(p, reader, signed_of(live_text), "");
     check(c.ok && has_item(c.plan, "training_lab", true), "no state: offered again (the package was never seen in this folder)");
 
     // the state's keys: read, written, garbage left out, an older state.json unchanged
@@ -1152,6 +1177,261 @@ static void test_new_packages() {
     check(plain.find("declined_new") == std::string::npos && plain.find("seen_installed") == std::string::npos, "nothing to say: neither key written");
     remove_tree(root);
     remove_tree(zips);
+}
+
+// ---- the manifest's signature (update_sign.hpp): Ed25519 as RFC 8032 says, the keys, the .sig's text, what is accepted ----
+static void test_signature() {
+    // RFC 8032 7.1, tests 1 to 3: the vendored Monocypher's Ed25519 (SHA-512) is the standard one
+    const char* const rfc[3][4] = {
+        { "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60", "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a", "",
+          "e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e065224901555fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b" },
+        { "4ccd089b28ff96da9db6c346ec114e0f5b8a319f35aba624da8cf6ed4fb8a6fb", "3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c", "72",
+          "92a009a9f0d4cab8720e820b5f642540a2b27b5416503f8fb3762223ebdb69da085ac1e43e15996e458f3613d0f11d8c387b2eaeb4302aeeb00d291612bb0c00" },
+        { "c5aa8df43f9f837bedb7442f31dcb7b166d38535076f094b85ce3a2e0b4458f7", "fc51cd8e6218a1a38da47ed00230f0580816ed13ba3303ac5deb911548908025", "af82",
+          "6291d657deec24024827e69c3abe01a30ce548a284743a445e3680d7db5ac3ac18ff9b538d16f290ae67f760984dc6594a7c15e9716ed28dc027beceea1ec40a" },
+    };
+    for (int t = 0; t < 3; ++t) {
+        const std::string seed = from_hex(rfc[t][0]), pub = from_hex(rfc[t][1]), msg = from_hex(rfc[t][2]);
+        unsigned char s[32], secret[64], p[32];
+        std::memcpy(s, seed.data(), 32);
+        crypto_ed25519_key_pair(secret, p, s);
+        check(std::string((const char*)p, 32) == pub, "RFC 8032 test " + std::to_string(t + 1) + ": the public key");
+        const std::string sig = sign_text(reinterpret_cast<const unsigned char*>(seed.data()), msg);
+        check(sig == std::string(rfc[t][3]) + "\n", "RFC 8032 test " + std::to_string(t + 1) + ": the signature");
+        TrustedKey k{ "rfc", {} };
+        std::memcpy(k.pub, pub.data(), 32);
+        std::string which;
+        check(signature_valid(msg, sig, KeySet{ &k, 1 }, &which, nullptr) && which == "rfc", "RFC 8032 test " + std::to_string(t + 1) + ": checked");
+    }
+    // the keys: this binary trusts the two test keys only; the release keys are two, distinct, filled in, none of them a test key
+    check(test_keys_build() && trusted_keys().count == 2 && std::string(trusted_keys().keys[0].name) == "test_active", "a test build: the test keys trusted");
+    const KeySet rel = release_keys();
+    check(rel.count == 2 && std::string(rel.keys[0].name) == "active" && std::string(rel.keys[1].name) == "standby", "two release keys: active, standby");
+    if (rel.count == 2) {
+        const unsigned char zero[32] = {};
+        check(std::memcmp(rel.keys[0].pub, rel.keys[1].pub, 32) != 0 && std::memcmp(rel.keys[0].pub, zero, 32) != 0 && std::memcmp(rel.keys[1].pub, zero, 32) != 0,
+              "the release keys: distinct, filled in");
+        for (auto* tk : { &test_keys::kTrusted[0], &test_keys::kTrusted[1], &test_keys::kUnknown })
+            for (size_t r = 0; r < 2; ++r) check(std::memcmp(tk->pub, rel.keys[r].pub, 32) != 0, std::string("no release key is ") + tk->name);
+    }
+    // the test seeds give the test public keys
+    const std::pair<const unsigned char*, const TrustedKey*> pairs[] = {
+        { test_keys::kActiveSeed, &test_keys::kTrusted[0] }, { test_keys::kStandbySeed, &test_keys::kTrusted[1] }, { test_keys::kUnknownSeed, &test_keys::kUnknown } };
+    for (auto& [seed, key] : pairs) {
+        unsigned char s[32], secret[64], p[32];
+        std::memcpy(s, seed, 32);
+        crypto_ed25519_key_pair(secret, p, s);
+        check(std::memcmp(p, key->pub, 32) == 0, std::string("the seed of ") + key->name + " gives its public key");
+    }
+
+    // the .sig's text
+    unsigned char sig[64];
+    const std::string m = "{\"format\": \"sf6suite-manifest-1\"}\n";
+    const std::string good = sign_text(test_keys::kActiveSeed, m);
+    const std::string bare = good.substr(0, 128);
+    std::string upper = bare;
+    for (char& c : upper) c = (char)std::toupper((unsigned char)c);
+    check(good.size() == 129 && parse_signature(good, sig) && parse_signature(bare, sig) && parse_signature(bare + "\r\n", sig) && parse_signature(upper, sig),
+          "a .sig: 128 hex digits, a line end or none, either case");
+    check(!parse_signature(bare.substr(0, 127), sig) && !parse_signature(bare + "0", sig) && !parse_signature(bare + " ", sig) && !parse_signature(bare + "\n\n", sig) &&
+              !parse_signature("", sig) && !parse_signature(std::string(127, 'a') + "g", sig) && !parse_signature(" " + bare, sig),
+          "a .sig: anything else refused");
+
+    // what is accepted
+    SignedManifest out;
+    std::string why;
+    check(verify_manifest(m, good, &out, &why) && out.verified() && out.text() == m && out.key() == "test_active", "a valid signature (active key): read");
+    check(verify_manifest(m, sign_text(test_keys::kStandbySeed, m), &out, &why) && out.verified() && out.key() == "test_standby", "a signature by the standby key: read");
+    check(!verify_manifest(m, sign_text(test_keys::kUnknownSeed, m), &out, &why) && !out.verified() && out.text().empty(), "a signature by an unknown key: refused: " + why);
+    check(!verify_manifest(m, "", &out, &why) && !out.verified(), "no .sig (empty): refused: " + why);
+    std::string flipped = m;
+    flipped[5] ^= 1;
+    check(!verify_manifest(flipped, good, &out, &why), "a manifest changed by one bit: refused");
+    check(!verify_manifest(m + " ", good, &out, &why) && !verify_manifest(m.substr(0, m.size() - 1), good, &out, &why), "a byte added / removed: refused");
+    std::string bad_sig = good;
+    bad_sig[10] = bad_sig[10] == '0' ? '1' : '0';
+    check(!verify_manifest(m, bad_sig, &out, &why), "a signature changed by one digit: refused");
+    check(!verify_manifest("{}", good, &out, &why), "a valid signature of another manifest: refused");
+    check(!verify_manifest(m, good + std::string(200, ' '), &out, &why), "a .sig over its size: refused");
+    check(!verify_manifest(m, good, &out, &why, release_keys()), "a test key's signature against the release keys: refused");
+    // a valid one, then an invalid one into the same object: nothing of the first is left
+    verify_manifest(m, good, &out, &why);
+    check(!verify_manifest(flipped, good, &out, &why) && !out.verified() && out.text().empty(), "a refused check leaves nothing verified behind");
+
+    // the release a .sig comes from: the tag of the latest address's redirect
+    check(release_tag_of("https://github.com/Wael3rd/SF6-ModSuite/releases/download/v1.70.1/manifest.json", "manifest.json") == "v1.70.1", "tag of the redirect");
+    check(release_tag_of("https://github.com/Other/SF6-ModSuite/releases/download/v1.70.1/manifest.json", "manifest.json").empty(), "another repository: no tag");
+    check(release_tag_of("https://github.com/Wael3rd/SF6-ModSuite/releases/download/v1.70.1/other.json", "manifest.json").empty(), "another asset: no tag");
+    check(release_tag_of("https://github.com/Wael3rd/SF6-ModSuite/releases/download/a/b/manifest.json", "manifest.json").empty() &&
+              release_tag_of("https://github.com/Wael3rd/SF6-ModSuite/releases/download/../manifest.json", "manifest.json").empty() &&
+              release_tag_of("https://github.com/Wael3rd/SF6-ModSuite/releases/download//manifest.json", "manifest.json").empty() &&
+              release_tag_of("", "manifest.json").empty(),
+          "odd tags: none");
+    check(asset_url("v1.70.1", kSignatureAsset) == "https://github.com/Wael3rd/SF6-ModSuite/releases/download/v1.70.1/manifest.json.sig", "the .sig's address");
+}
+
+// ---- what the check and the install do with the signature and the versions already read ----
+static void test_signed_check() {
+    const std::wstring root = g_work + L"\\signed_game";
+    remove_tree(root);
+    const Paths p(root);
+    auto reader = [](const KnownPackage& k) { return std::string(k.id) == "color_mod" ? std::string("0.26.0") : std::string(); };
+    Manifest rel = good_manifest();
+    auto text_of = [&](const std::string& suite) {
+        Manifest m = rel;
+        m.suite = suite;
+        m.tag = "v" + suite;
+        return manifest_json(m);
+    };
+    // nothing installed: read, nothing written
+    CheckResult c = run_check(p, reader, signed_of(text_of("1.30.1")), "");
+    check(c.ok && c.plan.verified && !exists(p.state), "nothing of the suite installed: read, nothing written");
+    // a manifest whose signature was never checked: refused before reading, nothing written
+    put(join(root, "reframework/plugins/SF6_ColorModNative.dll"), "color");
+    c = run_check(p, reader, SignedManifest(), "");
+    check(!c.ok && c.plan.items.empty() && !exists(p.state), "an unchecked manifest: refused, nothing written: " + c.why);
+    // signed, the Color Mod installed: offered, the plan verified, the suite remembered
+    c = run_check(p, reader, signed_of(text_of("1.30.1")), "");
+    check(c.ok && c.plan.verified && has_item(c.plan, "color_mod", false), "signed: the Color Mod offered, the plan verified");
+    check(load_state(p).verified_suite == "1.30.1", "highest_verified_suite 1.30.1: " + load_state(p).verified_suite);
+    // the standby key's: read the same
+    c = run_check(p, reader, signed_of(text_of("1.30.1"), test_keys::kStandbySeed), "");
+    check(c.ok && c.plan.verified, "signed by the standby key: read");
+    // an older signed manifest replayed: refused, nothing offered, the remembered suite kept
+    c = run_check(p, reader, signed_of(text_of("1.30.0")), "");
+    check(!c.ok && c.plan.items.empty() && !c.plan.verified && c.why.find("older") != std::string::npos, "an older signed manifest: refused: " + c.why);
+    check(load_state(p).verified_suite == "1.30.1", "the remembered suite unchanged");
+    // a newer one: read, remembered; then the one before it is refused
+    c = run_check(p, reader, signed_of(text_of("1.31.0")), "");
+    check(c.ok && load_state(p).verified_suite == "1.31.0", "a newer one: read, 1.31.0 remembered");
+    c = run_check(p, reader, signed_of(text_of("1.30.1")), "");
+    check(!c.ok, "then 1.30.1 replayed: refused");
+    c = run_check(p, reader, signed_of(text_of("1.31.0-beta")), "");
+    check(!c.ok, "a pre-release of the suite already read: older, refused");
+    // the key in state.json: kept by the other writers, garbage ignored
+    update_state(p, [](State& s) { s.ignored = "1.31.0"; });
+    check(load_state(p).verified_suite == "1.31.0" && load_state(p).ignored == "1.31.0", "kept when another key is written");
+    check(parse_state("{\"highest_verified_suite\": \"not a version\"}").verified_suite.empty() &&
+              parse_state("{\"highest_verified_suite\": 5}").verified_suite.empty() &&
+              state_json(parse_state("{\"ignored_suite_version\": \"1.0\"}")).find("highest_verified_suite") == std::string::npos,
+          "highest_verified_suite: garbage ignored, written only once there is one");
+    // the install: a plan without verified is refused before anything is fetched
+    Plan plan = make_plan([&] { Manifest m; std::string w; parse_manifest(text_of("1.31.0"), &m, &w); return m; }(),
+                          { { "color_mod", true, "0.26.0", false } }, false, "");
+    check(!plan.verified && !plan.items.empty(), "make_plan alone: not verified");
+    int fetched = 0;
+    const Fetch count = [&](const PlanItem&, const std::wstring&, const BytesFn&, std::string*) { ++fetched; return false; };
+    const InstallResult r = run_install(p, plan, count, nullptr);
+    check(!r.ok && r.fail == Fail::Package && fetched == 0 && !exists(p.staging), "an unverified plan: refused, nothing fetched: " + r.why);
+    remove_tree(root);
+}
+
+// ---- a zip changed on disk between its check and its unpacking: the bytes unpacked are the bytes checked ----
+static std::string stored_zip(const std::vector<std::pair<std::string, std::string>>& entries) {
+    mz_zip_archive z{};
+    mz_zip_writer_init_heap(&z, 0, 0);
+    for (auto& e : entries) mz_zip_writer_add_mem(&z, e.first.c_str(), e.second.data(), e.second.size(), (mz_uint)MZ_NO_COMPRESSION);
+    void* buf = nullptr;
+    size_t size = 0;
+    mz_zip_writer_finalize_heap_archive(&z, &buf, &size);
+    std::string data(static_cast<const char*>(buf), size);
+    mz_free(buf);
+    mz_zip_writer_end(&z);
+    return data;
+}
+
+static void test_hash_gap() {
+    const std::wstring src = g_work + L"\\gap_zips";
+    remove_tree(src);
+    const std::string a = stored_zip({ { "reframework/data/SF6_ColorMod_data/notes.txt", std::string(4000, 'A') } });
+    const std::string b = stored_zip({ { "reframework/data/sf6core/notes.txt", std::string(3000, 'B') } });
+    // another zip of the same size, valid, other bytes: what an attacker on the disk would put in place of the first one
+    const std::string evil = stored_zip({ { "reframework/data/SF6_ColorMod_data/notes.txt", std::string(4000, 'E') } });
+    check(evil.size() == a.size() && evil != a, "the other zip: same size, other bytes");
+    put(src + L"\\SF6_ColorMod_9.zip", a);
+    put(src + L"\\SF6_NativeCore_9.zip", b);
+    Plan plan;
+    plan.suite = "9.9.9";
+    plan.tag = "v9.9.9";
+    plan.verified = true;                              // as run_check makes it from a signed manifest
+    auto item = [&](const char* id, const char* asset, const std::string& data) {
+        PlanItem it;
+        it.pkg.id = id;
+        it.pkg.name = id;
+        it.pkg.version = "9.9.9";
+        it.pkg.asset = asset;
+        it.pkg.size = (int64_t)data.size();
+        it.pkg.sha256 = sha256_bytes(data);
+        it.pkg.proof = find_known(id)->proof;
+        it.from = "1.0.0";
+        return it;
+    };
+    plan.items = { item("color_mod", "SF6_ColorMod_9.zip", a), item("native_core", "SF6_NativeCore_9.zip", b) };
+    check(sha256_bytes(a) == sha256_file(src + L"\\SF6_ColorMod_9.zip") && sha256_bytes("abc") == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+          "sha256_bytes: the file's, and SHA-256(\"abc\")");
+    auto copy = [&](const PlanItem& it, const std::wstring& dest, const BytesFn&, std::string* w) {
+        if (!CopyFileW(join(src, it.pkg.asset).c_str(), dest.c_str(), FALSE)) { *w = "no copy"; return false; }
+        return true;
+    };
+    // the control: the same plan installs
+    const Paths good(g_work + L"\\gap_good");
+    remove_tree(good.root);
+    InstallResult r = run_install(good, plan, copy, nullptr);
+    check(r.ok && get(join(good.root, "reframework/data/SF6_ColorMod_data/notes.txt")) == std::string(4000, 'A'), "the control: installed: " + r.why);
+    // the first zip replaced on disk after its check (while the second one downloads): refused, nothing installed
+    const Paths p(g_work + L"\\gap_game");
+    remove_tree(p.root);
+    make_dirs(p.root);
+    const Fetch swap_first = [&](const PlanItem& it, const std::wstring& dest, const BytesFn& bytes, std::string* w) {
+        if (it.pkg.id == "native_core") put((fs::path(dest).parent_path() / "SF6_ColorMod_9.zip").wstring(), evil);
+        return copy(it, dest, bytes, w);
+    };
+    r = run_install(p, plan, swap_first, nullptr);
+    check(!r.ok && r.fail == Fail::Check && r.why.find("changed since its download") != std::string::npos, "a zip changed after its check: refused: " + r.why);
+    check(!exists(join(p.root, "reframework/data/SF6_ColorMod_data")) && !exists(join(p.root, "reframework/data/sf6core")) && !exists(p.staging),
+          "nothing of it in the game folder, no staging left");
+    // extract_zip_data / extract_one_data: from the bytes given
+    Staged st;
+    std::string why;
+    const std::wstring tree = g_work + L"\\gap_tree";
+    remove_tree(tree);
+    check(extract_zip_data(a, tree, "color_mod", "", &st, &why) && get(join(tree, "reframework/data/SF6_ColorMod_data/notes.txt")) == std::string(4000, 'A'),
+          "extract_zip_data: the bytes given: " + why);
+    check(extract_one_data(a, "reframework/data/SF6_ColorMod_data/notes.txt", tree + L"\\one.txt", &why) && get(tree + L"\\one.txt") == std::string(4000, 'A'),
+          "extract_one_data: the bytes given: " + why);
+    check(verify_bytes(a, (int64_t)a.size(), sha256_bytes(a), &why) && !verify_bytes(evil, (int64_t)a.size(), sha256_bytes(a), &why) &&
+              !verify_bytes(a, (int64_t)a.size() + 1, sha256_bytes(a), &why),
+          "verify_bytes: size and sha256 of the bytes");
+    remove_tree(src);
+    remove_tree(good.root);
+    remove_tree(p.root);
+    remove_tree(tree);
+}
+
+// Disable Online (common/online_gate.hpp): the in-game host's gate is asked before every request of both calls; refused, nothing
+// is sent (no connection opened: the answer comes back before WinHTTP is touched) and the result says why
+static int g_gate_asked = 0;
+static bool g_gate_open = false;
+static bool gate_fn() { ++g_gate_asked; return g_gate_open; }
+static void test_gate() {
+    using namespace sf6up;
+    set_request_gate(gate_fn);
+    g_gate_open = false;
+    std::string body = "untouched";
+    HttpResult r = http_get("https://127.0.0.1/manifest.json", 1 << 20, &body);
+    check(!r.ok && r.why == kGateRefused && g_gate_asked == 1, "gate closed: http_get not sent, why = Disable Online");
+    check(body.empty() && r.status == 0, "gate closed: no answer, nothing in the body (http_get empties it first, as always)");
+    const std::wstring f = g_work + L"\\gate_file.bin";
+    DeleteFileW(f.c_str());
+    r = http_get_file("https://127.0.0.1/pkg.zip", 1 << 20, f);
+    check(!r.ok && r.why == kGateRefused && g_gate_asked == 2, "gate closed: http_get_file not sent");
+    check(GetFileAttributesW(f.c_str()) == INVALID_FILE_ATTRIBUTES, "gate closed: no file made");
+    g_gate_open = true;
+    r = http_get("https://127.0.0.1/manifest.json", 1 << 20, &body);
+    check(!r.ok && r.why != kGateRefused && g_gate_asked == 3, "gate open: the request goes on (here it fails on the connection)");
+    set_request_gate(nullptr);
+    r = http_get("https://127.0.0.1/manifest.json", 1 << 20, &body);
+    check(r.why != kGateRefused && g_gate_asked == 3, "no gate (the Manager, the tests): every request goes, nothing asked");
 }
 
 int main(int argc, char** argv) {
@@ -1170,8 +1450,12 @@ int main(int argc, char** argv) {
     test_texts();
     test_downloads();
     test_new_packages();
+    test_signature();
+    test_signed_check();
+    test_hash_gap();
     test_pe();
     test_waiter();
+    test_gate();
     printf("%d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;
 }

@@ -22,6 +22,8 @@
 
 #include "update_game.hpp"
 #include "update_install.hpp"
+#include "update_net.hpp"
+#include "../../common/online_gate.hpp"
 #include "update_sys.hpp"
 #include "update_text.hpp"
 
@@ -29,7 +31,8 @@ namespace sf6up::host {
 
 namespace {
 
-enum class St : int { Idle, Dormant, Checking, Offer, AskInstall, Details, Installing, AskRestart, WaitRestart, AskFailed, WaitFailed, Done };
+// Held: elected, but the player's Disable Online is on (common/online_gate.hpp): nothing is fetched until it is turned off
+enum class St : int { Idle, Dormant, Checking, Offer, AskInstall, Details, Installing, AskRestart, WaitRestart, AskFailed, WaitFailed, Done, Held };
 
 constexpr uint64_t kPollEvery = 30;              // frames between two looks at the screen
 constexpr uint64_t kStableFrames = 300;          // a screen held 5 s: the player is in a menu
@@ -49,6 +52,7 @@ int32_t g_flow = -2;
 uint64_t g_flow_since = 0;
 bool g_menu_idle = false, g_menu_seen = false;
 std::atomic<bool> g_recovered{false};
+std::mutex g_recover_mx;                         // recover_once: the check's worker or Held's, never both at once
 
 St state() { return (St)g_state.load(); }
 void set_state(St s) { g_state.store((int)s); }
@@ -102,10 +106,16 @@ bool elected() {
 }
 
 // ---- the workers ----
+// An install the last session left unfinished, put right once (the check's worker, or Held's when Disable Online is on)
+void recover_once() {
+    std::lock_guard lk(g_recover_mx);
+    if (!g_recovered.load()) recover(*g_paths, log);
+    g_recovered.store(true);
+}
+
 void check_worker() {
     const Paths& p = *g_paths;
-    recover(p, log);
-    g_recovered.store(true);
+    recover_once();
     const State s = load_state(p);
     // the off switch, and the Slotsloader Manager's installs (check_allowed): nothing leaves the game
     std::string mode_why;
@@ -113,12 +123,26 @@ void check_worker() {
     if (!mode_why.empty())
         log(std::string("manager_installs.json: ") + mode_why + (managed ? ": installed by the Slotsloader Manager" : ": normal mode (not the Slotsloader Manager's install)"));
     if (std::string off; !check_allowed(s, managed, &off)) { log(off); set_state(St::Done); return; }
-    std::string text, why;
-    if (!fetch_manifest(&text, &why)) { log("no manifest from the latest release: " + why); set_state(St::Done); return; }
-    if (g_info.notes) { try { g_info.notes(text.c_str()); } catch (...) {} }
+    // the manifest and its signature (manifest.json.sig, the same release): one not signed by a key compiled in is no manifest
+    SignedManifest manifest;
+    std::string why;
+    if (!fetch_manifest(&manifest, &why)) {
+        // Disable Online turned on while the check ran (its request refused by the gate): held, the check runs again once it is off
+        if (why.find(kGateRefused) != std::string::npos || !sf6online::online_allowed()) {
+            log("no manifest: Disable Online is on (" + why + "): the check waits until it is turned off");
+            set_state(St::Held);
+            return;
+        }
+        log("no manifest from the latest release: " + why);
+        set_state(St::Done);
+        return;
+    }
+    log("the latest release's manifest: signature valid (the " + manifest.key() + " key)");
     const std::wstring root = p.root;
-    CheckResult r = run_check(p, [root](const KnownPackage& k) { return game::package_version(k, root); }, text, s.ignored);
+    CheckResult r = run_check(p, [root](const KnownPackage& k) { return game::package_version(k, root); }, manifest, s.ignored);
     if (!r.ok) { log("the latest release's manifest was refused: " + r.why); set_state(St::Done); return; }
+    // its notes to the News tab: only a manifest signed, read and not older than one read before
+    if (g_info.notes) { try { g_info.notes(manifest.text().c_str()); } catch (...) {} }
     for (auto& n : r.plan.notes) log(n);
     if (r.plan.items.empty()) { log("nothing newer to offer (latest release " + r.plan.suite + ")"); set_state(St::Done); return; }
     std::string offer = "release " + r.plan.suite + " offers:";
@@ -183,6 +207,10 @@ void ignore_worker() {
 void show_zip_worker() {
     log(show_downloads(*g_paths) ? "the kept zip shown in Explorer" : "Explorer could not be started");
 }
+
+// Held (Disable Online): an install the last session left unfinished is put right all the same (local files only), so the clean-up
+// of the old copies can run
+void recover_worker() { recover_once(); }
 
 void cleanup_worker() {
     for (int i = 0; i < 600 && !g_recovered.load(); ++i) Sleep(100);
@@ -280,11 +308,28 @@ bool open_box(const std::string& body, const std::string& lang, const char* what
     return false;
 }
 
+// The check of this session: the ticker's hook first, then the manifest (check_worker)
+void start_check() {
+    // the strips' hook now, at the start, never at the moment an install begins (update_game.hpp, ticker_prepare). Only in a
+    // session that can install: with the off switch, or on the Slotsloader Manager's installs (check_allowed, the same rule
+    // check_worker applies), nothing is fetched or offered, so the game's method is left as it is.
+    std::string off;
+    if (!check_allowed(load_state(*g_paths), manager_mode(g_paths->root), &off))
+        log("the ticker's hook is not placed: the check is " + off);
+    else
+        log(game::ticker_prepare() ? "the ticker's hook is placed (at the start)"
+                                   : "the ticker's hook could not be placed at the start: an install will show no progress on screen");
+    set_state(St::Checking);
+    spawn(check_worker);
+}
+
 }  // namespace
 
 void init(const HostInfo& info) {
     if (g_ready.load()) return;
     try {
+        // every request of the updater in the game asks the player's Disable Online first (update_net.cpp's one choke point)
+        set_request_gate([] { return sf6online::online_allowed(); });
         g_info = info;
         g_paths = std::make_unique<Paths>(exe_folder());
         g_ready.store(true);
@@ -305,17 +350,18 @@ void frame() {
         if (s == St::Idle) {
             if (!elected()) { set_state(St::Dormant); return; }
             log("this copy runs the updater (rank " + std::to_string(sf6suite_updater_rank()) + ")");
-            // the strips' hook now, at the start, never at the moment an install begins (update_game.hpp, ticker_prepare). Only in a
-            // session that can install: with the off switch, or on the Slotsloader Manager's installs (check_allowed, the same rule
-            // check_worker applies), nothing is fetched or offered, so the game's method is left as it is.
-            std::string off;
-            if (!check_allowed(load_state(*g_paths), manager_mode(g_paths->root), &off))
-                log("the ticker's hook is not placed: the check is " + off);
-            else
-                log(game::ticker_prepare() ? "the ticker's hook is placed (at the start)"
-                                           : "the ticker's hook could not be placed at the start: an install will show no progress on screen");
-            set_state(St::Checking);
-            spawn(check_worker);
+            if (!sf6online::online_allowed()) {     // Disable Online (Options > Interface > Other Settings): no check, no offer
+                log("Disable Online is on: no update check, nothing fetched (it runs as soon as Disable Online is turned off)");
+                set_state(St::Held);
+                spawn(recover_worker);
+                return;
+            }
+            start_check();
+            return;
+        }
+        if (s == St::Held && sf6online::online_allowed()) {
+            log("Disable Online was turned off: the update check runs");
+            start_check();
             return;
         }
         watch_screen();
@@ -330,6 +376,7 @@ void frame() {
         switch (s) {
         case St::Offer: {
             if (!g_menu_idle) break;
+            if (!sf6online::online_allowed()) break;   // Disable Online turned on since the check: no box; it comes back if turned off
             const std::string lang = game::language();
             g_lang = lang;
             set_state(open_box(offer_text(lang), lang, "offer", game::Buttons::YesNoThird, text::ignore(lang), true) ? St::AskInstall : St::Done);
