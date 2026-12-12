@@ -380,4 +380,82 @@ inline bool spck_streams(const std::vector<uint8_t>& s, std::vector<Stream>& out
     return true;
 }
 
+// ---- A Wwise Vorbis media carried as it is (a stage mod's song: we cannot re-encode Wwise Vorbis) ----
+// The layout every BGM media of the game has and every stage mod song of 11/12 (Moonlit Wilderness, SOTN Bloodlines: 23 of 23):
+// RIFF/WAVE, fmt 0xFFFF of 0x42 bytes (+0x18 its sample count, +0x28 the seek table's end = the setup packet, +0x2C the first
+// audio packet, both from the start of data), then packets of a 2-byte size each, the last one ending at the end of data.
+constexpr uint32_t kPluginVorbis = 0x00040001;
+struct Vorbis { uint32_t rate = 0, channels = 0, samples = 0; size_t data = 0, data_end = 0, audio = 0; };
+inline bool vorbis_layout(const std::vector<uint8_t>& w, Vorbis& v, std::string* why = nullptr) {
+    auto no = [&](const char* m) { if (why) *why = m; return false; };
+    if (w.size() < 12 || memcmp(w.data(), "RIFF", 4) != 0 || memcmp(w.data() + 8, "WAVE", 4) != 0) return no("not a Wwise media (RIFF/WAVE)");
+    size_t i = 12, fmt = 0, fmt_size = 0;
+    v = Vorbis{};
+    while (i + 8 <= w.size()) {
+        const size_t n = rd32(w, i + 4);
+        if (n > w.size() - i - 8) return no("a chunk runs past the end of the media");
+        if (!memcmp(w.data() + i, "fmt ", 4)) { fmt = i + 8; fmt_size = n; }
+        if (!memcmp(w.data() + i, "data", 4)) { v.data = i + 8; v.data_end = i + 8 + n; break; }
+        i += 8 + n + (n & 1);
+    }
+    if (!fmt || !v.data) return no("no fmt or data chunk");
+    uint16_t tag = 0, ch = 0;
+    memcpy(&tag, &w[fmt], 2); memcpy(&ch, &w[fmt + 2], 2);
+    if (tag != 0xFFFF) return no(tag == 0x0002 ? "Wwise ADPCM, not Vorbis" : tag == 0xFFFE ? "PCM, not Vorbis" : tag == 0x3040 ? "Opus, not Vorbis" : "an unknown codec");
+    if (fmt_size != 0x42) return no("a Vorbis header of another Wwise version");
+    v.channels = ch; v.rate = rd32(w, fmt + 4); v.samples = rd32(w, fmt + 0x18);
+    const size_t setup = rd32(w, fmt + 0x28), first = rd32(w, fmt + 0x2C);
+    if (!v.rate || !v.channels || !v.samples || setup > first || first >= v.data_end - v.data) return no("its Vorbis header is not readable");
+    v.audio = v.data + first;
+    size_t p = v.audio;                         // every packet in its place, the last one ending at the end of data
+    while (p + 2 <= v.data_end) { uint16_t n; memcpy(&n, &w[p], 2); p += 2 + n; }
+    if (p != v.data_end) return no("its Vorbis packets do not end at the end of its data");
+    return true;
+}
+// The prefetch a bank holds for it (DIDX / DATA): its head up to the first packet boundary at least `ms` of audio after the first
+// audio packet (the game's own Vorbis prefetches end on a packet boundary past the setup packet), the byte rate taken as even
+inline size_t vorbis_prefetch(const std::vector<uint8_t>& w, const Vorbis& v, double ms) {
+    const double per_ms = double(v.data_end - v.audio) / (double(v.samples) * 1000.0 / v.rate);
+    const size_t want = v.audio + size_t(per_ms * ms);
+    size_t p = v.audio;
+    while (p + 2 <= v.data_end && p < want) { uint16_t n; memcpy(&n, &w[p], 2); p += 2 + n; }
+    return (std::min)(p, v.data_end);
+}
+
+// ---- A stage mod's music option: the one song it carries (stage_loader.cpp hands such options to the added music) ----
+// Moonlit Wilderness and SOTN Bloodlines (11/12) ship the Training Room's battle music bank, unchanged but for its main track,
+// and a streamed package whose 8 entries (the media of the stage music's states) all hold the same Wwise Vorbis song. That song
+// is the option's music. False (why) when the option is not that: no bank, no streamed package, media of different contents
+// (a dynamic music in pieces: no one song to play), a media its bank does not play, or a media not Wwise Vorbis.
+inline bool stage_song(const std::vector<uint8_t>& bank, const std::vector<uint8_t>& stream, std::vector<uint8_t>& song, std::string& why) {
+    song.clear();
+    std::vector<Object> os;
+    if (!objects(bank, os)) { why = "its music bank is not readable"; return false; }
+    std::vector<Stream> st;
+    if (!spck_streams(stream, st) || st.empty()) { why = "its streamed package is not readable"; return false; }
+    std::set<uint32_t> played;
+    for (auto& o : os) {
+        if (o.type != kMusicTrack) continue;
+        Track t;
+        if (read_track(bank, o, t)) for (auto& s : t.sources) played.insert(s.media);
+    }
+    bool plays = false;
+    const Stream* first = nullptr;
+    for (auto& s : st) {
+        if (size_t(s.offset) + s.size > stream.size() || !s.size) { why = "its streamed package is cut short"; return false; }
+        plays |= played.count(s.id) != 0;
+        if (!first) { first = &s; continue; }
+        if (s.size != first->size || (s.offset != first->offset && memcmp(&stream[s.offset], &stream[first->offset], s.size) != 0)) {
+            why = "its music is in pieces (a dynamic music, " + std::to_string(st.size()) + " media of different contents): no one song to play";
+            return false;
+        }
+    }
+    if (!plays) { why = "its bank plays none of its streamed media"; return false; }
+    song.assign(stream.begin() + first->offset, stream.begin() + first->offset + first->size);
+    Vorbis v;
+    std::string bad;
+    if (!vorbis_layout(song, v, &bad)) { why = "its song cannot be carried (" + bad + ")"; song.clear(); return false; }
+    return true;
+}
+
 }  // namespace music_bank

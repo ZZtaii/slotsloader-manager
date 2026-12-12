@@ -92,6 +92,7 @@ std::wstring settings_game_dir();              // the remembered one (settings.i
 void save_settings_game_dir(const std::wstring& dir);
 std::string settings_language();               // the language chosen on the Options page (a code of kLangCodes), "" when none
 void save_settings_language(const std::string& code);
+std::wstring settings_dir();                     // %APPDATA%\SF6_ModSorter (tests: SF6_MODSORTER_SETTINGS)
 std::string settings_value(const char* key);      // another line of settings.ini ("" when none): tray_told, notified_*
 void save_settings_value(const char* key, const std::string& value);
 std::wstring pictures_cache_dir();             // the small pictures made of the mods' own (%LOCALAPPDATA%\SF6_ModSorter\thumbs)

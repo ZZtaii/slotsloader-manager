@@ -41,6 +41,10 @@ struct UiOptions {
     bool home_news = false;            // --home news (tests): the Home's What's new screen
     std::wstring inst_demo;            // --inst-demo (tests, --shot): the Installed page's states, see ui.cpp
     int more_msg = 0;                  // --more-msg ok|fail (tests): the More page's answer to Check for updates
+    std::wstring help_page, help_chapter;   // --help-page <id> / --help-chapter <id> (tests, --page help): the guide at that page / chapter's pages
+    int help_ps = -1;                  // --help-pad xbox|ps (tests): the controller names; -1: the remembered one
+    float help_scroll = 0;             // --help-scroll N (tests): the page scrolled by N
+    int help_focus = -1, help_zoom = -1;   // --help-focus N (tests): the N-th link has the keys; --help-zoom N: the N-th picture full size
     double marquee = 0;                // --marquee S (tests, --shot): drawn S seconds after the cursor came (long names scrolled)
 };
 

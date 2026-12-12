@@ -14,6 +14,8 @@
 //   paktool hash   <path>                  -- print 64-bit pak hash
 //   paktool extract <pak> <path> <outfile> -- decompress by path
 //   paktool copy   <src.pak> <dst.pak>     -- passthrough copy
+//   paktool hashes <pak> [sizes]           -- every entry's hash (and decompressed size), one per line
+//   paktool digests <pak>                  -- every entry's hash, decompressed size and FNV-1a 64 of its bytes
 // ============================================================================
 
 static void usage() {
@@ -158,6 +160,38 @@ int main(int argc, char* argv[]) {
     }
     if (std::strcmp(cmd, "copy") == 0 && argc >= 4) {
         return cmd_copy(argv[2], argv[3]);
+    }
+
+    // hashes <pak> [sizes]: every entry's hash, one per line (the loader tests ask "is this path there" for many paths at
+    // once); with "sizes", its decompressed size after it
+    if (std::strcmp(cmd, "hashes") == 0 && argc >= 3) {
+        PakReader reader;
+        if (!reader.open(argv[2])) {
+            std::fprintf(stderr, "error: cannot open %s\n", argv[2]);
+            return 1;
+        }
+        const bool sizes = argc >= 4 && std::strcmp(argv[3], "sizes") == 0;
+        for (auto& [hash, e] : reader.entries())
+            if (sizes) std::printf("%016llX %lld\n", (unsigned long long)hash, (long long)e.decompressed_size);
+            else std::printf("%016llX\n", (unsigned long long)hash);
+        return 0;
+    }
+
+    // digests <pak>: every entry's hash, decompressed size and the FNV-1a 64 of its bytes, one per line (two builds of the
+    // same mods compared entry by entry: the loader's regression runs)
+    if (std::strcmp(cmd, "digests") == 0 && argc >= 3) {
+        PakReader reader;
+        if (!reader.open(argv[2])) {
+            std::fprintf(stderr, "error: cannot open %s\n", argv[2]);
+            return 1;
+        }
+        for (auto& [hash, e] : reader.entries()) {
+            const auto data = reader.read(e);
+            uint64_t h = 1469598103934665603ull;
+            for (uint8_t c : data) { h ^= c; h *= 1099511628211ull; }
+            std::printf("%016llX %zu %016llX\n", (unsigned long long)hash, data.size(), (unsigned long long)h);
+        }
+        return 0;
     }
 
     // Hidden: extract-hash <pak> <hex-hash> <outfile>

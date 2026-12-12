@@ -4,6 +4,10 @@
 
 1 ICON "manager.ico"
 
+// The player's guide of the Help section: build\guide.pack (tools\sorter\guide_pack.py, made by build.bat; found through rc /i build).
+// The Manager's self-update replaces the exe only, so the guide's 14 texts live in the exe (the pictures are downloaded, guide_pics.hpp). See guide.cpp.
+100 RCDATA "guide.pack"
+
 VS_VERSION_INFO VERSIONINFO
  FILEVERSION VER_MAJ, VER_MIN, VER_PAT, 0
  PRODUCTVERSION VER_MAJ, VER_MIN, VER_PAT, 0

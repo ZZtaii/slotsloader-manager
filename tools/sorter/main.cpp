@@ -5,7 +5,7 @@
 //   SF6_ModSorter.exe                        the window (its Home page; the To install page when files are dropped on its icon)
 //   SF6_ModSorter.exe --classify <path>...   no window: one JSON line per path (category, character, reason, destination...)
 //   SF6_ModSorter.exe --shot <out.png> [--items <path>...] [--lang <code>] [--select N | --select-sub N] [--install]
-//                     [--nsfw N] [--replace N] [--size WxH] [--page installed|options|crash] [--lang-step N] [--category N] [--running 0|1|2]
+//                     [--nsfw N] [--replace N] [--size WxH] [--page installed|options|crash|more|help] [--lang-step N] [--category N] [--running 0|1|2]
 //                     [--move] [--maximized] [--update check|checking|installing|install|downloading|self-downloading]
 //                     [--manifest <file>] [--home choose] [--choose all|<id>,<id>...] [--wait-game]
 //                                            renders the window offscreen at 100 % into a PNG and exits: no window, no focus
@@ -99,6 +99,7 @@
 
 #include "archive.hpp"
 #include "crash_report.hpp"
+#include "guide_pics.hpp"
 #include "mod_remove.hpp"
 #include "music.hpp"
 #include "keep_pak.hpp"
@@ -300,6 +301,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     std::wstring rm_action;   // --remove-test <hold|hold+undo|hold+recycle|leftovers> <mod paths>... (mod_remove.hpp)
     std::vector<std::wstring> rm_paths;
     int pak_mode = 0;      // 1: --pak-build, 2: --pak-build-child (pak_build.hpp)
+    bool guide_test = false;   // --guide-selftest: the Help pictures' integrity checks, offline (guide_pics.hpp)
     int pc_mode = 0;       // tests of this_pc.hpp: 1 --pc-install, 2 --pc-startup, 3 --pc-remove, 4 --pc-handoff, 5 --instance-test, 6 --tray-test
     std::wstring pc_arg, startup_arg;
     std::wstring move_path, choose;
@@ -339,8 +341,14 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         else if (a == L"--game") { const std::wstring g = next(); game = g == L"none" ? L"" : full_path(g); game_given = true; }   // none: as if there were no game folder (tests)
         else if (a == L"--page") {
             const std::wstring p = next();
-            o.page = p == L"installed" ? 1 : p == L"options" ? 2 : p == L"crash" ? 3 : p == L"home" ? 4 : p == L"more" ? 5 : 0;
+            o.page = p == L"installed" ? 1 : p == L"options" ? 2 : p == L"crash" ? 3 : p == L"home" ? 4 : p == L"more" ? 5 : p == L"help" ? 6 : 0;
         }
+        else if (a == L"--help-page") { o.help_page = next(); o.page = 6; }
+        else if (a == L"--help-chapter") { o.help_chapter = next(); o.page = 6; }
+        else if (a == L"--help-pad") o.help_ps = next() == L"ps" ? 1 : 0;
+        else if (a == L"--help-scroll") o.help_scroll = (float)_wtof(next().c_str());
+        else if (a == L"--help-focus") o.help_focus = _wtoi(next().c_str());
+        else if (a == L"--help-zoom") o.help_zoom = _wtoi(next().c_str());
         else if (a == L"--home") { const std::wstring v = next(); o.home_list = v == L"choose"; o.home_news = v == L"news"; }
         else if (a == L"--drop-demo") o.drop_demo = true;
         else if (a == L"--inst-demo") o.inst_demo = next();
@@ -355,6 +363,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         else if (a == L"--pc-handoff") pc_mode = 4;
         else if (a == L"--instance-test") { pc_mode = 5; pc_arg = next(); }
         else if (a == L"--tray-test") pc_mode = 6;
+        else if (a == L"--guide-selftest") guide_test = true;
         else if (a == L"--pak-build") pak_mode = 1;
         else if (a == L"--pak-build-child") pak_mode = 2;
         else if (a == L"--place-test") { while (i + 1 < args.size() && !is_flag(i + 1)) place_paths.push_back(full_path(args[++i])); }
@@ -460,6 +469,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     o.work_dir = make_work_dir();
 
     int rc = 0;
+    if (guide_test) return guide::pics_selftest([](const std::string& s) { out_line(s); }) == 0 ? 0 : 1;
     if (pc_mode) {
         rc = pc_test(pc_mode, pc_arg, startup_arg);
         delete_tree(o.work_dir);

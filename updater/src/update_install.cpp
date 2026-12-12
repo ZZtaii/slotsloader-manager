@@ -94,27 +94,40 @@ void cleanup(const Paths& p, const LogFn& log) {
     if (log) log("clean-up of the last update: " + l);
 }
 
-CheckResult run_check(const Paths& p, const VersionReader& version_of, const std::string& manifest_text, const std::string& ignored) {
+CheckResult run_check(const Paths& p, const VersionReader& version_of, const SignedManifest& manifest, const std::string& ignored) {
     CheckResult r;
+    if (!manifest.verified()) { r.why = "its signature was not checked: not read"; return r; }
     Manifest m;
-    if (!parse_manifest(manifest_text, &m, &r.why)) return r;
+    if (!parse_manifest(manifest.text(), &m, &r.why)) return r;
+    const State st = load_state(p);
+    // an older signed manifest replayed (a release before the one already read here): refused, nothing offered
+    if (!st.verified_suite.empty() && newer(st.verified_suite, m.suite)) {
+        r.why = "suite " + m.suite + " is older than " + st.verified_suite + ", already read here (an older signed manifest): refused";
+        return r;
+    }
     r.ok = true;
     const std::vector<Installed> installed = detect_installed(p.root, version_of);
     // the packages seen installed, kept in state.json (only when one is added): one gone since was removed by the player, and is
-    // never offered back as new. Nothing written where no package of the suite is installed.
-    const State st = load_state(p);
+    // never offered back as new. The highest suite read here (highest_verified_suite) raised. Nothing written where no package of
+    // the suite is installed.
     std::vector<std::string> add;
-    for (auto& i : installed)
+    bool any = false;
+    for (auto& i : installed) {
+        any |= i.present;
         if (i.present && std::find(st.seen_installed.begin(), st.seen_installed.end(), i.id) == st.seen_installed.end()) add.push_back(i.id);
-    if (!add.empty())
+    }
+    auto higher = [&](const std::string& seen) { return seen.empty() || newer(m.suite, seen); };
+    if (!add.empty() || (any && higher(st.verified_suite)))
         update_state(p, [&](State& s) {
             for (auto& id : add)
                 if (std::find(s.seen_installed.begin(), s.seen_installed.end(), id) == s.seen_installed.end()) s.seen_installed.push_back(id);
+            if (any && higher(s.verified_suite)) s.verified_suite = m.suite;
         });
     NewRules rules;
     rules.declined = st.declined_new;
     rules.seen = st.seen_installed;                    // as it was before this check: a package installed now is not "removed"
     r.plan = make_plan(m, installed, manager_mode(p.root), ignored, rules);
+    r.plan.verified = true;
     for (auto& i : installed)
         if (i.present) r.plan.notes.push_back(i.id + " installed, reports " + (i.version.empty() ? std::string("no version") : i.version));
     return r;
@@ -131,6 +144,7 @@ InstallResult run_install(const Paths& p, const Plan& plan, const Fetch& fetch, 
     InstallResult r;
     auto fail = [&](Fail f, const std::string& why) { r.fail = f; r.why = why; if (log) log("install failed: " + why); remove_tree(p.staging); return r; };
     if (plan.items.empty()) return fail(Fail::Package, "nothing to install");
+    if (!plan.verified) return fail(Fail::Package, "the plan was not made from a signed manifest: nothing fetched");
     remove_tree(p.staging);
     const std::wstring zips = join(p.staging, "zips"), tree = join(p.staging, "tree");
     if (!make_dirs(zips)) return fail(Fail::Files, "the staging folder cannot be made");
@@ -152,12 +166,14 @@ InstallResult run_install(const Paths& p, const Plan& plan, const Fetch& fetch, 
         if (log) log(it.pkg.asset + ": downloaded, size and sha256 as the release says");
     }
     if (progress) progress->step.store(Progress::Install);
-    // b: their files into the staging tree, every entry checked first
+    // b: their files into the staging tree, every entry checked first. Each zip read once: its size and sha256 checked again on
+    // these bytes, and these bytes unpacked (a zip changed on disk since step a is refused, never unpacked)
     Staged staged;
     for (auto& it : plan.items) {
-        std::string why;
-        const std::wstring zip = join(zips, it.pkg.asset);
-        const bool ok = unpack ? unpack(it, zip, tree, &staged, &why) : extract_zip(zip, tree, it.pkg.id, it.from, &staged, &why);
+        std::string why, data;
+        if (!read_file(join(zips, it.pkg.asset), &data, (size_t)kAssetMaxBytes)) return fail(Fail::Package, it.pkg.asset + ": the zip cannot be read");
+        if (!verify_bytes(data, it.pkg.size, it.pkg.sha256, &why)) return fail(Fail::Check, it.pkg.asset + ": changed since its download: " + why);
+        const bool ok = unpack ? unpack(it, data, tree, &staged, &why) : extract_zip_data(data, tree, it.pkg.id, it.from, &staged, &why);
         if (!ok) return fail(Fail::Package, it.pkg.asset + ": " + why);
     }
     std::set<std::string> seen;
@@ -272,10 +288,33 @@ bool fetch_from_github(const std::string& tag, const PlanItem& item, const std::
     return h.ok;
 }
 
-bool fetch_manifest(std::string* text, std::string* why) {
-    const HttpResult h = http_get(kManifestUrl, kManifestMaxBytes, text);
-    if (!h.ok && why) *why = h.why;
-    return h.ok;
+namespace {
+// A manifest and its signature (update_sign.hpp) fetched under the same rules (hosts, https, redirects), the signature checked
+// on the manifest's exact bytes. sig_url empty: the tag of the manifest's first redirect (release_tag_of), else kManifestSigUrl.
+bool fetch_signed(const std::string& url, const std::string& sig_url, SignedManifest* out, std::string* why, const KeySet& keys) {
+    *out = SignedManifest();
+    std::string text, sig;
+    const HttpResult h = http_get(url, kManifestMaxBytes, &text);
+    if (!h.ok) { if (why) *why = h.why; return false; }
+    // from the release the manifest came from: a release published between the two requests never pairs one's manifest with the
+    // other's signature (that would only refuse the manifest, nothing more)
+    std::string from = sig_url;
+    if (from.empty()) {
+        const std::string tag = release_tag_of(h.first_location, "manifest.json");
+        from = tag.empty() ? std::string(kManifestSigUrl) : asset_url(tag, kSignatureAsset);
+    }
+    const HttpResult s = http_get(from, kSignatureMaxBytes, &sig);
+    if (!s.ok) { if (why) *why = std::string("no ") + kSignatureAsset + " (" + s.why + "): the manifest is not read"; return false; }
+    return verify_manifest(text, sig, out, why, keys);
+}
+}  // namespace
+
+bool fetch_manifest(SignedManifest* out, std::string* why, const KeySet& keys) {
+    return fetch_signed(kManifestUrl, "", out, why, keys);
+}
+
+bool fetch_manifest_at(const std::string& tag, SignedManifest* out, std::string* why, const KeySet& keys) {
+    return fetch_signed(asset_url(tag, "manifest.json"), asset_url(tag, kSignatureAsset), out, why, keys);
 }
 
 }  // namespace sf6up

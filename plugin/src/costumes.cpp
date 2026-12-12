@@ -26,6 +26,7 @@
 #include "ownership.hpp"
 #include "manager_marker.hpp"
 #include "../../common/file_sha256.hpp"
+#include "../../common/costume_slots_ini.hpp"
 #include "../../common/manager_mode.hpp"
 #include "../../common/outfit_display.hpp"
 #include "alias_files.hpp"
@@ -52,6 +53,8 @@ namespace {
 const char* kRegistry = "reframework/data/SF6_Costumes_Data/registry.json";
 const char* kOutfits  = "reframework/data/SF6_Costumes_Data/outfits.json";
 const char* kState    = "reframework/data/SF6_CostumeSlots_data/state.json";
+// The player's show=no per outfit (common/costume_slots_ini.hpp; written by the loader at each launch, read once at start)
+const char* kSlotsIni = "reframework/costume_mods/costume_slots.ini";
 
 // ---- registry (written by the loader at every launch) ----
 struct Slot {
@@ -59,6 +62,9 @@ struct Slot {
     int base = -1;                   // the outfit the mod was made for (costume number), -1 unknown
     std::string name, label;         // "Outfit II", the mod's name (log lines)
     bool nsfw = false;               // from costume_mods_nsfw: shown only while "Display NSFW Outfits" is on
+    // show=no in costume_slots.ini: never shown (not owned, out of the game's lists, never drawn, never worn), its files and its
+    // number kept; a choice of it stays and wears the carrier, as a slot made from an outfit the player does not own
+    bool hidden = false;
     bool random = false;             // the character's Random outfit ("random": true): never worn, a draw takes its place
     bool told_hidden = false;
     bool has_sw = false;
@@ -137,12 +143,15 @@ bool g_nsfw_row = false;             // the in-game row (nsfw_option.cpp) shows 
 // thread: it reads g_nsfw_nos (written once by load_registry, before the hooks) and g_hide_nsfw only.
 std::map<int, std::vector<uint32_t>> g_nsfw_nos;     // fighter -> its NSFW outfits' costume numbers
 std::atomic<bool> g_hide_nsfw{true};                 // !g_show_nsfw
-std::atomic<uint32_t> g_list_drops{0};               // NSFW outfits left out of the game's lists (log)
+std::atomic<uint32_t> g_list_drops{0};               // NSFW and hidden outfits left out of the game's lists (log)
 uint32_t g_list_drops_logged = 0;
 void set_show_nsfw(bool on) { g_show_nsfw = on; g_hide_nsfw.store(!on, std::memory_order_relaxed); }
+// The outfits costume_slots.ini hides (Slot::hidden): out of the same list, always (written once by load_registry, before the hooks)
+std::map<int, std::vector<uint32_t>> g_hidden_nos;   // fighter -> its hidden outfits' costume numbers
+size_t g_hidden_slots = 0;
 
 bool visible(const Slot& s) {
-    return g_book.shown(s.fighter, s.base) && ownership::nsfw_shown(s.nsfw, g_show_nsfw);
+    return !s.hidden && g_book.shown(s.fighter, s.base) && ownership::nsfw_shown(s.nsfw, g_show_nsfw);
 }
 
 // A slot of the registry the player sees: its outfit is the player's, or not known to be otherwise, and it is not
@@ -339,11 +348,21 @@ void load_registry() {
     // The outfit each slot is made from: the registry's "slots" (fighter, original_costume_no,
     // new_costume_no), written by every version of the loader; its mod's name from outfits.json
     std::map<std::pair<int, int>, int> base_of;
+    std::vector<costume_slots_ini::RegistrySlot> reg_slots;   // (their sections in costume_slots.ini)
     if (const Json* ss = j.get("slots"); ss && ss->kind == Json::Array)
         for (auto& e : ss->arr) {
             const Json* f = e.get("fighter"); const Json* o = e.get("original_costume_no"); const Json* n = e.get("new_costume_no");
             if (f && o && n) base_of[{static_cast<int>(f->as_int()), static_cast<int>(n->as_int())}] = static_cast<int>(o->as_int(-1));
+            const Json* fd = e.get("fighter_dir"); const Json* m = e.get("mod_id");
+            if (f && o && n && fd && m)
+                reg_slots.push_back({ static_cast<int>(f->as_int()), static_cast<int>(n->as_int()), static_cast<int>(o->as_int(-1)),
+                                      fd->as_str(), m->as_str() });
         }
+    // show=no of costume_slots.ini (the loader wrote it at this launch; a line not understood is left out)
+    const costume_slots_ini::Parsed ini = costume_slots_ini::parse(read_file(kSlotsIni));
+    for (auto& b : ini.bad) logf("costumes: costume_slots.ini: line not understood, ignored: %s", b.c_str());
+    const std::set<std::pair<int, int>> hidden_now = costume_slots_ini::hidden_outfits(reg_slots, ini);
+    std::string hidden_list;
     std::map<std::pair<int, int>, std::string> label_of;
     Json oj;
     if (json_parse(read_file(kOutfits), oj)) {
@@ -378,6 +397,15 @@ void load_registry() {
             s.base = carrier::kOutfit1;
             g_random_no[s.fighter] = s.costume_no;
         }
+        // A mod's outfit the player hid (the Random outfit has no section: never)
+        if (!s.random && hidden_now.count({s.fighter, s.costume_no})) {
+            s.hidden = true;
+            ++g_hidden_slots;
+            g_hidden_nos[s.fighter].push_back(static_cast<uint32_t>(s.costume_no));
+            char b[32];
+            snprintf(b, sizeof b, "F%d v%02d", s.fighter, s.costume_no);
+            hidden_list += (hidden_list.empty() ? "" : ", ") + std::string(b) + (s.label.empty() ? std::string() : " (" + s.label + ")");
+        }
         if (const Json* sw = e.get("swatches"); sw && sw->kind == Json::Array) {
             for (size_t i = 0; i < sw->arr.size() && i < 10; ++i) {
                 auto& p = sw->arr[i];
@@ -395,6 +423,8 @@ void load_registry() {
     logf("costumes: %zu slots, %zu characters%s%s", g_slots.size(), g_fighters.size(),
          g_nsfw_slots ? (", " + std::to_string(g_nsfw_slots) + " NSFW").c_str() : "",
          g_random_no.empty() ? "" : (", a Random outfit for " + std::to_string(g_random_no.size()) + " of them").c_str());
+    if (g_hidden_slots)
+        logf("costumes: costume_slots.ini hides %zu outfit%s (show=no): %s", g_hidden_slots, g_hidden_slots == 1 ? "" : "s", hidden_list.c_str());
 }
 
 // A fresh settings.json: every key with its default (select_options_*: rto_select.cpp, the costume options on the
@@ -645,9 +675,12 @@ Obj* costume_inventory();
 std::vector<uint32_t> listed_outfits(Method* m_list, Obj* ci, int fid, bool* ok);
 std::map<std::pair<int, int>, int> g_game_rid;    // (fighter, game outfit) -> its first costume record (read_carriers)
 
-// An outfit the draws may take now (any thread: g_nsfw_nos is written once by load_registry, g_hide_nsfw is atomic)
+// An outfit the draws may take now (any thread: g_nsfw_nos and g_hidden_nos are written once by load_registry, g_hide_nsfw is
+// atomic): never one costume_slots.ini hides
 bool rand_allowed(int fid, int cos) {
     if (cos < 0 || is_random(fid, cos)) return false;
+    if (auto h = g_hidden_nos.find(fid); h != g_hidden_nos.end()
+        && std::find(h->second.begin(), h->second.end(), static_cast<uint32_t>(cos)) != h->second.end()) return false;
     if (!g_hide_nsfw.load(std::memory_order_relaxed)) return true;
     auto it = g_nsfw_nos.find(fid);
     return it == g_nsfw_nos.end() || std::find(it->second.begin(), it->second.end(), static_cast<uint32_t>(cos)) == it->second.end();
@@ -3034,14 +3067,15 @@ int pre_holder_ctor(int, void**, REFrameworkTypeDefinitionHandle*, unsigned long
 
 // ---- hook: the game's list of a fighter's outfits (CostumeInventory.GetCostumeNoList(chara)) ----
 // While NSFW outfits are hidden, the fighter's NSFW outfits are taken out of the list it returns (a new list, the
-// caller's only: the Color Mod adds to ColorInventory.GetColorList's the same way). Nothing else is read or written.
+// caller's only: the Color Mod adds to ColorInventory.GetColorList's the same way), and so are, always, the outfits
+// costume_slots.ini hides. Nothing else is read or written.
 thread_local int tl_list_fighter = -1;
 std::mutex g_list_mx;                                   // the list type's methods, resolved once
 TD* g_list_td = nullptr;
 Method *g_list_count = nullptr, *g_list_item = nullptr, *g_list_remove = nullptr;
 
 int pre_costume_list(int argc, void** argv, REFrameworkTypeDefinitionHandle*, unsigned long long) {
-    tl_list_fighter = (argc >= 3 && !g_closing.load(std::memory_order_relaxed) && g_hide_nsfw.load(std::memory_order_relaxed))
+    tl_list_fighter = (argc >= 3 && !g_closing.load(std::memory_order_relaxed) && (g_hidden_slots || g_hide_nsfw.load(std::memory_order_relaxed)))
                           ? static_cast<int32_t>(reinterpret_cast<uintptr_t>(argv[2])) : -1;
     return REFRAMEWORK_HOOK_CALL_ORIGINAL;
 }
@@ -3069,10 +3103,17 @@ void drop_nsfw_from_list(Obj* list, const std::vector<uint32_t>& nos) {
 void post_costume_list(void** ret_val, REFrameworkTypeDefinitionHandle, unsigned long long) {
     const int fid = tl_list_fighter;
     tl_list_fighter = -1;
-    if (fid < 0 || !ret_val || !*ret_val || !g_hide_nsfw.load(std::memory_order_relaxed)) return;
-    auto it = g_nsfw_nos.find(fid);
-    if (it == g_nsfw_nos.end()) return;
-    try { drop_nsfw_from_list(reinterpret_cast<Obj*>(*ret_val), it->second); } catch (...) {}
+    if (fid < 0 || !ret_val || !*ret_val) return;
+    auto it = g_hide_nsfw.load(std::memory_order_relaxed) ? g_nsfw_nos.find(fid) : g_nsfw_nos.end();
+    auto hd = g_hidden_nos.find(fid);
+    if (it == g_nsfw_nos.end() && hd == g_hidden_nos.end()) return;
+    std::vector<uint32_t> both;   // (the NSFW ones alone, or the hidden ones alone: no copy)
+    if (it != g_nsfw_nos.end() && hd != g_hidden_nos.end()) {
+        both = it->second;
+        both.insert(both.end(), hd->second.begin(), hd->second.end());
+    }
+    const std::vector<uint32_t>& nos = !both.empty() ? both : it != g_nsfw_nos.end() ? it->second : hd->second;
+    try { drop_nsfw_from_list(reinterpret_cast<Obj*>(*ret_val), nos); } catch (...) {}
 }
 
 // ---- hook: a Random outfit's Color row (ColorInventory.GetColorList(chara, costume)) ----
@@ -3192,6 +3233,12 @@ void own_refresh(const char* why) {
 bool display_nsfw() { return g_show_nsfw; }
 int random_outfit(int fighter) { auto r = g_random_no.find(fighter); return r == g_random_no.end() ? -1 : r->second; }
 bool registry_slot(int fighter, int costume) { return is_slot(fighter, costume); }
+bool slot_hidden(int fighter, int costume) {
+    auto f = g_slot_of.find(fighter);
+    if (f == g_slot_of.end()) return false;
+    auto c = f->second.find(costume);
+    return c != f->second.end() && g_slots[c->second].hidden;
+}
 
 // The in-game row "Display NSFW Outfits" (nsfw_option.cpp) exists: settings.json is followed (read now) even when
 // no NSFW outfit or option is installed, so the row shows the file.
@@ -3414,8 +3461,8 @@ void install_hooks() {
     hook_all(ui, "Start", pre_select_start<perf::HkCosUI10501Start>, nullptr);
     hook_all(ui, "End", pre_select_end<perf::HkCosUI10501End>, nullptr);
     hook_all(tdb->find_type("app.menu.UIFlowTitle"), "onDestroy", pre_title_end, nullptr);
-    // Only with NSFW outfits installed: a fighter's outfit list, without them while they are hidden
-    if (g_nsfw_slots) hook_all(tdb->find_type("app.InventoryManager.CostumeInventory"), "GetCostumeNoList", pre_costume_list, post_costume_list);
+    // Only with NSFW outfits installed or outfits costume_slots.ini hides: a fighter's outfit list, without them while they are hidden
+    if (g_nsfw_slots || g_hidden_slots) hook_all(tdb->find_type("app.InventoryManager.CostumeInventory"), "GetCostumeNoList", pre_costume_list, post_costume_list);
     // The Color rows, once the code check (R18) passed (tick): the Random outfits' one value named Random, and the colours a
     // game outfit's row lists (a Random colour's draws, any character)
     {
@@ -3503,7 +3550,8 @@ void tick(uint32_t ev) {
     if (ev & (EV_SELECT_START | EV_SELECT_END)) safety_net();
     if (ev & (EV_MENU_CLOSE | EV_SELECT_END))
         if (uint32_t d = g_list_drops.load(std::memory_order_relaxed); d != g_list_drops_logged) {
-            logf("costumes: NSFW outfits left out of the game's outfit lists (hidden): %u so far", d);
+            logf("costumes: %s left out of the game's outfit lists (hidden): %u so far",
+                 g_hidden_slots ? (g_nsfw_slots ? "NSFW outfits and outfits of costume_slots.ini" : "outfits of costume_slots.ini") : "NSFW outfits", d);
             g_list_drops_logged = d;
         }
     // A changed NSFW setting, outside Battle Settings: ownership at once (shown / hidden in the next list), and with the

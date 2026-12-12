@@ -44,7 +44,9 @@ Assert-Under $lab; Assert-Under $runs
 function Remove-Lab {
   if (-not (Test-Path $lab)) { return }
   Get-ChildItem $lab -Force -Directory | Where-Object { $_.Attributes -band [IO.FileAttributes]::ReparsePoint } | ForEach-Object {
-    Assert-Under $_.FullName; cmd /c rmdir ('"' + $_.FullName + '"') }
+    Assert-Under $_.FullName; cmd /c rmdir ('"' + $_.FullName + '"')
+    # a link still there would be followed by the recursive delete below, into the folder it points at (the game's, with -Dlc)
+    if (Test-Path -LiteralPath $_.FullName) { throw "the link $($_.FullName) could not be removed: the lab is left as it is" } }
   Remove-Item $lab -Recurse -Force
 }
 $results = @()

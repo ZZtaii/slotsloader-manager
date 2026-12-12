@@ -59,6 +59,9 @@ struct StageVariantInfo {
     std::string ess;             // stage code, ess0000_00
     std::string option;          // the option's name (modinfo name, folder or archive)
     bool tile = false;           // another stage built over this one (stage_classify.hpp), else a variation
+    bool music = false;          // a music option (stage_classify.hpp stage_music_only): no look, no variation, but a track of the
+                                 // game's music list in a series named after the mod (the stage loader's music_slots StageSong);
+                                 // one entry for the option (ess: its first stage)
     std::string reason;
     size_t files = 0;
 };

@@ -44,10 +44,14 @@ struct StageVariant {
     bool tile_auto = false;
     std::string reason_auto;
     std::string banner;         // where its preview / thumbnail come from: "mod" (its own menu pictures), "screenshot", ""
+    // A stage mod's add-on (a music option, 11/12: stage_classify.hpp stage_addon_parents): the key of the mod's variant it is a
+    // look of, "" none. Its redirects are that variant's with its own files over them, its pictures that variant's, its kind
+    // that variant's (stage_slots.ini applied); listed right after that variant.
+    std::string look_of;
     // ...then reframework\stage_mods\stage_slots.ini applied at every start (registry.json only)
     bool tile = false;
     std::string kind_reason;
-    std::string mod_name;       // the mod's own name when stage_slots.ini renamed it, else ""
+    std::string mod_name;       // the mod's own name when stage_slots.ini renamed it (or a tile's name tidied), else ""
 };
 
 // The title screen's backgrounds, for the switch on a return to the title (stage_redirect.hpp): per background key (a pack's,

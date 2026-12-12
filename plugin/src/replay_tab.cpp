@@ -591,7 +591,7 @@ void build_catalog() {
                 const Json* f = e.get("fighter"); const Json* c = e.get("costume_no"); const Json* l = e.get("label");
                 if (f && c && l) label_of[{ static_cast<int>(f->as_int()), static_cast<int>(c->as_int()) }] = l->as_str();
             }
-    int slots = 0, nsfw_left = 0;
+    int slots = 0, nsfw_left = 0, hidden_left = 0;
     if (json_parse(read_file("reframework/data/SF6_Costumes_Data/registry.json"), reg)) {
         if (const Json* ss = reg.get("slots"); ss && ss->kind == Json::Array)
             for (auto& e : ss->arr) {
@@ -619,6 +619,7 @@ void build_catalog() {
                     continue;
                 }
                 if (const Json* ns = e.get("nsfw"); ns && ns->kind == Json::Bool && ns->b && !nsfw_ok) { ++nsfw_left; continue; }
+                if (costumes::slot_hidden(fid, cos)) { ++hidden_left; continue; }   // show=no in costume_slots.ini: as a mod removed
                 Outfit o;
                 o.costume = cos;
                 auto m = mod_of.find({ fid, cos });
@@ -682,8 +683,9 @@ void build_catalog() {
         if (!f.outfits.empty()) g_cat.push_back(f);
     }
     order_fighters(g_cat);
-    logf("replay tab: %zu characters, %d game outfits, %d extra outfits%s, %s", g_cat.size(), game, slots,
+    logf("replay tab: %zu characters, %d game outfits, %d extra outfits%s%s, %s", g_cat.size(), game, slots,
          nsfw_left ? (" (" + std::to_string(nsfw_left) + " NSFW hidden)").c_str() : "",
+         hidden_left ? (" (" + std::to_string(hidden_left) + " hidden by costume_slots.ini)").c_str() : "",
          colormod::available() ? (std::to_string(cm_entries) + " Color Mod entries").c_str() : "no Color Mod entries (no Color Mod, or an older one)");
 }
 
