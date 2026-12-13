@@ -92,13 +92,10 @@ size_t note_outfit_folders(Manifest& m, const std::string& registry);
 // A resource path as the manifest names it: lowercase, '/' separators, without "natives/stm/"
 std::string norm_path(const std::string& path);
 
-// A name cut to max_chars characters (UTF-8), ending with "..." when cut (the menu's title)
-std::string clip_name(const std::string& s, size_t max_chars);
 // An option or group name as the menu shows it: no leading "!", "1)" or "addon -" (then first letter upper case)
 std::string display_name(const std::string& s);
 // What the menu shows for an option or group: the name the Slotsloader Manager gave it, else display_name(name)
 std::string shown_or(const std::string& name, const std::string& shown);
-constexpr size_t kTitleNameChars = 40;   // the outfit's name in the menu title, before "  -  P1"
 
 // ---- the user's choices ----
 struct Side { bool changed = false; std::vector<std::string> ids, names; };
@@ -210,6 +207,14 @@ const char* panel_arrow(int k, int win, int n, int shown = kPanelRows, bool holl
 // frame, well left of the title), moved further left when the glyph (glyph_w wide) would end less than `gap` from
 // the title. Negative widths, offsets and gaps count as 0.
 double panel_arrow_left(double title_left, double glyph_w, double offset, double gap);
+// Whether a menu's options entry may use the outfit its model was identified as wearing (the select's sides; Battle
+// Settings' preview). worn: that outfit (with options), worn_at: the frame it was identified; shown: the menu's own outfit
+// when it is known and has options, else nullptr; changed_at: the frame the menu's outfit last changed. A known outfit
+// of the menu's counts only when the model wears that very one, whatever the order the game built the model and wrote
+// the menu in (11/12: a grid hover builds the select model, the pick writes the panel later and the model is not
+// built again); never another one (a model not rebuilt yet). Without one (not known, or none with options: Random) the
+// model counts once identified after the menu's outfit last changed.
+bool worn_is_shown(const Slot* worn, uint32_t worn_at, const Slot* shown, uint32_t changed_at);
 // A model on the VS screen (the versus intro before a fight): its GameObject sits under Pos < Left | Right <
 // FighterEmoteCtrl (the Color Mod's finding). `up` = the names of a colour controller's GameObject (up[0]) and of its
 // parents (up[1] its parent, ...). The side (1 Left, 2 Right) when a Left / Right within the first five names has a

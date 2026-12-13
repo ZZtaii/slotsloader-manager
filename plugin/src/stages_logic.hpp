@@ -40,6 +40,7 @@ struct State {
     Off off[kMenus];                // unticked entries in each menu's Random Stage Settings
     bool random[kMenus] = {};       // the menu's stage is Random (999999)
     std::map<std::string, std::string> tile_pick;   // classic Stage Select: a tile's key -> the look of its group it shows
+    std::map<std::string, std::string> battle_kept; // Battle Settings: the look the variation key kept on an entry not chosen (battle_keep)
 };
 
 // "selected" first and flat (the loader's tolerant scan reads the first object after the word), then "menus".
@@ -72,13 +73,16 @@ inline std::string state_json(const State& s) {
         }
         o += "}}";
     }
-    o += "\n    },\n    \"tile_pick\": {";
-    bool first_pick = true;
-    for (auto& [tile, key] : s.tile_pick) {
-        o += std::string(first_pick ? "" : ", ") + "\"" + json_escape(tile) + "\": \"" + json_escape(key) + "\"";
-        first_pick = false;
-    }
-    o += "}\n}\n";
+    auto flat = [](const std::map<std::string, std::string>& m) {
+        std::string f = "{";
+        bool first = true;
+        for (auto& [k, v] : m) {
+            f += std::string(first ? "" : ", ") + "\"" + json_escape(k) + "\": \"" + json_escape(v) + "\"";
+            first = false;
+        }
+        return f + "}";
+    };
+    o += "\n    },\n    \"tile_pick\": " + flat(s.tile_pick) + ",\n    \"battle_kept\": " + flat(s.battle_kept) + "\n}\n";
     return o;
 }
 
@@ -118,7 +122,28 @@ inline bool parse_state(const std::string& text, State& out) {
         }
     if (const Json* t = j.get("tile_pick"); t && t->kind == Json::Object)
         for (auto& [k, v] : t->obj) if (v.kind == Json::String && !v.s.empty() && !k.empty()) out.tile_pick[k] = v.s;
+    if (const Json* t = j.get("battle_kept"); t && t->kind == Json::Object)   // a look may be "" (a stage's own): kept
+        for (auto& [k, v] : t->obj) if (v.kind == Json::String && !k.empty()) out.battle_kept[k] = v.s;
     return true;
+}
+
+// A key the loader moved (registry.json "moved", stageslots-10: a stage mod's music option became an added track, its former look's
+// key goes to its mod's variant): every saved choice of it takes the new key (the served one, each menu's, a tile's picked look,
+// a look kept on an entry). True when something changed.
+inline bool follow_moved(State& s, const std::map<std::string, std::string>& moved) {
+    if (moved.empty()) return false;
+    bool changed = false;
+    auto fix = [&](std::string& key) {
+        auto it = moved.find(key);
+        if (it == moved.end()) return;
+        key = it->second;
+        changed = true;
+    };
+    for (auto& [id, key] : s.active) fix(key);
+    for (int m = 0; m < kMenus; ++m) for (auto& [id, key] : s.menu[m]) fix(key);
+    for (auto& [tile, look] : s.tile_pick) fix(look);
+    for (auto& [entry, look] : s.battle_kept) fix(look);
+    return changed;
 }
 
 // ---- the grid: tiles after the game's stages ------------------------------------------------------------------------------
@@ -195,6 +220,49 @@ inline std::vector<TileGroup> tile_groups(const std::vector<NamedTile>& tiles) {
     }
     return out;
 }
+// ---- a tile's looks (11/12) ----------------------------------------------------------------------------------------------
+// A stage mod's music options (Moonlit Wilderness, SOTN Bloodlines, SiRN Training Room: AddonFor its stage) are no variations
+// of the plain stage (they played that music on the Training Room) nor entries of their own: the loader makes each a LOOK of
+// the mod's tile (registry.json "look_of": the tile's key; its kind the tile's), the tile with that track. A look is cycled on
+// its tile's entry as a variation is on its stage's own entry: the variation key in the grids, UP / DOWN in the classic list.
+// An entry's looks: a tile's, the tile alone first (the mod's own music), then its looks in registry order; a stage's own
+// entry's, "" (its own look) then its variations. V: any type with key, look_of and tile (registry order).
+template <class V>
+inline std::vector<std::string> looks_of_entry(const std::vector<V>& vars, const std::string& entry) {
+    std::vector<std::string> out = { entry };
+    for (auto& v : vars)
+        if (entry.empty() ? !v.tile : (v.tile && v.look_of == entry)) out.push_back(v.key);
+    return out;
+}
+// The entry a chosen key is on: a tile's key for the tile and each of its looks, "" (the stage's own entry) for a variation,
+// the own look or a key the stage does not have
+template <class V>
+inline std::string entry_of_key(const std::vector<V>& vars, const std::string& key) {
+    for (auto& v : vars)
+        if (!key.empty() && v.key == key) return !v.tile ? std::string() : v.look_of.empty() ? v.key : v.look_of;
+    return std::string();
+}
+// A key's place among an entry's looks (0, the first, for a key that is not one of them)
+inline int look_index(const std::vector<std::string>& looks, const std::string& key) {
+    for (size_t i = 0; i < looks.size(); ++i) if (looks[i] == key) return static_cast<int>(i);
+    return 0;
+}
+// Random on an entry: each of its looks as likely (Wael 29/11 for a stage's own entry; 11/12 a tile and its tracks). The entry
+// keeps its one chance in the draw: looks are no draw entries. r: a random number. "" without looks.
+inline std::string random_entry_look(const std::vector<std::string>& looks, uint32_t r) {
+    return looks.empty() ? std::string() : looks[r % looks.size()];
+}
+// The classic list's tile groups with each tile's looks right after it. looks_of(base, tile key): looks_of_entry's answer.
+template <class LooksOf>
+inline std::vector<TileGroup> groups_with_looks(std::vector<TileGroup> groups, LooksOf looks_of) {
+    for (auto& g : groups) {
+        std::vector<std::string> keys;
+        for (auto& t : g.keys) for (auto& k : looks_of(g.base, t)) keys.push_back(k);
+        g.keys = std::move(keys);
+    }
+    return groups;
+}
+
 // The arrows beside the list: entries past its left end, past its right end. first: the entry in the first cell; view: the
 // cells on screen. A list that wrapped round (first + view > count) has entries on both sides.
 struct MoreArrows { bool left = false, right = false; };
@@ -308,10 +376,11 @@ constexpr int kVariationKeyId = 341;
 // Battle Settings' key of its "Character Music" entry: app.InputAssign.Digital.Id UIOpenCharaBgmSelectSetting (295, read 06/11:
 // T, the pad's Y), for the Replay Music row of Replays > Settings
 constexpr int kCharaMusicKeyId = 295;
-// The guide bar's "<key> Stage Variation": only while the stage grid has the focus, on a stage's own entry (not a tile)
-// that has variations, and with a key symbol to show.
-inline bool variation_hint(bool grid_focused, bool focused_is_tile, int variations, bool have_symbol) {
-    return grid_focused && !focused_is_tile && variations > 0 && have_symbol;
+// The guide bar's "<key> Stage Variation": only while the stage grid has the focus, on an entry with more than one look (a
+// stage's own entry with variations, a tile with looks since 11/12: looks_of_entry), and with a key symbol to show. looks:
+// the focused entry's looks after its first.
+inline bool variation_hint(bool grid_focused, int looks, bool have_symbol) {
+    return grid_focused && looks > 0 && have_symbol;
 }
 inline std::string variation_hint_text(const std::string& symbol) { return symbol + " " + words::tr(words::W::StageVariation); }
 inline std::string guide_hint_text(const std::string& symbol, const std::string& label) { return symbol + " " + label; }
@@ -367,6 +436,37 @@ inline int banner_entry(bool grid_focused, int focused, int chosen) { return gri
 // The focus is now on `focused`: a preview of another entry goes
 inline Preview preview_follow(const Preview& p, int focused) { return p.entry == focused ? p : Preview{}; }
 
+// ---- Battle Settings: the variation key keeps a look on the entry it is pressed on (11/12) ---------------------------------
+// Battle Settings keeps a look at once, without Confirm (Wael 09/11). Its choice is one look per vanilla stage (what an
+// online battle on that stage serves), and every tile of a stage shares it: the key pressed while browsing one tile replaced
+// the tile chosen for that stage (11/12: Moonlit's track over the chosen SiRN Training Room). The look is now kept on the
+// entry: the stage's choice when the entry is the one chosen for it, else the entry's own (battle_kept, "<stage>|<entry>",
+// entry "" a stage's own), which Confirm on that entry then chooses. chosen_entry: the entry the stage's choice is on
+// (entry_of_key; "" its own entry).
+using Kept = std::map<std::string, std::string>;
+inline std::string kept_id(uint32_t base, const std::string& entry) { return std::to_string(base) + "|" + entry; }
+// The look an entry shows in Battle Settings' grid ("" a stage's own look)
+inline std::string battle_look(const Choice& c, const Kept& kept, uint32_t base, const std::string& entry, const std::string& chosen_entry) {
+    if (entry == chosen_entry) { auto it = c.find(base); return it != c.end() ? it->second : std::string(); }
+    auto k = kept.find(kept_id(base, entry));
+    return k != kept.end() ? k->second : entry;
+}
+// The key moved the entry to `look`: kept at once, on that entry only
+inline void battle_keep(Choice& c, Kept& kept, uint32_t base, const std::string& entry, const std::string& chosen_entry, const std::string& look) {
+    if (entry == chosen_entry) { if (look.empty()) c.erase(base); else c[base] = look; return; }
+    if (look == entry) kept.erase(kept_id(base, entry)); else kept[kept_id(base, entry)] = look;
+}
+// Confirm on an entry showing `look`: the stage's choice; the entry chosen before keeps the look it had
+inline void battle_confirm(Choice& c, Kept& kept, uint32_t base, const std::string& entry, const std::string& chosen_entry, const std::string& look) {
+    if (entry != chosen_entry) {
+        auto it = c.find(base);
+        const std::string was = it != c.end() ? it->second : std::string();
+        if (was != chosen_entry) kept[kept_id(base, chosen_entry)] = was; else kept.erase(kept_id(base, chosen_entry));
+        kept.erase(kept_id(base, entry));
+    }
+    if (look.empty()) c.erase(base); else c[base] = look;
+}
+
 // ---- Random Stage Settings: each entry its own tick -----------------------------------------------------------------------
 // The game ticks vanilla ids: a stage and its tiles share one tick. The plugin keeps the entries' ticks (`off`: the unticked
 // keys of a stage, "" its own entry); the game's id is in its pool (not in its disable list) while one of them is ticked.
@@ -416,6 +516,15 @@ inline int load_menu(bool replay, int mode, bool net) {
     if (mode == kModeTraining) return kTraining;
     if (net) return kBattle;
     return -1;
+}
+// Training entered through the classic Stage Select (11/12): its stage's files were asked for during the VS screen, with
+// what that screen served, before Training's own load hooks run; serving Training's remembered look there came too late (no
+// reload: the screen's look stayed on screen, the mod and the grid named the other). The look loaded (served: what the
+// loader serves) becomes Training's choice for that stage; its other stages keep Training's own.
+inline Choice adopt_loaded(Choice training, uint32_t stage, const Choice& served) {
+    auto s = served.find(stage);
+    if (s == served.end() || s->second.empty()) training.erase(stage); else training[stage] = s->second;
+    return training;
 }
 
 // ---- Random over every ticked entry (Wael 28/11) ------------------------------------------------------------------------

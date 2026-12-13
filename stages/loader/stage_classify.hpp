@@ -10,7 +10,10 @@
 //                                   or ships collision         *.mcol.*
 //                                   or adds >= 20 files the game does not have
 //   variation otherwise (light / camera / skydome scenes, materials, textures, effects, env_props_* scenes, a level scene
-//   alone: Stage Lighting Overhaul's Suval'hal Arena replaces one).
+//   alone: Stage Lighting Overhaul's Suval'hal Arena replaces one). A variation whose files are all the stage's sound files
+//   says so in its reason. A stage mod's music options (Moonlit Wilderness, SOTN Bloodlines, SiRN Training Room, 11/12) are
+//   neither: tracks of the game's music list (stage_music_only below), no look, no variation (Wael 11/12: "variations must be
+//   visual only"). Its other add-ons are LOOKS of the mod's variant (stage_addon_parents below), its kind theirs.
 // reframework\stage_mods\stage_slots.ini overrides the guess per variant (kind=, name=).
 
 #include <cstdint>
@@ -57,9 +60,54 @@ std::vector<StageOverride> parse_stage_overrides(const std::string& text, std::v
 
 // The section that names this variant: its key, its name (the mod's), its source (relative to stage_mods), the first part
 // of its source (the archive or folder in stage_mods) or that part without its extension; case-insensitive. The last
-// matching section wins (a later, more specific line can refine a whole pack). nullptr: none.
+// matching section wins (a later, more specific line can refine a whole pack). alias: another name it goes by (a tile's
+// name as shown, tidy_tile_name: a section written with the name shown before or after 11/12 names it). nullptr: none.
 const StageOverride* find_stage_override(const std::vector<StageOverride>& list, const std::string& key,
-                                         const std::string& name, const std::string& source);
+                                         const std::string& name, const std::string& source, const std::string& alias = std::string());
+
+// A tile's name as the menus show it, when stage_slots.ini gives none (11/12): " Over Training Room" dropped, at the end or
+// inside, in parentheses or not, any case ("Suzaku Castle Over Training Room" -> "Suzaku Castle", "King's Court Over Training
+// Room Day Time" -> "King's Court Day Time"); with a bundle name (Fluffy's NameAsBundle), an option name that carries a version
+// gives way to it ("SiRN Training Room 1.1" -> "SiRN Training Room"). A version: a last word "1.1", "2.0.3", "v2", "v1.1",
+// "(v1.1)"; a plain number is none ("Stage 2"). A name with nothing left stays as it is.
+std::string tidy_tile_name(const std::string& name, const std::string& bundle);
+// The tiles' names shown: each tidied name, unless it would give two tiles of one stage the same name where their names
+// differed (two versions of SiRN Training Room installed: "SiRN Training Room 1.1" keeps its version beside "SiRN Training
+// Room"). before: its name until now (the mod's, or stage_slots.ini's); tidied: tidy_tile_name's (before when the ini names it).
+struct TileName { uint32_t stage = 0; std::string before, tidied; };
+std::vector<std::string> tidy_without_clash(const std::vector<TileName>& tiles);
+
+// ---- a stage mod's add-ons (11/12) ----
+// Moonlit Wilderness, SOTN Bloodlines and SiRN Training Room ship their stage (a tile over the Training Room) with options
+// that change only the Training Room's music, each marked AddonFor= the mod (SiRN's through a DummyMod title "Choose Stage
+// BGM" whose own AddonFor is the bundle's name): Fluffy installs one with its mod only. Taken alone they were 30 variations of
+// the plain Training Room playing a stage mod's music. Such an option is a LOOK of its mod's variant: that variant with the
+// option's files over it, offered on the mod's entry only (stage_loader.cpp).
+struct AddonNode {
+    std::string source;          // the archive or folder in stage_mods it comes from
+    std::string name, bundle;    // its modinfo's name, NameAsBundle
+    std::string addon_for;       // its modinfo's AddonFor ("" none)
+    std::string requires_;       // its modinfo's Requires ("" none)
+    bool dummy = false;          // a folder holding a modinfo.ini and no files (a DummyMod: a menu title)
+    bool sound_only = false;     // its stage files are all sound files (product/sound/)
+    std::vector<std::string> stages;   // the stages it has files of (ess codes)
+};
+// For each node, the node it is an add-on of: an option of its own (never a DummyMod, never an add-on itself), found by the
+// name AddonFor gives (else Requires), through DummyMod titles and add-ons of add-ons, by its name or its NameAsBundle in any
+// case, in the same source first, then in any. -1: an option of its own (no note; a Requires naming nothing installed; a loop;
+// a DummyMod). -2: an AddonFor naming nothing installed: not offered (Fluffy would not install it alone). Without a note, an
+// option whose files are all sound files is an add-on of the one other option of its source that is not (and shares a
+// stage with it). why: a line per add-on and per node not offered, for the log.
+std::vector<int> stage_addon_parents(const std::vector<AddonNode>& nodes, std::vector<std::string>* why = nullptr);
+
+// ---- a stage mod's music (Wael 11/12: its music goes into the game's music list, its stage keeps only its looks) ----
+// A file of a stage's music: under product/sound/, a folder or a name of its path past there naming the BGM (wwise/bgm_*.sbnk
+// and .spck, their streamed copy, snd_container/cnt_bgm/, snd_eventlist/el_bgm/, snd_package/pac_bgm/, sound_prefab/
+// snd_prefab_bgm/; a sound scene such as wtc0404_bgm.scn is none). path: lower case or not, '/' separators.
+bool stage_music_file(const std::string& path);
+// An option whose stage files (paths as for classify_stage_variant) are all music files: a music option, handed to the added
+// music by the stage loader (music_slots.hpp StageSong): never a look, never a variation.
+bool stage_music_only(const std::vector<std::string>& paths);
 
 // The template written when stage_slots.ini does not exist yet.
 extern const char* kStageOverridesTemplate;

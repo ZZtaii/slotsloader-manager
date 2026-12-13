@@ -120,22 +120,28 @@ void restore_locked(const char* why) {
 // number (costumes::random_outfit), never a fixed one. Only the entry of that CostumeId is taken out (RemoveAt): the entries before it keep
 // their places (Random is the last outfit of its character), so no index the game, the Color Mod or the lines below hold moves. A page that
 // has no such entry is left alone. Called before the list's length is read, in the draw's pre hook (the page's own thread).
+// The outfits costume_mods\costume_slots.ini hides (costumes::slot_hidden) go the same way, last first (11/12; not seen in the game
+// yet): they are not the last ones, so the entries after them move up by one, before the page has read the list (its first draw:
+// the moment Random is taken out at).
 void drop_random(Obj* page) {
     int32_t fid = -1;
-    const int rno = i32_at(page, f_fid, fid) ? costumes::random_outfit(fid) : -1;
-    if (rno < 0 || !f_cos) return;
+    if (!f_cos || !i32_at(page, f_fid, fid)) return;
+    const int rno = costumes::random_outfit(fid);
     for (API::Field* fd : { f_dup, f_dup_init }) {
         Obj* list = obj_at(obj_at(page, fd), f_cos);
         if (!list) continue;
         for (int i = list_count(list) - 1; i >= 0; --i) {
             Obj* o = list_item(list, i);
             int32_t cos = -1;
-            if (!o || !get_i32(o, "CostumeId", cos) || cos != rno) continue;
+            if (!o || !get_i32(o, "CostumeId", cos) || cos <= 0) continue;
+            const bool random = cos == rno, hidden = !random && costumes::slot_hidden(fid, cos);
+            if (!random && !hidden) continue;
             if (!call(list, "RemoveAt", { arg_i32(i) }).exception_thrown) {
                 static std::atomic<int> told{ 0 };
-                if (told.fetch_add(1) < 10) logf("[F%d] Opponent Outfit Settings: Random (outfit %d) left out of the page's outfits", fid, rno);
+                if (told.fetch_add(1) < 10)
+                    logf(random ? "[F%d] Opponent Outfit Settings: Random (outfit %d) left out of the page's outfits"
+                                : "[F%d] Opponent Outfit Settings: outfit %d (show=no in costume_slots.ini) left out of the page's outfits", fid, cos);
             }
-            break;
         }
     }
 }

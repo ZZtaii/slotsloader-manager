@@ -3,8 +3,14 @@ it, a folder that already has a REFramework, a Slotsloader Manager install) and 
 itself (--install-update, the zips read from the release folders: nothing downloaded); then the Manager's own update and the Mod
 Sorters' (found in the release folders) update into the Manager (--install-self, copies of the exes). Not shipped.
 
-  python manager_install_test.py --exe <SF6_OVERDRIVE_Manager.exe> --old <release folder> --new <release folder> --work <folder>
-                                 [--sorter-zip <an older SF6_ModSorter_<v>.zip>]...
+  python manager_install_test.py --exe <build/update_tests/SF6_OVERDRIVE_Manager_testkeys.exe> --old <release folder> --new <release folder>
+                                 --work <folder> [--sign <sf6sign.exe>] [--sorter-zip <an older SF6_ModSorter_<v>.zip>]...
+
+The exe is the Manager's TEST build (tools/sorter/build.bat links it beside the real one): its updater trusts the test keys only
+(updater/tests/test_keys.hpp). Every manifest written here is signed with the test active key (updater/tests/keys, through
+build/sf6sign.exe), its .sig beside it, as the released Manager reads a manifest file only with a valid signature by a release key.
+Part 9: what the signature check refuses (a manifest changed after its signature, no .sig, a key nobody trusts, an older signed
+manifest after a newer one) and what it accepts (the standby key).
 
 The release folders (a release's assets: its zips, the all-in-one, manifest.json) are only read; the new one's manifest is written
 again under --work by make_manifest.py (so that it has the "base" entry). Everything is written under --work. Settings of the exe:
@@ -19,6 +25,16 @@ from make_manifest import BUNDLE_PREFIX, REFRAMEWORK_PREFIX, TOOL_PREFIXES, KNOW
 
 OURS = "reframework/data/sf6_update_data/"
 FAILS = []
+TEST_KEYS = os.path.join(REPO, "updater", "tests", "keys")       # test key pairs only (keys/README.txt)
+SIGN_TOOL = os.path.join(REPO, "build", "sf6sign.exe")
+
+
+def sign(manifest, key="test_active"):
+    """<manifest>.sig with a test key (the test build of the Manager trusts test_active and test_standby)"""
+    p = subprocess.run([SIGN_TOOL, "sign", os.path.join(TEST_KEYS, key + ".priv"), manifest], capture_output=True, text=True)
+    if p.returncode != 0:
+        sys.exit("signing %s failed: %s" % (manifest, p.stdout + p.stderr))
+    return manifest
 
 
 def check(ok, what):
@@ -85,18 +101,22 @@ def installed_ids(game):
 
 
 def main():
+    global SIGN_TOOL
     ap = argparse.ArgumentParser()
     ap.add_argument("--exe", required=True)
     ap.add_argument("--old", required=True)
     ap.add_argument("--new", required=True)
     ap.add_argument("--work", required=True)
     ap.add_argument("--sorter-zip", action="append", default=[], help="an older SF6_ModSorter_<v>.zip to update into the Manager")
+    ap.add_argument("--sign", default=SIGN_TOOL, help="sf6sign.exe (build.bat sign)")
     a = ap.parse_args()
+    SIGN_TOOL = a.sign
     os.makedirs(a.work, exist_ok=True)
     a.env = dict(os.environ, SF6_MODSORTER_SETTINGS=os.path.join(a.work, "settings"))
     man = os.path.join(a.work, "manifest_new.json")
     new_version = json.load(open(os.path.join(a.new, "manifest.json"), encoding="utf-8"))["suite"]
     write_manifest(a.new, new_version, man)
+    sign(man)
     m = json.load(open(man, encoding="utf-8"))
     check(bool(m.get("base")), "the new manifest has REFramework under \"base\"")
     src = ["--manifest", man, "--assets", a.new]
@@ -149,7 +169,9 @@ def main():
     nob = os.path.join(a.work, "manifest_nobase.json")
     mj = json.load(open(man, encoding="utf-8"))
     mj.pop("base", None)
-    json.dump(mj, open(nob, "w", encoding="utf-8"), indent=1)
+    with open(nob, "w", encoding="utf-8") as f:
+        json.dump(mj, f, indent=1)
+    sign(nob)
     src_nob = ["--manifest", nob, "--assets", a.new]
     g = new_game(a.work, "nobase_own")
     open(os.path.join(g, "dinput8.dll"), "wb").write(own)
@@ -240,8 +262,9 @@ def main():
                        "size": os.path.getsize(zp), "sha256": hashlib.sha256(open(zp, "rb").read()).hexdigest(),
                        "file": "SF6_OVERDRIVE_Manager.exe"}]
         mp = os.path.join(rel, "manifest_%s.json" % version)
-        json.dump(t, open(mp, "w", encoding="utf-8"))
-        return mp
+        with open(mp, "w", encoding="utf-8") as f:
+            json.dump(t, f)
+        return sign(mp)
 
     built = hashlib.sha256(open(a.exe, "rb").read()).hexdigest()
 
@@ -271,6 +294,55 @@ def main():
         ok, said = self_update(exe, m200, "2.0.0")
         check(ok, "%s updates itself into the Manager 2.0.0, its exe name kept (%s)" % (n, "; ".join(said)))
     check(sorted(os.listdir(g)) == ["StreetFighter6.exe"], "the game folder given unchanged")
+    # the Manager's own update from a manifest without its signature: refused, the exe unchanged
+    unsigned = tool_manifest("9.9.9")
+    os.remove(unsigned + ".sig")
+    me2 = os.path.join(a.work, "self_mgr2", "SF6_OVERDRIVE_Manager.exe")
+    shutil.rmtree(os.path.dirname(me2), ignore_errors=True)
+    os.makedirs(os.path.dirname(me2))
+    shutil.copyfile(a.exe, me2)
+    p = subprocess.run([me2, "--install-self", "--game", g, "--manifest", unsigned, "--assets", rel], capture_output=True, text=True,
+                       encoding="utf-8", timeout=300, env=a.env)
+    said = [l for l in p.stdout.splitlines() if l.startswith("installed:") or l.startswith("error:")]
+    check(p.returncode != 0 and not os.path.isfile(me2 + ".old") and hashlib.sha256(open(me2, "rb").read()).hexdigest() == built,
+          "its own update from an unsigned manifest: refused, the exe unchanged (%s)" % "; ".join(said))
+
+    print("9. the manifest's signature")
+    sig_dir = os.path.join(a.work, "sig_cases")
+    shutil.rmtree(sig_dir, ignore_errors=True)
+    os.makedirs(sig_dir)
+    text = open(man, "rb").read()
+
+    def case(name, data, key=None, sig_from=None):
+        path = os.path.join(sig_dir, name + ".json")
+        open(path, "wb").write(data)
+        if key:
+            sign(path, key)
+        elif sig_from:
+            shutil.copyfile(sig_from, path + ".sig")
+        return path
+
+    def look(path, game_name):
+        g = new_game(a.work, game_name)
+        rc, out = run(a, g, "--check", "--manifest", path, "--assets", a.new)
+        return rc, out[0], not os.path.exists(os.path.join(g, "reframework"))
+
+    rc, o, clean = look(case("standby", text, key="test_standby"), "sig_standby")
+    check(o["state"] == "not_installed" and len(o["packages"]) == len(m["packages"]), "signed by the standby key: read")
+    for name, data, key, sig_from, what in [
+            ("tampered", text.replace(b'"suite"', b'"suite" ', 1), None, man + ".sig", "a manifest changed after its signature"),
+            ("nosig", text, None, None, "a manifest without its .sig"),
+            ("unknown", text, "test_unknown", None, "a manifest signed by a key nobody trusts")]:
+        rc, o, clean = look(case(name, data, key, sig_from), "sig_" + name)
+        check(rc == 1 and o["state"] == "failed" and "manifest.json.sig" in o["why"] and not o["packages"] and clean,
+              "%s: refused, nothing read, nothing written (%s)" % (what, o["why"]))
+    older = json.loads(text)
+    older["suite"], older["tag"] = "1.0.0", "v1.0.0"
+    rc, o, clean = look(case("older", json.dumps(older).encode("utf-8"), key="test_active"), "sig_older")
+    check(rc == 1 and o["state"] == "failed" and "older" in o["why"] and clean,
+          "an older signed manifest after %s: refused (%s)" % (new_version, o["why"]))
+    st = open(os.path.join(a.work, "settings", "settings.ini"), encoding="utf-8").read()
+    check("highest_verified_suite=%s" % new_version in st, "the Manager remembers %s in its own settings.ini" % new_version)
 
     print("\n%s" % ("ALL PASSED" if not FAILS else "%d FAILED:\n  " % len(FAILS) + "\n  ".join(FAILS)))
     return 1 if FAILS else 0

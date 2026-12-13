@@ -609,7 +609,10 @@ Classification classify(const std::wstring& path_in, const ClassifyContext& ctx,
     if (!sp.variants.empty()) {
         // ---- Stage ----
         c.cat = Category::Stage;
-        for (auto& v : sp.variants) c.found.push_back({v.tile ? T_F_STAGE_TILE : T_F_STAGE_VAR, {v.ess, v.option}});
+        for (auto& v : sp.variants) {
+            if (v.music) c.found.push_back({T_F_STAGE_MUSIC, {v.option}});   // a music option: a track of the music list, no variation
+            else c.found.push_back({v.tile ? T_F_STAGE_TILE : T_F_STAGE_VAR, {v.ess, v.option}});
+        }
         c.dest_dir = L"reframework\\stage_mods";
         c.dest_name = c.name;
         return c;

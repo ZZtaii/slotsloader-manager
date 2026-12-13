@@ -32,7 +32,11 @@
 #include <mutex>
 #include <thread>
 
+#include "costume_show.hpp"
 #include "crash_report.hpp"
+#include "guide.hpp"
+#include "guide_pics.hpp"
+#include "keylabel.hpp"
 #include "music.hpp"
 #include "mod_remove.hpp"
 #include "pak_build.hpp"
@@ -98,8 +102,10 @@ enum Action { A_NONE, A_ROW, A_LEFT, A_RIGHT, A_TOGGLE, A_BROWSE, A_GAME, A_INST
               A_HOME_ROW, A_HOME_LEFT, A_HOME_RIGHT,                     // a row of that list: item is the row
               A_STARTUP,                                                 // the Home's "Start with Windows" box
               A_MORE, A_HBACK, A_HOME_NEWS, A_HOME_PLAY, A_MORE_ROW,
+              A_HELP_XLINK, A_HELP_LINK, A_HELP_PREV, A_HELP_NEXT, A_HELP_ZOOM, A_HELP_ZCLOSE, A_HELP_PAD, A_HELP_ACT,   // the Help section (see help_*)
               A_DEL, A_UNDO, A_ADD_LINK,
               A_CTX_ROW, A_CTX_OUT,
+              A_SHOW, A_SHOW_KEY, A_HIDDEN_ONLY,   // Installed, Costumes: an outfit's row (item: its card, row: its row), H, V
               A_DLG_BTN };   // the dialog the Manager draws itself: a button (item)   // the context menu: a row (item), a click anywhere else   // the gear, the header's Back, "What's new", "Play anyway", a row of the More page (item)
 
 struct Hit {
@@ -107,12 +113,16 @@ struct Hit {
     Action a;
     int item = -1;
     bool sub = false;
+    int row = -1;                      // A_SHOW: the outfit's row in its card
 };
 
 // The Installed page: what the game folder already holds, one InstCat per mod folder
 struct InstEntry {
     std::wstring name;
     uint64_t stamp = 0;                // its size and date: a mod replaced by another has its picture read again
+    std::vector<int> outs;             // a costume: its outfits in costume_slots.ini (indexes in App::show), in the file's order
+    bool later = false;                // a costume without outfit there that the loader has not built since it came: its switch comes
+                                       // after the game's next start (else, e.g. an add-on, it never gets one: nothing is said)
 };
 struct InstGroup {
     enum Kind { Character, Several, AllChars, Flat } kind = Flat;
@@ -289,12 +299,31 @@ private:
 // The update thread: SF6 OVERDRIVE EDITION's latest release, looked up and installed off the window's thread
 // ---------------------------------------------------------------------------------------------
 
-enum { OPT_LANG = 0, OPT_SELF = 1, OPT_SUITE = 2, OPT_STARTUP = 3, OPT_KEEPPAK = 4, OPT_KEEPEXIST = 5, OPT_REMOVE = 6, OPT_ROWS = 7 };   // the Options page's rows, top to bottom
+enum { OPT_LANG = 0, OPT_SELF = 1, OPT_SUITE = 2, OPT_STARTUP = 3, OPT_KEEPPAK = 4, OPT_KEEPEXIST = 5, OPT_REMOVE = 6, OPT_SUPPORT = 7 };   // the Options page's rows, top to bottom; OPT_SUPPORT.. = the support links shown (opt_rows())
+
+// The "Support the project" links: brand names (never translated) and addresses, ONE table. An entry with an empty address is not shown:
+// adding a link later = filling its address in here.
+struct SupportLink { const wchar_t* name; const wchar_t* url; };
+constexpr SupportLink kSupportLinks[] = {
+    { L"Ko-fi",   L"https://ko-fi.com/wael3rd" },
+    { L"Patreon", L"https://www.patreon.com/Wael3rd" },
+};
+// The n-th link that is shown (empty address skipped), or null
+const SupportLink* support_link(int n) {
+    for (const SupportLink& l : kSupportLinks)
+        if (l.url[0] && n-- == 0) return &l;
+    return nullptr;
+}
+int opt_rows() {
+    int n = OPT_SUPPORT;
+    while (support_link(n - OPT_SUPPORT)) ++n;
+    return n;
+}
 // The pages: 0 To install (Add mods), 1 Installed, 2 Options, 3 Crash report, 4 Home, 5 More (the gear's page: Crash report, Options,
-// Check for updates). The top bar shows Home, Add mods and Installed; the others open from the gear. Q / E go along 4, 0, 1, 3, 2.
-constexpr int kPages = 6;
-constexpr int kStepPages = 5;
-const int kTabOrder[kStepPages] = { 4, 0, 1, 3, 2 };
+// Check for updates). The top bar shows Home, Add mods, Installed and Help; the others open from the gear. Q / E go along 4, 0, 1, 6, 3, 2.
+constexpr int kPages = 8;   // 6: Help (the player's guide: a tab of the header, F1 from any page)
+constexpr int kStepPages = 7;
+const int kTabOrder[kStepPages] = { 4, 0, 1, 6, 7, 3, 2 };   // 7: Support me (the tab after Help)
 enum { MORE_CRASH = 0, MORE_OPTIONS = 1, MORE_CHECK = 2, MORE_ROWS = 3 };   // the More page's rows
 enum { CR_DUMP = 0, CR_MAKE = 1, CR_SEND = 2, CR_ROWS = 3 };   // the Crash report page's rows
 
@@ -373,7 +402,8 @@ struct Fonts {
     IDWriteTextFormat *row = nullptr, *cat = nullptr, *sub = nullptr, *band = nullptr, *label = nullptr, *value = nullptr,
                       *value_wrap = nullptr, *footer = nullptr, *key = nullptr, *caption = nullptr, *drop_sub = nullptr,
                       *drop_kinds = nullptr, *button = nullptr, *strip = nullptr, *title = nullptr, *drop_title = nullptr,
-                      *big = nullptr, *line = nullptr, *sub_wrap = nullptr, *dlg = nullptr;   // the Home: its big button, its centred lines
+                      *big = nullptr, *line = nullptr, *sub_wrap = nullptr, *dlg = nullptr, *title_wrap = nullptr,
+                      *hero = nullptr, *h1 = nullptr, *num = nullptr, *ctitle = nullptr;   // the Help's big title, a chapter's / page's title, a chapter's number   // the Home: its big button, its centred lines
 };
 
 ID2D1Factory* g_d2d = nullptr;
@@ -397,7 +427,7 @@ IDWriteTextFormat* make_format(float size, DWRITE_FONT_WEIGHT w, DWRITE_FONT_STR
 bool make_fonts() {
     for (IDWriteTextFormat** f : {&g_f.row, &g_f.cat, &g_f.sub, &g_f.band, &g_f.label, &g_f.value, &g_f.value_wrap, &g_f.footer, &g_f.key,
                                   &g_f.caption, &g_f.drop_sub, &g_f.drop_kinds, &g_f.button, &g_f.strip, &g_f.title, &g_f.drop_title,
-                                  &g_f.big, &g_f.line, &g_f.sub_wrap, &g_f.dlg})
+                                  &g_f.big, &g_f.line, &g_f.sub_wrap, &g_f.dlg, &g_f.title_wrap, &g_f.hero, &g_f.h1, &g_f.num, &g_f.ctitle})
         release(*f);
     const auto SC = DWRITE_FONT_STRETCH_SEMI_CONDENSED, C = DWRITE_FONT_STRETCH_CONDENSED;
     g_f.row = make_format(19.5f, DWRITE_FONT_WEIGHT_NORMAL, SC);
@@ -417,9 +447,14 @@ bool make_fonts() {
     g_f.button = make_format(19.5f, DWRITE_FONT_WEIGHT_NORMAL, SC, false, DWRITE_TEXT_ALIGNMENT_CENTER);
     g_f.strip = make_format(16.f, DWRITE_FONT_WEIGHT_NORMAL, SC);
     g_f.title = make_format(23.f, DWRITE_FONT_WEIGHT_BOLD, SC);
+    g_f.title_wrap = make_format(23.f, DWRITE_FONT_WEIGHT_BOLD, SC, true);   // a Help page's title, wrapped
     g_f.drop_title = make_format(34.f, DWRITE_FONT_WEIGHT_BOLD, SC);
     g_f.big = make_format(23.f, DWRITE_FONT_WEIGHT_SEMI_BOLD, SC, false, DWRITE_TEXT_ALIGNMENT_CENTER);
     g_f.line = make_format(19.f, DWRITE_FONT_WEIGHT_NORMAL, SC, false, DWRITE_TEXT_ALIGNMENT_CENTER);
+    g_f.hero = make_format(50.f, DWRITE_FONT_WEIGHT_BOLD, C, true);
+    g_f.h1 = make_format(34.f, DWRITE_FONT_WEIGHT_BOLD, SC, true);
+    g_f.num = make_format(46.f, DWRITE_FONT_WEIGHT_BOLD, C);
+    g_f.ctitle = make_format(19.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD, SC, true);   // a card's title
     return g_f.row != nullptr;
 }
 
@@ -556,6 +591,21 @@ struct App {
     bool home_news = false;           // the Home's "What's new" screen (an update's lines) is open
     int back_page = 5;                // where Back / Esc go from a page that is not the Home or More (5, or 4 after a drop)
     int more_sel = 0;                 // the More page's row under the cursor
+    // The Help section (the player's guide, guide.hpp): level 0 the chapters, 1 the pages of a chapter, 2 a page
+    guide::Doc help;                  // the guide in the language of the moment (help_code)
+    std::string help_code;
+    bool help_ps = false;             // the controller buttons with PlayStation names (settings.ini help_pad=ps)
+    int help_level = 0, help_ch = 0, help_page = 0;
+    float help_scroll = 0, help_h = 0, help_view = 0;
+    bool help_reveal = false;         // the focused card / link is brought into view at the next paint
+    int help_focus = -1;              // the target (in help_t) the keys are on, -1 none
+    std::string help_want;            // the target the focus goes to when the next paint registers it: its address ("#page-id"), or "*" = the first card
+    int help_zoom = -1;               // a picture of the page shown full size (its index), -1 none
+    struct HelpTarget { D2D1_RECT_F r; std::string url; };   // url: "#id" (a page / chapter), "https://...", "@back", "@pad", "@zoom:N"
+    std::vector<HelpTarget> help_t;   // what the keys move between, in reading order, as drawn at the last paint (cards, links in texts, buttons)
+    std::vector<HelpTarget> help_x;   // what only the mouse reaches (the breadcrumb's links)
+    struct HelpPic { int w = 0, h = 0, bw = 0, bh = 0, state = 0; std::vector<uint8_t> px; ID2D1Bitmap* bmp = nullptr; ID2D1RenderTarget* owner = nullptr; bool ok = false; };   // w, h: the pack's; bw, bh: the decoded bitmap's
+    std::map<std::string, HelpPic> help_pics;
     bool check_asked = false;         // "Check for updates" was pressed: its answer is said when the look-up ends
     Msg more_msg;                     // that answer
     bool more_err = false;
@@ -572,6 +622,12 @@ struct App {
     bool startup_on = false;          // Start with Windows (its shortcut in the Startup folder)
     bool keep_pak = true;             // Options: record the archives the Manager installs for the loader to hollow (keep_pak.hpp)
     std::vector<NeedsReinstall> reinstall;   // Installed: the mods the Slots Loader had to leave out (overdrive_needs_reinstall.json)
+    // Installed, the costume categories: each outfit shown or hidden in the game (costume_show.hpp, costume_slots.ini)
+    bool show_file = false;           // costume_slots.ini was read (else: no file yet, the game not started with that loader)
+    unsigned long show_err = 0;       // there but not readable (its Windows error): said in the footer, no outfit rows
+    std::vector<ShowEntry> show;      // its outfits, in the file's order
+    bool hidden_only = false;        // V: only the mods with a hidden outfit (the costume categories)
+    int out_cell = -1, out_row = 0;   // the outfit row the cursor is on, in the card out_cell (another card: its first row)
     bool home_on_pc = false;          // the Home's install copied the Manager to this PC (the line that says so)
     Msg pc_note;                      // Options: what the last Start with Windows / Remove did
     bool pc_note_error = false;
@@ -710,6 +766,7 @@ void add_paths(App& a, const std::vector<std::wstring>& paths, const std::wstrin
 }
 
 void scan_installed(App& a);
+void show_load(App& a);
 void queue_update_check(App& a, bool asked, bool keep_notes = false, const std::string& tag = "");
 void set_startup(App& a, bool on);
 void remove_from_pc(App& a);
@@ -1054,6 +1111,7 @@ void scan_installed(App& a) {
     }
     a.cat = std::max(0, std::min(a.cat, (int)a.inst.size() - 1));
     a.reinstall = keep_pak_needs_reinstall(a.game_dir);
+    show_load(a);
 }
 
 std::wstring entry_path(const App& a, const InstCat& c, const InstGroup& g, const InstEntry& e) {
@@ -1067,6 +1125,73 @@ bool needs_reinstall(const App& a, const InstCat& c, const InstGroup& g, const I
     for (auto& ch : rel) if (ch == '\\') ch = '/';
     for (auto& n : a.reinstall) if (n.archive_lc == rel) return true;
     return false;
+}
+
+// ---- Installed, the costume categories: each outfit shown or hidden in the game (costume_show.hpp, costume_slots.ini) ----
+// Under each mod's picture, a row per outfit it gives in the game (its section of costume_slots.ini): the outfit's name, Shown /
+// Hidden; a click on the row, H on it, or the menu's row switches it (only its show= line is written). A mod the file does not
+// list yet, come after the loader's last build, says it gets its switch after the game's next start; one the loader has already
+// built without an outfit of its own (an add-on, colour-only or parts: it never gets a section) says nothing. V: only the mods
+// with a hidden outfit.
+
+bool show_category(const InstCat& c) { return c.pictures && (c.dir == L"costume_mods" || c.dir == L"costume_mods_nsfw"); }
+bool show_page(const App& a) {
+    return a.page == 1 && !a.game_dir.empty() && a.cat >= 0 && a.cat < (int)a.inst.size() && show_category(a.inst[a.cat]);
+}
+bool hidden_filter(const App& a, const InstCat& c) { return a.hidden_only && a.show_file && show_category(c); }
+// The outfit rows under the cards: in the costume categories, unless costume_slots.ini is there but cannot be read
+bool show_strips(const App& a, const InstCat& c) { return show_category(c) && !a.game_dir.empty() && !a.show_err; }
+int hidden_count(const App& a, const InstEntry& e) {
+    int n = 0;
+    for (int i : e.outs) n += a.show[i].shown ? 0 : 1;
+    return n;
+}
+const float kOutH = 30.f, kOutGap = 4.f, kStripTop = 6.f;
+float strip_h(const InstEntry& e) {   // its rows under the card (the promise's line when it has none yet; nothing for an add-on)
+    const int rows = (int)e.outs.size();
+    if (!rows) return e.later ? kStripTop + kOutH + 4.f : 0.f;
+    return kStripTop + rows * kOutH + (rows - 1) * kOutGap + 4.f;
+}
+
+// A file's or folder's newest time (written or created: a copy keeps its download's write time, its creation is the install's), 0 none
+uint64_t newest_time(const std::wstring& path) {
+    WIN32_FILE_ATTRIBUTE_DATA d{};
+    if (!GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &d)) return 0;
+    auto u = [](const FILETIME& f) { return (uint64_t(f.dwHighDateTime) << 32) | f.dwLowDateTime; };
+    return std::max(u(d.ftCreationTime), u(d.ftLastWriteTime));
+}
+
+// costume_slots.ini read again, each of its outfits given to its mod's card (show_match). Called with every look at the folders.
+// A card without outfit there gets the "after the game's next start" line only when the loader has not built since the mod came
+// (its registry.json / outfits.json, written by every build, a mod added or removed making one, are older than the mod): built
+// since without a section, it is no outfit of its own (an add-on, colour-only or parts) and never gets one.
+void show_load(App& a) {
+    a.show.clear();
+    a.show_file = false;
+    a.show_err = 0;
+    for (auto& c : a.inst) for (auto& g : c.groups) for (auto& e : g.entries) { e.outs.clear(); e.later = false; }
+    if (a.game_dir.empty()) return;
+    std::string text;
+    const ShowFile rf = show_read_file(a.game_dir + L"\\" + kCostumeSlotsIniRel, text, &a.show_err);
+    if (rf == ShowFile::Failed) return;
+    a.show_file = rf == ShowFile::Read;
+    if (a.show_file) a.show = show_parse(text);
+    std::vector<ShowCard> cards;
+    std::vector<InstEntry*> at;
+    for (auto& c : a.inst) {
+        if (!show_category(c)) continue;
+        for (auto& g : c.groups) for (auto& e : g.entries) { cards.push_back({c.dir, g.folder, e.name}); at.push_back(&e); }
+    }
+    const std::vector<int> m = show_match(a.show, cards);
+    for (size_t i = 0; i < m.size(); ++i) if (m[i] >= 0) at[m[i]]->outs.push_back((int)i);
+    const std::wstring data = a.game_dir + L"\\reframework\\data\\SF6_Costumes_Data\\";
+    const uint64_t built = std::max(newest_time(data + L"registry.json"), newest_time(data + L"outfits.json"));
+    for (auto& c : a.inst) {
+        if (!show_category(c)) continue;
+        for (auto& g : c.groups)
+            for (auto& e : g.entries)
+                if (e.outs.empty()) e.later = !a.show_file || !built || newest_time(entry_path(a, c, g, e)) > built;
+    }
 }
 
 // The Installed page's panel: where it is in the window, and the grid of pictures of the selected category (a section per
@@ -1084,7 +1209,7 @@ InstPanel inst_panel(const App& a) {
     return p;
 }
 struct GridCell { D2D1_RECT_F r; int group = 0, entry = 0; };
-struct GridHead { float y = 0; int group = 0; };
+struct GridHead { float y = 0; int group = 0, count = 0; };   // count: its cards shown (V: the hidden ones only)
 struct Grid {
     std::vector<GridCell> cells;
     std::vector<GridHead> heads;
@@ -1139,22 +1264,51 @@ Grid grid_layout(const App& a) {
     const float cw = std::floor((p.gx1 - p.lx - gap * (cols - 1)) / cols);
     g.pic_h = list ? 0.f : std::floor(cw * 9.f / 16.f);
     const float ch = list ? kColourH : g.pic_h + kNameH;
+    const bool strips = show_strips(a, c), only = hidden_filter(a, c);   // the costumes: their outfits' rows
     float y = 0;
     for (int gi = 0; gi < (int)c.groups.size(); ++gi) {
         const InstGroup& gr = c.groups[gi];
-        if (gr.entries.empty()) continue;
-        if (gr.kind != InstGroup::Flat) { g.heads.push_back({y, gi}); y += kHeadH; }
-        for (int ei = 0; ei < (int)gr.entries.size(); ++ei) {
-            const int col = ei % cols;
-            if (ei && !col) y += ch + gap;
-            const float x = p.lx + col * (cw + gap);
-            g.cells.push_back({D2D1::RectF(x, y, x + cw, y + ch), gi, ei});
+        std::vector<int> shown;   // its cards on the page (V: those with a hidden outfit)
+        for (int ei = 0; ei < (int)gr.entries.size(); ++ei) if (!only || hidden_count(a, gr.entries[ei])) shown.push_back(ei);
+        if (shown.empty()) continue;
+        const int n = (int)shown.size();
+        if (gr.kind != InstGroup::Flat) { g.heads.push_back({y, gi, n}); y += kHeadH; }
+        for (int r0 = 0; r0 < n; r0 += cols) {   // a line of cards: as tall as its card with the most outfit rows
+            const int r1 = std::min(n, r0 + cols);
+            float rh = ch;
+            if (strips) {
+                float sh = 0;
+                for (int k = r0; k < r1; ++k) sh = std::max(sh, strip_h(gr.entries[shown[k]]));
+                rh += sh;
+            }
+            for (int k = r0; k < r1; ++k) {
+                const float x = p.lx + (k - r0) * (cw + gap);
+                g.cells.push_back({D2D1::RectF(x, y, x + cw, y + rh), gi, shown[k]});
+            }
+            y += rh + (r1 < n ? gap : 18.f);
         }
-        y += ch + 18.f;
     }
     g.height = y;
     return g;
 }
+
+// The outfit row the cursor is on, in the card at cell (the costume categories): its row, -1 when the card has none
+int out_row_of(const App& a, const Grid& g, int cell) {
+    if (cell < 0 || cell >= (int)g.cells.size()) return -1;
+    const InstEntry& e = a.inst[a.cat].groups[g.cells[cell].group].entries[g.cells[cell].entry];
+    if (e.outs.empty()) return -1;
+    return a.out_cell == cell ? std::max(0, std::min(a.out_row, (int)e.outs.size() - 1)) : 0;
+}
+// The outfit under the cursor (an index in App::show), -1 none
+int out_index(const App& a) {
+    if (!show_page(a) || !a.inst_grid) return -1;
+    const Grid g = grid_layout(a);
+    const int row = out_row_of(a, g, a.inst_sel);
+    if (row < 0) return -1;
+    return a.inst[a.cat].groups[g.cells[a.inst_sel].group].entries[g.cells[a.inst_sel].entry].outs[row];
+}
+// Where an outfit row is (the grid's own y)
+float out_top(const Grid& g, const D2D1_RECT_F& cell, int row) { return cell.top + g.pic_h + kNameH + kStripTop + row * (kOutH + kOutGap); }
 
 void ensure_cell_visible(App& a, const Grid& g) {
     if (is_music(a)) { ensure_music_visible(a); return; }
@@ -1164,6 +1318,12 @@ void ensure_cell_visible(App& a, const Grid& g) {
     const float view = p.bottom - p.y0, top = r.top - kHeadH - 2.f;   // with its section's heading when it is right above
     if (r.bottom + 10.f > a.panel_scroll + view) a.panel_scroll = r.bottom + 10.f - view;
     if (top < a.panel_scroll) a.panel_scroll = std::max(0.f, top);
+    const int row = show_page(a) ? out_row_of(a, g, a.inst_sel) : -1;
+    if (row > 0) {   // a card taller than the view: its outfit row under the cursor stays in sight
+        const float oy = out_top(g, r, row);
+        if (oy + kOutH + 10.f > a.panel_scroll + view) a.panel_scroll = oy + kOutH + 10.f - view;
+        if (oy - 10.f < a.panel_scroll) a.panel_scroll = std::max(0.f, oy - 10.f);
+    }
 }
 
 // Right from the categories: the cursor goes into the grid
@@ -1203,6 +1363,18 @@ void move_cell(App& a, int dx, int dy) {
     if (!n) { leave_grid(a); return; }
     int i = std::max(0, std::min(a.inst_sel, n - 1));
     const D2D1_RECT_F cur = g.cells[i].r;
+    auto outs_of = [&](int k) { return (int)a.inst[a.cat].groups[g.cells[k].group].entries[g.cells[k].entry].outs.size(); };
+    if (dy && show_page(a)) {   // up and down go through a card's outfit rows first
+        const int row = std::max(0, out_row_of(a, g, i)), rows = outs_of(i);
+        if ((dy > 0 && row + 1 < rows) || (dy < 0 && row > 0)) {
+            a.out_cell = i;
+            a.out_row = row + dy;
+            a.sel_t0 = now_s();
+            ensure_cell_visible(a, g);
+            invalidate(a);
+            return;
+        }
+    }
     if (dx) {
         const int j = i + dx;
         if (j >= 0 && j < n && g.cells[j].r.top == cur.top && g.cells[j].group == g.cells[i].group) i = j;
@@ -1218,7 +1390,11 @@ void move_cell(App& a, int dx, int dy) {
         }
         if (best >= 0) i = best;
     }
-    if (i != a.inst_sel) a.sel_t0 = now_s();
+    if (i != a.inst_sel) {
+        a.sel_t0 = now_s();
+        a.out_cell = i;   // up into a card: its last outfit row; else its first
+        a.out_row = dy < 0 ? std::max(0, outs_of(i) - 1) : 0;
+    }
     a.inst_sel = i;
     ensure_cell_visible(a, g);
     invalidate(a);
@@ -1242,6 +1418,157 @@ void show_zip(App& a) {
 }
 
 void set_page(App& a, int page);
+// ---------------------------------------------------------------------------------------------
+// The Help section (a tab of the header): the player's guide (guide.hpp), in the Manager's language. Level 0: the hero, the Support block and the chapter cards,
+// 1: the pages of a chapter, 2: a page. Esc / Backspace / Back go one level up, then to the Home tab.
+// ---------------------------------------------------------------------------------------------
+void set_page(App& a, int page);
+
+// The guide in the language of the moment (English when the pack has no such language); the page open stays open
+std::wstring g_help_game;   // the game folder of the moment (its online.json is Disable Online's)
+void help_sync(App& a) {
+    g_help_game = a.game_dir;
+    if (a.help_code == language() && !a.help.pages.empty()) return;
+    std::string page, chapter;
+    if (!a.help.pages.empty()) {
+        if (a.help_level == 2 && a.help_page < (int)a.help.pages.size()) page = a.help.pages[a.help_page].id;
+        if (a.help_ch < (int)a.help.chapters.size()) chapter = a.help.chapters[a.help_ch].id;
+    }
+    {   // the pictures: downloaded on demand into <settings folder>\guide_pics, never while the game folder's online.json says Disable Online
+        static bool started = false;
+        if (!started) {
+            started = true;
+            guide::pics_init(settings_dir() + L"\\guide_pics", [] { return !guide::online_disabled(g_help_game); });
+        }
+    }
+    guide::Doc d;
+    if (!guide::load(language(), d) && !guide::load("en", d)) return;
+    a.help = std::move(d);
+    a.help_code = language();
+    a.help_ps = settings_value("help_pad") == "ps";
+    a.help_t.clear();
+    if (!chapter.empty()) {
+        auto c = a.help.chapter_by_id.find(chapter);
+        a.help_ch = c == a.help.chapter_by_id.end() ? 0 : c->second;
+    }
+    if (!page.empty()) {
+        auto p = a.help.page_by_id.find(page);
+        if (p != a.help.page_by_id.end()) a.help_page = p->second;
+        else a.help_level = std::min(a.help_level, 1);
+    }
+    a.help_ch = std::min(a.help_ch, (int)a.help.chapters.size() - 1);
+}
+
+void help_enter(App& a) {
+    a.help_level = 0; a.help_ch = 0; a.help_page = 0;
+    a.help_scroll = 0; a.help_focus = -1; a.help_want = "*"; a.help_zoom = -1; a.help_reveal = false;
+}
+
+void help_open_chapter(App& a, int ci) {
+    if (ci < 0 || ci >= (int)a.help.chapters.size()) return;
+    a.help_level = 1; a.help_ch = ci; a.help_scroll = 0; a.help_focus = -1; a.help_want = "*"; a.help_zoom = -1;
+    invalidate(a);
+}
+
+void help_open_page(App& a, int flat) {
+    if (flat < 0 || flat >= (int)a.help.pages.size()) return;
+    a.help_level = 2; a.help_page = flat; a.help_ch = a.help.pages[flat].chapter;
+    a.help_scroll = 0; a.help_focus = -1; a.help_want.clear(); a.help_zoom = -1;
+    invalidate(a);
+}
+
+void help_pad_toggle(App& a) {
+    a.help_ps = !a.help_ps;
+    save_settings_value("help_pad", a.help_ps ? "ps" : "xb");
+    invalidate(a);
+}
+
+// Back: closes the full-size picture, then one level up (the focus goes back to the card it came from), then the Home tab
+void help_back(App& a) {
+    if (a.help_zoom >= 0) { a.help_zoom = -1; invalidate(a); return; }
+    if (a.help_level == 2) {
+        a.help_want = "#" + a.help.pages[a.help_page].id;
+        a.help_level = 1; a.help_scroll = 0; a.help_focus = -1; a.help_reveal = true; invalidate(a);
+    } else if (a.help_level == 1) {
+        a.help_want = "#" + a.help.chapters[std::min(a.help_ch, (int)a.help.chapters.size() - 1)].id;
+        a.help_level = 0; a.help_scroll = 0; a.help_focus = -1; a.help_reveal = true; invalidate(a);
+    } else set_page(a, 4);
+}
+
+// A target: "#id" opens that page (or chapter), an https address opens in the browser, "@back", "@pad", "@zoom:N"
+void help_target(App& a, const std::string& url) {
+    if (url.compare(0, 8, "https://") == 0) {
+        ShellExecuteW(a.hwnd, L"open", from_utf8(url).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+        return;
+    }
+    if (url == "@back") { help_back(a); return; }
+    if (url == "@pad") { help_pad_toggle(a); return; }
+    if (url.compare(0, 6, "@zoom:") == 0) { a.help_zoom = std::max(0, atoi(url.c_str() + 6)); invalidate(a); return; }
+    if (url.empty() || url[0] != '#') return;
+    const std::string id = url.substr(1);
+    if (auto p = a.help.page_by_id.find(id); p != a.help.page_by_id.end()) help_open_page(a, p->second);
+    else if (auto c = a.help.chapter_by_id.find(id); c != a.help.chapter_by_id.end()) help_open_chapter(a, c->second);
+    else if (id == "top") { a.help_level = 0; a.help_scroll = 0; a.help_focus = -1; a.help_want = "*"; invalidate(a); }
+}
+
+void help_step(App& a, int dir) {   // Previous / Next page, in the reading order of the guide
+    if (a.help_level != 2) return;
+    const int n = a.help_page + dir;
+    if (n >= 0 && n < (int)a.help.pages.size()) help_open_page(a, n);
+}
+
+// The key target after `from` in a direction (0 left, 1 right, 2 up, 3 down), by where the targets are on the screen: the nearest one that lies
+// that way, a target on the same row / column preferred. -1: none that way.
+int help_neighbor(const std::vector<App::HelpTarget>& t, int from, int dir) {
+    if (from < 0 || from >= (int)t.size()) return -1;
+    const D2D1_RECT_F& c = t[from].r;
+    const float cx = (c.left + c.right) / 2, cy = (c.top + c.bottom) / 2;
+    int best = -1;
+    float best_score = 1e30f;
+    for (int i = 0; i < (int)t.size(); ++i) {
+        if (i == from) continue;
+        const D2D1_RECT_F& r = t[i].r;
+        const float rx = (r.left + r.right) / 2, ry = (r.top + r.bottom) / 2;
+        const bool horiz = dir == 0 || dir == 1;
+        const float along = horiz ? (dir == 1 ? rx - cx : cx - rx) : (dir == 3 ? ry - cy : cy - ry);   // how far that way (centres)
+        const float across = horiz ? std::fabs(ry - cy) : std::fabs(rx - cx);                            // how far off the line
+        if (along <= 4.f) continue;
+        const float score = along + 4.f * across;   // the same row / column wins over a diagonal one
+        if (score < best_score) { best_score = score; best = i; }
+    }
+    return best;
+}
+
+// An arrow key: the focus moves to the neighbour card / link / button. Returns false when nothing is there to move to (the caller scrolls)
+bool help_arrow(App& a, int dir) {
+    if (a.help_t.empty()) return false;
+    if (a.help_focus < 0 || a.help_focus >= (int)a.help_t.size()) {
+        a.help_focus = -1;
+        return false;
+    }
+    const int n = help_neighbor(a.help_t, a.help_focus, dir);
+    if (n < 0) return false;
+    a.help_focus = n;
+    a.help_reveal = true;
+    invalidate(a);
+    return true;
+}
+
+void help_tab(App& a, int d) {   // Tab / Shift+Tab: the next / the previous target, round
+    const int n = (int)a.help_t.size();
+    if (!n) return;
+    a.help_focus = a.help_focus < 0 ? (d > 0 ? 0 : n - 1) : (a.help_focus + d + n) % n;
+    a.help_reveal = true;
+    invalidate(a);
+}
+
+void help_activate(App& a) {
+    if (a.help_focus >= 0 && a.help_focus < (int)a.help_t.size()) {
+        const std::string u = a.help_t[a.help_focus].url;
+        help_target(a, u);
+    }
+}
+
 // Q / E: the tab before / after, in the tabs' order, round
 void step_page(App& a, int dir) {
     int pos = 0;
@@ -1260,6 +1587,11 @@ void set_page(App& a, int page) {
     a.home_news = false;
     a.back_page = 5;
     a.drop_lines.clear();
+    if (page == 6) { help_sync(a); help_enter(a); }
+    if (page == 7) {   // Support me: Ko-fi has the keys at first
+        a.help_level = 0; a.help_zoom = -1; a.help_scroll = 0; a.help_focus = -1; a.help_t.clear();
+        a.help_want = support_link(0) ? to_utf8(support_link(0)->url) : std::string();
+    }
     if (page == 5) { a.crash = crash_look(a.game_dir); a.more_msg = Msg(); a.more_err = false; }
     if (page == 3) { a.crash = crash_look(a.game_dir); a.crash_signed = crash_signin(a.game_dir).ok; }
     a.inst_grid = false;
@@ -1272,7 +1604,8 @@ void set_page(App& a, int page) {
 
 // Back (the header's, Esc, the footer's): More goes to the Home, another page to where it was opened from
 void go_back(App& a) {
-    if (a.page == 2 || a.page == 3) set_page(a, 5);     // Options, Crash report: back to the gear's page
+    if (a.page == 6) help_back(a);                       // Help: the full-size picture, a level up, then the gear's page
+    else if (a.page == 2 || a.page == 3) set_page(a, 5);     // Options, Crash report: back to the gear's page
     else if (a.page != 4) set_page(a, 4);               // Add mods, Installed, More: the Home
 }
 
@@ -1305,7 +1638,7 @@ void change_language(App& a, int dir) {
 void select_category(App& a, int i) {
     if (a.inst.empty()) return;
     i = std::max(0, std::min(i, (int)a.inst.size() - 1));
-    if (i != a.cat) { a.panel_scroll = 0; a.sel_t0 = now_s(); a.inst_sel = 0; a.inst_multi.clear(); }   // a choice belongs to its category
+    if (i != a.cat) { a.panel_scroll = 0; a.sel_t0 = now_s(); a.inst_sel = 0; a.inst_multi.clear(); a.out_cell = -1; }   // a choice belongs to its category
     a.cat = i;
     a.inst_grid = false;
     invalidate(a);
@@ -1374,9 +1707,82 @@ void move_nsfw_selected(App& a) {
     invalidate(a);
 }
 
-// ---- Installed: removing mods (mod_remove.hpp): at once, an Undo instead of a question, then the Recycle Bin ----
-
 void note(App& a, const Msg& m, bool error);
+
+// An outfit's name (its row, the footer's note): as the game lists it; in a mod for several characters, its fighter first when
+// the name lacks it
+std::string outfit_name(const InstGroup& g, const ShowEntry& s) {
+    std::string n = s.outfit.empty() ? s.key : s.outfit;
+    if (g.kind != InstGroup::Character && !s.fighter.empty()) {
+        std::string ln = n, lf = s.fighter;
+        for (auto& ch : ln) ch = (char)tolower((unsigned char)ch);
+        for (auto& ch : lf) ch = (char)tolower((unsigned char)ch);
+        if (ln.find(lf) == std::string::npos) n = s.fighter + ": " + n;
+    }
+    return n;
+}
+
+// An outfit switched between Shown and Hidden in the game (the costume categories): the row of the card at cell (row -1: the
+// cursor's row of that card; cell -1: the cursor's card). The cursor goes there. The file is read again first (the game may
+// have written it since), then only that outfit's show= changes (show_set) and the file is replaced in one move; the footer
+// says what it does in the game, or why nothing changed.
+void show_toggle(App& a, int cell, int row) {
+    if (!show_page(a)) return;
+    Grid g = grid_layout(a);
+    if (cell < 0) {
+        if (!a.inst_grid) return;
+        cell = a.inst_sel;
+    }
+    if (cell < 0 || cell >= (int)g.cells.size()) return;
+    const InstGroup& gr = a.inst[a.cat].groups[g.cells[cell].group];
+    const InstEntry& e = gr.entries[g.cells[cell].entry];
+    if (row < 0) row = a.out_cell == cell ? a.out_row : 0;
+    if (a.inst_sel != cell || !a.inst_grid) a.sel_t0 = now_s();
+    a.inst_multi.clear();
+    a.inst_grid = true;
+    a.inst_sel = cell;
+    a.out_cell = cell;
+    a.out_row = std::max(0, std::min(row, (int)e.outs.size() - 1));
+    invalidate(a);
+    if (e.outs.empty()) return;
+    const ShowEntry s = a.show[e.outs[a.out_row]];   // copies: show_load makes the lists again
+    const std::string name = outfit_name(gr, s);
+    const bool to = !s.shown;
+    const std::wstring file = a.game_dir + L"\\" + kCostumeSlotsIniRel;
+    std::string text;
+    unsigned long err = 0;
+    const ShowFile rf = show_read_file(file, text, &err);
+    if (rf == ShowFile::Failed) { note(a, {T_SHOW_FAILED, {win_error(err)}}, true); return; }
+    if (rf == ShowFile::Missing || !show_set(text, s.key, to)) {   // the game wrote the file again without it: nothing written
+        show_load(a);
+        note(a, {T_SHOW_GONE, {}}, true);
+        return;
+    }
+    if (const unsigned long we = show_write_file(file, text)) { note(a, {T_SHOW_FAILED, {win_error(we)}}, true); return; }
+    show_load(a);
+    g = grid_layout(a);   // V (hidden only): a card shown again leaves the page
+    if (g.cells.empty()) a.inst_grid = false;
+    else {
+        a.inst_sel = std::min(a.inst_sel, (int)g.cells.size() - 1);
+        ensure_cell_visible(a, g);
+    }
+    note(a, {to ? T_NOTE_SHOWN : T_NOTE_HIDDEN, {name}}, false);
+}
+
+// V: only the mods with a hidden outfit, or all of them again
+void hidden_only_toggle(App& a) {
+    if (!show_page(a) || !a.show_file) return;
+    a.hidden_only = !a.hidden_only;
+    a.panel_scroll = 0;
+    a.inst_multi.clear();
+    a.inst_sel = 0;
+    a.out_cell = -1;
+    if (grid_layout(a).cells.empty()) a.inst_grid = false;
+    a.sel_t0 = now_s();
+    invalidate(a);
+}
+
+// ---- Installed: removing mods (mod_remove.hpp): at once, an Undo instead of a question, then the Recycle Bin ----
 
 std::wstring cell_path(const App& a, const Grid& g, int i) {
     const GridCell& gc = g.cells[i];
@@ -1621,6 +2027,10 @@ void ctx_open(App& a, int cell, float x, float y) {
         const bool to = a.inst[a.cat].dir == L"costume_mods";
         rows.push_back({3, T(to ? T_H_MARK_NSFW : T_H_UNMARK_NSFW), to ? 1 : 2, false, false, {}});
     }
+    if (!several) {   // the outfit row under the cursor: Hide / Show in the game
+        const int oi = out_index(a);
+        if (oi >= 0) rows.push_back({4, T(a.show[oi].shown ? T_H_HIDE : T_H_SHOW), a.show[oi].shown ? 2 : 1, false, false, {}});
+    }
     if (n > 0) rows.push_back({1, several ? T(T_I_DELETE_N, {std::to_string(n)}) : T(T_I_DELETE), 3, true, !rows.empty(), {}});   // the default series stays: no Delete
     const float rh = 38.f, sepv = 11.f, pad = 6.f, iconw = 34.f;
     float tw = 0;
@@ -1668,6 +2078,7 @@ void ctx_run(App& a, int row) {
         const std::wstring arg = L"/select,\"" + p + L"\"";
         ShellExecuteW(a.hwnd, L"open", L"explorer.exe", arg.c_str(), nullptr, SW_SHOWNORMAL);
     } else if (id == 3) move_nsfw_selected(a);
+    else if (id == 4) show_toggle(a, cell, -1);
 }
 
 // Menu key / Shift+F10: the menu on the card the cursor is on
@@ -2036,6 +2447,10 @@ void update_action(App& a) {
     if (a.opt_sel == OPT_KEEPPAK) { a.keep_pak = !a.keep_pak; keep_pak_set(a.keep_pak); return; }
     if (a.opt_sel == OPT_KEEPEXIST) { keep_existing(a); return; }
     if (a.opt_sel == OPT_REMOVE) { remove_from_pc(a); return; }
+    if (a.opt_sel >= OPT_SUPPORT) {   // a support link: opened in the default browser
+        if (const SupportLink* l = support_link(a.opt_sel - OPT_SUPPORT)) ShellExecuteW(a.hwnd, L"open", l->url, nullptr, nullptr, SW_SHOWNORMAL);
+        return;
+    }
     if (!a.updater || a.up_busy || a.opt_sel == OPT_LANG) return;
     const bool self = a.opt_sel == OPT_SELF;
     if (!self && a.game_dir.empty()) return;
@@ -2908,15 +3323,16 @@ struct Painter {
             text(label, g_f.footer, x, cy - 14.f, lw + 4.f, 28.f, hot ? 0xFFFFFF : (enabled ? kBlue : kTextDim));
             return x + lw + 32.f;
         }
+        const std::wstring kt = keylabel::hint_text(k);   // a letter shortcut: the label of that key on the player's layout
         const float lw = text_w(label, g_f.footer);
-        const float total = std::max(22.f, text_w(k, g_f.key) + 10.f) + 8.f + lw;
+        const float total = std::max(22.f, text_w(kt, g_f.key) + 10.f) + 8.f + lw;
         const D2D1_RECT_F hr = D2D1::RectF(x - 4.f, cy - 15.f, x + total + 4.f, cy + 15.f);
         bool hot = false;
         if (enabled) {
             a.hits.push_back({hr, act});
             hot = a.mouse.x >= 0 && hit_at(hr);
         }
-        const float kw = keycap(x, cy, k, hot);
+        const float kw = keycap(x, cy, kt, hot);
         text(label, g_f.footer, x + kw + 8.f, cy - 14.f, lw + 4.f, 28.f, hot ? 0xFFFFFF : (enabled ? kText : kTextDim));
         return x + total + 28.f;
     }
@@ -2933,9 +3349,9 @@ struct Painter {
     // ---- the top bar: Home, Add mods, Installed (the game's tab look); the page of the moment selected ----
     float tabs(float x) {
         const float top = 10.f, bh = 28.f;
-        const TextId ids[3] = { T_TAB_HOME, T_TAB_SORT, T_TAB_INSTALLED };
-        const int pages[3] = { 4, 0, 1 };
-        for (int k = 0; k < 3; ++k) {
+        const TextId ids[5] = { T_TAB_HOME, T_TAB_SORT, T_TAB_INSTALLED, T_HELP, T_SUPPORT_ME };
+        const int pages[5] = { 4, 0, 1, 6, 7 };
+        for (int k = 0; k < 5; ++k) {
             const std::wstring s = T(ids[k]);
             const float tw = text_w(s, g_f.band), w = tw + 34.f;
             const D2D1_RECT_F r = D2D1::RectF(x, top, x + w, top + bh);
@@ -3025,7 +3441,7 @@ struct Painter {
             }
             a.hits.push_back({r, k == 0 ? A_MIN : k == 1 ? A_MAX : A_CLOSE});
         }
-        if (a.page == 4 || a.page == 0 || a.page == 1) {
+        if (a.page == 4 || a.page == 0 || a.page == 1 || a.page == 6 || a.page == 7) {
             tabs(36.f + title_w + 44.f);
             gear_button(D2D1::RectF(mini.left - 8.f - bw, top, mini.left - 8.f, top + bh));
         } else {
@@ -3036,7 +3452,7 @@ struct Painter {
 
     // ---- the game folder strip, framed like the game's tab bar ----
     void strip() {
-        if (a.page == 4 || a.page == 5) return;   // the Home and More: no game folder line (the Home says when it is missing)
+        if (a.page == 4 || a.page == 5 || a.page == 6 || a.page == 7) return;   // the Home, More, Help and Support me: no game folder line (the Home says when it is missing)
         if (plain_page() && !a.game_dir.empty()) return;   // Add mods, Installed: the line only when the game is not found
         const float y0 = 52.f, h = 34.f;
         float x = 40.f;
@@ -3466,6 +3882,87 @@ struct Painter {
         }
     }
 
+    // A costume whose outfits are hidden in the game, at a glance: a band over the top of its picture (the struck eye, "Hidden in the
+    // game", or how many of its outfits are), its picture dimmed when they all are. The card's top right stays for the remove control.
+    void hidden_band(const D2D1_RECT_F& card, float pic_h, const InstEntry& e, bool sel, bool scroll) {
+        const int n = hidden_count(a, e), all = (int)e.outs.size();
+        if (!n) return;
+        if (n == all) {   // the picture dimmed, in its own shape (cell's)
+            const float cut = 9.f;
+            const D2D1_RECT_F pr = sel ? D2D1::RectF(card.left + 9.f, card.top + 4.f, card.right - 4.f, card.top + pic_h)
+                                       : D2D1::RectF(card.left + 1.f, card.top + 1.f, card.right - 1.f, card.top + pic_h);
+            ID2D1PathGeometry* shape = sel ? poly({D2D1::Point2F(pr.left, pr.top), D2D1::Point2F(pr.right, pr.top), D2D1::Point2F(pr.right, pr.bottom),
+                                                   D2D1::Point2F(pr.left, pr.bottom)})
+                                           : poly({D2D1::Point2F(pr.left + cut, pr.top), D2D1::Point2F(pr.right, pr.top), D2D1::Point2F(pr.right, pr.bottom),
+                                                   D2D1::Point2F(pr.left, pr.bottom), D2D1::Point2F(pr.left, pr.top + cut)});
+            rt->FillGeometry(shape, B(0x05070E, 0.55f));
+            release(shape);
+        }
+        const std::wstring s = n == all ? T(T_I_HIDDEN_ALL) : T(T_I_HIDDEN_SOME, {std::to_string(n), std::to_string(all)});
+        const D2D1_RECT_F br = D2D1::RectF(card.left + (sel ? 13.f : 9.f), card.top + 9.f, card.right - 44.f, card.top + 35.f);
+        if (br.right - br.left < 60.f) return;
+        fill(br, 0x000000, 0.80f);
+        ctx_icon(2, br.left + 15.f, (br.top + br.bottom) / 2, kYellow);
+        marquee(s, g_f.sub, br.left + 30.f, br.top, br.right - br.left - 36.f, br.bottom - br.top, kYellow, scroll, 0);
+    }
+
+    // The costume's outfits under its card (card: the whole cell, its rows at the bottom): a row each, linked to the card as the
+    // music's tracks to their series: the eye (struck when hidden), the outfit's name (scrolled on the cursor or the pointer), Shown /
+    // Hidden at the right. The cursor's row has the selected look; a click on a row switches it. No outfit in costume_slots.ini
+    // yet: one line saying the switch comes after the game's next start (e.later; an add-on: nothing). free_right: how far right
+    // the rows may reach (the grid's edge for the last card of its line, else the card's own edge): the card under the cursor or
+    // the pointer (its rows included) widens its rows into that free space as far as its longest name needs, so a bundle's
+    // outfits that start alike read apart without scrolling; the grid does not move.
+    void outfit_rows(const D2D1_RECT_F& r, const Grid& grid, int cell_i, const InstGroup& g, const InstEntry& e, bool cursor, bool over,
+                     float free_right, float y0, float bottom) {
+        const float top = r.top + grid.pic_h + kNameH + kStripTop, lx = r.left + 14.f;
+        const int rows = (int)e.outs.size();
+        if (!rows && !e.later) return;
+        std::vector<std::wstring> names, values;
+        float need = 0;
+        if (rows)
+            for (int k = 0; k < rows; ++k) {
+                const ShowEntry& s = a.show[e.outs[k]];
+                names.push_back(W8(outfit_name(g, s)));
+                values.push_back(T(s.shown ? T_I_V_SHOWN : T_I_V_HIDDEN));
+                need = std::max(need, 38.f + text_w(names.back(), g_f.sub) + 10.f + text_w(values.back(), g_f.cat) + 14.f);
+            }
+        else need = text_w(T(T_I_SHOW_LATER), g_f.sub) + 20.f;
+        float right = r.right;
+        const float wide = std::min(free_right, std::max(r.right, lx + need));
+        if (wide > r.right + 1.f) {
+            const D2D1_RECT_F area = D2D1::RectF(lx, std::max(top, y0), wide, std::min(top + std::max(1, rows) * (kOutH + kOutGap), bottom));
+            if (cursor || over || (a.mouse.x >= 0 && area.bottom > area.top && hit_at(area))) right = wide;
+        }
+        if (!rows) {
+            if (top + kOutH >= y0 - 4.f && top <= bottom)
+                marquee(T(T_I_SHOW_LATER), g_f.sub, r.left + 8.f, top, right - r.left - 14.f, kOutH, kTextDim, cursor || over, 0);
+            return;
+        }
+        const int cur = cursor ? (a.out_cell == cell_i ? std::max(0, std::min(a.out_row, rows - 1)) : 0) : -1;
+        const float last_mid = top + float(rows - 1) * (kOutH + kOutGap) + kOutH / 2;
+        line(r.left + 5.5f, top - kStripTop, r.left + 5.5f, last_mid, kLine, 0.35f);
+        for (int k = 0; k < rows; ++k) {
+            const ShowEntry& s = a.show[e.outs[k]];
+            const float y = top + k * (kOutH + kOutGap), mid = y + kOutH / 2;
+            if (y + kOutH < y0 - 4.f || y > bottom) continue;
+            const D2D1_RECT_F rr = D2D1::RectF(lx, y, right, y + kOutH);
+            const D2D1_RECT_F vis = D2D1::RectF(rr.left, std::max(rr.top, y0), rr.right, std::min(rr.bottom, bottom));
+            const bool on = k == cur, hot = !on && a.mouse.x >= 0 && hit_at(vis);
+            line(r.left + 5.5f, mid, rr.left - 3.f, mid, kLine, 0.35f);
+            row_shell(rr, on, hot, 6.f, true);
+            const uint32_t vc = on ? (s.shown ? kBlueDeep : 0x8A5A00) : (s.shown ? kTextSoft : kYellow);
+            ctx_icon(s.shown ? 1 : 2, rr.left + (on ? 21.f : 17.f), mid, vc);
+            const std::wstring& v = values[k];
+            const float vw = text_w(v, g_f.cat), vx = rr.right - 10.f - vw, nx = rr.left + (on ? 38.f : 34.f);
+            text(v, g_f.cat, vx, y, vw + 4.f, kOutH, vc);
+            marquee(names[k], g_f.sub, nx, y, std::max(10.f, vx - 10.f - nx), kOutH, on ? kDark : s.shown ? kText : kTextDim, on || hot, 0);
+            Hit h{vis, A_SHOW, cell_i};
+            h.row = k;
+            a.hits.push_back(h);
+        }
+    }
+
     // The band with a panel's name
     void panel_band(float px, float pr, float top, const std::wstring& s) {
         const float bh = 28.f;
@@ -3604,6 +4101,16 @@ struct Painter {
         // Remove from this PC: an action (F), or nothing to remove
         status_row(OPT_REMOVE, T(T_O_REMOVE), T(pc_any() ? T_V_REMOVE : T_V_NOTHING_PC), pc_any() ? kText : kTextDim, false, false);
         y += 6.f;
+        // Support the project: one muted line, then one action row per link (F opens it)
+        {
+            const std::wstring intro = T(T_O_SUPPORT);
+            const float hh = std::max(21.f, text_h(intro, g_f.value_wrap, rw - 36.f));
+            text(intro, g_f.value_wrap, x0 + 18.f, y, rw - 36.f, hh + 4.f, kTextSoft);
+            y += hh + 10.f;
+            for (int i = 0; const SupportLink* l = support_link(i); ++i)
+                status_row(OPT_SUPPORT + i, l->name, T(T_V_OPEN_LINK), kText, false, false);
+            y += 6.f;
+        }
         // under them: what an install changes, as the game's box lists it
         for (auto& ln : c.lines) {
             text(W8(suite_line_text(ln, language())), g_f.sub, x0 + 18.f, y, rw - 36.f, 24.f, kTextSoft);
@@ -3771,7 +4278,8 @@ struct Painter {
         const float px = ip.px, pr = ip.pr, ptop = ip.top;
         a.panel_rect = D2D1::RectF(px, ptop, pr, bottom);
         const InstCat* c = a.cat >= 0 && a.cat < (int)a.inst.size() ? &a.inst[a.cat] : nullptr;
-        panel_band(px, pr, ptop, c ? T(c->label) : std::wstring());
+        const bool only = c && hidden_filter(a, *c);   // V: the mods with a hidden outfit only
+        panel_band(px, pr, ptop, !c ? std::wstring() : only ? T(T_I_HIDDEN_TITLE, {tr(c->label)}) : T(c->label));
         const float y0 = ip.y0;
         // the grid of pictures: its height is known before anything is drawn
         const bool pictures = c && c->pictures && !c->groups.empty();
@@ -3797,13 +4305,19 @@ struct Painter {
             const float mx = (px + pr) / 2, my = y0 + std::max(60.f, (bottom - y0) * 0.36f);
             text(T(T_I_EMPTY), g_f.line, px, my - 36.f, pr - px, 34.f, kTextDim);
             home_link(my + 14.f, T_TAB_SORT, A_ADD_LINK, mx);
+        } else if (only && grid.cells.empty()) {
+            // V and no outfit of the category hidden: said plainly
+            const float my = y0 + std::max(60.f, (bottom - y0) * 0.36f);
+            const std::wstring s = T(T_I_NONE_HIDDEN);
+            if (text_w(s, g_f.line) > pr - px - 40.f) marquee(s, g_f.line, px + 20.f, my - 36.f, pr - px - 40.f, 34.f, kTextDim, true, 0);
+            else text(s, g_f.line, px, my - 36.f, pr - px, 34.f, kTextDim);
         } else if (pictures || colours) {
             // a section per character: its name, how many mods it has, then their pictures (the colour mods: a row each)
             for (auto& hd : grid.heads) {
                 const float y = py + hd.y;
                 if (y + kHeadH < y0 - 4.f || y > bottom) continue;
                 const InstGroup& g = c->groups[hd.group];
-                const std::wstring n = std::to_wstring(g.entries.size());
+                const std::wstring n = std::to_wstring(hd.count);
                 const float nw = text_w(n, g_f.cat);
                 marquee(group_name(g), g_f.label, lx, y, ip.gx1 - lx - nw - 16.f, 24.f, kBlue, false, 0);
                 text(n, g_f.cat, ip.gx1 - nw, y, nw + 4.f, 24.f, 0x8E94A6);
@@ -3835,7 +4349,10 @@ struct Painter {
                     if ((over || cursor) && !a.game_dir.empty() && r.top >= y0 - 1.f && r.bottom <= bottom + 1.f) remove_button(r.right - 22.f, (r.top + r.bottom) / 2, i);
                     continue;
                 }
-                cell(r, grid.pic_h, mod_clean_name(e.name), picture(epath, e.stamp, side), sel, !sel && over);
+                const bool strip = show_strips(a, *c);   // the costumes: their outfits' rows under the card
+                const D2D1_RECT_F card = strip ? D2D1::RectF(r.left, r.top, r.right, r.top + grid.pic_h + kNameH) : r;
+                cell(card, grid.pic_h, mod_clean_name(e.name), picture(epath, e.stamp, side), sel, !sel && over);
+                if (strip) hidden_band(card, grid.pic_h, e, sel, cursor || over);
                 if (needs_reinstall(a, *c, g, e)) {   // a band over the picture's foot, the words in full (wrapped)
                     const std::wstring ns = T(T_I_REINSTALL);
                     const float bw = r.right - r.left - 14.f;
@@ -3849,6 +4366,10 @@ struct Painter {
                     }
                 }
                 a.hits.push_back({vis, A_CELL, i});
+                if (strip) {   // the last card of its line may widen its rows up to the grid's edge
+                    const bool last = i + 1 >= (int)grid.cells.size() || grid.cells[i + 1].r.top != gc.r.top;
+                    outfit_rows(r, grid, i, g, e, cursor, over, last ? ip.gx1 : r.right, y0, bottom);
+                }
                 // the remove control: a small round button at the card's top right, there while the pointer is on the card or the
                 // keyboard's cursor is (a click removes at once: the bar below offers the Undo)
                 if ((over || cursor) && !a.game_dir.empty() && r.top >= y0 - 1.f && r.top + 44.f < bottom) remove_button(r.right - 22.f, r.top + 22.f, i);
@@ -4260,6 +4781,946 @@ struct Painter {
         else if (a.more_msg.id != T__COUNT) centre_line(T(a.more_msg), y, 30.f, a.more_err ? kYellow : kText, !a.more_err);
     }
 
+    // ======================= the Help section: the player's guide (guide.hpp), drawn with the Manager's own rows, bands and keys =======================
+    // The page is laid out left to right in "content" x (hc_x0, hc_w); a right-to-left language mirrors every rect (hrc) and its texts read right to left.
+    float hc_x0 = 0, hc_w = 0, hv_top = 0, hv_bot = 0;   // hv_*: the visible band: nothing outside it is a hit
+    bool hc_rtl = false;
+    D2D1_RECT_F hrc(float l, float t, float r, float b) const {
+        if (!hc_rtl) return D2D1::RectF(l, t, r, b);
+        return D2D1::RectF(hc_x0 + hc_w - (r - hc_x0), t, hc_x0 + hc_w - (l - hc_x0), b);
+    }
+    bool hvis(float t, float b) const { return b >= hv_top && t <= hv_bot; }
+    bool hhot(const D2D1_RECT_F& r) { return a.mouse.x >= 0 && hit_at(r) && a.mouse.y >= hv_top && a.mouse.y < hv_bot; }
+    void hhit(D2D1_RECT_F r, Action act, int item) {
+        r.top = std::max(r.top, hv_top);
+        r.bottom = std::min(r.bottom, hv_bot);
+        if (r.bottom > r.top && r.right > r.left) a.hits.push_back({r, act, item});
+    }
+    static std::wstring help_plain(const std::string& s) {   // a marked text without its marks and box paddings
+        std::wstring w = guide::plain_text(s);
+        w.erase(std::remove(w.begin(), w.end(), L'\u2009'), w.end());
+        return w;
+    }
+    std::wstring help_text(const std::string& s) const { return hc_rtl ? marked(help_plain(s)) : help_plain(s); }   // a plain line
+    void help_text_at(const std::wstring& s, IDWriteTextFormat* f, float l, float y, float w, float h, uint32_t c) {
+        const D2D1_RECT_F r = hrc(l, y, l + w, y + h);
+        IDWriteTextLayout* lay = layout(s, f, r.right - r.left, h);
+        if (!lay) return;
+        if (hc_rtl) lay->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);   // right to left: the paragraph hugs the right edge of its column
+        rt->DrawTextLayout(D2D1::Point2F(r.left, r.top), lay, B(c), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        lay->Release();
+    }
+
+    // A marked text: bold, the game's words and the buttons in boxes, links in blue. Returns its height; measure: nothing drawn or registered.
+    float rich(const std::string& src, IDWriteTextFormat* f, float l, float y, float w, uint32_t col, bool boxes = true, bool measure = false,
+               bool semibold = false) {
+        guide::Rich r = guide::parse_marks(src, a.help_ps);
+        if (hc_rtl) {
+            r.text.insert(r.text.begin(), L'\u200F');
+            for (guide::Span& sp : r.spans) ++sp.from;
+        }
+        const D2D1_RECT_F box = hrc(l, y, l + w, y + 1.f);
+        IDWriteTextLayout* lay = layout(r.text, f, w, 100000.f);
+        if (!lay) return 0;
+        DWRITE_TEXT_METRICS m{};
+        lay->GetMetrics(&m);
+        const float h = std::max(m.height, 1.f);
+        if (hc_rtl) lay->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);   // right to left: the paragraph hugs the right edge of its column
+        if (measure) { lay->Release(); return h; }
+        const float x = box.left;
+        const bool visible = hvis(y, y + h);
+        ID2D1SolidColorBrush *white = nullptr, *blue = nullptr;
+        if (visible) {
+            rt->CreateSolidColorBrush(rgb(0xFFFFFF), &white);
+            rt->CreateSolidColorBrush(rgb(kBlue), &blue);
+        }
+        if (semibold && !r.text.empty()) lay->SetFontWeight(DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_RANGE{0, (UINT32)r.text.size()});
+        auto rects = [&](const guide::Span& sp) {
+            std::vector<D2D1_RECT_F> v;
+            UINT32 n = 0;
+            lay->HitTestTextRange((UINT32)sp.from, (UINT32)sp.len, x, y, nullptr, 0, &n);
+            std::vector<DWRITE_HIT_TEST_METRICS> hm(n);
+            if (n && SUCCEEDED(lay->HitTestTextRange((UINT32)sp.from, (UINT32)sp.len, x, y, hm.data(), n, &n)))
+                for (UINT32 i = 0; i < n; ++i) v.push_back(D2D1::RectF(hm[i].left, hm[i].top, hm[i].left + hm[i].width, hm[i].top + hm[i].height));
+            return v;
+        };
+        for (const guide::Span& sp : r.spans) {
+            const DWRITE_TEXT_RANGE tr{(UINT32)sp.from, (UINT32)sp.len};
+            switch (sp.kind) {
+                case guide::Mark::Bold: lay->SetFontWeight(DWRITE_FONT_WEIGHT_BOLD, tr); break;
+                case guide::Mark::Term: case guide::Mark::Key:
+                    lay->SetFontWeight(DWRITE_FONT_WEIGHT_SEMI_BOLD, tr);
+                    if (white && boxes) lay->SetDrawingEffect(white, tr);
+                    break;
+                case guide::Mark::Pad:
+                    lay->SetFontWeight(DWRITE_FONT_WEIGHT_SEMI_BOLD, tr);
+                    if (blue) lay->SetDrawingEffect(blue, tr);
+                    break;
+                case guide::Mark::Link:
+                    lay->SetUnderline(TRUE, tr);
+                    if (blue) lay->SetDrawingEffect(blue, tr);
+                    break;
+            }
+        }
+        // behind the text: the boxes of the words and buttons; the link the keys are on
+        for (const guide::Span& sp : r.spans) {
+            if (sp.kind == guide::Mark::Link) {
+                const std::vector<D2D1_RECT_F> v = rects(sp);
+                if (v.empty()) continue;
+                D2D1_RECT_F u = v[0];
+                for (const D2D1_RECT_F& q : v) { u.left = std::min(u.left, q.left); u.top = std::min(u.top, q.top); u.right = std::max(u.right, q.right); u.bottom = std::max(u.bottom, q.bottom); }
+                const int idx = (int)a.help_t.size();
+                a.help_t.push_back({u, sp.target});
+                for (const D2D1_RECT_F& q : v) {
+                    if (visible && idx == a.help_focus) {
+                        const D2D1_RECT_F fr = D2D1::RectF(q.left - 2.f, q.top + 1.f, q.right + 2.f, q.bottom - 1.f);
+                        rt->FillRoundedRectangle(D2D1::RoundedRect(fr, 3.f, 3.f), B(kYellow, 0.20f));
+                        rt->DrawRoundedRectangle(D2D1::RoundedRect(fr, 3.f, 3.f), B(kYellow), 1.4f);
+                    }
+                    if (visible) hhit(q, A_HELP_LINK, idx);
+                }
+                continue;
+            }
+            if (!visible || !boxes || (sp.kind != guide::Mark::Term && sp.kind != guide::Mark::Key && sp.kind != guide::Mark::Pad)) continue;
+            for (const D2D1_RECT_F& q : rects(sp)) {
+                if (q.right - q.left < 9.f) continue;   // only the thin space of a box left at the end of a line
+                const D2D1_RECT_F bx = D2D1::RectF(q.left + 1.f, q.top + 2.f, q.right - 1.f, q.bottom - 1.5f);
+                const float rad = sp.kind == guide::Mark::Pad && sp.len <= 5 ? (bx.bottom - bx.top) / 2 : 3.f;
+                rt->FillRoundedRectangle(D2D1::RoundedRect(bx, rad, rad), B(sp.kind == guide::Mark::Pad ? 0x16233D : 0x2A2D3A));
+                rt->DrawRoundedRectangle(D2D1::RoundedRect(bx, rad, rad), B(sp.kind == guide::Mark::Pad ? kBlue : 0x6E7390, 0.9f), 1.f);
+            }
+        }
+        if (visible) rt->DrawTextLayout(D2D1::Point2F(x, y), lay, B(col), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        release(white);
+        release(blue);
+        lay->Release();
+        return h;
+    }
+
+    // A picture of the guide: its size from the pack (the layout never moves), its pixels from guide_pics (downloaded on demand, checked,
+    // cached); the bitmap of this target is made once the bytes are there. state: guide::PicState as an int while not decoded.
+    App::HelpPic& help_pic(const std::string& id) {
+        auto it = a.help_pics.find(id);
+        if (it == a.help_pics.end()) {
+            if (a.help_pics.size() > 48) {   // a grid of cards shows a dozen; the cache is the disk's (guide_pics), this one only keeps the bitmaps
+                for (auto& kv : a.help_pics) release(kv.second.bmp);
+                a.help_pics.clear();
+            }
+            App::HelpPic p;
+            guide::PictureInfo info;
+            if (guide::picture_info(id, info)) { p.w = info.w; p.h = info.h; }
+            it = a.help_pics.emplace(id, std::move(p)).first;
+        }
+        App::HelpPic& p = it->second;
+        if (p.ok && p.bmp && p.owner != rt) { release(p.bmp); p.ok = false; }   // another target: the bytes come from the disk cache again
+        if (!p.ok && p.w > 0) {
+            std::string jpeg;
+            p.state = (int)guide::picture_get(id, &jpeg);
+            if (p.state == (int)guide::PicState::Ready) {
+                int w = 0, h = 0;
+                if (guide::decode_picture(jpeg, w, h, p.px)) { p.bw = w; p.bh = h; p.ok = true; }
+                else p.state = (int)guide::PicState::Failed;
+            }
+            if (p.state == (int)guide::PicState::Loading) a.animating = true;
+        }
+        if (p.ok && (!p.bmp || p.owner != rt)) {
+            release(p.bmp);
+            rt->CreateBitmap(D2D1::SizeU((UINT32)p.bw, (UINT32)p.bh), p.px.data(), (UINT32)p.bw * 4,
+                             D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED)), &p.bmp);
+            p.owner = rt;
+            p.px.clear();
+            p.px.shrink_to_fit();   // the bitmap holds the pixels now (a grid of thumbnails would keep 3.7 MB each otherwise)
+            if (!p.bmp) p.ok = false;
+        }
+        return p;
+    }
+
+    // The frame of a picture that is not there (yet): its place and aspect ratio, the picture's description, and where it stands
+    void help_placeholder(const D2D1_RECT_F& r, const std::wstring& alt, int state, bool rtl_text_frame) {
+        fill(r, 0x131418, 0.95f);
+        rt->DrawRectangle(D2D1::RectF(r.left + 0.5f, r.top + 0.5f, r.right - 0.5f, r.bottom - 0.5f), B(kRowEdge, 0.8f), 1.f);
+        const float w = r.right - r.left - 32.f;
+        const bool wait = state == (int)guide::PicState::Loading;
+        const std::wstring st = T(wait ? T_HELP_PIC_WAIT : T_HELP_PIC_NONE);
+        const float sh = text_h(st, g_f.value_wrap, w - (wait ? 40.f : 0.f));
+        const float ah = std::min(alt.empty() ? 0.f : text_h(alt, g_f.sub_wrap, w), std::max(0.f, r.bottom - r.top - 32.f - sh - 12.f));
+        const float top = r.top + std::max(16.f, ((r.bottom - r.top) - (ah + (ah > 0 ? 12.f : 0.f) + sh)) / 2);
+        if (ah > 0) text(alt, g_f.sub_wrap, r.left + 16.f, top, w, ah, kTextSoft);
+        const float sy = top + ah + (ah > 0 ? 12.f : 0.f);
+        if (wait) { spinner(r.left + 16.f, sy + sh / 2, kBlue); a.animating = true; }
+        text(st, g_f.value_wrap, r.left + 16.f + (wait ? 40.f : 0.f), sy, w - (wait ? 40.f : 0.f), sh + 4.f, wait ? kBlue : kYellow);
+        (void)rtl_text_frame;
+    }
+
+    // ---- the Help's shared pieces ----
+    // A target the keys move between, registered in reading order (the same each paint). It takes the focus a key / Back asked for ("*": the first card)
+    int help_reg(const D2D1_RECT_F& r, const std::string& url, bool card) {
+        const int idx = (int)a.help_t.size();
+        a.help_t.push_back({r, url});
+        if (!a.help_want.empty() && ((card && a.help_want == "*") || a.help_want == url)) { a.help_reveal = a.help_want != "*"; a.help_focus = idx; a.help_want.clear(); }   // the default focus (first card) never scrolls the hero away
+        return idx;
+    }
+
+    static std::wstring help_num(int n) {
+        wchar_t b[8];
+        swprintf(b, 8, L"%02d", n);
+        return b;
+    }
+
+    void text_mid(const std::wstring& s, IDWriteTextFormat* f, const D2D1_RECT_F& r, uint32_t c, float al = 1.f) {
+        IDWriteTextLayout* l = layout(s, f, r.right - r.left, r.bottom - r.top);
+        if (!l) return;
+        l->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+        l->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+        rt->DrawTextLayout(D2D1::Point2F(r.left, r.top), l, B(c, al), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        l->Release();
+    }
+
+    // A picture's thumbnail, cropped to the frame's shape. The frame (and a faint number) is there before the picture comes: nothing moves.
+    void help_thumb(const D2D1_RECT_F& r, const std::string& pic_id, const std::wstring& badge) {
+        if (pic_id.empty()) {   // no picture at all: a styled panel (accent streaks, the big number), never an empty grey frame
+            fill(r, 0x121A3A);
+            rt->PushAxisAlignedClip(r, D2D1_ANTIALIAS_MODE_ALIASED);
+            const float w = r.right - r.left, h = r.bottom - r.top;
+            struct St { float x0, x1, c; uint32_t col; float al; };
+            const St sk[] = { {0.30f, 0.52f, 0.0f, kBar, 0.40f}, {0.50f, 0.64f, 0.0f, kBlue, 0.26f}, {0.62f, 0.84f, 0.0f, 0x7B5CF0, 0.28f}, {0.82f, 0.92f, 0.0f, kYellow, 0.30f} };
+            for (const St& q : sk) {
+                ID2D1PathGeometry* g = poly({D2D1::Point2F(r.left + w * (q.x0 + 0.25f), r.top), D2D1::Point2F(r.left + w * (q.x1 + 0.25f), r.top),
+                                             D2D1::Point2F(r.left + w * (q.x1 - 0.20f), r.bottom), D2D1::Point2F(r.left + w * (q.x0 - 0.20f), r.bottom)});
+                rt->FillGeometry(g, B(q.col, q.al));
+                release(g);
+            }
+            (void)h;
+            rt->PopAxisAlignedClip();
+            if (!badge.empty()) text_mid(badge, g_f.num, r, kBlue, 0.55f);
+            return;
+        }
+        fill(r, 0x0E1016);
+        App::HelpPic* hp = pic_id.empty() ? nullptr : &help_pic(pic_id);
+        if (hp && hp->bmp && hp->bw > 0 && hp->bh > 0) {
+            const float rw = r.right - r.left, rh = r.bottom - r.top, sw = (float)hp->bw, sh = (float)hp->bh;
+            float cw = sw, ch = sw * rh / rw;
+            if (ch > sh) { ch = sh; cw = sh * rw / rh; }
+            const D2D1_RECT_F src = D2D1::RectF((sw - cw) / 2, (sh - ch) / 2, (sw + cw) / 2, (sh + ch) / 2);
+            rt->DrawBitmap(hp->bmp, r, 1.f, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, &src);
+            return;
+        }
+        if (!badge.empty()) text_mid(badge, g_f.num, r, 0x2A3350);
+        if (hp && hp->state == (int)guide::PicState::Loading) spinner((r.left + r.right) / 2, (r.top + r.bottom) / 2 + 34.f, kBlue);
+    }
+
+    struct HCard { std::string url, pic; std::wstring num, title, text, tag; bool chap = false; };
+
+    // The cards of a grid, as many columns as the width allows (each at least minw wide), every card of a row as tall as the tallest of it. A card:
+    // its picture on top, then (a chapter) the big number and the title, the short text, the tag. Never squeezed nor cut: the texts wrap.
+    float help_cards(float y, const std::vector<HCard>& cs, float minw) {
+        const float gap = 18.f, pad = 14.f;
+        if (cs.empty()) return y;
+        const int cols = std::max(1, (int)std::floor((hc_w + gap) / (minw + gap)));   // a lone card keeps the column width (never a full-width one)
+        const float cw = std::floor((hc_w - (cols - 1) * gap) / cols), pic_h = std::floor(cw * 9.f / 16.f);
+        for (size_t i0 = 0; i0 < cs.size(); i0 += cols) {
+            const size_t i1 = std::min(cs.size(), i0 + cols);
+            std::vector<float> line1(i1 - i0), texth(i1 - i0);
+            float rowh = 0.f;
+            for (size_t k = i0; k < i1; ++k) {
+                const HCard& c = cs[k];
+                const float numw = c.chap ? 66.f : 0.f, tw = cw - 2 * pad - numw;
+                const float th = text_h(c.title, g_f.ctitle, tw);
+                line1[k - i0] = c.chap ? std::max(th, 46.f) : th;
+                texth[k - i0] = c.text.empty() ? 0.f : text_h(c.text, g_f.sub_wrap, cw - 2 * pad);
+                const float h = pic_h + pad + line1[k - i0] + (texth[k - i0] > 0 ? 6.f + texth[k - i0] : 0.f) + (c.tag.empty() ? 0.f : 8.f + 20.f) + pad;
+                rowh = std::max(rowh, h);
+            }
+            for (size_t k = i0; k < i1; ++k) {
+                const HCard& c = cs[k];
+                const float x = hc_x0 + float(k - i0) * (cw + gap);
+                const D2D1_RECT_F r = hrc(x, y, x + cw, y + rowh);
+                const int idx = help_reg(r, c.url, true);
+                if (!hvis(y, y + rowh)) continue;
+                const bool foc = idx == a.help_focus, hot = !foc && hhot(r);
+                row_shell(r, foc, hot, 1.f);
+                help_thumb(hrc(x + 1.f, y + 1.f, x + cw - 1.f, y + 1.f + pic_h), c.pic, (c.chap || c.pic.empty()) ? c.num : std::wstring());
+                if (!c.chap && !c.num.empty() && !c.pic.empty()) {   // a page's number, in a corner of its picture
+                    const float bw = text_w(c.num, g_f.cat) + 16.f;
+                    const D2D1_RECT_F b = hrc(x + 8.f, y + 8.f, x + 8.f + bw, y + 32.f);
+                    fill(b, 0x000000, 0.7f);
+                    text_mid(c.num, g_f.cat, b, kBlue);
+                }
+                float ty = y + pic_h + pad;
+                const float numw = c.chap ? 66.f : 0.f, tw = cw - 2 * pad - numw, th = text_h(c.title, g_f.ctitle, tw);
+                if (c.chap) help_text_at(c.num, g_f.num, x + pad, ty - 4.f, numw, 54.f, foc ? kBlueDeep : kBlue);
+                help_text_at(c.title, g_f.ctitle, x + pad + numw, ty + (line1[k - i0] - th) / 2, tw, th + 4.f, foc ? kDark : 0xFFFFFF);
+                ty += line1[k - i0];
+                if (texth[k - i0] > 0) { ty += 6.f; help_text_at(c.text, g_f.sub_wrap, x + pad, ty, cw - 2 * pad, texth[k - i0] + 4.f, foc ? 0x3A3E48 : kTextSoft); }
+                if (!c.tag.empty()) help_text_at(c.tag, g_f.cat, x + pad, y + rowh - pad - 20.f, cw - 2 * pad, 22.f, foc ? kBlueDeep : kTextDim);
+                hhit(r, A_HELP_LINK, idx);
+            }
+            y += rowh + gap;
+        }
+        return y;
+    }
+
+    std::string help_fmt(const char* key, int n1, int n2 = 0) const {   // the guide's "Page %1 of %2" / "Pages: %d"
+        std::string s = a.help.word(key);
+        auto put = [&](const char* tok, int v) { const size_t p = s.find(tok); if (p != std::string::npos) s.replace(p, strlen(tok), std::to_string(v)); };
+        if (s.find("%1") != std::string::npos) { put("%1", n1); put("%2", n2); }
+        else { put("%d", n1); put("%s", n1); }
+        return s;
+    }
+
+    // The fixed row under the header (chapter and page): a visible Back, the breadcrumb (links by mouse), the page count at the end
+    void help_crumbs(float y, const std::wstring& count) {
+        const float s_top = hv_top, s_bot = hv_bot;
+        hv_top = 0.f; hv_bot = a.H;
+        const float h = 34.f;
+        const std::wstring bl = T(T_H_BACK);
+        const float bw = text_w(bl, g_f.band) + 54.f;
+        {
+            const D2D1_RECT_F br = hrc(hc_x0, y, hc_x0 + bw, y + h);
+            const int idx = help_reg(br, "@back", false);
+            const bool foc = idx == a.help_focus, hot = !foc && hhot(br);
+            row_shell(br, foc, hot, 6.f);
+            chevron(hc_rtl ? br.right - 16.f : br.left + 16.f, y + h / 2, !hc_rtl, foc ? kDark : 0xE4E4E4, 0.75f);
+            help_text_at(bl, g_f.band, hc_x0 + 32.f, y, bw - 40.f, h, foc ? kDark : kText);
+            hhit(br, A_HELP_LINK, idx);
+        }
+        const bool page = a.help_level == 2;
+        const guide::Chapter& chap = a.help.chapters[std::min(a.help_ch, (int)a.help.chapters.size() - 1)];
+        struct Crumb { std::wstring t; std::string url; };
+        std::vector<Crumb> cr;
+        cr.push_back({W8(a.help.word("home")), "#top"});
+        cr.push_back({help_text(chap.title), page ? "#" + chap.id : std::string()});
+        if (page) cr.push_back({help_text(a.help.pages[a.help_page].title), std::string()});
+        const float cnt_w = count.empty() ? 0.f : text_w(count, g_f.value) + 4.f;
+        const float avail = hc_w - bw - 26.f - cnt_w - 20.f, sep = 26.f;
+        auto total = [&] { float t = 0.f; for (size_t i = 0; i < cr.size(); ++i) t += text_w(cr[i].t, g_f.value) + (i ? sep : 0.f); return t; };
+        while (cr.size() > 1 && total() > avail) cr.pop_back();   // never cut: a crumb that does not fit is left out (the big title says it anyway)
+        float x = hc_x0 + bw + 26.f;
+        for (size_t i = 0; i < cr.size(); ++i) {
+            if (i) { chevron(hc_rtl ? hc_x0 + hc_w - (x - hc_x0) - sep / 2 : x + sep / 2, y + h / 2, hc_rtl, kTextDim, 0.55f); x += sep; }
+            const float tw = text_w(cr[i].t, g_f.value);
+            const D2D1_RECT_F r = hrc(x, y, x + tw + 4.f, y + h);
+            const bool link = !cr[i].url.empty();
+            bool hot = false;
+            if (link) {
+                const int xi = (int)a.help_x.size();
+                a.help_x.push_back({r, cr[i].url});
+                hhit(r, A_HELP_XLINK, xi);
+                hot = hhot(r);
+            }
+            help_text_at(cr[i].t, g_f.value, x, y, tw + 4.f, h, link ? (hot ? 0xFFFFFF : kBlue) : kText);
+            if (link) { const D2D1_RECT_F u = hrc(x, 0, x + tw, 0); line(u.left, y + h / 2 + 11.f, u.right, y + h / 2 + 11.f, hot ? 0xFFFFFF : kBlue, 0.8f); }
+            x += tw;
+        }
+        if (cnt_w > 0) help_text_at(count, g_f.value, hc_x0 + hc_w - cnt_w, y, cnt_w, h, kTextSoft);
+        hv_top = s_top; hv_bot = s_bot;
+    }
+
+    // The home's hero (the site's): eyebrow, a big two-tone title (the guide's heroTitle, **...** the accent), the intro, the version chip, the controller
+    // chip (a button), and a few paint streaks of the Manager's blues and yellow behind
+    float help_hero(float y) {
+        const guide::Doc& d = a.help;
+        const float hw = std::min(hc_w, std::max(380.f, std::floor(hc_w * 0.64f)));
+        std::wstring ttl;
+        std::vector<std::pair<UINT32, UINT32>> acc;
+        {
+            const std::string src = d.word("heroTitle");
+            bool in = false;
+            std::string seg;
+            auto flush = [&] {
+                const std::wstring w = upper(W8(seg));
+                if (in && !w.empty()) acc.push_back({(UINT32)ttl.size(), (UINT32)w.size()});
+                ttl += w;
+                seg.clear();
+            };
+            for (size_t i = 0; i < src.size();) {
+                if (src.compare(i, 2, "**") == 0) { flush(); in = !in; i += 2; }
+                else seg += src[i++];
+            }
+            flush();
+        }
+        const std::wstring eb = upper(W8(d.word("eyebrow")));
+        const float title_h = text_h(ttl, g_f.hero, hw);
+        const std::string intro = d.word("heroText");
+        const float intro_h = rich(intro, g_f.dlg, hc_x0, 0.f, std::min(hw, 760.f), kText, false, true);
+        // the chips (they wrap in the hero's width)
+        struct Chip { std::wstring t; size_t bold = 0; std::string url; };
+        std::vector<Chip> chips;
+        { const std::wstring v = W8(d.version); chips.push_back({W8(d.word("versionLabel")) + L" " + v, v.size(), std::string()}); }
+        chips.push_back({W8(d.word("langCount")), 0, std::string()});
+        chips.push_back({W8(d.word("controller")) + L": " + (a.help_ps ? L"PlayStation" : L"Xbox"), 0, "@pad"});
+        const float chip_h = 36.f;
+        std::vector<D2D1_RECT_F> cr;   // content coordinates relative to the chips' first row
+        float cx = 0.f, cy = 0.f;
+        for (const Chip& c : chips) {
+            const float w = text_w(c.t, g_f.cat) + 30.f;
+            if (cx > 0 && cx + w > hw) { cx = 0; cy += chip_h + 8.f; }
+            cr.push_back(D2D1::RectF(cx, cy, cx + w, cy + chip_h));
+            cx += w + 8.f;
+        }
+        const float chips_h = cy + chip_h;
+        const std::wstring ph = help_text(d.word("padHint"));
+        const float ph_h = text_h(ph, g_f.sub_wrap, hw);
+        const float top_pad = 22.f;
+        const float H = top_pad + 28.f + title_h + 10.f + intro_h + 18.f + chips_h + 8.f + ph_h + 26.f;
+        if (hvis(y, y + H)) {
+            // the streaks, behind (clipped to the hero)
+            const D2D1_RECT_F hr = hrc(hc_x0, y, hc_x0 + hc_w, y + H);
+            rt->PushAxisAlignedClip(hr, D2D1_ANTIALIAS_MODE_ALIASED);
+            const float rx = hc_x0 + hc_w;
+            struct Streak { float x0, x1, shear; uint32_t c; float al; };
+            const Streak sk[] = { {0.50f, 0.62f, 0.20f, kBar, 0.34f}, {0.58f, 0.70f, 0.20f, kBlue, 0.22f}, {0.68f, 0.80f, 0.22f, 0x7B5CF0, 0.26f},
+                                  {0.78f, 0.86f, 0.20f, kYellow, 0.30f}, {0.84f, 0.96f, 0.24f, 0xE0408A, 0.22f} };
+            for (const Streak& s : sk) {
+                const float a0 = rx - hc_w * (1.f - s.x0), a1 = rx - hc_w * (1.f - s.x1), sh = hc_w * s.shear;
+                auto X = [&](float v) { return hc_rtl ? hc_x0 + hc_w - (v - hc_x0) : v; };
+                ID2D1PathGeometry* g = poly({D2D1::Point2F(X(a0 + sh), y), D2D1::Point2F(X(a1 + sh), y), D2D1::Point2F(X(a1 - sh * 0.5f), y + H), D2D1::Point2F(X(a0 - sh * 0.5f), y + H)});
+                rt->FillGeometry(g, B(s.c, s.al));
+                release(g);
+            }
+            rt->PopAxisAlignedClip();
+            float ty = y + top_pad;
+            help_text_at(eb, g_f.band, hc_x0, ty, hw, 26.f, kYellow);
+            ty += 28.f;
+            {   // the title: white, the accent part in the Manager's blue
+                const D2D1_RECT_F tr = hrc(hc_x0, ty, hc_x0 + hw, ty + title_h);
+                if (IDWriteTextLayout* lay = layout(ttl, g_f.hero, tr.right - tr.left, title_h + 4.f)) {
+                    if (hc_rtl) lay->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
+                    ID2D1SolidColorBrush* ab = nullptr;
+                    rt->CreateSolidColorBrush(rgb(kBlue), &ab);
+                    for (auto& r : acc) lay->SetDrawingEffect(ab, DWRITE_TEXT_RANGE{r.first, r.second});
+                    rt->DrawTextLayout(D2D1::Point2F(tr.left, tr.top), lay, B(0xFFFFFF), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+                    release(ab);
+                    lay->Release();
+                }
+            }
+            ty += title_h + 10.f;
+            rich(intro, g_f.dlg, hc_x0, ty, std::min(hw, 760.f), kText, false);
+            ty += intro_h + 18.f;
+            for (size_t i = 0; i < chips.size(); ++i) {
+                const D2D1_RECT_F q = hrc(hc_x0 + cr[i].left, ty + cr[i].top, hc_x0 + cr[i].right, ty + cr[i].bottom);
+                const bool btn = !chips[i].url.empty();
+                int idx = -1;
+                if (btn) idx = help_reg(q, chips[i].url, false);
+                const bool foc = btn && idx == a.help_focus, hot = btn && !foc && hhot(q);
+                if (btn) row_shell(q, foc, hot, 6.f);
+                else {
+                    fill(q, 0x0F1426, 0.85f);
+                    rt->DrawRectangle(D2D1::RectF(q.left + 0.5f, q.top + 0.5f, q.right - 0.5f, q.bottom - 0.5f), B(kRowEdge, 0.9f), 1.f);
+                }
+                if (IDWriteTextLayout* lay = layout(chips[i].t, g_f.cat, q.right - q.left - 16.f, chip_h)) {
+                    lay->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+                    if (chips[i].bold) lay->SetFontWeight(DWRITE_FONT_WEIGHT_BOLD, DWRITE_TEXT_RANGE{(UINT32)(chips[i].t.size() - chips[i].bold), (UINT32)chips[i].bold});
+                    rt->DrawTextLayout(D2D1::Point2F(q.left + 8.f, q.top), lay, B(foc ? kDark : (btn ? kText : kTextSoft)), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+                    lay->Release();
+                }
+                if (btn) hhit(q, A_HELP_LINK, idx);
+            }
+            ty += chips_h + 8.f;
+            help_text_at(ph, g_f.sub_wrap, hc_x0, ty, hw, ph_h + 4.f, kTextDim);
+        } else {   // off screen: the targets are still registered (the keys move between them)
+            const float ty = y + top_pad + 28.f + title_h + 10.f + intro_h + 18.f;
+            for (size_t i = 0; i < chips.size(); ++i)
+                if (!chips[i].url.empty()) help_reg(hrc(hc_x0 + cr[i].left, ty + cr[i].top, hc_x0 + cr[i].right, ty + cr[i].bottom), chips[i].url, false);
+        }
+        return y + H;
+    }
+
+    // The Support buttons (one per link of kSupportLinks): the Help home's block and the support page use this one drawing. Returns their height.
+    float help_support_buttons(float x, float y, float bh, float centre_w = 0.f) {
+        float bx = x;
+        if (centre_w > 0.f) {   // centred in a width: the row's own width first
+            float tot = -10.f;
+            for (int n = 0; const SupportLink* l = support_link(n); ++n) tot += text_w(l->name, g_f.button) + 48.f + (bh > 44.f ? 40.f : 0.f) + 10.f;
+            bx = x + std::max(0.f, (centre_w - tot) / 2);
+        }
+        const bool vis = hvis(y, y + bh);
+        for (int n = 0; support_link(n); ++n) {
+            const SupportLink* l = support_link(n);
+            const float bw = text_w(l->name, g_f.button) + 48.f + (bh > 44.f ? 40.f : 0.f);
+            const D2D1_RECT_F b = hrc(bx, y, bx + bw, y + bh);
+            const int idx = help_reg(b, to_utf8(l->url), false);
+            if (vis) {
+                const bool foc = idx == a.help_focus, hot = !foc && hhot(b);
+                row_shell(b, foc, hot, 6.f);
+                text_mid(l->name, g_f.button, b, foc ? kDark : kText);
+                hhit(b, A_HELP_LINK, idx);
+            }
+            bx += bw + 10.f;
+        }
+        return bh;
+    }
+
+    // The Support block (the site's home has it too): the support page's own sentence, then a button per link of the one table (kSupportLinks)
+    float help_support(float y) {
+        auto sp = a.help.page_by_id.find("support-project");
+        if (sp == a.help.page_by_id.end() || !support_link(0)) return y;
+        const guide::Page& p = a.help.pages[sp->second];
+        const float pad = 18.f, tx = hc_x0 + pad + 6.f, tw = hc_w - 2 * pad - 6.f;
+        const float th = rich(p.what, g_f.dlg, tx, 0.f, tw, kText, true, true), bh = 40.f;
+        const float H = pad + th + 14.f + bh + pad;
+        const D2D1_RECT_F r = hrc(hc_x0, y, hc_x0 + hc_w, y + H);
+        const bool vis = hvis(y, y + H);
+        if (vis) {
+            fill(r, 0x121830, 0.9f);
+            rt->DrawRectangle(D2D1::RectF(r.left + 0.5f, r.top + 0.5f, r.right - 0.5f, r.bottom - 0.5f), B(kRowEdge, 0.8f), 1.f);
+            fill(hc_rtl ? D2D1::RectF(r.right - 5.f, r.top, r.right, r.bottom) : D2D1::RectF(r.left, r.top, r.left + 5.f, r.bottom), kBlue);
+            rich(p.what, g_f.dlg, tx, y + pad, tw, kText);
+        }
+        help_support_buttons(hc_x0 + pad + 6.f, y + pad + th + 14.f, bh);
+        return y + H + 24.f;
+    }
+
+    // The Support me tab: its own page, in the Help home's look (streaks, hero title with the accent, the line, big buttons), centred and filled
+    void support_view() {
+        a.help_t.clear();
+        a.help_x.clear();
+        hc_w = std::min(a.W - 72.f, a.W >= 1500.f ? 1240.f : 980.f);
+        hc_x0 = std::floor((a.W - hc_w) / 2);
+        hc_rtl = language_rtl();
+        const float top = 52.f, bottom = a.H - 100.f, vh = bottom - top;
+        hv_top = top;
+        hv_bot = bottom;
+        const std::wstring ttl = upper(T(T_SUPPORT_ME)), line = T(T_O_SUPPORT);
+        const float tw = std::min(hc_w - 40.f, 820.f), title_h = text_h(ttl, g_f.hero, tw), line_h = text_h(line, g_f.dlg, tw);
+        const float bh = vh >= 760.f ? 92.f : vh >= 520.f ? 72.f : 60.f;
+        const float H0 = 34.f + title_h + 22.f + line_h + 40.f + bh + 34.f, H = std::max(H0, std::floor(vh * 0.62f)), pad = std::floor((H - H0) / 2);
+        const float y = top + std::max(0.f, std::floor((vh - H) / 2)) - 10.f;
+        // the streaks across the panel, behind (clipped to it)
+        const D2D1_RECT_F pr = D2D1::RectF(hc_x0, y, hc_x0 + hc_w, y + H);
+        fill(pr, 0x101630, 0.8f);
+        rt->PushAxisAlignedClip(pr, D2D1_ANTIALIAS_MODE_ALIASED);
+        struct Streak { float x0, x1, shear; uint32_t c; float al; };
+        const Streak sk[] = { {0.06f, 0.16f, 0.20f, kBar, 0.26f}, {0.13f, 0.22f, 0.20f, kBlue, 0.18f}, {0.70f, 0.80f, 0.20f, 0x7B5CF0, 0.22f},
+                              {0.78f, 0.86f, 0.20f, kYellow, 0.24f}, {0.84f, 0.96f, 0.24f, 0xE0408A, 0.20f} };
+        for (const Streak& s : sk) {
+            const float a0 = hc_x0 + hc_w * s.x0, a1 = hc_x0 + hc_w * s.x1, sh = hc_w * s.shear * 0.5f;
+            ID2D1PathGeometry* g = poly({D2D1::Point2F(a0 + sh, y), D2D1::Point2F(a1 + sh, y), D2D1::Point2F(a1 - sh, y + H), D2D1::Point2F(a0 - sh, y + H)});
+            rt->FillGeometry(g, B(s.c, s.al));
+            release(g);
+        }
+        rt->PopAxisAlignedClip();
+        rt->DrawRectangle(D2D1::RectF(pr.left + 0.5f, pr.top + 0.5f, pr.right - 0.5f, pr.bottom - 0.5f), B(kRowEdge, 0.8f), 1.f);
+        fill(D2D1::RectF(pr.left, pr.top, pr.right, pr.top + 4.f), kBlue);
+        const float cx = hc_x0 + (hc_w - tw) / 2;
+        float ty = y + pad + 34.f;
+        if (IDWriteTextLayout* lay = layout(ttl, g_f.hero, tw, title_h + 4.f)) {   // the title, centred, in the Manager's blue like the Help's accent
+            lay->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+            rt->DrawTextLayout(D2D1::Point2F(cx, ty), lay, B(kBlue), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+            lay->Release();
+        }
+        ty += title_h + 22.f;
+        text_mid(line, g_f.dlg, D2D1::RectF(cx, ty, cx + tw, ty + line_h + 2.f), kText);
+        ty += line_h + 40.f;
+        help_support_buttons(hc_x0, ty, bh, hc_w);
+    }
+
+    // Support me's key hints: exactly the keys the page answers to
+    void support_footer() {
+        const float cy = a.H - 42.f;
+        float x = 38.f;
+        if (a.help_focus >= 0 && a.help_focus < (int)a.help_t.size()) x = hint(x, cy, L"F", T(T_V_OPEN_LINK), A_HELP_ACT);
+        x = hint(x, cy, L"\u2190 \u2192", T(T_H_MOVE), A_NONE);
+        esc_hint(x, cy);
+    }
+
+    // Level 0: the hero, the Support block, the chapter cards
+    float help_chapters(float y) {
+        y = help_hero(y);
+        y = help_support(y);
+        std::vector<HCard> cs;
+        for (int i = 0; i < (int)a.help.chapters.size(); ++i) {
+            const guide::Chapter& c = a.help.chapters[i];
+            HCard k;
+            k.url = "#" + c.id;
+            for (int pi : c.pages) {   // the first picture of the chapter: the first page that has one
+                const guide::Page& pg = a.help.pages[pi];
+                guide::PictureInfo pi_;
+                if (!pg.img.empty() && guide::picture_info(pg.img[0].id, pi_)) { k.pic = pg.img[0].id; break; }
+            }
+            k.num = help_num(i + 1);
+            k.title = help_text(c.title);
+            k.text = help_text(c.short_text);
+            k.tag = W8(help_fmt("pageCount", (int)c.pages.size()));
+            k.chap = true;
+            cs.push_back(std::move(k));
+        }
+        return help_cards(y, cs, 340.f);
+    }
+
+    // Previous / Back / Next: three buttons side by side (their slots stay when one is missing), stacked when narrow
+    struct HBtn { std::wstring cap, title; std::string url; int slot; bool left; bool arrow; };
+    float help_nav(float y, const std::vector<HBtn>& bt) {
+        const float W = hc_w, L = hc_x0;
+        const bool row = W >= 700.f;
+        const float bw = row ? std::floor((W - 24.f) / 3) : W;
+        std::vector<float> hs;
+        float rowh = 0.f;
+        for (const HBtn& b : bt) {
+            const float tw = bw - 28.f - 24.f, th = text_h(b.title, g_f.sub_wrap, tw);
+            hs.push_back(14.f + (b.cap.empty() ? 0.f : 20.f) + th + 14.f);
+            rowh = std::max(rowh, hs.back());
+        }
+        for (size_t i = 0; i < bt.size(); ++i) {
+            const HBtn& b = bt[i];
+            const float px = row ? L + b.slot * (bw + 12.f) : L, h = row ? rowh : hs[i];
+            const float tw = bw - 28.f - 24.f, th = text_h(b.title, g_f.sub_wrap, tw);
+            const D2D1_RECT_F r = hrc(px, y, px + bw, y + h);
+            const int idx = help_reg(r, b.url, false);
+            if (hvis(y, y + h)) {
+                const bool foc = idx == a.help_focus;
+                row_shell(r, foc, !foc && hhot(r));
+                const float tx = px + 14.f + (b.arrow && b.left ? 18.f : 0.f);
+                float ty = y + 14.f;
+                if (!b.cap.empty()) { help_text_at(upper(b.cap), g_f.caption, tx, ty, tw, 20.f, foc ? kBlueDeep : kBlue); ty += 20.f; }
+                help_text_at(b.title, g_f.sub_wrap, tx, ty, tw, th + 4.f, foc ? kDark : kText);
+                if (b.arrow) chevron(b.left != hc_rtl ? r.left + 18.f : r.right - 18.f, r.top + h / 2, b.left, foc ? kDark : kTextSoft, 0.8f);
+                hhit(r, A_HELP_LINK, idx);
+            }
+            if (!row) y += h + 8.f;
+        }
+        if (row) y += rowh + 8.f;
+        return y;
+    }
+
+    // Level 1: the chapter's big number, its title and lead, the cards of its pages, then the other chapters
+    float help_pages(float y, const guide::Chapter& c) {
+        const float numw = 104.f, tw = hc_w - numw - 8.f;
+        const std::wstring title = help_text(c.title), lead = help_text(c.short_text);
+        const float th = text_h(title, g_f.h1, tw), lh = lead.empty() ? 0.f : text_h(lead, g_f.dlg, tw);
+        const float hh = std::max(64.f, th + (lh > 0 ? 6.f + lh : 0.f));
+        if (hvis(y, y + hh)) {
+            help_text_at(help_num(a.help_ch + 1), g_f.num, hc_x0, y, numw, 60.f, kBlue);
+            help_text_at(title, g_f.h1, hc_x0 + numw, y, tw, th + 4.f, 0xFFFFFF);
+            if (lh > 0) help_text_at(lead, g_f.dlg, hc_x0 + numw, y + th + 6.f, tw, lh + 4.f, kTextSoft);
+        }
+        y += hh + 10.f;
+        if (hvis(y, y + 2.f)) { const D2D1_RECT_F u = hrc(hc_x0, 0, hc_x0 + hc_w, 0); rule(u.left, y, u.right); }
+        y += 18.f;
+        if (!c.lang.empty() && c.lang != a.help.code) {
+            const std::wstring n = help_text(a.help.word("notTranslated"));
+            const float nh = text_h(n, g_f.value_wrap, hc_w - 4.f);
+            if (hvis(y, y + nh)) help_text_at(n, g_f.value_wrap, hc_x0, y, hc_w - 4.f, nh + 4.f, kYellow);
+            y += nh + 12.f;
+        }
+        std::vector<HCard> cs;
+        for (int pi : c.pages) {
+            const guide::Page& p = a.help.pages[pi];
+            HCard k;
+            k.url = "#" + p.id;
+            { guide::PictureInfo pi_; if (!p.img.empty() && guide::picture_info(p.img[0].id, pi_)) k.pic = p.img[0].id; }
+            k.num = help_num(p.n);
+            k.title = help_text(p.title);
+            k.text = help_text(p.what);
+            cs.push_back(std::move(k));
+        }
+        y = help_cards(y, cs, 330.f);
+        std::vector<HBtn> bt;
+        if (a.help_ch > 0) { const guide::Chapter& q = a.help.chapters[a.help_ch - 1]; bt.push_back({W8(a.help.word("prev")), help_text(q.title), "#" + q.id, 0, true, true}); }
+        bt.push_back({std::wstring(), W8(a.help.word("allChapters")), "#top", 1, false, false});
+        if (a.help_ch + 1 < (int)a.help.chapters.size()) { const guide::Chapter& q = a.help.chapters[a.help_ch + 1]; bt.push_back({W8(a.help.word("next")), help_text(q.title), "#" + q.id, 2, false, true}); }
+        return help_nav(y + 4.f, bt) + 8.f;
+    }
+
+    // A heading of a block of a page: blue capitals and a thin line under them (the site's)
+    float help_label(float l, float y, float w, const std::string& s) {
+        if (hvis(y, y + 32.f)) {
+            const D2D1_RECT_F b = hrc(l, y, l + w, y + 26.f);
+            help_text_at(upper(W8(s)), g_f.band, l, y, w, 26.f, kBlue);
+            line(b.left, y + 28.f, b.right, y + 28.f, kRowEdge, 0.7f);
+        }
+        return 38.f;
+    }
+
+    // Level 2: a page: the title and what it is; at the left the picture(s) (a click or Enter opens them full size), at the right Where / What to do /
+    // On this screen / Good to know; under them See also and Previous / Back / Next. One column when the window is narrow.
+    float help_page_body(float y) {
+        const guide::Doc& d = a.help;
+        const guide::Page& p = d.pages[a.help_page];
+        const guide::Chapter& ch = d.chapters[p.chapter];
+        const float L = hc_x0, W = hc_w;
+        if (!ch.lang.empty() && ch.lang != d.code) {
+            const std::wstring n = help_text(d.word("notTranslated"));
+            const float nh = text_h(n, g_f.value_wrap, W - 4.f);
+            if (hvis(y, y + nh)) help_text_at(n, g_f.value_wrap, L, y, W - 4.f, nh + 4.f, kYellow);
+            y += nh + 8.f;
+        }
+        y += rich(p.title, g_f.h1, L, y, W, 0xFFFFFF, false) + 10.f;
+        y += rich(p.what, g_f.dlg, L, y, std::min(W, 860.f), 0xE6E6E6) + 22.f;
+        if (p.id == "support-project" && support_link(0)) y += help_support_buttons(L, y, 56.f) + 26.f;   // the page's point: the same buttons as the home's block
+        const bool two = W >= 860.f && !p.img.empty();
+        const float gap = 30.f, mw = two ? std::min(660.f, std::floor((W - gap) * 0.54f)) : std::min(660.f, W);
+        const float ix = two ? L + mw + gap : L, iw = two ? W - mw - gap : std::min(W, 900.f);
+        float ly = y, ry = y;
+        // the pictures (the aspect ratio kept), each with the bar that opens it full size
+        for (int k = 0; k < (int)p.img.size(); ++k) {
+            App::HelpPic& hp = help_pic(p.img[k].id);
+            if (hp.w <= 0) continue;
+            const float ph = std::floor(mw * hp.h / hp.w), barh = 36.f;
+            const D2D1_RECT_F pr = hrc(L, ly, L + mw, ly + ph), all = hrc(L, ly, L + mw, ly + ph + barh);
+            const int idx = help_reg(all, "@zoom:" + std::to_string(k), false);
+            if (hvis(ly, ly + ph + barh)) {
+                const bool foc = idx == a.help_focus, hot = !foc && hhot(all);
+                if (hp.bmp) rt->DrawBitmap(hp.bmp, pr, 1.f, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
+                else help_placeholder(pr, hc_rtl ? marked(help_plain(p.img[k].alt)) : help_plain(p.img[k].alt), hp.state, hc_rtl);
+                const D2D1_RECT_F br = hrc(L, ly + ph, L + mw, ly + ph + barh);
+                if (foc) row_shell(D2D1::RectF(br.left, br.top, br.right, br.bottom), true, false, 1.f);
+                else fill(br, 0x141832, 0.95f);
+                const uint32_t ic = foc ? kDark : hot ? 0xFFFFFF : kText;
+                const float ex = hc_rtl ? br.right - 22.f : br.left + 22.f, ey = ly + ph + barh / 2;   // the "open full size" sign: a diagonal with two corners
+                line(ex - 5.f, ey + 5.f, ex + 5.f, ey - 5.f, ic, 1.f, 1.6f);
+                line(ex + 0.f, ey - 5.f, ex + 5.f, ey - 5.f, ic, 1.f, 1.6f); line(ex + 5.f, ey - 5.f, ex + 5.f, ey, ic, 1.f, 1.6f);
+                line(ex - 5.f, ey + 0.f, ex - 5.f, ey + 5.f, ic, 1.f, 1.6f); line(ex - 5.f, ey + 5.f, ex, ey + 5.f, ic, 1.f, 1.6f);
+                help_text_at(W8(d.word("openPicture")), g_f.cat, L + 44.f, ly + ph, mw - 56.f, barh, ic);
+                rt->DrawRectangle(D2D1::RectF(pr.left - 0.5f, pr.top - 0.5f, pr.right + 0.5f, br.bottom + 0.5f), B(foc || hot ? kBlue : kRowEdge, foc || hot ? 1.f : 0.8f), foc || hot ? 2.f : 1.f);
+                hhit(all, A_HELP_LINK, idx);
+            }
+            ly += ph + barh + 20.f;
+        }
+        if (!two) ry = ly;
+        // Where: the path of the screens, each one a box, the last one the selected look
+        if (!p.path.empty()) {
+            ry += help_label(ix, ry, iw, d.word("where"));
+            float cx = 0.f, rowh = 0.f;
+            for (size_t i = 0; i < p.path.size(); ++i) {
+                const std::wstring hop = help_text(p.path[i]);
+                const float bw = std::min(iw - 8.f, text_w(hop, g_f.value) + 26.f), th = text_h(hop, g_f.value_wrap, bw - 24.f), bh = th + 10.f;
+                if (cx > 0 && cx + bw > iw) { ry += rowh + 8.f; cx = 0; rowh = 0; }
+                const D2D1_RECT_F r = hrc(ix + cx, ry, ix + cx + bw, ry + bh);
+                const bool last = i + 1 == p.path.size();
+                if (hvis(ry, ry + bh)) {
+                    row_shell(r, last, false, 5.f, !last);
+                    help_text_at(hop, g_f.value_wrap, ix + cx + 12.f, ry + 5.f, bw - 24.f, th + 4.f, last ? kDark : kText);
+                }
+                cx += bw;
+                rowh = std::max(rowh, bh);
+                if (!last) {
+                    if (cx + 24.f > iw) { ry += rowh + 8.f; cx = 0; rowh = 0; }
+                    else {
+                        if (hvis(ry, ry + bh)) {
+                            const D2D1_RECT_F s = hrc(ix + cx, ry, ix + cx + 24.f, ry + bh);
+                            chevron((s.left + s.right) / 2, ry + bh / 2, hc_rtl, kBlue, 0.6f);
+                        }
+                        cx += 24.f;
+                    }
+                }
+            }
+            ry += rowh + 22.f;
+        }
+        if (!p.steps.empty()) {   // What to do: numbered steps
+            ry += help_label(ix, ry, iw, d.word("steps"));
+            for (size_t i = 0; i < p.steps.size(); ++i) {
+                const float h = std::max(28.f, rich(p.steps[i], g_f.value_wrap, ix + 40.f, ry, iw - 40.f, kText, true, true));
+                if (hvis(ry, ry + h)) {
+                    const D2D1_RECT_F b = hrc(ix, ry, ix + 28.f, ry + 28.f);
+                    rt->FillEllipse(D2D1::Ellipse(D2D1::Point2F((b.left + b.right) / 2, (b.top + b.bottom) / 2), 14.f, 14.f), B(kBar));
+                    text(std::to_wstring(i + 1), g_f.drop_kinds, b.left, b.top, 28.f, 28.f, 0xFFFFFF);
+                }
+                rich(p.steps[i], g_f.value_wrap, ix + 40.f, ry + 2.f, iw - 40.f, kText);
+                ry += h + 12.f;
+            }
+            ry += 8.f;
+        }
+        if (!p.rows.empty()) {    // On this screen: the rows, a term and what it does
+            ry += help_label(ix, ry, iw, d.word("rows"));
+            const bool side = iw >= 440.f;
+            const float tw = side ? std::floor(iw * 0.36f) : iw, dw = side ? iw - tw - 14.f : iw;
+            for (const auto& row : p.rows) {
+                const float h1 = rich(row.first, g_f.value_wrap, ix, ry, tw, 0xFFFFFF, true, true, true);
+                const float h2 = rich(row.second, g_f.value_wrap, side ? ix + tw + 14.f : ix, side ? ry : ry + h1 + 2.f, dw, kText, true, true);
+                const float h = side ? std::max(h1, h2) : h1 + 2.f + h2;
+                if (hvis(ry, ry + h)) {
+                    const D2D1_RECT_F ln = hrc(ix, 0, ix + iw, 0);
+                    line(ln.left, ry + h + 6.f, ln.right, ry + h + 6.f, 0xFFFFFF, 0.14f);
+                }
+                rich(row.first, g_f.value_wrap, ix, ry, tw, 0xFFFFFF, true, false, true);
+                rich(row.second, g_f.value_wrap, side ? ix + tw + 14.f : ix, side ? ry : ry + h1 + 2.f, dw, kText);
+                ry += h + 13.f;
+            }
+            ry += 8.f;
+        }
+        if (!p.tip.empty()) {     // Good to know
+            const float th = rich(p.tip, g_f.value_wrap, ix + 20.f, ry, iw - 36.f, kText, true, true);
+            const float bh = 12.f + 24.f + th + 14.f;
+            const D2D1_RECT_F r = hrc(ix, ry, ix + iw, ry + bh);
+            if (hvis(ry, ry + bh)) {
+                fill(r, 0x1B1E2A, 0.95f);
+                rt->DrawRectangle(D2D1::RectF(r.left + 0.5f, r.top + 0.5f, r.right - 0.5f, r.bottom - 0.5f), B(kRowEdge, 0.75f), 1.f);
+                fill(hc_rtl ? D2D1::RectF(r.right - 5.f, r.top, r.right, r.bottom) : D2D1::RectF(r.left, r.top, r.left + 5.f, r.bottom), kBar);
+                help_text_at(upper(W8(d.word("info"))), g_f.label, ix + 20.f, ry + 10.f, iw - 36.f, 24.f, kBlue);
+            }
+            rich(p.tip, g_f.value_wrap, ix + 20.f, ry + 36.f, iw - 36.f, kText);
+            ry += bh + 14.f;
+        }
+        y = std::max(ly, ry) + 10.f;
+        // See also: the pages it points to
+        std::vector<int> see;
+        for (const std::string& id : p.see) if (auto it = d.page_by_id.find(id); it != d.page_by_id.end()) see.push_back(it->second);
+        if (!see.empty()) {
+            y += help_label(L, y, W, d.word("seeAlso"));
+            for (int fi : see) {
+                const guide::Page& q = d.pages[fi];
+                const std::wstring title = help_text(q.title), cap = help_text(d.chapters[q.chapter].title);
+                const float tw = W - 30.f - 40.f, th = text_h(title, g_f.dlg, tw), h = std::max(48.f, 10.f + th + 20.f + 10.f);
+                const D2D1_RECT_F r = hrc(L, y, L + W, y + h);
+                const int idx = help_reg(r, "#" + q.id, false);
+                if (hvis(y, y + h)) {
+                    const bool foc = idx == a.help_focus;
+                    row_shell(r, foc, !foc && hhot(r));
+                    help_text_at(title, g_f.dlg, L + 14.f, y + 10.f, tw, th + 4.f, foc ? kDark : kText);
+                    help_text_at(cap, g_f.cat, L + 14.f, y + 10.f + th + 2.f, tw, 20.f, foc ? kBlueDeep : kTextDim);
+                    chevron(hc_rtl ? r.left + 22.f : r.right - 22.f, r.top + h / 2, hc_rtl, foc ? kDark : kTextSoft, 0.8f);
+                    hhit(r, A_HELP_LINK, idx);
+                }
+                y += h + 8.f;
+            }
+            y += 10.f;
+        }
+        std::string back = d.word("backTo");
+        if (const size_t at = back.find("%s"); at != std::string::npos) back.replace(at, 2, ch.title);
+        std::vector<HBtn> bt;
+        if (a.help_page > 0) { const guide::Page& q = d.pages[a.help_page - 1]; bt.push_back({W8(d.word("prev")), help_text(q.title), "#" + q.id, 0, true, true}); }
+        bt.push_back({std::wstring(), help_text(back), "#" + ch.id, 1, false, false});
+        if (a.help_page + 1 < (int)d.pages.size()) { const guide::Page& q = d.pages[a.help_page + 1]; bt.push_back({W8(d.word("next")), help_text(q.title), "#" + q.id, 2, false, true}); }
+        return help_nav(y, bt) + 8.f;
+    }
+
+    void help_view() {
+        help_sync(a);
+        a.help_t.clear();
+        a.help_x.clear();
+        if (a.help.pages.empty()) return;
+        const bool page = a.help_level == 2;
+        const guide::Chapter& chap = a.help.chapters[std::min(a.help_ch, (int)a.help.chapters.size() - 1)];
+        const guide::Chapter& pch = page ? a.help.chapters[a.help.pages[a.help_page].chapter] : chap;
+        hc_w = std::min(a.W - 72.f, page ? 1180.f : 1500.f);
+        hc_x0 = std::floor((a.W - hc_w) / 2);
+        hc_rtl = language_rtl() && (a.help_level < 2 || pch.lang.empty() || pch.lang == a.help.code);
+        const float bottom = a.H - 100.f;
+        float top = 52.f;
+        hv_top = top;
+        hv_bot = bottom;
+        if (a.help_level > 0) {   // the fixed row: Back, where we are, how many pages
+            const std::wstring cnt = page ? W8(help_fmt("pageOf", a.help.pages[a.help_page].n, (int)pch.pages.size())) : W8(help_fmt("pageCount", (int)chap.pages.size()));
+            help_crumbs(56.f, cnt);
+            top = 100.f;
+            hv_top = top;
+        }
+        a.help_view = bottom - top;
+        a.help_scroll = std::max(0.f, std::min(a.help_scroll, std::max(0.f, a.help_h - a.help_view)));
+        const bool scrolls = a.help_h > a.help_view + 1.f;
+        Fade pf = push_fade(D2D1::RectF(0.f, top, a.W, bottom), 0.f, 0.f, scrolls ? 28.f : 0.f);
+        const float y = top - a.help_scroll + (a.help_level == 0 ? 0.f : 8.f);
+        float end = y;
+        if (a.help_level == 0) end = help_chapters(y);
+        else if (a.help_level == 1) end = help_pages(y, chap);
+        else end = help_page_body(y);
+        pop_fade(pf);
+        a.help_want.clear();   // laid out once: a target that was not there is not waited for
+        const float h_before = a.help_h;
+        a.help_h = end + a.help_scroll - top + 12.f;
+        if (std::fabs(a.help_h - h_before) > 1.f) a.animating = true;   // laid out with the height of before: once more
+        if (a.help_h > a.help_view + 1.f) {   // the game's thin scroll bar
+            const float bx = a.W - 22.f;
+            fill(D2D1::RectF(bx, top, bx + 3.f, bottom), 0xFFFFFF, 0.08f);
+            const float th = std::max(30.f, a.help_view * a.help_view / a.help_h);
+            const float ty = top + (a.help_view - th) * (a.help_scroll / (a.help_h - a.help_view));
+            fill(D2D1::RectF(bx, ty, bx + 3.f, ty + th), 0x1E6FD9);
+        }
+        // the card / link / button the keys moved to is brought into view
+        if (a.help_reveal) {
+            a.help_reveal = false;
+            if (a.help_focus >= 0 && a.help_focus < (int)a.help_t.size()) {
+                const App::HelpTarget& t = a.help_t[a.help_focus];
+                float s = a.help_scroll;
+                if (t.url == "@back") s = 0.f;
+                else if (t.r.top < top + 8.f) s -= top + 8.f - t.r.top;
+                else if (t.r.bottom > bottom - 12.f) s += t.r.bottom - (bottom - 12.f);
+                s = std::max(0.f, std::min(s, std::max(0.f, a.help_h - a.help_view)));
+                if (std::fabs(s - a.help_scroll) > 0.5f) { a.help_scroll = s; a.animating = true; }
+            }
+        }
+        if (a.help_zoom >= 0) help_zoom_view();
+    }
+
+    // A picture of the page at the size of the window (the aspect ratio kept), over everything but the header and the footer; a visible Close
+    void help_zoom_view() {
+        const guide::Page& p = a.help.pages[std::min(a.help_page, (int)a.help.pages.size() - 1)];
+        if (a.help_zoom >= (int)p.img.size()) { a.help_zoom = -1; return; }
+        const float t = 52.f, b = a.H - 92.f;
+        fill(D2D1::RectF(0.f, t, a.W, b), 0x05070E, 1.f);
+        a.hits.push_back({D2D1::RectF(0.f, t, a.W, b), A_HELP_ZCLOSE, 0});
+        const guide::Picture& pc = p.img[a.help_zoom];
+        App::HelpPic& hp = help_pic(pc.id);
+        const std::wstring alt = marked(help_plain(pc.alt));
+        const float aw = a.W - 140.f, ah_alt = alt.empty() ? 0.f : text_h(alt, g_f.value_wrap, aw);
+        const float avail_h = (b - t) - 24.f - ah_alt - (alt.empty() ? 0.f : 12.f) - 30.f - 36.f;
+        const float ptop = t + 54.f;
+        if (hp.w > 0) {
+            const float k = std::min(2.f, std::min(aw / hp.w, avail_h / hp.h));
+            const float pw = std::floor(hp.w * k), ph = std::floor(hp.h * k);
+            const float px = std::floor((a.W - pw) / 2), py = ptop;
+            const D2D1_RECT_F pr = D2D1::RectF(px, py, px + pw, py + ph);
+            if (hp.bmp) rt->DrawBitmap(hp.bmp, pr, 1.f, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
+            else help_placeholder(pr, marked(help_plain(pc.alt)), hp.state, false);
+            rt->DrawRectangle(D2D1::RectF(px - 0.5f, py - 0.5f, px + pw + 0.5f, py + ph + 0.5f), B(kRowEdge), 1.f);
+            if (!alt.empty() && hp.bmp) text(alt, g_f.value_wrap, 70.f, py + ph + 12.f, aw, ah_alt + 4.f, kTextSoft);
+        } else {   // a picture the pack does not know: its frame and its description, not an empty screen
+            const float pw = std::min(aw, avail_h * 16.f / 9.f), ph = std::floor(pw * 9.f / 16.f), px = std::floor((a.W - pw) / 2);
+            help_placeholder(D2D1::RectF(px, ptop, px + pw, ptop + ph), alt, (int)guide::PicState::Failed, false);
+        }
+        {   // Close, at the top right
+            const std::wstring cl = W8(a.help.word("close"));
+            const float cw = text_w(cl, g_f.band) + 56.f;
+            const D2D1_RECT_F r = D2D1::RectF(a.W - 36.f - cw, t + 8.f, a.W - 36.f, t + 8.f + 34.f);
+            const bool hot = a.mouse.x >= 0 && hit_at(r);
+            row_shell(r, hot, false, 6.f);
+            const uint32_t c = hot ? kDark : kText;
+            const float cx = r.left + 20.f, cy = (r.top + r.bottom) / 2;
+            line(cx - 5.f, cy - 5.f, cx + 5.f, cy + 5.f, c, 1.f, 1.8f);
+            line(cx - 5.f, cy + 5.f, cx + 5.f, cy - 5.f, c, 1.f, 1.8f);
+            text(cl, g_f.band, r.left + 38.f, r.top, cw - 40.f, r.bottom - r.top, c);
+            a.hits.push_back({r, A_HELP_ZCLOSE, 0});
+        }
+        const int n = (int)p.img.size();
+        if (n > 1) {   // the other pictures of the page: the arrows at the sides and the count
+            for (int s = 0; s < 2; ++s) {
+                const D2D1_RECT_F r = s == 0 ? D2D1::RectF(16.f, t + (b - t) / 2 - 36.f, 56.f, t + (b - t) / 2 + 36.f)
+                                             : D2D1::RectF(a.W - 56.f, t + (b - t) / 2 - 36.f, a.W - 16.f, t + (b - t) / 2 + 36.f);
+                const bool hot = a.mouse.x >= 0 && hit_at(r);
+                chevron((r.left + r.right) / 2, (r.top + r.bottom) / 2, s == 0, hot ? 0xFFFFFF : kTextSoft, 1.2f);
+                a.hits.push_back({r, A_HELP_ZOOM, (a.help_zoom + (s == 0 ? n - 1 : 1)) % n});
+            }
+            const std::wstring c = std::to_wstring(a.help_zoom + 1) + L" / " + std::to_wstring(n);
+            text(c, g_f.cat, a.W / 2 - 30.f, b - 28.f, 60.f, 22.f, kTextSoft);
+        }
+    }
+
+    // The footer: exactly the keys that work in the view shown (see WM_KEYDOWN's Help branch)
+    void help_footer() {
+        const float cy = a.H - 42.f;
+        float x = 38.f;
+        const guide::Doc& d = a.help;
+        if (d.pages.empty()) { esc_hint(x, cy); return; }
+        const guide::Page& pg = d.pages[std::min(a.help_page, (int)d.pages.size() - 1)];
+        if (a.help_zoom >= 0) {   // a picture full size: its own keys
+            if (pg.img.size() > 1) x = hint(x, cy, L"\u2190 \u2192", T(T_H_MOVE), A_NONE);
+            esc_hint(x, cy);
+            return;
+        }
+        const bool focused = a.help_focus >= 0 && a.help_focus < (int)a.help_t.size();
+        if (focused) x = hint(x, cy, L"F", T(T_V_OPEN_LINK), A_HELP_ACT);
+        x = hint(x, cy, L"\u2190 \u2191 \u2193 \u2192", T(T_H_MOVE), A_NONE);
+        if (a.help_h > a.help_view + 1.f) x = hint(x, cy, L"PgUp PgDn", T(T_H_SCROLL), A_NONE);
+        if (a.help_level == 2) {
+            x = hint(x, cy, L"Q", W8(d.word("prev")), A_HELP_PREV, a.help_page > 0);
+            x = hint(x, cy, L"E", W8(d.word("next")), A_HELP_NEXT, a.help_page + 1 < (int)d.pages.size());
+            if (!pg.img.empty()) x = hint(x, cy, L"Z", T(T_H_ZOOM), A_HELP_ZOOM);
+        }
+        x = hint(x, cy, L"P", W8(d.word("controller")) + L": " + (a.help_ps ? L"PlayStation" : L"Xbox"), A_HELP_PAD);
+        esc_hint(x, cy);
+    }
+
     // What a package does, for the list's panel
     TextId pkg_text(const std::string& id) {
         static const std::pair<const char*, TextId> k[] = {
@@ -4391,7 +5852,7 @@ struct Painter {
         row_shell(r, hot, false, 8.f, !enabled);
         float x = r.left + 18.f;
         if (enabled) {
-            x += keycap(x, cy, L"L", false) + 8.f;
+            x += keycap(x, cy, keylabel::hint_text(L"L"), false) + 8.f;
             a.hits.push_back({r, A_LAUNCH});
         }
         text(label, g_f.footer, x, cy - 14.f, lw + 4.f, 28.f, hot ? kDark : enabled ? kText : kTextDim);
@@ -4553,6 +6014,8 @@ struct Painter {
 
     void footer() {
         const float fcy = a.H - 42.f;
+        if (a.page == 6) { help_footer(); return; }
+        if (a.page == 7) { support_footer(); return; }   // Help: its own keys, no note, no Launch
         if (a.edit) {
             edit_row();
             if (a.inst_note.id != T__COUNT) marquee(T(a.inst_note), g_f.footer, 36.f, a.H - 120.f, a.W - 72.f, 28.f, a.inst_note_error ? kRed : kYellow, true, 0);
@@ -4579,7 +6042,8 @@ struct Painter {
         const bool up_row = a.page == 2 && a.opt_sel == OPT_SUITE;   // on the suite's updates row: what it does, and F
         const bool self_row = a.page == 2 && a.opt_sel == OPT_SELF;  // on the sorter's own
         const bool crash_row = a.page == 3;
-        std::wstring note = T(a.page == 1 ? (is_music(a) ? T_NOTE_MUSIC : T_NOTE_INSTALLED) : a.page == 3 ? (a.crash_sel == CR_DUMP ? T_NOTE_CRASH_DUMP : T_NOTE_CRASH)
+        std::wstring note = T(a.page == 1 ? (is_music(a) ? T_NOTE_MUSIC : show_page(a) ? (a.show_file ? T_NOTE_SHOW : T_NOTE_SHOW_NOFILE) : T_NOTE_INSTALLED)
+                              : a.page == 3 ? (a.crash_sel == CR_DUMP ? T_NOTE_CRASH_DUMP : T_NOTE_CRASH)
                               : a.page == 4 ? (a.home_list ? T_NOTE_HOME_LIST : a.home_done || a.up_check.state == SuiteCheck::Current ? T_NOTE_HOME_DONE : T_NOTE_HOME)
                               : a.page != 2 ? T_NOTE : up_row ? T_NOTE_UPDATES : self_row ? T_NOTE_SELF_UPDATES
                               : a.opt_sel == OPT_STARTUP ? T_NOTE_STARTUP : a.opt_sel == OPT_REMOVE ? T_NOTE_REMOVE : T_NOTE_OPTIONS);
@@ -4590,6 +6054,7 @@ struct Painter {
                             : mt->title.from == TitleFrom::Modinfo ? T_I_FILE_MODINFO : T_I_FILE_NAME;
             note = T(id, {f});
         }
+        if (show_page(a) && a.show_err) { note = T(T_SHOW_UNREADABLE, {win_error(a.show_err)}); nc = kRed; }   // there, but not readable now
         if (a.launch_failed) { note = T(T_NOTE_LAUNCH_FAILED); nc = kRed; }
         else if (a.page <= 1 && a.inst_note.id != T__COUNT) { note = T(a.inst_note); nc = a.inst_note_error ? kRed : kYellow; }
         else if (crash_row && a.crash_busy) note = T(T_CR_MAKING);
@@ -4640,6 +6105,10 @@ struct Painter {
             x = hint(x, cy, L"F", T(T_H_OPEN_FOLDER), A_OPEN, a.cat >= 0 && a.cat < (int)a.inst.size() && a.inst[a.cat].present);
             // on a costume's picture: N moves it to the other costume folder (the normal ones <-> the NSFW ones)
             if (nsfw_movable(a)) x = hint(x, cy, L"N", T(a.inst[a.cat].dir == L"costume_mods" ? T_H_MARK_NSFW : T_H_UNMARK_NSFW), A_NSFW);
+            // on an outfit's row: H hides it in the game or shows it again; V: the hidden ones only, or all again
+            const int oi = out_index(a);
+            if (oi >= 0) x = hint(x, cy, L"H", T(a.show[oi].shown ? T_H_HIDE : T_H_SHOW), A_SHOW_KEY);
+            if (show_page(a) && a.show_file) x = hint(x, cy, L"V", T(a.hidden_only ? T_H_ALL_OUTFITS : T_H_HIDDEN_ONLY), A_HIDDEN_ONLY);
             x = game_hint(x, cy);
             x = esc_hint(x, cy);
         } else if (a.page == 3) {
@@ -4680,6 +6149,8 @@ struct Painter {
                 x = hint(x, cy, L"F", T(T_V_KEEPEXIST), A_UPDATE, !a.game_dir.empty());
             else if (a.opt_sel == OPT_REMOVE)
                 x = hint(x, cy, L"F", T(T_V_REMOVE), A_UPDATE, pc_any());
+            else if (a.opt_sel >= OPT_SUPPORT)
+                x = hint(x, cy, L"F", T(T_V_OPEN_LINK), A_UPDATE);
             if (a.opt_sel == OPT_SUITE && a.kept_zip) x = hint(x, cy, L"O", T(T_H_SHOW_ZIP), A_ZIP);
             x = game_hint(x, cy, a.up_busy != 2);
             x = esc_hint(x, cy);
@@ -4819,6 +6290,8 @@ struct Painter {
         else if (a.page == 3) crash_page();
         else if (a.page == 4) { if (a.home_list) home_list_view(); else home(); }
         else if (a.page == 5) more_page();
+        else if (a.page == 6) help_view();
+        else if (a.page == 7) support_view();
         else if (a.items.empty()) drop_zone();
         else { list(); panel(); }
         footer();
@@ -4964,7 +6437,11 @@ void do_action(App& a, const Hit& h) {
         case A_MIN: ShowWindow(a.hwnd, SW_MINIMIZE); break;
         case A_MAX: ShowWindow(a.hwnd, IsZoomed(a.hwnd) ? SW_RESTORE : SW_MAXIMIZE); break;
         case A_NSFW: move_nsfw_selected(a); break;
-        case A_TAB: if (h.item < 0) step_page(a, h.item == -1 ? -1 : 1); else set_page(a, h.item); break;   // Q, E, a tab
+        case A_TAB:
+            if (h.item < 0) step_page(a, h.item == -1 ? -1 : 1);
+            else if (h.item == 6 && a.page == 6) { help_enter(a); invalidate(a); }   // the Help tab again: back to the guide's home
+            else set_page(a, h.item);
+            break;   // Q, E, a tab
         case A_CAT: select_category(a, h.item); break;
         case A_CELL:
             // the keys as the click carried them (MK_*): the window's own key state misses a Ctrl pressed before it had the focus
@@ -4976,6 +6453,17 @@ void do_action(App& a, const Hit& h) {
             a.inst_sel = h.item;
             invalidate(a);
             break;
+        case A_SHOW:   // an outfit's row: switched (Ctrl / Shift: the card chosen, as a click on it)
+            if ((a.click_keys & (MK_CONTROL | MK_SHIFT)) || (GetKeyState(VK_CONTROL) & 0x8000) || (GetKeyState(VK_SHIFT) & 0x8000)) {
+                Hit c = h;
+                c.a = A_CELL;
+                do_action(a, c);
+                break;
+            }
+            show_toggle(a, h.item, h.row);
+            break;
+        case A_SHOW_KEY: show_toggle(a, -1, -1); break;
+        case A_HIDDEN_ONLY: hidden_only_toggle(a); break;
         case A_DLG_BTN: dlg_press(a, h.item); break;
         case A_CTX_OUT: ctx_close(a); break;   // a click outside the menu only closes it
         case A_CTX_ROW: ctx_run(a, h.item); break;
@@ -4994,6 +6482,14 @@ void do_action(App& a, const Hit& h) {
         case A_HOME_NEWS: a.home_news = true; invalidate(a); break;
         case A_HOME_PLAY: launch_game(a); break;
         case A_MORE_ROW: more_activate(a, h.item); break;
+        case A_HELP_XLINK: if (h.item >= 0 && h.item < (int)a.help_x.size()) { const std::string u = a.help_x[h.item].url; help_target(a, u); } break;
+        case A_HELP_LINK: if (h.item >= 0 && h.item < (int)a.help_t.size()) { const std::string u = a.help_t[h.item].url; a.help_focus = h.item; help_target(a, u); } break;
+        case A_HELP_PREV: help_step(a, -1); break;
+        case A_HELP_NEXT: help_step(a, 1); break;
+        case A_HELP_ZOOM: a.help_zoom = std::max(0, h.item); invalidate(a); break;
+        case A_HELP_ZCLOSE: a.help_zoom = -1; invalidate(a); break;
+        case A_HELP_PAD: help_pad_toggle(a); break;
+        case A_HELP_ACT: help_activate(a); break;
         case A_HOME_INSTALL: home_install(a, true); break;
         case A_HOME_ROW: home_toggle(a, h.item, true); break;   // a click: the row selected; on the INSTALL row, the install
         case A_STARTUP: set_startup(a, !a.startup_on); break;
@@ -5300,7 +6796,8 @@ LRESULT CALLBACK wnd_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
                 const Hit& hh = a.hits[k];
                 if (hh.a == A_NONE || hh.a == A_CTX_OUT || hh.a == A_CTX_ROW) continue;
                 if (x >= hh.r.left && x < hh.r.right && y >= hh.r.top && y < hh.r.bottom) {
-                    if (hh.a == A_CELL || hh.a == A_DEL) ctx_open(a, hh.item, x, y);
+                    if (hh.a == A_SHOW) { a.out_cell = hh.item; a.out_row = hh.row; }   // on an outfit's row: the menu is for that outfit
+                    if (hh.a == A_CELL || hh.a == A_DEL || hh.a == A_SHOW) ctx_open(a, hh.item, x, y);
                     break;
                 }
             }
@@ -5329,7 +6826,11 @@ LRESULT CALLBACK wnd_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
         if (a.dlg.open) return 0;
         ctx_close(a);   // a scroll closes the menu
         if (a.crop.on) { crop_zoom(a, std::pow(0.92, GET_WHEEL_DELTA_WPARAM(wp) / 120.0)); return 0; }   // up: closer in
-        if (a.page == 2 || a.page == 5) return 0;
+        if (a.page == 6) {   // Help: the page, or the list, scrolls
+            if (a.help_zoom < 0) { a.help_scroll = std::max(0.f, std::min(a.help_scroll + d, std::max(0.f, a.help_h - a.help_view))); invalidate(a); }
+            return 0;
+        }
+        if (a.page == 2 || a.page == 5 || a.page == 7) return 0;
         if (a.page == 4) {
             if (a.home_list) { a.home_scroll = std::max(0.f, std::min(a.home_scroll + d, std::max(0.f, a.home_h - a.home_view))); invalidate(a); }
             return 0;
@@ -5345,7 +6846,13 @@ LRESULT CALLBACK wnd_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
     case WM_NCLBUTTONDOWN: case WM_NCRBUTTONDOWN:   // a click on the title bar: the menu closes
         ctx_close(a);
         break;
+    case WM_INPUTLANGCHANGE:   // the keyboard layout changed: the key hints are asked again
+        keylabel::layout_changed();
+        invalidate(a);
+        break;
     case WM_KEYDOWN:
+        // a letter key is bound by its position (scan code), whatever the layout: on AZERTY the key at the Q position is labelled A, and it is the one that acts as Q
+        wp = keylabel::physical(wp, lp, (GetKeyState(VK_CONTROL) & 0x8000) || (GetKeyState(VK_MENU) & 0x8000));
         if (a.dlg.open) {   // the dialog has the keys: Left / Right / Tab, Enter / Space / F, Esc = No; nothing else
             const int n = (int)a.dlg.btn.size();
             const bool rpt = (lp & (1 << 30)) != 0, rtl = language_rtl();
@@ -5409,6 +6916,67 @@ LRESULT CALLBACK wnd_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
             }
             return 0;
         }
+        if (wp == VK_F1 && a.page != 6) { set_page(a, 6); return 0; }   // F1: the guide, from any page
+        if (a.page == 7) {   // Support me: the buttons only; every key here is in the footer
+            const bool once = !(lp & (1 << 30)), shift = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
+            switch (wp) {
+                case VK_ESCAPE: case VK_BACK: if (once) go_back(a); break;
+                case VK_UP: case VK_DOWN: case VK_LEFT: case VK_RIGHT:
+                    if (!help_arrow(a, wp == VK_LEFT ? 0 : wp == VK_RIGHT ? 1 : wp == VK_UP ? 2 : 3) && a.help_focus < 0 && !a.help_t.empty()) { a.help_focus = 0; invalidate(a); }
+                    break;
+                case VK_TAB: help_tab(a, shift ? -1 : 1); break;
+                case 'Q': if (once) step_page(a, -1); break;
+                case 'E': if (once) step_page(a, 1); break;
+                case VK_RETURN: case 'F': if (once) help_activate(a); break;
+                default: break;
+            }
+            return 0;
+        }
+        if (a.page == 6) {   // Help: the same keys in every view (home, chapter, page, full-size picture); the footer shows exactly these
+            const bool once = !(lp & (1 << 30)), shift = (GetKeyState(VK_SHIFT) & 0x8000) != 0, rtl = language_rtl();
+            const float most = std::max(0.f, a.help_h - a.help_view), pg = std::max(60.f, a.help_view - 60.f);
+            auto scroll = [&](float d) { a.help_scroll = std::max(0.f, std::min(a.help_scroll + d, most)); invalidate(a); };
+            const guide::Page* cur = a.help.pages.empty() ? nullptr : &a.help.pages[std::min(a.help_page, (int)a.help.pages.size() - 1)];
+            if (a.help_zoom >= 0) {   // a picture full size: Left / Right the page's other pictures, Esc / Backspace / Z / Enter / F / Space close
+                const int n = cur ? (int)cur->img.size() : 0;
+                if (wp == VK_LEFT && n > 1) a.help_zoom = (a.help_zoom + n - 1) % n;
+                else if (wp == VK_RIGHT && n > 1) a.help_zoom = (a.help_zoom + 1) % n;
+                else if ((wp == VK_ESCAPE || wp == VK_BACK || wp == 'Z' || wp == VK_RETURN || wp == 'F' || wp == VK_SPACE) && once) a.help_zoom = -1;
+                invalidate(a);
+                return 0;
+            }
+            switch (wp) {
+                case VK_ESCAPE: case VK_BACK: if (once) help_back(a); break;
+                case VK_UP: case VK_DOWN: {
+                    const int dir = wp == VK_UP ? 2 : 3;
+                    if (!help_arrow(a, dir)) {
+                        if (a.help_focus < 0 && a.help_level < 2 && !a.help_t.empty()) { a.help_want = "*"; invalidate(a); }   // the first card has the keys
+                        else scroll(wp == VK_UP ? -60.f : 60.f);
+                    }
+                    break;
+                }
+                case VK_LEFT: case VK_RIGHT: {
+                    const int dir = wp == VK_LEFT ? 0 : 1;
+                    if (!help_arrow(a, dir)) {
+                        if (a.help_focus < 0 && a.help_level < 2 && !a.help_t.empty()) { a.help_want = "*"; invalidate(a); }
+                        else if (a.help_focus < 0 && a.help_level == 2 && once) help_step(a, (wp == VK_RIGHT) != rtl ? 1 : -1);   // a page nothing is focused on: Previous / Next
+                    }
+                    break;
+                }
+                case VK_PRIOR: scroll(-pg); break;
+                case VK_NEXT: case VK_SPACE: scroll(pg); break;
+                case VK_HOME: scroll(-1e6f); break;
+                case VK_END: scroll(1e6f); break;
+                case VK_TAB: help_tab(a, shift ? -1 : 1); break;
+                case 'Q': if (once) { if (a.help_level == 2) help_step(a, -1); else step_page(a, -1); } break;
+                case 'E': if (once) { if (a.help_level == 2) help_step(a, 1); else step_page(a, 1); } break;
+                case VK_RETURN: case 'F': if (once) help_activate(a); break;
+                case 'Z': if (cur && a.help_level == 2 && !cur->img.empty() && once) { a.help_zoom = 0; invalidate(a); } break;
+                case 'P': if (once) help_pad_toggle(a); break;
+                default: break;
+            }
+            return 0;
+        }
         // the game's keys: Q / E change the tab (they wrap), F confirms, Esc leaves
         switch (wp) {
             case 'Q': step_page(a, -1); return 0;
@@ -5466,6 +7034,8 @@ LRESULT CALLBACK wnd_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
                 case VK_RIGHT: if (a.inst_grid) move_cell(a, 1, 0); else enter_grid(a); break;
                 case VK_RETURN: case 'F': open_category(a); break;
                 case 'N': if (!(lp & (1 << 30))) move_nsfw_selected(a); break;   // not again while the key is held
+                case 'H': if (!(lp & (1 << 30))) show_toggle(a, -1, -1); break;    // the outfit under the cursor: hidden / shown in the game
+                case 'V': if (!(lp & (1 << 30))) hidden_only_toggle(a); break;     // the hidden outfits only, or all again
                 case VK_DELETE: case VK_BACK: if (a.inst_grid && !(lp & (1 << 30))) remove_cells(a, removal_cells(a, -1)); break;
                 case VK_SPACE: if (a.inst_grid && !(lp & (1 << 30))) inst_toggle_multi(a, a.inst_sel); break;
                 case VK_PRIOR: a.panel_scroll = std::max(0.f, a.panel_scroll - step); invalidate(a); break;
@@ -5517,8 +7087,8 @@ LRESULT CALLBACK wnd_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
         }
         if (a.page == 2) {
             switch (wp) {
-                case VK_UP: select_option(a, (a.opt_sel + OPT_ROWS - 1) % OPT_ROWS); break;   // the rows wrap
-                case VK_DOWN: select_option(a, (a.opt_sel + 1) % OPT_ROWS); break;
+                case VK_UP: select_option(a, (a.opt_sel + opt_rows() - 1) % opt_rows()); break;   // the rows wrap
+                case VK_DOWN: select_option(a, (a.opt_sel + 1) % opt_rows()); break;
                 case VK_LEFT: if (a.opt_sel == 0) change_language(a, -1); else if (a.opt_sel == OPT_STARTUP && !(lp & (1 << 30))) set_startup(a, !a.startup_on); else if (a.opt_sel == OPT_KEEPPAK && !(lp & (1 << 30))) { a.keep_pak = !a.keep_pak; keep_pak_set(a.keep_pak); invalidate(a); } break;
                 case VK_RIGHT: if (a.opt_sel == 0) change_language(a, 1); else if (a.opt_sel == OPT_STARTUP && !(lp & (1 << 30))) set_startup(a, !a.startup_on); else if (a.opt_sel == OPT_KEEPPAK && !(lp & (1 << 30))) { a.keep_pak = !a.keep_pak; keep_pak_set(a.keep_pak); invalidate(a); } break;
                 case VK_RETURN: case 'F': if (a.opt_sel != OPT_LANG && !(lp & (1 << 30))) update_action(a); break;   // not again while held
@@ -5737,8 +7307,23 @@ bool save_png(IWICImagingFactory* wic, IWICBitmap* bmp, const std::wstring& path
 // Entry points
 // ---------------------------------------------------------------------------------------------
 
+// --page help (tests): the guide at a chapter's pages (--help-chapter <id>) or a page (--help-page <id>), its scroll, the buttons' names,
+// the link the keys are on, a picture full size
+void help_shot_setup(App& a, const UiOptions& o) {
+    if (a.page != 6) return;
+    help_sync(a);
+    help_enter(a);
+    if (o.help_ps >= 0) a.help_ps = o.help_ps == 1;
+    if (!o.help_page.empty()) help_target(a, "#" + to_utf8(o.help_page));
+    else if (!o.help_chapter.empty()) help_target(a, "#" + to_utf8(o.help_chapter));
+    if (o.help_focus >= 0) { a.help_focus = o.help_focus; a.help_want.clear(); }   // --help-focus N: the N-th target has the keys
+    a.help_zoom = o.help_zoom;
+    a.help_reveal = o.help_focus >= 0;
+}
+
 int run_shot(const UiOptions& o) {
     App& a = g_app;
+    if (!o.hint_layout.empty()) keylabel::set_test_layout(o.hint_layout);   // --hint-layout: the key hints as that layout shows them
     a.opt = o;
     a.W = o.width;
     a.H = o.height;
@@ -5785,6 +7370,7 @@ int run_shot(const UiOptions& o) {
         a.sel_sub = o.select_sub && item_selectable_sub(a.items[a.sel]);
     }
     a.page = o.page >= 0 && o.page < kPages ? o.page : o.items.empty() || o.drop_demo ? 4 : 0;
+    help_shot_setup(a, o);
     a.cat = o.category;
     if (a.page == 1) scan_installed(a);
     if (a.page == 2) a.kept_zip = has_kept_zip(a);
@@ -5793,7 +7379,9 @@ int run_shot(const UiOptions& o) {
     if (!init_graphics()) return 3;
     if (a.page == 1 && !o.inst_demo.empty()) {
         // --inst-demo (tests, --shot): the Installed page's states, made for real on the test game folder: cursor:N, multi:N;N, hover:N,
-        // removed:N;N (removed at once: the Undo bar shows), inuse:N (a file of that mod held open, then removed: refused)
+        // removed:N;N (removed at once: the Undo bar shows), inuse:N (a file of that mod held open, then removed: refused),
+        // out:R (the cursor on its card's outfit row R), hidden:1 (V: the hidden outfits only), toggle:C;R (that outfit row clicked:
+        // costume_slots.ini written for real, the test folder's)
         std::vector<std::wstring> toks;
         for (size_t k = 0; k <= o.inst_demo.size();) {
             const size_t e = o.inst_demo.find(L',', k);
@@ -5816,6 +7404,9 @@ int run_shot(const UiOptions& o) {
             const std::vector<int> n = nums(t);
             if (n.empty()) continue;
             if (t.rfind(L"cursor", 0) == 0) { a.inst_grid = true; a.inst_sel = n[0]; }
+            else if (t.rfind(L"out", 0) == 0) { a.out_cell = a.inst_sel; a.out_row = n[0]; }   // out:R: the cursor on its card's outfit row R
+            else if (t.rfind(L"hidden", 0) == 0) { if (n[0] && !a.hidden_only) hidden_only_toggle(a); }   // hidden:1: V pressed
+            else if (t.rfind(L"toggle", 0) == 0) show_toggle(a, n[0], n.size() > 1 ? n[1] : -1);   // toggle:C;R: a click on that outfit row (written for real)
             else if (t.rfind(L"multi", 0) == 0) {
                 const Grid g = grid_layout(a);
                 for (int i : n) if (i >= 0 && i < item_count(a, g) && !item_path(a, g, i).empty()) a.inst_multi.push_back(item_path(a, g, i));
@@ -5868,7 +7459,7 @@ int run_shot(const UiOptions& o) {
     }
     for (int k = 0; k < std::abs(o.lang_step); ++k) change_language(a, o.lang_step < 0 ? -1 : 1);
     // --update: the updates row's states, in line (--select 1 on the Options page puts the cursor on it)
-    if (a.page == 2 && o.select >= 0) a.opt_sel = std::min(o.select, OPT_ROWS - 1);
+    if (a.page == 2 && o.select >= 0) a.opt_sel = std::min(o.select, opt_rows() - 1);
     if (a.page == 3 && o.select >= 0) a.crash_sel = std::min(o.select, CR_ROWS - 1);
     if (o.update == 1 || o.update >= 3) a.up_check = suite_check(a.game_dir, false, o.manifest, &a.self_check);
     if (o.update == 2) a.up_busy = 1;
@@ -5921,6 +7512,7 @@ int run_shot(const UiOptions& o) {
     if (!o.crop.empty() && a.page == 1) open_crop(a, o.crop);
     if (!o.edit.empty()) { begin_edit(a, 1, L""); a.edit_text = o.edit; }
     render(a, rt);
+    if (a.page == 6) a.help_scroll = o.help_scroll;   // the first pass measured the page: the scroll asked for fits now
     ensure_visible(a);
     if (is_music(a) && a.inst_grid) {
         a.inst_sel = std::max(0, std::min(a.inst_sel, (int)music_rows(a).size() - 1));
@@ -5933,6 +7525,10 @@ int run_shot(const UiOptions& o) {
         if (o.move) move_nsfw_selected(a);   // --move: N on that picture (the tests' folders only), then the page it leaves
     }
     render(a, rt);
+    if (a.page == 6 && o.help_wait > 0.f) {   // --help-wait S: the guide's pictures come from the site; the shot is taken when they are all there
+        const double w0 = now_s();
+        while (a.animating && now_s() - w0 < o.help_wait) { Sleep(120); render(a, rt); }
+    }
     const bool ok = save_png(wic, bmp, o.shot);
     drop_pictures(a, true);
     a.shot_loader = nullptr;
@@ -5944,6 +7540,7 @@ int run_shot(const UiOptions& o) {
 
 int run_window(const UiOptions& o) {
     App& a = g_app;
+    if (!o.hint_layout.empty()) keylabel::set_test_layout(o.hint_layout);
     a.opt = o;
     self_cleanup();   // the exe a self-update replaced, kept as <exe>.old until then
     if (!init_graphics()) return 3;
@@ -5998,8 +7595,9 @@ int run_window(const UiOptions& o) {
     if (!o.items.empty()) add_paths(a, o.items);
     a.cat = o.category;
     set_page(a, o.page >= 0 && o.page < kPages ? o.page : o.items.empty() ? 4 : 0);   // the Home, unless files were given
+    help_shot_setup(a, o);
     // tests: the cursor on a row, a series' track, the crop tool, a name being typed (the screenshots of the window)
-    if (a.page == 2 && o.select >= 0) a.opt_sel = std::min(o.select, OPT_ROWS - 1);
+    if (a.page == 2 && o.select >= 0) a.opt_sel = std::min(o.select, opt_rows() - 1);
     if (a.page == 3 && o.select >= 0) a.crash_sel = std::min(o.select, CR_ROWS - 1);
     if (a.page == 1 && o.select >= 0) {
         a.inst_grid = true;

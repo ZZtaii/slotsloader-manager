@@ -57,6 +57,10 @@
     "update.line_new": {
       "where": "One line of update.offer for a package the player does not have yet: the update adds it. Slots: the package's name (SF6 Training Lab), its version.",
       "max": 60
+    },
+    "update.details": {
+      "where": "The update.offer box's guide bar (bottom right, beside the game's Confirm and Cancel): the key (T, the pad's top button) that opens the release's changelog. The game's own guide word for Details (InputGuideMessage16).",
+      "max": 16
     }
   },
   "en": {
@@ -74,7 +78,8 @@
     "update.why_files": "a file could not be replaced",
     "update.downloading": "Downloading SF6 OVERDRIVE EDITION %s: %s %%",
     "update.installing": "Installing SF6 OVERDRIVE EDITION %s...",
-    "update.line_new": "%s %s (new)"
+    "update.line_new": "%s %s (new)",
+    "update.details": "Details"
   },
   "fr": {
     "update.title": "Mise à jour de SF6 OVERDRIVE EDITION",
@@ -91,7 +96,8 @@
     "update.why_files": "un fichier n'a pas pu être remplacé",
     "update.downloading": "Téléchargement de SF6 OVERDRIVE EDITION %s : %s %%",
     "update.installing": "Installation de SF6 OVERDRIVE EDITION %s...",
-    "update.line_new": "%s %s (nouveau)"
+    "update.line_new": "%s %s (nouveau)",
+    "update.details": "Détails"
   },
   "ja": {
     "update.title": "SF6 OVERDRIVE EDITION のアップデート",
@@ -108,7 +114,8 @@
     "update.why_files": "ファイルを置き換えられませんでした",
     "update.downloading": "SF6 OVERDRIVE EDITION %s をダウンロード中：%s%%",
     "update.installing": "SF6 OVERDRIVE EDITION %s をインストール中...",
-    "update.line_new": "%s %s（新規）"
+    "update.line_new": "%s %s（新規）",
+    "update.details": "詳細"
   },
   "zh-Hans": {
     "update.title": "SF6 OVERDRIVE EDITION 更新",
@@ -125,7 +132,8 @@
     "update.why_files": "无法替换某个文件",
     "update.downloading": "正在下载 SF6 OVERDRIVE EDITION %s：%s%%",
     "update.installing": "正在安装 SF6 OVERDRIVE EDITION %s...",
-    "update.line_new": "%s %s（新）"
+    "update.line_new": "%s %s（新）",
+    "update.details": "详情"
   },
   "it": {
     "update.title": "Aggiornamento di SF6 OVERDRIVE EDITION",
@@ -142,7 +150,8 @@
     "update.why_files": "non è stato possibile sostituire un file",
     "update.downloading": "Download di SF6 OVERDRIVE EDITION %s: %s %%",
     "update.installing": "Installazione di SF6 OVERDRIVE EDITION %s...",
-    "update.line_new": "%s %s (nuovo)"
+    "update.line_new": "%s %s (nuovo)",
+    "update.details": "Dettagli"
   },
   "de": {
     "update.title": "SF6 OVERDRIVE EDITION-Update",
@@ -159,7 +168,8 @@
     "update.why_files": "eine Datei konnte nicht ersetzt werden",
     "update.downloading": "SF6 OVERDRIVE EDITION %s wird heruntergeladen: %s %%",
     "update.installing": "SF6 OVERDRIVE EDITION %s wird installiert...",
-    "update.line_new": "%s %s (neu)"
+    "update.line_new": "%s %s (neu)",
+    "update.details": "Details"
   },
   "es": {
     "update.title": "Actualización de SF6 OVERDRIVE EDITION",
@@ -176,7 +186,8 @@
     "update.why_files": "no se ha podido sustituir un archivo",
     "update.downloading": "Descargando SF6 OVERDRIVE EDITION %s: %s %%",
     "update.installing": "Instalando SF6 OVERDRIVE EDITION %s...",
-    "update.line_new": "%s %s (nuevo)"
+    "update.line_new": "%s %s (nuevo)",
+    "update.details": "Detalles"
   },
   "es-419": {
     "update.title": "Actualización de SF6 OVERDRIVE EDITION",
@@ -193,7 +204,8 @@
     "update.why_files": "no se pudo reemplazar un archivo",
     "update.downloading": "Descargando SF6 OVERDRIVE EDITION %s: %s %%",
     "update.installing": "Instalando SF6 OVERDRIVE EDITION %s...",
-    "update.line_new": "%s %s (nuevo)"
+    "update.line_new": "%s %s (nuevo)",
+    "update.details": "Detalles"
   },
   "ru": {
     "update.title": "Обновление SF6 OVERDRIVE EDITION",
@@ -210,7 +222,8 @@
     "update.why_files": "не удалось заменить файл",
     "update.downloading": "Загрузка SF6 OVERDRIVE EDITION %s: %s %%",
     "update.installing": "Установка SF6 OVERDRIVE EDITION %s...",
-    "update.line_new": "%s %s (новый)"
+    "update.line_new": "%s %s (новый)",
+    "update.details": "Подробно"
   },
   "pl": {
     "update.title": "Aktualizacja SF6 OVERDRIVE EDITION",
@@ -227,7 +240,8 @@
     "update.why_files": "nie udało się zastąpić pliku",
     "update.downloading": "Pobieranie SF6 OVERDRIVE EDITION %s: %s%%",
     "update.installing": "Instalowanie SF6 OVERDRIVE EDITION %s...",
-    "update.line_new": "%s %s (nowy)"
+    "update.line_new": "%s %s (nowy)",
+    "update.details": "Szczegóły"
   },
   "pt": {
     "update.title": "Atualização do SF6 OVERDRIVE EDITION",
@@ -244,7 +258,8 @@
     "update.why_files": "não foi possível substituir um arquivo",
     "update.downloading": "Baixando o SF6 OVERDRIVE EDITION %s: %s%%",
     "update.installing": "Instalando o SF6 OVERDRIVE EDITION %s...",
-    "update.line_new": "%s %s (novo)"
+    "update.line_new": "%s %s (novo)",
+    "update.details": "Detalhes"
   },
   "ko": {
     "update.title": "SF6 OVERDRIVE EDITION 업데이트",
@@ -261,7 +276,8 @@
     "update.why_files": "파일을 교체하지 못했습니다",
     "update.downloading": "SF6 OVERDRIVE EDITION %s 다운로드 중: %s%%",
     "update.installing": "SF6 OVERDRIVE EDITION %s 설치 중...",
-    "update.line_new": "%s %s (신규)"
+    "update.line_new": "%s %s (신규)",
+    "update.details": "상세 표시"
   },
   "zh-Hant": {
     "update.title": "SF6 OVERDRIVE EDITION 更新",
@@ -278,7 +294,8 @@
     "update.why_files": "無法替換某個檔案",
     "update.downloading": "正在下載 SF6 OVERDRIVE EDITION %s：%s%%",
     "update.installing": "正在安裝 SF6 OVERDRIVE EDITION %s...",
-    "update.line_new": "%s %s（新）"
+    "update.line_new": "%s %s（新）",
+    "update.details": "詳細"
   },
   "ar": {
     "update.title": "تحديث SF6 OVERDRIVE EDITION",
@@ -295,6 +312,7 @@
     "update.why_files": "تعذّر استبدال أحد الملفات",
     "update.downloading": "جارٍ تنزيل SF6 OVERDRIVE EDITION %s: %s%%",
     "update.installing": "جارٍ تثبيت SF6 OVERDRIVE EDITION %s...",
-    "update.line_new": "%s %s (جديد)"
+    "update.line_new": "%s %s (جديد)",
+    "update.details": "التفاصيل"
   }
 }

@@ -190,6 +190,9 @@ namespace costumes {
     bool display_nsfw();              // settings.json "display_nsfw": NSFW outfits and options shown
     int random_outfit(int fighter);   // the fighter's Random outfit's costume number (registry "random": true), -1: none
     bool registry_slot(int fighter, int costume);   // one of the loader's outfits (registry.json), not one of the game's
+    // one of the loader's outfits the player hid (show=no in costume_mods\costume_slots.ini): in no list, never drawn, never
+    // worn, as a mod removed. Read once at start (any thread).
+    bool slot_hidden(int fighter, int costume);
     void nsfw_row_present(bool on);   // the in-game row exists: settings.json is followed even with no NSFW content
     void set_display_nsfw(bool on);   // the row changed: settings.json written, applied on the next tick
     bool online_drivetech();          // settings.json "online_outfit": "DriveTech" (else Outfit 1) is the carrier

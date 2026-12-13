@@ -300,6 +300,9 @@ static std::wstring settings_path() {
     return p;
 }
 
+// The Manager's own data folder (settings.ini lives there): the Help pictures' cache is a subfolder of it
+std::wstring settings_dir() { return settings_path(); }
+
 // Where the small pictures made of the mods' own are kept (this PC only; tests: under their settings folder)
 std::wstring pictures_cache_dir() {
     if (const wchar_t* test = _wgetenv(L"SF6_MODSORTER_SETTINGS")) if (*test) return std::wstring(test) + L"\\thumbs";

@@ -28,7 +28,6 @@ namespace {
 
 constexpr int kRowsPerPage = 7;
 constexpr int kHeadRows = 2;                        // the first page's own rows: Player side, Restore defaults
-constexpr size_t kPagedNameChars = 30;              // the outfit's name in a paged title (room for the keys and "2/3")
 constexpr float kDockX = -430.0f;                   // the dialog docked left: the preview stays visible
 
 struct Act { enum Kind { Side, Option, Restore } kind = Option; int page = 0, pos = 0, row = -1; };
@@ -258,8 +257,8 @@ void build() {
     const int n = static_cast<int>(S.pages.size());
     using words::G; using words::W; using words::game; using words::tr; using words::trf;
     const std::string who = game(S.side == 1 ? G::Player2 : G::Player1);
-    // a long outfit name is cut ("..."): the side and the page stay readable
-    const std::string name = upper(clip_name(words::outfit_label(S.slot->label.empty() ? S.slot->name : S.slot->label), n > 1 ? kPagedNameChars : kTitleNameChars));
+    // the outfit's name whole: a long title scrolls in the window's title (name_scroll.cpp), never cut (Wael 11/12)
+    const std::string name = upper(words::outfit_label(S.slot->label.empty() ? S.slot->name : S.slot->label));
     const std::string title = S.replay ? name : name + "  -  " + who;
     const std::string live = S.replay ? std::string(tr(W::OptionsLiveReplay)) : trf(W::OptionsLivePlayer, { who });
     for (int p = 0; p < n; ++p) {
@@ -644,8 +643,9 @@ void hint_tick() {
     std::string base = cur;
     for (const char* s : { kKeyHint, "  <ICON KeyF>", kPadHint }) if (ends_with(base, s)) base.resize(base.size() - std::strlen(s));
     if (base != H.base) { H.base_at = H.base.empty() ? 0 : g_frame; H.base = base; }   // the first read is no change
-    // the preview was identified after the outfit shown changed: it is that outfit's
-    const bool has = slot && preview_since() >= static_cast<int>(H.base_at);
+    // the preview was identified after the outfit shown changed: it is that outfit's (the row's text alone names the
+    // outfit here, no outfit number: rto_data worn_is_shown's rule without one)
+    const bool has = worn_is_shown(slot, static_cast<uint32_t>(std::max(0, preview_since())), nullptr, H.base_at);
     if ((has ? 1 : 0) != H.has_log) {
         H.has_log = has ? 1 : 0;
         if (has) logf("rto: costume row '%s': %s/%s has options (%s)", base.c_str(), slot->fighter_dir.c_str(), slot->folder.c_str(), slot->label.c_str());

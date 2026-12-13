@@ -8,6 +8,9 @@
 //        stagetest --check-title-banks <game dir> <bank file>...   (read-only) the game's title event banks against these banks
 //        stagetest --music <game dir> <work dir> [<music mod>...]   the added music built on a scratch game folder and checked
 //        stagetest --music-dir <game dir> <scratch game dir>       one build of that folder's music_mods (registry, cache kept), listed
+//        stagetest --music-base <game dir> <out.pak>   a stand-in re_chunk_000.pak for a scratch game folder: the game files the
+//                               added music reads (the whole loader then builds the stage mods' music options there)
+//        stagetest --music-check <game dir> <scratch game dir> <stage pak>   that folder's built music checked (stage mods' songs too)
 //        stagetest --convert-title-banks <game dir> <out dir> [--pcm] <bank file>...   refused banks converted (title_audio)
 //        stagetest --make-base <out.pak> <natives path>...   a stand-in for the game's re_chunk_000.pak (each path holds
 //                               a few bytes of its own), for the copies of the game's own files
@@ -87,6 +90,17 @@ void test_classify() {
     check(k.tile, "upper-case path: still the arena mesh");
     k = classify_stage_variant("ess0000_00", {}, 25);
     check(k.tile, "a pak with 25 unknown files: tile");
+    // Moonlit Wilderness' music options (11/12): the Training Room's battle music banks only. A variation's reason says music, not
+    // lighting (such an option is handed to the added music before: stage_music_only, test_stage_music)
+    k = classify_stage_variant("ess0000_00", { P("sound/wwise/bgm_battle_ess0000_00.sbnk.1.x64"), P("sound/wwise/bgm_battle_ess0000_00.spck.1.x64"),
+        "natives/stm/streaming/product/sound/wwise/bgm_battle_ess0000_00.spck.1.x64" }, 0);
+    check(!k.tile && k.reason == "music or sound files only", ("a music option: variation, its reason: " + k.reason).c_str());
+    // SiRN Training Room's BGM options: the battle music container alone
+    k = classify_stage_variant("ess0000_00", { P("sound/resource/snd_container/cnt_bgm/snd_cnt_bgm_battle_ess0000_00.user.2") }, 0);
+    check(!k.tile && k.reason == "music or sound files only", "a BGM container option: \"music or sound files only\"");
+    // a light scene with its sound: still lighting
+    k = classify_stage_variant("ess0000_00", { P("sound/wwise/bgm_battle_ess0000_00.sbnk.1.x64"), P("light/scene/ess/ess0000_00/ess0000_00_light_00.scn.20") }, 0);
+    check(!k.tile && k.reason.find("lighting") != std::string::npos, "music and a light scene: the lighting reason");
 
     printf("files a mod lends from other stages (04/12)\n");
     // SiRN Training Room: its Training Room group builds (scenes, arena mesh); its Metro City group is one spark effect
@@ -146,6 +160,89 @@ void test_overrides() {
     check(find_stage_override(l2, "s800c479d6d25", "NULSPACE", "NULSPACE-3564-1-0-1781025053.zip/NULSPACE") == &l2[1], "found by the key");
     check(find_stage_override(l2, "s1", "Other", "Other.zip/Other") == nullptr, "no section: the guess stays");
     check(parse_stage_overrides(kStageOverridesTemplate).empty(), "the template is all comments");
+    // a tile's name tidied (11/12): a section keyed by the name shown before still names it
+    auto l3 = parse_stage_overrides("[Suzaku Castle Over Training Room]\nname=Castle\n[King's Court Day Time]\nkind=variation\n");
+    check(find_stage_override(l3, "s1", "Suzaku Castle Over Training Room", "Suzaku.zip/Suzaku Castle Over Training Room", "Suzaku Castle") == &l3[0],
+          "a section by the mod's own name, the shown name tidied: found");
+    check(find_stage_override(l3, "s2", "King's Court Over Training Room Day Time", "King.rar/King", "King's Court Day Time") == &l3[1],
+          "a section by the tidied name (the alias): found");
+}
+
+// A stage mod's add-ons (11/12): found with their mod (an add-on is a look of the mod's tile, never a variation of the plain stage;
+// a music option is since a track of the mod's series, test_stage_music); the tiles' names tidied
+void test_addons() {
+    printf("stage mods' add-ons (music options) and tile names\n");
+    auto N = [](const char* source, const char* name, const char* addon_for, const char* requires_, bool dummy, bool sound,
+                std::vector<std::string> stages, const char* bundle = "") {
+        AddonNode n;
+        n.source = source; n.name = name; n.addon_for = addon_for; n.requires_ = requires_; n.bundle = bundle;
+        n.dummy = dummy; n.sound_only = sound; n.stages = std::move(stages);
+        return n;
+    };
+    const std::vector<std::string> tr = { "ess0000_00" };
+    std::vector<AddonNode> in = {
+        N("Moonlit.zip", "Moonlit Wilderness", "", "", false, false, tr),                                            // 0
+        N("Moonlit.zip", "05. Snowy Castle - Tekken 5", "Moonlit Wilderness", "Moonlit Wilderness", false, true, tr),  // 1
+        N("SiRN.zip", "SiRN Training Room 1.1", "", "", false, false, { "ess0000_00", "ess0400_00" }, "SiRN Training Room"),   // 2
+        N("SiRN.zip", "Choose Stage BGM", "SiRN Training Room", "", true, false, {}),                                 // 3
+        N("SiRN.zip", "Intruder Alert BGM (Dynamic)", "Choose Stage BGM", "", false, true, tr),                       // 4
+        N("SOTN.zip", "SOTN: Bloodlines", "", "", false, false, tr),                                                 // 5
+        N("SOTN.zip", "Music - Bloodlines", "sotn: bloodlines", "", false, true, tr),                                 // 6: any case
+        N("Pack.zip", "Arena", "", "", false, false, tr),                                                            // 7
+        N("Pack.zip", "Arena Theme", "", "", false, true, tr),                                                       // 8: no note, sound only
+        N("Extra.zip", "Moonlit Night Theme", "Moonlit Wilderness", "", false, true, tr),                             // 9: another archive
+        N("Lone.zip", "Lone Theme", "Missing Stage", "", false, true, tr),                                           // 10: its mod is not here
+        N("Need.zip", "Needs Framework", "", "Some Framework", false, false, tr),                                    // 11: Requires naming nothing
+        N("Loop.zip", "P", "Q", "", false, true, tr), N("Loop.zip", "Q", "P", "", false, true, tr),                  // 12, 13: a loop
+        N("Two.zip", "Day", "", "", false, false, tr), N("Two.zip", "Night", "", "", false, false, tr),               // 14, 15
+        N("Two.zip", "Two Theme", "", "", false, true, tr),                                                          // 16: two mains: none
+        N("Deep.zip", "Deep Remix", "05. Snowy Castle - Tekken 5", "", false, true, tr),                             // 17: add-on of an add-on
+    };
+    std::vector<std::string> why;
+    const std::vector<int> p = stage_addon_parents(in, &why);
+    check(p.size() == in.size(), "one answer per node");
+    if (p.size() == in.size()) {
+        check(p[0] == -1 && p[2] == -1 && p[5] == -1 && p[7] == -1, "the mods themselves: options of their own");
+        check(p[1] == 0, "Moonlit's music (AddonFor and Requires): a look of Moonlit Wilderness");
+        check(p[4] == 2, "SiRN's BGM: AddonFor a DummyMod title, whose AddonFor is the bundle's name: a look of SiRN Training Room");
+        check(p[3] == -1, "the DummyMod title itself: no look");
+        check(p[6] == 5, "SOTN's music, the name in another case: a look of SOTN: Bloodlines");
+        check(p[8] == 7, "no note, sound files only, one other option in its archive: a look of that option");
+        check(p[9] == 0, "AddonFor naming a mod of another archive that is installed: a look of it");
+        check(p[10] == -2, "AddonFor naming a mod that is not installed: not offered");
+        check(p[11] == -1, "Requires naming nothing installed: an option of its own");
+        check(p[12] == -1 && p[13] == -1, "a loop of AddonFor: options of their own");
+        check(p[16] == -1, "sound only next to two options: an option of its own");
+        check(p[17] == 0, "an add-on of an add-on: a look of the mod");
+        check(std::any_of(why.begin(), why.end(), [](const std::string& s) { return s.find("Missing Stage") != std::string::npos; }),
+              "the add-on not offered: its line names the mod it needs");
+    }
+    check(tidy_tile_name("Suzaku Castle Over Training Room", "") == "Suzaku Castle", "tile name: \" Over Training Room\" at the end dropped");
+    check(tidy_tile_name("King's Court Over Training Room Day Time", "") == "King's Court Day Time", "tile name: inside, dropped");
+    check(tidy_tile_name("KOF XIV Geese Tower (over training room)", "") == "KOF XIV Geese Tower", "tile name: in parentheses, any case");
+    check(tidy_tile_name("Temple Hideout Over Training Room-Daytime", "") == "Temple Hideout Daytime", "tile name: a dash after it");
+    check(tidy_tile_name("SiRN Training Room 1.1", "SiRN Training Room") == "SiRN Training Room", "tile name: a version, a bundle name: the bundle");
+    check(tidy_tile_name("Arena v2", "Arena Pack") == "Arena Pack", "tile name: \"v2\" is a version too");
+    check(tidy_tile_name("SiRN Training Room 1.1", "") == "SiRN Training Room 1.1", "tile name: a version, no bundle: kept");
+    check(tidy_tile_name("Stage 2", "Pack") == "Stage 2" && tidy_tile_name("KOF XIV", "Pack") == "KOF XIV", "tile name: a plain number is no version");
+    check(tidy_tile_name("Over Training Room", "") == "Over Training Room" && tidy_tile_name("Dojo", "") == "Dojo" &&
+              tidy_tile_name("Training Room Red", "") == "Training Room Red", "tile name: nothing left, or nothing to drop: kept");
+    {   // Wael's game (11/12 run): three SiRN Training Room tiles, two King's Court ones; tidied names never merge two tiles
+        const std::vector<TileName> t = {
+            { 0, "SiRN Training Room 1.1", "SiRN Training Room" }, { 0, "SiRN Training Room", "SiRN Training Room" },
+            { 0, "SIRN Training Room", "SIRN Training Room" }, { 0, "King's Court Over Training Room Day Time", "King's Court Day Time" },
+            { 0, "King's Court Over Training Room Day Time", "King's Court Day Time" }, { 0, "King's Court Over Training Room", "King's Court" },
+            { 40000, "Dojo Over Training Room", "Dojo" }, { 0, "Dojo", "Dojo" } };
+        const auto n = tidy_without_clash(t);
+        check(n[0] == "SiRN Training Room 1.1", "tile names: a tidied name another tile of its stage carries: kept as it was");
+        check(n[1] == "SiRN Training Room" && n[2] == "SIRN Training Room", "tile names: the others unchanged");
+        check(n[3] == "King's Court Day Time" && n[4] == "King's Court Day Time" && n[5] == "King's Court",
+              "tile names: two tiles of one name before: both tidied; no clash: tidied");
+        check(n[6] == "Dojo", "tile names: a clash on another stage is none");
+        const std::vector<TileName> u = { { 0, "Arena 1.1", "Arena" }, { 0, "Arena Over Training Room", "Arena" } };
+        const auto m = tidy_without_clash(u);
+        check(m[0] == "Arena 1.1" && m[1] == "Arena Over Training Room", "tile names: two tiles tidied to one name: both kept");
+    }
 }
 
 // A game texture of a solid colour (RGBA8, or BC1 built by our own encoder) converted to our preview and thumbnail.
@@ -1971,6 +2068,112 @@ void test_music_numbers() {
     }
 }
 
+// ---- A stage mod's music options (11/12): tracks of the music list, no looks (stage_classify stage_music_only, music_bank) ----
+namespace smt {
+using Bytes = std::vector<uint8_t>;
+void le16(Bytes& b, uint16_t v) { b.push_back(uint8_t(v)); b.push_back(uint8_t(v >> 8)); }
+void le32(Bytes& b, uint32_t v) { for (int k = 0; k < 4; ++k) b.push_back(uint8_t(v >> (8 * k))); }
+// A Wwise Vorbis media as the game's and the stage mods' are laid out: fmt 0xFFFF of 0x42 bytes, a seek table, the setup packet,
+// then `packets` audio packets of `size` bytes each (2-byte sizes), `samples` samples at 48 kHz
+Bytes vorbis(uint32_t samples, int packets, uint16_t size, uint8_t fill, uint16_t tag = 0xFFFF) {
+    Bytes fmt;
+    le16(fmt, tag); le16(fmt, 2); le32(fmt, 48000); le32(fmt, 0); le16(fmt, 0); le16(fmt, 0); le16(fmt, 0x30); le16(fmt, 0); le32(fmt, 3);
+    fmt.resize(0x42, 0);
+    const uint32_t seek = 16, setup = 30;
+    memcpy(&fmt[0x18], &samples, 4); memcpy(&fmt[0x28], &seek, 4);
+    const uint32_t first = seek + 2 + setup;
+    memcpy(&fmt[0x2C], &first, 4);
+    Bytes data(seek, 0xEE);
+    le16(data, uint16_t(setup)); data.insert(data.end(), setup, 0x55);
+    for (int i = 0; i < packets; ++i) { le16(data, size); data.insert(data.end(), size, uint8_t(fill + i)); }
+    Bytes w;
+    for (char c : std::string("RIFF")) w.push_back(uint8_t(c));
+    le32(w, uint32_t(4 + 8 + fmt.size() + 8 + data.size()));
+    for (char c : std::string("WAVEfmt ")) w.push_back(uint8_t(c));
+    le32(w, uint32_t(fmt.size())); w.insert(w.end(), fmt.begin(), fmt.end());
+    for (char c : std::string("data")) w.push_back(uint8_t(c));
+    le32(w, uint32_t(data.size())); w.insert(w.end(), data.begin(), data.end());
+    return w;
+}
+// A bank holding one MusicTrack (v135, as music_bank::read_track reads it) playing these media
+Bytes bank(const std::vector<uint32_t>& media) {
+    Bytes t;
+    le32(t, 321813614); t.push_back(0);
+    le32(t, uint32_t(media.size()));
+    for (uint32_t m : media) { le32(t, music_bank::kPluginVorbis); t.push_back(2); le32(t, m); le32(t, 0); t.push_back(0); }
+    le32(t, 0); le32(t, 0);                                             // no clip, no automation
+    t.push_back(0); t.push_back(0); t.push_back(0); le32(t, 0); le32(t, 776427); t.push_back(0);   // NodeBase: fx, bus, parent
+    t.push_back(0); t.push_back(0); t.push_back(0); t.push_back(0); le32(t, 0);                   // props, ranged, positioning, aux, reflections
+    t.push_back(0); t.push_back(0); le16(t, 0); t.push_back(0); t.push_back(0);                   // advanced settings
+    t.push_back(0); t.push_back(0); le16(t, 0);                                                   // states, RTPC
+    t.push_back(0); le32(t, 0);                                                                   // track type, look-ahead
+    Bytes b;
+    for (char c : std::string("BKHD")) b.push_back(uint8_t(c));
+    le32(b, 8); le32(b, 135); le32(b, 3585720995u);
+    for (char c : std::string("HIRC")) b.push_back(uint8_t(c));
+    le32(b, uint32_t(4 + 1 + 4 + t.size())); le32(b, 1); b.push_back(music_bank::kMusicTrack); le32(b, uint32_t(t.size()));
+    b.insert(b.end(), t.begin(), t.end());
+    return b;
+}
+Bytes package(const std::vector<std::pair<uint32_t, Bytes>>& media) {
+    Bytes head, full;
+    music_bank::spck(media, head, full);
+    return full;
+}
+}  // namespace smt
+
+void test_stage_music() {
+    using namespace smt;
+    printf("A stage mod's music options: tracks of the music list (11/12)\n");
+    // which options are music only: the stage files of Moonlit Wilderness', SOTN Bloodlines' and SiRN Training Room's options
+    const std::string w = "natives/stm/product/sound/wwise/", s = "natives/stm/streaming/product/sound/wwise/";
+    const std::vector<std::string> moonlit = { w + "bgm_battle_ess0000_00.sbnk.1.x64", w + "bgm_battle_ess0000_00.spck.1.x64",
+                                               s + "bgm_battle_ess0000_00.spck.1.x64" };
+    check(stage_music_only(moonlit), "Moonlit / SOTN's music option (the Training Room's battle music bank, its packages): music only");
+    check(stage_music_only({ "natives/stm/product/sound/resource/snd_container/cnt_bgm/snd_cnt_bgm_battle_ess0000_00.user.2" }),
+          "SiRN's music option (the battle music container alone): music only");
+    check(stage_music_only({ "natives/stm/product/sound/resource/snd_eventlist/el_bgm/snd_bgm_battle_ess0000_00.user.2",
+                             "natives/stm/product/sound/resource/snd_package/pac_bgm/snd_pac_bgm_battle_ess0000_00.user.2",
+                             "natives/stm/product/sound/sound_prefab/snd_prefab_bgm/bgm_ess0000.pfb.17" }),
+          "an event list, a package and a prefab of the music: music only");
+    check(!stage_music_only({ "natives/stm/product/sound/sound_scene/wtc/wtc0404/wtc0404_bgm.scn.20" }),
+          "a sound scene (SiRN's own wtc0404_bgm.scn): not music only");
+    check(!stage_music_only({ w + "se_ess0000_00.sbnk.1.x64" }), "a stage's sound effects bank: not music only");
+    std::vector<std::string> main_opt = moonlit;
+    main_opt.push_back("natives/stm/product/environment/stage/scene/ess/ess0000_00/ess0000_00_env.scn.20");
+    check(!stage_music_only(main_opt), "the main option (the stage and its music): not music only, its music stays with it");
+    check(!stage_music_only({}), "no stage file: not music only");
+
+    // the one song: Moonlit's 8 media ids all hold the same Wwise Vorbis song
+    const Bytes song = vorbis(48000 * 4, 100, 120, 1), other = vorbis(48000 * 3, 80, 100, 7);
+    const std::vector<uint32_t> ids = { 214409611, 406211074, 773482851 };
+    Bytes out;
+    std::string why;
+    bool ok = music_bank::stage_song(bank(ids), package({ { ids[0], song }, { ids[1], song }, { ids[2], song } }), out, why);
+    check(ok && out == song, "3 media ids, one song (the same bytes): that song, as it is");
+    ok = music_bank::stage_song(bank(ids), package({ { ids[0], song }, { ids[1], other }, { ids[2], song } }), out, why);
+    check(!ok && out.empty() && why.find("in pieces") != std::string::npos, ("media of different contents (a dynamic music): refused, \"" + why + "\"").c_str());
+    ok = music_bank::stage_song(bank({ 1, 2 }), package({ { ids[0], song } }), out, why);
+    check(!ok && why.find("plays none") != std::string::npos, "a bank playing none of the package's media: refused");
+    ok = music_bank::stage_song(bank(ids), package({ { ids[0], vorbis(48000, 10, 50, 1, 0x0002) } }), out, why);
+    check(!ok && why.find("ADPCM") != std::string::npos, ("a Wwise ADPCM media: refused (not carried), \"" + why + "\"").c_str());
+    Bytes cut = song;                                                   // the last packet's size made to run past the end of data
+    const size_t last = cut.size() - (2 + 120);
+    cut[last] = 0xFF; cut[last + 1] = 0x7F;
+    ok = music_bank::stage_song(bank(ids), package({ { ids[0], cut } }), out, why);
+    check(!ok && why.find("packets") != std::string::npos, "a song whose packets do not end at the end of its data: refused");
+    ok = music_bank::stage_song(Bytes{ 1, 2, 3 }, package({ { ids[0], song } }), out, why);
+    check(!ok && why.find("bank") != std::string::npos, "an unreadable bank: refused");
+
+    // its prefetch: the head up to a packet boundary at least 0.5 s of audio past the first audio packet
+    music_bank::Vorbis v;
+    check(music_bank::vorbis_layout(song, v) && v.samples == 48000u * 4 && v.channels == 2 && v.rate == 48000, "its layout read (4 s, stereo, 48 kHz)");
+    const size_t pre = music_bank::vorbis_prefetch(song, v, 500.0);
+    const size_t per_packet = 2 + 120, want = v.audio + size_t(double(v.data_end - v.audio) / 4000.0 * 500.0);
+    check(pre >= want && pre < want + per_packet && (pre - v.audio) % per_packet == 0, "prefetch: on a packet boundary, the first one at 0.5 s or past");
+    check(music_bank::vorbis_prefetch(song, v, 1e9) == v.data_end, "prefetch longer than the song: the whole media");
+}
+
 // ---- Added music (music_slots): the loader's build on a scratch game folder, read back and checked structure by structure ----
 //   stagetest --music <game dir> <work dir> [<extra source>...]
 // The game's files come from <game dir>\re_chunk_000.pak (read only). <work dir>\game gets reframework\music_mods with the test
@@ -2004,7 +2207,7 @@ bool read(PakReader& p, const std::string& path, std::vector<uint8_t>& out) {
     out = p.read(*e);
     return !out.empty();
 }
-struct Reg { uint32_t id, series, alias; std::string title, key; };
+struct Reg { uint32_t id, series, alias; std::string title, key, audio; };
 std::vector<Reg> registry(const std::wstring& data_dir) {
     std::vector<Reg> out;
     FILE* f = nullptr;
@@ -2029,6 +2232,7 @@ std::vector<Reg> registry(const std::wstring& data_dir) {
         };
         r.title = str("title");
         r.key = str("key");
+        r.audio = str("audio");
         out.push_back(r);
     }
     fclose(f);
@@ -2297,7 +2501,9 @@ int run_dir(int argc, wchar_t** argv) {
     std::vector<Reg> reg = registry(data);
     for (auto& r : reg) if (!sort.count(r.id)) removed.push_back(r.id);
     verify(a.pak, data, base, removed);
-    std::sort(reg.begin(), reg.end(), [&](const Reg& x, const Reg& y) { return sort[x.id] != sort[y.id] ? sort[x.id] < sort[y.id] : x.id < y.id; });
+    // a removed track has no place (sort[] would add one: it then listed at place 0, not "removed")
+    auto place = [&](uint32_t id) { auto it = sort.find(id); return it == sort.end() ? UINT32_MAX : it->second; };
+    std::sort(reg.begin(), reg.end(), [&](const Reg& x, const Reg& y) { return place(x.id) != place(y.id) ? place(x.id) < place(y.id) : x.id < y.id; });
     printf("LIST series | place | id | title | key\n");
     for (auto& r : reg)
         printf("LIST %u | %s | %u | %s | %s\n", r.series, sort.count(r.id) ? std::to_string(sort[r.id] % 1000).c_str() : "removed", r.id, r.title.c_str(), r.key.c_str());
@@ -2328,12 +2534,125 @@ int list_game(int argc, wchar_t** argv) {
     return 0;
 }
 
+// stagetest --music-base <game dir> <out.pak>: a stand-in for re_chunk_000.pak in a scratch game folder (the game's is 90 GB),
+// holding only the game files the added music reads, copied from the game's pak (read only): its tables and logo templates, the
+// template and fallback tracks' files, and every game track's banks and packages (the ids an added track must avoid). The whole
+// stage loader (stagetest <scratch game dir>) then builds the music, the stage mods' music options included, on that folder.
+int music_base(int argc, wchar_t** argv) {
+    (void)argc;
+    PakReader base;
+    if (!base.open(narrow(std::wstring(argv[2]) + L"\\re_chunk_000.pak").c_str())) { printf("re_chunk_000.pak not readable\n"); return 1; }
+    const std::string logo = "natives/stm/product/gui/data/musicplayer_logo/";
+    std::vector<std::string> paths = { "natives/stm/product/sound/bgmuidatauserdata.user.2", "natives/stm/product/message/sound/bgmtitlemessage.msg.21",
+                                       "natives/stm/product/message/sound/bgmseriesmessageuserdata.user.2", "natives/stm/product/message/sound/bgmseriesmessage.msg.21",
+                                       logo + "bgmlogotexturecatalogdata_ver1230.user.2", "natives/stm/product/flow/version_update/ver_02_0110/snd_cmn.scn.20",
+                                       logo + "texture_l/tex_bgmsr001_iam.tex.241101895", logo + "texture_s/tex_bgmsr001_s_iam.tex.241101895",
+                                       logo + "texture_l/prefab/tex_bgmsr001_iam.pfb.17", logo + "texture_s/prefab/tex_bgmsr001_s_iam.pfb.17" };
+    std::vector<uint8_t> cb;
+    music_rsz::File cat;
+    if (!read(base, paths[0], cb) || !cat.parse(cb, music_rsz::catalogue_schema(), false)) { printf("catalogue not read\n"); return 1; }
+    std::set<uint32_t> tracks = { 70009018, 70012001 };   // the template, the fallback
+    for (size_t k = 1; k < cat.inst.size(); ++k)
+        if (cat.types[k] == music_rsz::kCatRecord && cat.inst[k][1].u == 1 && cat.inst[k][0].u / 10000000 == 7) tracks.insert(cat.inst[k][0].u);
+    for (uint32_t t : tracks)
+        for (int u = 0; u < 3; ++u) {
+            const music_slots::UsePaths p = music_slots::paths_of(t, u);
+            for (auto& q : { p.pfb, p.cnt, p.el, p.pac, p.bank, p.stub }) paths.push_back(q);
+        }
+    PakWriter w;
+    size_t n = 0, bytes = 0;
+    for (auto& p : paths) {
+        std::vector<uint8_t> d;
+        if (!read(base, p, d)) continue;
+        bytes += d.size();
+        w.add_uncompressed(pak_path_hash(std::string_view(p)), std::move(d));
+        ++n;
+    }
+    const bool ok = w.write(narrow(argv[3]).c_str());
+    printf("%s: %zu of %zu game files (%zu tracks), %.1f MB%s\n", narrow(argv[3]).c_str(), n, paths.size(), tracks.size(), bytes / 1048576.0, ok ? "" : " NOT WRITTEN");
+    return ok ? 0 : 1;
+}
+
+// stagetest --music-check <game dir> <scratch game dir> <its stage pak>: the music the whole stage loader built there, every
+// structure checked (verify, as --music), then each stage mod's song: its media carried byte for byte (the registry's digest of
+// it), Wwise Vorbis in each of its three banks, their prefetch the media's head ending on a packet boundary. Then the list.
+int music_check(int argc, wchar_t** argv) {
+    (void)argc;
+    const std::wstring game = argv[2], fake = argv[3], pak = argv[4];
+    PakReader base;
+    if (!base.open(narrow(game + L"\\re_chunk_000.pak").c_str())) { printf("re_chunk_000.pak not readable\n"); return 1; }
+    const std::wstring data = fake + L"\\reframework\\data\\SF6_MusicSlots_Data";
+    PakReader p;
+    std::vector<uint8_t> cb;
+    music_rsz::File cat;
+    std::map<uint32_t, uint32_t> sort;
+    check(p.open(narrow(pak).c_str()) && read(p, "natives/stm/product/sound/bgmuidatauserdata.user.2", cb) && cat.parse(cb, music_rsz::catalogue_schema(), false),
+          "the stage pak holds the music's catalogue");
+    for (size_t k = 1; k < cat.inst.size(); ++k) if (cat.types[k] == music_rsz::kCatRecord) sort[cat.inst[k][0].u] = cat.inst[k][6].u;
+    std::vector<Reg> reg = registry(data);
+    std::vector<uint32_t> removed;
+    for (auto& r : reg) if (!sort.count(r.id)) removed.push_back(r.id);
+    verify(pak, data, base, removed);
+    char b[300];
+    size_t songs = 0;
+    for (auto& r : reg) {
+        if (r.key.rfind("stage:", 0) != 0 || !sort.count(r.id)) continue;
+        ++songs;
+        bool ok = true;
+        uint32_t shared_hash = 0;
+        for (int u = 0; u < 3; ++u) {
+            const music_slots::UsePaths up = music_slots::paths_of(r.id, u);
+            std::vector<uint8_t> bank, stream;
+            std::vector<music_bank::Stream> st;
+            ok = ok && read(p, up.bank, bank) && read(p, up.stream, stream) && music_bank::spck_streams(stream, st) && st.size() == 1;
+            if (!ok) break;
+            const std::vector<uint8_t> media(stream.begin() + st[0].offset, stream.begin() + st[0].offset + st[0].size);
+            music_bank::Vorbis v;
+            ok = ok && music_bank::vorbis_layout(media, v);
+            uint64_t h = 1469598103934665603ull;
+            for (uint8_t c : media) { h ^= c; h *= 1099511628211ull; }
+            char dg[64];
+            snprintf(dg, sizeof dg, "wem%016llx_%zu", (unsigned long long)h, media.size());
+            ok = ok && r.audio == dg;
+            if (u == 0) shared_hash = uint32_t(h); else ok = ok && shared_hash == uint32_t(h);
+            // every source of its tracks: Vorbis, prefetched, the prefetch the media's head up to a packet boundary
+            std::vector<music_bank::Object> os;
+            std::vector<music_bank::Chunk> cs;
+            ok = ok && music_bank::objects(bank, os) && music_bank::chunks(bank, cs);
+            const music_bank::Chunk* di = music_bank::chunk(cs, "DIDX");
+            ok = ok && di && di->size == 12 && music_bank::rd32(bank, di->data) == st[0].id;
+            const uint32_t pre = ok ? music_bank::rd32(bank, di->data + 8) : 0;
+            for (auto& o : os) {
+                if (o.type != music_bank::kMusicTrack || !ok) continue;
+                music_bank::Track t;
+                ok = music_bank::read_track(bank, o, t);
+                for (auto& s : t.sources) ok = ok && s.plugin == music_bank::kPluginVorbis && s.media == st[0].id && s.in_memory == pre;
+            }
+            size_t q = v.audio;
+            while (q < pre && q + 2 <= v.data_end) { uint16_t n; memcpy(&n, &media[q], 2); q += 2 + n; }
+            ok = ok && q == pre && pre > v.audio;
+        }
+        snprintf(b, sizeof b, "%u \"%s\": its stage mod's song carried byte for byte, Wwise Vorbis in its 3 banks, prefetch on a packet boundary",
+                 r.id, r.title.c_str());
+        check(ok, b);
+    }
+    printf("  %zu stage mod song(s) checked\n", songs);
+    // a removed track has no place (sort[] would add one: it then listed at place 0, not "removed")
+    auto place = [&](uint32_t id) { auto it = sort.find(id); return it == sort.end() ? UINT32_MAX : it->second; };
+    std::sort(reg.begin(), reg.end(), [&](const Reg& x, const Reg& y) { return place(x.id) != place(y.id) ? place(x.id) < place(y.id) : x.id < y.id; });
+    printf("LIST series | place | id | title | key\n");
+    for (auto& r : reg)
+        printf("LIST %u | %s | %u | %s | %s\n", r.series, sort.count(r.id) ? std::to_string(sort[r.id] % 1000).c_str() : "removed", r.id, r.title.c_str(), r.key.c_str());
+    return g_fails ? 1 : 0;
+}
+
 }  // namespace mt
 
 int wmain(int argc, wchar_t** argv) {
     if (argc >= 2 && wcscmp(argv[1], L"--selftest") == 0) {
         test_classify();
         test_overrides();
+        test_addons();
         test_pictures();
         test_titles();
         test_ui();
@@ -2346,6 +2665,7 @@ int wmain(int argc, wchar_t** argv) {
         test_music_titles();
         test_music_numbers();
         test_music_level();
+        test_stage_music();
         printf(g_fails ? "%d FAILED\n" : "all ok\n", g_fails);
         return g_fails ? 1 : 0;
     }
@@ -2373,6 +2693,8 @@ int wmain(int argc, wchar_t** argv) {
     if (argc >= 4 && wcscmp(argv[1], L"--music") == 0) return mt::run(argc, argv);
     if (argc >= 4 && wcscmp(argv[1], L"--music-dir") == 0) return mt::run_dir(argc, argv);
     if (argc >= 3 && wcscmp(argv[1], L"--music-list") == 0) return mt::list_game(argc, argv);
+    if (argc >= 4 && wcscmp(argv[1], L"--music-base") == 0) return mt::music_base(argc, argv);
+    if (argc >= 5 && wcscmp(argv[1], L"--music-check") == 0) return mt::music_check(argc, argv);
     if (argc >= 5 && wcscmp(argv[1], L"--convert-title-banks") == 0) return convert_title_banks(argc, argv);
     if (argc < 2) { fprintf(stderr, "usage: stagetest <fake game dir> | stagetest --selftest | stagetest --make-base <out.pak> <path>...\n"); return 2; }
     slog_open(argv[1]);
@@ -2381,7 +2703,8 @@ int wmain(int argc, wchar_t** argv) {
     for (auto& v : vars)
         printf("%s  stage %u (%s)  \"%s\"  %zu files%s%s  %s: %s\n", v.key.c_str(), v.stage_id, v.ess.c_str(), v.name.c_str(),
                v.redirects.size(), v.has_preview ? "  preview" : "", v.banner.empty() ? "" : (" (" + v.banner + ")").c_str(),
-               v.tile ? "TILE" : "variation", v.kind_reason.c_str());
+               !v.look_of.empty() ? ("LOOK of " + v.look_of + (v.tile ? " (tile)" : " (variation)")).c_str() : v.tile ? "TILE" : "variation",
+               v.kind_reason.c_str());
     print_titles();
     print_ui();
     return 0;

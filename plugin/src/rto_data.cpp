@@ -78,19 +78,6 @@ std::string norm_path(const std::string& path) {
     return s;
 }
 
-std::string clip_name(const std::string& s, size_t max_chars) {
-    // By the room it takes (words.hpp's units: a CJK, kana or Hangul character is 2, any other 1), whole characters only
-    if (words::units(s) <= max_chars || max_chars < 4) return s;
-    size_t keep = max_chars - 3, n = 0, end = 0;
-    for (size_t i = 0; i < s.size();) {
-        const size_t at = i;
-        n += words::is_wide(words::utf8_next(s, i)) ? 2 : 1;
-        if (n > keep) { end = at; break; }
-    }
-    while (end > 0 && (s[end - 1] == ' ' || s[end - 1] == '-' || s[end - 1] == '+')) --end;
-    return s.substr(0, end) + "...";
-}
-
 std::string shown_or(const std::string& name, const std::string& shown) {
     return shown.empty() ? display_name(name) : shown;
 }
@@ -766,6 +753,12 @@ const char* panel_arrow(int k, int win, int n, int shown, bool hollow) {
 double panel_arrow_left(double title_left, double glyph_w, double offset, double gap) {
     glyph_w = std::max(0.0, glyph_w);
     return std::min(title_left - std::max(0.0, offset), title_left - std::max(0.0, gap) - glyph_w);
+}
+
+bool worn_is_shown(const Slot* worn, uint32_t worn_at, const Slot* shown, uint32_t changed_at) {
+    if (!worn) return false;
+    if (shown) return worn == shown;
+    return worn_at >= changed_at;
 }
 
 int vs_model_side(const std::vector<std::string>& up, int* root) {

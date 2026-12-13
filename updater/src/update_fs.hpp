@@ -25,6 +25,7 @@ bool write_file(const std::wstring& p, const std::string& data);       // writte
 int64_t file_size(const std::wstring& p);                               // -1: none
 bool same_content(const std::wstring& a, const std::wstring& b);
 std::string sha256_file(const std::wstring& p);                         // lowercase hex, "" when unreadable
+std::string sha256_bytes(const std::string& data);                      // lowercase hex
 void remove_tree(const std::wstring& dir);
 
 // ---- installed packages ----
@@ -41,6 +42,9 @@ bool manager_lists(const std::wstring& root, const std::string& rel);
 
 // ---- a downloaded zip: its size and sha256 as the manifest says ----
 bool verify_file(const std::wstring& p, int64_t size, const std::string& sha256, std::string* why);
+// The same on bytes in memory: the zip as it is unpacked (run_install, the Manager's own update read the zip once, check these
+// bytes and unpack these bytes: a file changed on disk after its check is never what is unpacked)
+bool verify_bytes(const std::string& data, int64_t size, const std::string& sha256, std::string* why);
 
 // ---- extraction ----
 struct StagedFile {
@@ -57,10 +61,14 @@ struct Staged {
 // 256 MiB in all: false and nothing written. Then the files go into tree/<rel>.
 bool extract_zip(const std::wstring& zip, const std::wstring& tree, const std::string& package, const std::string& from, Staged* out,
                  std::string* why);
+// The same from the zip's bytes (checked by verify_bytes first)
+bool extract_zip_data(const std::string& data, const std::wstring& tree, const std::string& package, const std::string& from,
+                      Staged* out, std::string* why);
 
 // One file of a zip's root, by its exact name (case apart), written to `dest`: a tool's program (the manifest's "tools"), which
 // goes beside the running one, not into the game's folders. The other entries are not looked at and never written.
 bool extract_one(const std::wstring& zip, const std::string& name, const std::wstring& dest, std::string* why);
+bool extract_one_data(const std::string& data, const std::string& name, const std::wstring& dest, std::string* why);
 
 // ---- the swap ----
 struct SwapResult {

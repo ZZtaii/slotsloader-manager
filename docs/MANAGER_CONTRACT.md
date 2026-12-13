@@ -237,7 +237,12 @@ Everything of contract 1, and:
      colour files, physics, the scene). What a slot still names at a game path of its fighter's model folders whose row a
      replacement turned off (a part its mod does not ship, a texture the game's material names, a chain) comes into the
      slot from that row under its own name, only the folder changed, and the references follow in place, same length; the
-     wind and pose chains the scene names take the slot's number in their name. A path the slot keeps at the game's path
+     wind and pose chains the scene names take the slot's number in their name. The weapon list the scene names
+     (`battle_ud/<fd>vNN_model_parts.user`, the only place the costume names its weapons and props) is followed too: when
+     a weapon file it names comes into the slot, the slot gets its own copy of the list in `battle<NNN>/` and the scene names
+     it (`slot esf028/014 (...): the weapon list comes into the slot with them (...)`; before, an extra outfit that ships no
+     weapon wore the weapon of a Replace original mod, "Mai - High Priestess" on Mai Outfit 2). A pak built before this is
+     built again once, in Manager mode only (`;manager_mode11` in the fingerprint, in place of `;manager_mode10`). A path the slot keeps at the game's path
      while its row is on is kept as `s` below: a replacement installed over it later builds again. Not covered: a
      replacement installed as loose files only (its row stays on), files outside the fighter's model folders that do not
      carry the outfit's name (animations, effects, sounds), and a file whose turned-off row cannot be told, which the log

@@ -42,7 +42,9 @@ namespace sl = stagelogic;
 const char* kRegistry = "reframework/data/SF6_StageSlots_Data/registry.json";
 const char* kState    = "reframework/data/SF6_StageSlots_Data/state.json";
 
-struct Variant { std::string key, name, bundle, preview, thumb; bool tile = false; };
+// look_of: the variant of the stage mod this one is a look of (an add-on of the mod, 11/12: stages_logic.hpp looks_of_entry; its
+// music options are tracks of the music list since stageslots-10), "" none
+struct Variant { std::string key, name, bundle, preview, thumb, look_of; bool tile = false; };
 std::map<uint32_t, std::vector<Variant>> g_variants;      // stage id -> variants
 size_t g_variant_count = 0;
 // The choices: what the loader serves and each menu's own (state.json; stages_logic.hpp). Game thread and hooks: g_mx.
@@ -54,6 +56,7 @@ std::vector<stagelogic::TileRef> g_tiles;                  // every tile, regist
 std::vector<stagelogic::TileGroup> g_tile_groups;          // the tiles as the classic list's entries: each with its looks
 std::vector<stagelogic::TileRef> g_classic_tiles;          // the first tile of each group: the classic list's extra entries
 std::map<std::string, uint32_t> g_ess_stage;               // "ess0000_00" (lower case) -> stage id, stages with variants
+std::map<std::string, std::string> g_moved;                // registry.json "moved": a former key -> its variant now (load_state)
 
 // ---- written by hooks ----
 std::atomic<uintptr_t> g_hook_param{0};                    // UIFlowStageSelect.Param shown
@@ -112,6 +115,8 @@ void load_registry() {
     Json j;
     std::string text = read_file(kRegistry);
     if (text.empty() || !json_parse(text, j)) return;
+    if (const Json* mv = j.get("moved"); mv && mv->kind == Json::Object)   // a stage mod's music option, now a track: its look's key
+        for (auto& [from, to] : mv->obj) if (to.kind == Json::String && !from.empty() && !to.s.empty()) g_moved[from] = to.s;
     const Json* st = j.get("stages");
     if (!st || st->kind != Json::Array) return;
     for (auto& s : st->arr) {
@@ -131,19 +136,30 @@ void load_registry() {
             if (auto* p = v.get("preview")) x.preview = p->as_str();
             if (auto* t = v.get("thumb")) x.thumb = t->as_str();
             if (auto* k = v.get("kind")) x.tile = k->as_str() == "tile";
+            if (auto* l = v.get("look_of")) x.look_of = l->as_str();
             if (!x.key.empty()) { list.push_back(x); ++g_variant_count; }
+        }
+        // a look of a variation (its mod made a variation in stage_slots.ini) is cycled among the variations: named with its
+        // mod, the track alone would read as a look of the plain stage
+        for (auto& x : list) {
+            if (x.tile || x.look_of.empty()) continue;
+            for (auto& m : list) if (m.key == x.look_of && !m.tile) { x.name = m.name + " - " + x.name; break; }
         }
     }
 }
 
-// The tiles in registry order (the grids' extra entries)
+// The tiles in registry order (the grids' extra entries); their looks are no entries (stages_logic.hpp looks_of_entry)
 void collect_tiles() {
     g_tiles.clear();
     std::vector<stagelogic::NamedTile> named;
     for (auto& [id, vars] : g_variants)
         for (auto& v : vars)
-            if (v.tile) { g_tiles.push_back({ id, v.key }); named.push_back({ id, v.key, v.name }); }
-    g_tile_groups = stagelogic::tile_groups(named);
+            if (v.tile && v.look_of.empty()) { g_tiles.push_back({ id, v.key }); named.push_back({ id, v.key, v.name }); }
+    // the classic list: each tile followed by its looks in its entry's looks
+    g_tile_groups = stagelogic::groups_with_looks(stagelogic::tile_groups(named), [](uint32_t base, const std::string& tile) {
+        auto v = g_variants.find(base);
+        return v == g_variants.end() ? std::vector<std::string>{ tile } : stagelogic::looks_of_entry(v->second, tile);
+    });
     g_classic_tiles.clear();
     for (auto& g : g_tile_groups) g_classic_tiles.push_back({ g.base, g.keys.front() });
 }
@@ -192,8 +208,13 @@ void train_loaded_forget();                                  // Training's recor
 // republishes the file whole at each change: an older file read after the export put the older selection back).
 bool g_state_dirty = false;                                    // g_mx: state.json's last write failed (written again by tick)
 uint32_t g_state_dirty_at = 0;
+// The classic Stage Select was left on a stage (screen_hidden) and no other menu's choice was served since: the battle that
+// follows loads with what that screen served, its files asked for during the VS screen (serve_load, sl::adopt_loaded).
+// Consumed by the next battle's load.
+bool g_screen_battle = false;                                  // g_mx
 void save_state(int apply_menu = stagelogic::kClassic, const char* why = nullptr, const stagelogic::Choice* serve = nullptr) {
     std::lock_guard<std::recursive_mutex> lk(g_mx);
+    if (apply_menu >= 0 && apply_menu != stagelogic::kClassic) g_screen_battle = false;   // another menu's choice is served now
     if (apply_menu >= 0 && apply_menu < stagelogic::kMenus) g_state.active = serve ? *serve : g_state.menu[apply_menu];
     const std::string o = stagelogic::state_json(g_state);
     bool written = false;
@@ -448,6 +469,7 @@ void screen_shown(Obj* agent) {
     strip_restore();                                       // a visit that ended without its hide
     strip_open();
     classic_shown();
+    { std::lock_guard<std::recursive_mutex> lk(g_mx); g_screen_battle = false; }   // a new visit: set again when it is left
     if (g_state.active != g_selected) save_state(stagelogic::kClassic, "the classic stage select is shown");   // what its battle loads (as before)
     logf("stages: stage select shown (param %s, agent %s)", g_scr.param ? "ok" : "-", agent ? "ok" : "-");
 }
@@ -460,7 +482,8 @@ void screen_hidden() {
     g_scr.param = nullptr;
     g_stage_agent.store(0);
     g_pending.store(0);
-    // the VS screen comes next: its image starts loading now
+    // the VS screen comes next: its image starts loading now, the battle's stage files are asked for during it (serve_load)
+    if (g_scr.decided != UINT32_MAX) { std::lock_guard<std::recursive_mutex> lk(g_mx); g_screen_battle = true; }
     if (g_scr.decided != UINT32_MAX) g_played.store(static_cast<int32_t>(g_scr.decided));
     if (g_scr.decided != UINT32_MAX && selected_index(g_scr.decided)) preload_previews(g_scr.decided);
 }
@@ -549,8 +572,10 @@ bool vs_work() {
         if (l != g_vs.log) { g_vs.log = l; logf("stages: %s", l.c_str()); }
         return true;
     }
-    // its name as the menus' banner: a tile's, a variation's one name line
-    const std::string name = v->tile ? v->name : stagelogic::variation_label(vanilla_name(served->first), v->name, v->bundle);
+    // its name as the menus' banner: a tile's (a look of a tile: the tile's, the stage fought; its track is the menus' look), a
+    // variation's one name line
+    const Variant* tile = v->tile && !v->look_of.empty() ? variant_of(served->first, v->look_of) : nullptr;
+    const std::string name = tile ? tile->name : v->tile ? v->name : stagelogic::variation_label(vanilla_name(served->first), v->name, v->bundle);
     set_text(g_vs.text, name);
     g_vs.written = name;
     if (g_vs.tex && !v->preview.empty()) {
@@ -857,10 +882,11 @@ template <perf::Id ID> void post_vs(void**, REFrameworkTypeDefinitionHandle, uns
 //     answered above); during Decide that index is the one of the choice from before (DecideGuard), so a tile confirmed
 //     over its own stage is marked at once.
 //   - The variation key: the pad's X button / its keyboard key (app.InputAssign.Digital.Id 341), read by the frame while
-//     the grid's cells have the focus: one press, the next variation (wrapping). Battle Settings: the stage keeps it at
-//     once (Wael 09/11); Training: a preview, Confirm chooses it (it loads the stage). The guide bar's "<key> Stage Variation":
-//     a copy of the bar's item template after its entries, while the focused entry has variations (and for the replay
-//     picker, replay_variation_hint).
+//     the grid's cells have the focus: one press, the next variation (wrapping); on a tile, its next look (11/12: a stage
+//     mod's music options, stages_logic.hpp looks_of_entry; the banner shows the look's name, the cell keeps the tile's).
+//     Battle Settings: the stage keeps it at once (Wael 09/11); Training: a preview, Confirm chooses it (it loads the stage).
+//     The guide bar's "<key> Stage Variation": a copy of the bar's item template after its entries, while the focused entry
+//     has variations or looks (and for the replay picker, replay_variation_hint).
 // Every hook is installed only after the R18 code check of its method (codecheck_rt.hpp, cache codecheck_stages.txt).
 
 constexpr const char* kCodecheckCache = "reframework/data/SF6_CostumeSlots_data/codecheck_stages.txt";
@@ -955,9 +981,35 @@ int cycle_of(uint32_t base, const std::string& key) {
     for (size_t i = 0; i < vars.size(); ++i) if (vars[i]->key == key) return static_cast<int>(i) + 1;
     return 0;
 }
+// A tile or a look of one (a tile with one of its music options: the tile's entry)
 bool is_tile(uint32_t base, const std::string& key) {
     const Variant* v = key.empty() ? nullptr : variant_of(base, key);
     return v && v->tile;
+}
+// The tile entry a chosen key is on ("" the stage's own entry: a variation, its own look)
+std::string tile_entry_of(uint32_t base, const std::string& key) {
+    auto v = g_variants.find(base);
+    return v == g_variants.end() ? std::string() : sl::entry_of_key(v->second, key);
+}
+// A grid entry's looks: a tile's, the tile then its looks; a stage's own, "" then its variations (stages_logic.hpp looks_of_entry)
+std::vector<std::string> grid_looks(const sl::Slot& s) {
+    auto v = g_variants.find(s.base);
+    if (v == g_variants.end()) return { s.tile ? s.key : std::string() };
+    return sl::looks_of_entry(v->second, s.tile ? s.key : std::string());
+}
+// Random landed on a tile: one of its looks, each as likely (r: a random number)
+std::string random_tile_look(uint32_t base, const std::string& tile, uint32_t r) {
+    return sl::random_entry_look(grid_looks({ base, tile, true }), r);
+}
+// Battle Settings: the entry its stage's choice is on ("" its own), and the look an entry shows there (stages_logic.hpp
+// battle_look: the choice on that entry, else the look the variation key kept on it)
+std::string battle_chosen_entry(uint32_t base) {
+    const auto& c = g_state.menu[sl::kBattle];
+    auto it = c.find(base);
+    return tile_entry_of(base, it != c.end() ? it->second : std::string());
+}
+std::string battle_look_of(const sl::Slot& s) {
+    return sl::battle_look(g_state.menu[sl::kBattle], g_state.battle_kept, s.base, s.tile ? s.key : std::string(), battle_chosen_entry(s.base));
 }
 // A stage's entries in the grids: its own ("") and its tiles' keys (Random Stage Settings' ticks)
 std::vector<std::string> entry_keys(uint32_t base) {
@@ -1064,9 +1116,8 @@ void chosen_entry(Obj* grid, int& entry, int& var) {
     const auto& c = g_state.menu[g_grid.menu];
     auto it = c.find(base);
     const std::string key = it != c.end() ? it->second : std::string();
-    const bool tile = is_tile(base, key);
-    entry = sl::entry_index(g_grid.slots, base, tile ? key : std::string());
-    if (entry >= 0 && !key.empty() && !tile) var = cycle_of(base, key);
+    entry = sl::entry_index(g_grid.slots, base, tile_entry_of(base, key));
+    if (entry >= 0 && !key.empty()) var = sl::look_index(grid_looks(g_grid.slots[static_cast<size_t>(entry)]), key);
 }
 // On screen: its control is drawn. Not IsShow: that is "activated" (its control's state pattern 0, set by Activate, read
 // 05/11 in the game's code), false with the focus on Battle Settings' rows while the grid is on screen.
@@ -1080,14 +1131,12 @@ bool grid_visible(Obj* grid) {
 // (the frame then looks at it every frame: grid_frame). EV_MENU_OPEN / EV_MENU_CLOSE, or its agent gone for 5 s.
 bool g_grid_watch = false;
 int g_watch_off = 0;
-// The variation a stage's own entry shows now (0 for a tile or its own look)
+// The look an entry shows now, its place among grid_looks (0: a stage's own look, a tile alone)
 int shown_var(Obj* grid, int entry) {
-    if (entry < 0 || entry >= static_cast<int>(g_grid.slots.size()) || g_grid.slots[static_cast<size_t>(entry)].tile) return 0;
-    if (g_grid.menu == sl::kBattle) {                          // each stage shows the variation it keeps (grid_work, the key)
-        const auto& c = g_state.menu[sl::kBattle];
-        const uint32_t base = g_grid.slots[static_cast<size_t>(entry)].base;
-        auto it = c.find(base);
-        return it == c.end() ? 0 : cycle_of(base, it->second);
+    if (entry < 0 || entry >= static_cast<int>(g_grid.slots.size())) return 0;
+    if (g_grid.menu == sl::kBattle) {                          // each entry shows the look kept on it (grid_work, the key)
+        const sl::Slot& s = g_grid.slots[static_cast<size_t>(entry)];
+        return sl::look_index(grid_looks(s), battle_look_of(s));
     }
     int ce = -1, cv = 0;
     chosen_entry(grid, ce, cv);
@@ -1229,8 +1278,9 @@ void post_convert(void** ret_val, REFrameworkTypeDefinitionHandle, unsigned long
         auto c = choice.find(base);
         if (c != choice.end()) key = c->second;
     }
-    if (key.empty() || !is_tile(base, key)) return;            // the stage's own entry: the game's answer (its first)
-    const int idx = sl::entry_index(g_grid.slots, base, key);
+    const std::string tile = tile_entry_of(base, key);        // a tile, or a look of one: the tile's entry
+    if (tile.empty()) return;                                  // the stage's own entry: the game's answer (its first)
+    const int idx = sl::entry_index(g_grid.slots, base, tile);
     if (idx >= 0) *ret_val = reinterpret_cast<void*>(static_cast<uintptr_t>(static_cast<uint32_t>(idx)));
 }
 
@@ -1277,13 +1327,10 @@ int pre_decide(int argc, void** argv, REFrameworkTypeDefinitionHandle*, unsigned
             const int sel = scroll && !r.exception_thrown ? static_cast<int32_t>(r.dword) : -1;
             if (sel >= 0 && sel < static_cast<int>(g_grid.slots.size())) {
                 const sl::Slot& s = g_grid.slots[static_cast<size_t>(sel)];
-                std::string key;
-                if (s.tile) key = s.key;
-                else {                                         // what the entry shows: Confirm chooses the preview
-                    auto vars = variations_of(s.base);
-                    const int c = shown_var(grid, sel);
-                    if (c > 0 && c <= static_cast<int>(vars.size())) key = vars[static_cast<size_t>(c - 1)]->key;
-                }
+                // what the entry shows: Confirm chooses the preview (a stage's variation, a tile's look; the tile alone)
+                const auto looks = grid_looks(s);
+                const int c = shown_var(grid, sel);
+                const std::string key = c > 0 && c < static_cast<int>(looks.size()) ? looks[static_cast<size_t>(c)] : looks.front();
                 g_grid.preview = {};
                 if (g_state.random[g_grid.menu] != (s.base == sl::kRandomStage)) g_state.random[g_grid.menu] = s.base == sl::kRandomStage;
                 if (g_grid.menu == sl::kBattle && s.base != sl::kRandomStage && g_draw.valid) {
@@ -1297,9 +1344,13 @@ int pre_decide(int argc, void** argv, REFrameworkTypeDefinitionHandle*, unsigned
                               was != g_applied.end() ? was->second : std::string() };
                 // the game's "already chosen" test sees the choice from before (the mark moves at once, 05/11)
                 tl_decide = { g_grid.obj, s.base, g_decided.before, g_frame, true };
-                if (sl::decide_marks_now(g_grid.slots, s.base, g_decided.before, sel))
+                const std::string chosen_before = tile_entry_of(s.base, g_decided.before);
+                if (sl::decide_marks_now(g_grid.slots, s.base, chosen_before, sel))
                     logf("stages: grid (%s): entry %d confirmed: the game marks it now", sl::menu_key(g_grid.menu), sel);
-                if (key.empty()) choice.erase(s.base); else choice[s.base] = key;
+                if (g_grid.menu == sl::kBattle)                        // the entry chosen before keeps its look (battle_confirm)
+                    sl::battle_confirm(choice, g_state.battle_kept, s.base, s.tile ? s.key : std::string(), chosen_before, key);
+                else if (key.empty()) choice.erase(s.base);
+                else choice[s.base] = key;
                 // Training: served at once (its reload follows); Battle Settings: when an online battle is set up (at once
                 // when that hook was refused)
                 const bool now = g_grid.menu == sl::kTraining || !g_hooked[kBattleDesc];
@@ -1350,24 +1401,36 @@ int pre_grid_dirty(int argc, void** argv, REFrameworkTypeDefinitionHandle*, unsi
 // ---- per-menu choice: served when that menu's stage loads ----
 // A menu whose stage is Random: the game's random landed on `stage` (a vanilla id, the one the opponent and the server
 // see); when that stage has tiles, one of its ticked entries is served on this PC (stages_logic.hpp pick_ticked).
-void serve_menu(int menu, int32_t stage, const char* why) {
+// Returns what it served.
+sl::Choice serve_menu(int menu, int32_t stage, const char* why) {
     std::lock_guard<std::recursive_mutex> lk(g_mx);
-    if (stage < 0 || !g_state.random[menu]) { save_state(menu, why); return; }
+    if (stage < 0 || !g_state.random[menu]) { save_state(menu, why); return g_state.menu[menu]; }
     const uint32_t base = static_cast<uint32_t>(stage);
     const auto keys = entry_keys(base);
-    if (keys.size() < 2) { save_state(menu, why); return; }
+    if (keys.size() < 2) { save_state(menu, why); return g_state.menu[menu]; }
     static uint32_t s_seed = GetTickCount() ^ 0x9E3779B9u;
     s_seed = s_seed * 1664525u + 1013904223u;
-    const std::string k = sl::pick_ticked(keys, g_state.off[menu][base], s_seed >> 8);
+    const std::string entry = sl::pick_ticked(keys, g_state.off[menu][base], s_seed >> 8);
+    // a ticked tile: one of its looks, each as likely (the tile alone, each music option)
+    s_seed = s_seed * 1664525u + 1013904223u;
+    const std::string k = entry.empty() ? entry : random_tile_look(base, entry, s_seed >> 8);
     sl::Choice c = g_state.menu[menu];
-    if (!k.empty()) c[base] = k;                                // a ticked tile
+    if (!k.empty()) c[base] = k;
     else if (is_tile(base, c[base]) || c[base].empty()) c.erase(base);   // its own entry (with its chosen variation, if any)
-    logf("stages: %s: Random landed on stage %u: entry %s picked among its ticked ones", sl::menu_key(menu), base,
-         k.empty() ? "of the stage itself" : k.c_str());
+    logf("stages: %s: Random landed on stage %u: entry %s picked among its ticked ones%s", sl::menu_key(menu), base,
+         entry.empty() ? "of the stage itself" : entry.c_str(), k != entry ? (", its look " + k).c_str() : "");
     save_state(menu, why, &c);
+    return c;
 }
 
 // ---- one serve per battle load (28/11) ----------------------------------------------------------------------------------
+// Training on Random (11/12): Training's loads served its remembered choices (28/11), the draw among a stage's ticked
+// entries and a tile's looks ran only at TrainingManager.SetStage (Training's end), and its pick was replaced at the next
+// load: a Training on Random lost its tile's look. The draw is now made when a stage loads (serve_load), once per
+// stage loaded: the same stage loaded again (a restart; no file of it is loaded again) keeps the look it has.
+// g_train_draw: what Training's last load served (its stage, the selection); another battle's load forgets it.
+struct TrainDraw { bool valid = false; int32_t stage = -1; sl::Choice served; };
+TrainDraw g_train_draw;                                        // g_mx
 // Training: the look each stage was served with before the first choice made for it in Training's grid since the stage was
 // last loaded: the look that stage is loaded with, when it is the one loaded (g_mx). Emptied when the game applies a change
 // of stage, when Training's stage loads, and when another menu's choice is served.
@@ -1388,6 +1451,7 @@ std::string look_name(uint32_t base, const std::string& key) {
         const auto vars = variations_of(base);
         return "variation " + std::to_string(cycle_of(base, key)) + " of " + std::to_string(vars.size()) + " " + key + " \"" + v->name + "\"";
     }
+    if (v && !v->look_of.empty()) return key + " \"" + v->name + "\" (look of tile " + v->look_of + ")";
     return key + (v ? " \"" + v->name + "\" (tile)" : std::string(" (not a variant of it)"));
 }
 // Random on a stage's own entry: its own look or one of its variations, each as likely (Wael 29/11; stages_logic random_look)
@@ -1429,7 +1493,7 @@ sl::Choice battle_random_choice() {                           // g_mx
                 auto o = g_state.off[sl::kBattle].find(b);
                 std::string k = keys.size() < 2 ? std::string()
                                                 : sl::pick_ticked(keys, o == g_state.off[sl::kBattle].end() ? none : o->second, next_rand());
-                if (k.empty()) k = random_look_of(b);
+                k = k.empty() ? random_look_of(b) : random_tile_look(b, k, next_rand());   // a tile: one of its looks
                 p = g_prepick.emplace(b, k).first;
             }
             key = p->second;
@@ -1463,11 +1527,48 @@ void serve_net(int32_t stage, const std::string& why) {
     save_state(sl::kBattle, why.c_str(), &c);
 }
 
-// A battle of `menu` loads its stage: that menu's choice is served (kBattle: serve_net)
+// A battle of `menu` loads its stage: that menu's choice is served (kBattle: serve_net). A remembered choice is served only
+// before the stage's files load: a Training entered through the classic Stage Select loaded them during the VS screen, with
+// what that screen served (11/12: Training's remembered tile served 5 s after the screen's Moonlit track was on screen, no
+// reload; the grid then opened on the tile, the log named it as loaded). The look loaded becomes Training's choice there.
 void serve_load(int menu, int32_t stage, const std::string& why) {
+    bool from_screen = false;
+    {
+        std::lock_guard<std::recursive_mutex> lk(g_mx);
+        from_screen = g_screen_battle;
+        g_screen_battle = false;                                   // this battle's load: consumed
+        if (menu != sl::kTraining) g_train_draw = {};              // another battle's files: Training's load to come is new
+    }
     if (menu == sl::kBattle) { serve_net(stage, why); return; }
     std::lock_guard<std::recursive_mutex> lk(g_mx);
     if (menu < 0 || menu >= sl::kMenus) return;
+    if (menu == sl::kTraining && from_screen && stage >= 0) {
+        const uint32_t b = static_cast<uint32_t>(stage);
+        auto& t = g_state.menu[sl::kTraining];
+        const auto was = t.find(b);
+        const std::string before = was != t.end() ? was->second : std::string();
+        t = sl::adopt_loaded(t, b, g_applied);
+        const auto now = t.find(b);
+        const std::string loaded = now != t.end() ? now->second : std::string();
+        decision_log(menu, stage, loaded, "the Stage Select's choice, confirmed there: its files loaded with it during the VS screen; "
+                     "Training's choice now" + (before != loaded ? " (it was " + look_name(b, before) + ")" : std::string()) + "; " + why);
+        g_train_loaded.clear();                                    // loaded with what is served
+        save_state(menu, why.c_str());                             // its other stages: Training's own choices
+        g_train_draw = { true, stage, g_state.active };
+        return;
+    }
+    if (menu == sl::kTraining && g_state.random[menu] && stage >= 0) {   // Training on Random: one draw per stage loaded
+        const bool again = g_train_draw.valid && g_train_draw.stage == stage;
+        if (!again) g_train_draw = { true, stage, serve_menu(menu, stage, why.c_str()) };
+        else if (g_state.active != g_train_draw.served) save_state(menu, why.c_str(), &g_train_draw.served);
+        const auto k = g_train_draw.served.find(static_cast<uint32_t>(stage));
+        decision_log(menu, stage, k != g_train_draw.served.end() ? k->second : std::string(),
+                     std::string(again ? "Training on Random, its stage loaded again: the look drawn for it stays"
+                                       : "Training on Random: drawn among its ticked entries, a tile among its looks") + "; " + why);
+        g_train_loaded.clear();
+        return;
+    }
+    g_train_draw = menu == sl::kTraining && stage >= 0 ? TrainDraw{ true, stage, g_state.menu[menu] } : TrainDraw{};
     const sl::Choice& c = g_state.menu[menu];
     auto k = stage >= 0 ? c.find(static_cast<uint32_t>(stage)) : c.end();
     const bool same = g_state.active == c && !g_state_dirty;
@@ -1700,6 +1801,8 @@ template <Hook H> int pre_stage_load(int argc, void** argv, REFrameworkTypeDefin
             const std::string where = g_check.entry(H).label + " on " + tn + ", game mode " + std::to_string(mode) + (net ? ", online" : ", offline");
             if (menu < 0) {
                 std::lock_guard<std::recursive_mutex> lk(g_mx);
+                g_screen_battle = false;                           // the Stage Select's battle (Versus, Arcade...) loads
+                g_train_draw = {};
                 if (where != g_load_skip_logged) {
                     g_load_skip_logged = where;
                     logf("stages: load: stage %d (%s): not a menu's battle, the selection served stays", stage, where.c_str());
@@ -1791,7 +1894,8 @@ void post_random_draw(void** ret_val, REFrameworkTypeDefinitionHandle, unsigned 
                 } else {
                     const sl::DrawEntry& e = entries[next_rand() % entries.size()];
                     *ret_val = reinterpret_cast<void*>(static_cast<uintptr_t>(e.base));
-                    const std::string look = e.key.empty() ? random_look_of(e.base) : e.key;   // its own entry: a random look
+                    // its own entry, a tile: one of its looks, each as likely
+                    const std::string look = e.key.empty() ? random_look_of(e.base) : random_tile_look(e.base, e.key, next_rand());
                     g_draw = { true, e.base, look };
                     g_draw_at = g_frame;
                     g_prepick.clear();                                 // the other stages' entries are drawn again with it
@@ -1805,8 +1909,8 @@ void post_random_draw(void** ret_val, REFrameworkTypeDefinitionHandle, unsigned 
                         pool_note += g_battle_disabled_known ? ", none off in Battle Settings' grid"
                                                              : ", nothing removed by the game and its grid not read this session: NOT VERIFIED";
                     decision_log(sl::kBattle, static_cast<int32_t>(e.base), look,
-                                 std::string(e.key.empty() ? "random look of its own entry, 1 of " +
-                                                             std::to_string(variations_of(e.base).size() + 1) + " looks; " : "") +
+                                 std::string("random look of its ") + (e.key.empty() ? "own entry" : "tile") + ", 1 of " +
+                                 std::to_string(grid_looks({ e.base, e.key, !e.key.empty() }).size()) + " looks; " +
                                  "our Random draw: one of " + std::to_string(entries.size()) + " ticked entries (" + pool_note +
                                  "); the game had drawn " + std::to_string(game) + "; stage " + std::to_string(e.base) +
                                  " goes to the matching setting");
@@ -1900,12 +2004,13 @@ int pic_kind(const std::string& p) {   // 1 image, 2 thumbnail, 0 not known
     return 0;
 }
 
-// What an entry shows: its picture (ours: a variant's) and its name
+// What an entry shows: its picture (ours: a variant's) and its name (a tile's look: the look's, a music option's track)
 struct Look { std::string pic; bool ours = false; std::string name; const Variant* v = nullptr; };
 Look look_of(const sl::Slot& s, int cyc, bool thumb) {
     Look l;
-    if (s.tile) l.v = variant_of(s.base, s.key);
-    else if (cyc > 0) { auto vars = variations_of(s.base); if (cyc <= static_cast<int>(vars.size())) l.v = vars[static_cast<size_t>(cyc - 1)]; }
+    const auto looks = grid_looks(s);
+    const std::string& key = cyc > 0 && cyc < static_cast<int>(looks.size()) ? looks[static_cast<size_t>(cyc)] : looks.front();
+    if (!key.empty()) l.v = variant_of(s.base, key);
     const std::string own = l.v ? (thumb ? l.v->thumb : l.v->preview) : std::string();
     l.ours = !own.empty();
     l.pic = l.ours ? own : vanilla_pic(s.base, thumb);
@@ -2030,29 +2135,36 @@ bool grid_work() {
     const int focus = scroll && !rs.exception_thrown ? static_cast<int32_t>(rs.dword) : -1;
     bool done = summary_done;
 
-    // the variation key: the focused vanilla entry's next variation (one press, one step, wrapping)
+    // the variation key: the focused entry's next look (one press, one step, wrapping): a stage's own entry its variations, a
+    // tile its looks (11/12: a stage mod's music options), each after its first look (its own, the tile alone)
     const int step = g_cycle_pending.exchange(0);
     if (step && focus >= 0 && focus < static_cast<int>(g_grid.slots.size())) {
         const sl::Slot& s = g_grid.slots[static_cast<size_t>(focus)];
-        const int n = static_cast<int>(variations_of(s.base).size());
-        if (!s.tile && n > 0 && g_grid.menu == sl::kBattle) {
+        const auto looks = grid_looks(s);
+        const int n = static_cast<int>(looks.size()) - 1;
+        if (n > 0 && g_grid.menu == sl::kBattle) {
             // Battle Settings: the stage keeps it at once, whether it is the chosen stage or not (Wael 09/11: the preview
             // left with Esc went back to the stage's own look, and the summary showed the chosen one, not the marked cell's
-            // look); Confirm chooses the stage as it shows. Served as any of the menu's choices (serve_menu).
+            // look); Confirm chooses the stage as it shows. Served as any of the menu's choices (serve_menu). Kept on the entry
+            // it is pressed on (11/12, stages_logic.hpp battle_keep): another entry of the same stage, browsed, no longer
+            // replaces the one chosen for it.
             auto& choice = g_state.menu[sl::kBattle];
             const int next = sl::cycle(shown_var(grid, focus), n, 1);
-            if (next == 0) choice.erase(s.base);
-            else choice[s.base] = variations_of(s.base)[static_cast<size_t>(next - 1)]->key;
+            const std::string& k = looks[static_cast<size_t>(next)];
+            const std::string entry = s.tile ? s.key : std::string(), chosen = battle_chosen_entry(s.base);
+            sl::battle_keep(choice, g_state.battle_kept, s.base, entry, chosen, k);
             g_grid.preview = {};
             save_state(-1, "variation key (Battle Settings)");
-            logf("stages: grid (%s): stage %u keeps variation %d of %d (%s)", sl::menu_key(g_grid.menu), s.base, next, n,
-                 next ? choice[s.base].c_str() : "its own look");
-        } else if (!s.tile && n > 0) {
+            logf("stages: grid (%s): %s %u keeps look %d of %d (%s)%s", sl::menu_key(g_grid.menu), s.tile ? "tile of stage" : "stage", s.base,
+                 next, n, k.empty() ? "its own look" : k.c_str(),
+                 entry == chosen ? ": its stage's choice" : (": on this entry, Confirm chooses it; stage " + std::to_string(s.base) +
+                                                             " keeps its chosen entry (" + (chosen.empty() ? "its own" : chosen) + ")").c_str());
+        } else if (n > 0) {
             int ce = -1, cv = 0;
             chosen_entry(grid, ce, cv);
             g_grid.preview = sl::preview_next(focus, ce, cv, g_grid.preview, n);
-            logf("stages: grid (%s): stage %u previews variation %d of %d (Confirm chooses it)", sl::menu_key(g_grid.menu), s.base,
-                 g_grid.preview.var, n);
+            logf("stages: grid (%s): %s %u previews look %d of %d (%s; Confirm chooses it)", sl::menu_key(g_grid.menu),
+                 s.tile ? "tile of stage" : "stage", s.base, g_grid.preview.var, n, looks[static_cast<size_t>(g_grid.preview.var)].c_str());
         }
     }
     // Random Stage Settings' Y key: tick all / untick all
@@ -2074,9 +2186,9 @@ bool grid_work() {
         const Look l = look_of(s, shown_var(grid, shown_e), g_grid.preview_pic == 2);
         if (g_grid.preview_pic) done = show_pic(ptex, l) && done;
         const int nvar = s.tile ? 0 : static_cast<int>(variations_of(s.base).size());
-        // one name line in the game's own text (its font and glow): a tile's name, a variation's (stages_logic.hpp
-        // variation_label), the stage's own name back on its vanilla look; never squeezed (banner_name, name_layout): place
-        // and text written together, right from the first frame
+        // one name line in the game's own text (its font and glow): a tile's name (its look's while the key shows one: the
+        // track's), a variation's (stages_logic.hpp variation_label), the stage's own name back on its vanilla look; never
+        // squeezed (banner_name, name_layout): place and text written together, right from the first frame
         std::string name = l.name;
         if (!s.tile && nvar > 0) name = sl::variation_label(vanilla_name(s.base), l.v ? l.v->name : std::string(), l.v ? l.v->bundle : std::string());
         if (ptext && !name.empty()) {
@@ -2117,9 +2229,11 @@ bool grid_work() {
         const Look l = look_of(s, shown_var(grid, li), g_grid.pic == 2);
         if (tex && g_grid.pic) done = show_pic(tex, l) && done;
         if (random_state) random_tick(item, s);
-        // a name on the cell: the stage's own name written by the game becomes the tile's; a reused cell gets its own back
+        // a name on the cell: the stage's own name written by the game becomes the tile's (the tile's own, whatever look it
+        // shows); a reused cell gets its own back
         const std::string vname = vanilla_name(s.base);
-        const std::string want = s.tile ? l.name : vname;
+        const Variant* tv = s.tile ? variant_of(s.base, s.key) : nullptr;
+        const std::string want = tv ? tv->name : s.tile ? l.name : vname;
         auto names_stage = [&](Obj* c) {
             const std::string m = c ? str(call_obj(c, "get_Message")) : std::string();
             return !m.empty() && (m == vname || g_grid.names_written.count(m) != 0);
@@ -2592,7 +2706,7 @@ void grid_frame() {
                 if (sel >= 0 && sel < static_cast<int>(g_grid.slots.size())) {
                     const sl::Slot& s = g_grid.slots[static_cast<size_t>(sel)];
                     tile = s.tile;
-                    nvar = s.tile ? 0 : static_cast<int>(variations_of(s.base).size());
+                    nvar = static_cast<int>(grid_looks(s).size()) - 1;   // a stage's variations, a tile's looks
                 }
                 // the preview lives while the focus stays on its entry (left without Confirm, or the grid left: the entry as
                 // it was)
@@ -2641,10 +2755,10 @@ void grid_frame() {
         if ((on && focus) != g_grid.focused) open_grid_window();   // the banner changes entry (focused / chosen)
         g_grid.focused = on && focus;
     }
-    // the key: one step per press, on a stage with variations
+    // the key: one step per press, on an entry with looks (a stage's variations, a tile's music options)
     STG_STEP("grid frame: the variation and Random keys");
     const bool down = g_grid.focused && variation_key_now();
-    if (down && !g_key_was && !tile && nvar > 0) {
+    if (down && !g_key_was && nvar > 0) {
         g_cycle_pending.fetch_add(1);
         open_grid_window();
     }
@@ -2665,7 +2779,7 @@ void grid_frame() {
     const bool replay_asks = g_hint_replay_at && g_frame - g_hint_replay_at <= 1;
     const std::string sym = g_grid.focused ? symbol_of(sl::kVariationKeyId, guide_mode_now()) : std::string();
     const std::string replay_sym = replay_asks ? symbol_of(g_hint_replay_key, guide_mode_now()) : std::string();
-    const bool grid_want = sl::variation_hint(g_grid.focused, tile, nvar, !sym.empty());
+    const bool grid_want = sl::variation_hint(g_grid.focused, nvar, !sym.empty());
     const bool replay_want = replay_asks && !replay_sym.empty();
     std::string tick_text;
     if (rnd_focus) {
@@ -2674,7 +2788,7 @@ void grid_frame() {
     }
     const std::string var_text = grid_want ? sl::variation_hint_text(sym) : std::string();
     const std::string grid_text = tick_text.empty() ? var_text : var_text.empty() ? tick_text : tick_text + "     " + var_text;
-    const char* why = !on ? "no stage grid on screen" : !g_grid.focused ? "the grid has not the focus" : tile ? "a tile" : "no variation";
+    const char* why = !on ? "no stage grid on screen" : !g_grid.focused ? "the grid has not the focus" : tile ? "a tile without looks" : "no variation";
     STG_STEP("grid frame: the guide bar hint (hint_frame)");
     hint_frame(!grid_text.empty() || replay_want, !grid_text.empty() ? grid_text : sl::guide_hint_text(replay_sym, g_hint_replay_label), why);
 }
@@ -2734,7 +2848,8 @@ void grid_tick(uint32_t ev) {
 //   - Which entry an index is: our slots (sl::plan_slots, as the grids). The game only ever holds vanilla ids: Confirm,
 //     the opponent and the replay see the vanilla stage, only this PC loads the tile.
 //   - UP / DOWN only changes the focused entry's look: a stage's own entry between its own look and its variations, a tile
-//     among its group (sl::tile_groups). What the focused entry shows is served at once.
+//     among its group (sl::tile_groups), each tile followed by its looks (its music options, sl::groups_with_looks). What
+//     the focused entry shows is served at once.
 //   - UP / DOWN reach the game no more on this screen: a list that scrolls turns its pages with them (07/11).
 //   - The list scrolled: the cells' pictures are ours, by ListIndex, in the same frame, and UpdateShopIcon (only the cells'
 //     owned / not owned state) follows. UpdateStageList is never called again: the game calls it once, from its flow (07/11:
@@ -2889,8 +3004,9 @@ void classic_shown() {
     std::lock_guard<std::recursive_mutex> lk(g_mx);
     if (g_cl.slots.empty()) return;
     bool dropped = false;
-    for (auto it = g_selected.begin(); it != g_selected.end();) {     // a tile chosen with UP / DOWN by an older version
-        if (is_tile(it->first, it->second)) { logf("stages: classic list: tile %s is an entry of its own now", it->second.c_str()); it = g_selected.erase(it); dropped = true; }
+    // a tile chosen with UP / DOWN by an older version, a music option chosen as a variation before 11/12 (a look of its tile now)
+    for (auto it = g_selected.begin(); it != g_selected.end();) {
+        if (is_tile(it->first, it->second)) { logf("stages: classic list: %s is a tile's entry now", it->second.c_str()); it = g_selected.erase(it); dropped = true; }
         else ++it;
     }
     if (dropped) save_state(-1, "the tiles are entries of their own");
@@ -3339,6 +3455,16 @@ void init() {
     load_registry();
     collect_tiles();
     load_state();
+    {   // a saved choice of a key the loader moved (a stage mod's music option, now a track of the music list): its mod's variant,
+        // written at once (the loader's watcher reads state.json again)
+        std::lock_guard<std::recursive_mutex> lk(g_mx);
+        if (sl::follow_moved(g_state, g_moved)) {
+            save_state(-1, "keys moved by the loader");
+            g_applied = g_state.active;
+            logf("stages: saved choices of a stage mod's music option (now a track of the music list) moved to its mod's variant (%zu key(s) moved)",
+                 g_moved.size());
+        }
+    }
     logf("stages: %zu variant(s) of %zu stage(s)%s", g_variant_count, g_variants.size(), g_variant_count ? "" : ": inactive");
 }
 
