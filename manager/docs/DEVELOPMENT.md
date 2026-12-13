@@ -154,7 +154,7 @@ Native checks keep a new sandbox, copy selected assets/loader metadata, and read
 - Keep options in the managed buffered control. Native TreeView custom-draw suppression did not resolve the transient indicator erasure.
 - Full-row pointer activation belongs to `OptionTree`, with disclosure arrows handled separately. Avoid a second toggle in the form's mouse handler. `LayoutChecks` covers padding, marker, text, trailing space, double-click and radio exclusivity.
 - `PaddedTextField` centers an actual single-line Windows EDIT inside a padded frame; it retains native editing, selection and IME behavior. Field checks cover all five editable fields and dialog dimensions. Build modal controls from a suspended 96-DPI baseline before autoscaling.
-- `assets/slotsloader.ico` is embedded as both the Windows executable icon and `SlotsInstaller.AppIcon`. `AppBranding` applies it to forms. The original PNG and image-generation prompt are retained in `assets`.
+- `assets/slotsloader.ico` is embedded as both the Windows executable icon and `SlotsInstaller.AppIcon`. `AppBranding` applies it to forms. Its vector master is `assets/slotsloader.svg`.
 - Preview extraction and decoding run off the UI thread with bounded caches, decode pixel limits and generation checks.
 - Long work supports cooperative cancellation/progress. The brief install commit disables cancellation for rollback consistency. Main-window closing behavior was explicitly excluded from this refresh.
 

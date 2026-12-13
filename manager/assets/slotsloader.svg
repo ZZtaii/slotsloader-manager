@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="512" height="512">
+  <title>Slotsloader Manager</title>
+  <g transform="translate(5.716 -4.592) scale(1.087)">
+    <g transform="rotate(-38 32 56)">
+      <rect x="21.4" y="6.4" width="21.2" height="51.2" rx="8.6" fill="#131519"/>
+      <rect x="23" y="8" width="18" height="48" rx="7" fill="#5C6270"/>
+    </g>
+    <g transform="rotate(-13 32 56)">
+      <rect x="21.4" y="6.4" width="21.2" height="51.2" rx="8.6" fill="#131519"/>
+      <rect x="23" y="8" width="18" height="48" rx="7" fill="#ECEDF0"/>
+    </g>
+    <g transform="rotate(13 32 56)">
+      <rect x="21.4" y="6.4" width="21.2" height="51.2" rx="8.6" fill="#131519"/>
+      <rect x="23" y="8" width="18" height="48" rx="7" fill="#FF9C46"/>
+      <circle cx="32" cy="47" r="3.2" fill="#131519"/>
+    </g>
+  </g>
+</svg>
