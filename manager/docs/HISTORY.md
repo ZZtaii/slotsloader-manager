@@ -2,9 +2,10 @@
 
 ## Next
 
-### Manager 1.2: Slotsloader 1.40.0, new icon (14 Dec 2026, 1.2)
+### Manager 1.2: Slotsloader 1.41.0, new icon (14 Dec 2026, 1.2)
 
-- Slotsloader 1.40.0 (Mod Suite v1.73.3, Native Core 0.9.73, sync PR #87, merged on the user's word) is the approved and bundled loader. It holds the Slotsloader Manager mode weapon fix (1.39.2): an extra outfit without a weapon of its own shows the game's weapon.
+- Slotsloader 1.40.0 (Mod Suite v1.73.3, Native Core 0.9.73, sync PR #87, merged on the user's word) shipped first. It holds the Slotsloader Manager mode weapon fix (1.39.2): an extra outfit without a weapon of its own shows the game's weapon.
+- The same day Slotsloader 1.41.0 (v1.73.4, Native Core 0.9.74, sync PR #89, build cache: a build reads only what changed; lost mods named) replaced it, merged on the user's word. The user had marked 1.2 a pre-release; its download was rebuilt with 1.41.0 (same version, file swap).
 - New app icon, the swatch fan (`assets/slotsloader.ico`, vector master `assets/slotsloader.svg`), picked by the user from several sketches; a thin dark keyline keeps the white swatch visible on light taskbars.
 
 ### A refusal names whose patch PAK holds the file (9 Dec 2026, 1.2)
