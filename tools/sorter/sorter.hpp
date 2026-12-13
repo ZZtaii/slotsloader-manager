@@ -97,6 +97,12 @@ std::string settings_value(const char* key);      // another line of settings.in
 void save_settings_value(const char* key, const std::string& value);
 std::wstring pictures_cache_dir();             // the small pictures made of the mods' own (%LOCALAPPDATA%\SF6_ModSorter\thumbs)
 
+// Where an install's seconds go (Wael 13/12): one line per step of the Manager's own (a dropped item read, a copy, its record,
+// its pictures, the paks' build and its passes) in <settings>\timing.log, "[date time.ms] <line>", any thread. The file keeps
+// its last 256 KB. step_clock(): seconds on a steady clock, for the durations.
+void step_log(const std::string& line);
+double step_clock();
+
 // ---- utilities ----
 std::string win_error(unsigned long e);        // a Windows error's text and number
 std::string to_utf8(const std::wstring& w);

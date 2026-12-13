@@ -1127,6 +1127,33 @@
     "T_PAK_DISK": {
       "where": "Sentence above the key hints at the bottom of the window: not enough free space on the game's drive to prepare the mods; {0} is a whole number of gigabytes"
     },
+    "T_PAK_STEP_STAGES": {
+      "where": "Line under the progress bar while the Manager prepares the mods: it is getting the stages ready"
+    },
+    "T_PAK_STEP_READ": {
+      "where": "Line under the progress bar while the Manager prepares the mods: it is reading the game's own files"
+    },
+    "T_PAK_STEP_SCAN": {
+      "where": "Line under the progress bar while the Manager prepares the mods: it is analysing the installed mod archives; {0} the number of archives done, {1} the total"
+    },
+    "T_PAK_STEP_SCAN_PLAIN": {
+      "where": "Line under the progress bar while the Manager prepares the mods: it is analysing the installed mods (no count yet)"
+    },
+    "T_PAK_STEP_ASSIGN": {
+      "where": "Line under the progress bar while the Manager prepares the mods: it is giving each outfit its slot in the game"
+    },
+    "T_PAK_STEP_ASSEMBLE": {
+      "where": "Line under the progress bar while the Manager prepares the mods: it is putting the outfits' files together"
+    },
+    "T_PAK_STEP_CHECK": {
+      "where": "Line under the progress bar while the Manager prepares the mods: it is checking that every outfit is in order"
+    },
+    "T_PAK_STEP_SWATCHES": {
+      "where": "Line under the progress bar while the Manager prepares the mods: it is making the small colour pictures shown in the outfit choice"
+    },
+    "T_PAK_STEP_WRITE": {
+      "where": "Line under the progress bar while the Manager prepares the mods: it is writing the mods' pak (the one data file the game reads); pak stays as is"
+    },
     "T_I_DELETE": {
       "where": "Installed page, right-click menu on a mod's picture: removes the mod (to the Recycle Bin, with an Undo)"
     },
@@ -1349,6 +1376,38 @@
     "T_HELP_PIC_NONE": {
       "where": "Help page: inside the empty frame of a picture of the guide that could not be downloaded (offline, refused, or Disable Online is on)",
       "max": 40
+    },
+    "T_LOST_LINE": {
+      "where": "Home page and Installed page: a red line for a mod whose files are no longer on this PC (the Slots Loader left it out); {0} is the mod's name; two buttons follow it (Reinstall, Remove)",
+      "max": 120
+    },
+    "T_LOST_REINSTALL": {
+      "where": "Home page and Installed page: the button under the red line of a mod whose files are gone, it asks for the file the player downloaded",
+      "max": 22
+    },
+    "T_LOST_REMOVE": {
+      "where": "Home page and Installed page: the button next to Reinstall, it removes the mod whose files are gone (Recycle Bin, with the Undo bar)",
+      "max": 14
+    },
+    "D_PICK_LOST": {
+      "where": "Title of the file dialog that asks for the file the player downloaded for a mod whose files are gone (Reinstall)"
+    },
+    "D_FILTER_ARCHIVES": {
+      "where": "Name of a file type in a Windows open dialog's type drop-down; {0} is the list of extensions (*.zip; *.7z ...): the mod archives of the Reinstall dialog"
+    },
+    "T_LOST_DIFF_Q": {
+      "where": "A Yes / No message box asked when the file chosen to reinstall a mod is not the one the Manager installed (different content): its first line, the question"
+    },
+    "T_LOST_DIFF_MORE": {
+      "where": "The same message box: its second line, under the question; {0} is the mod's name"
+    },
+    "T_LOST_DONE": {
+      "where": "Home page (under the red lines) and Installed page footer: a mod whose files were gone was reinstalled; {0} is the mod's name",
+      "max": 120
+    },
+    "T_LOST_FAILED": {
+      "where": "Home page (under the red lines) and Installed page footer, in red: the file could not be put in place; {0} is the mod's name, {1} a reason in English",
+      "max": 120
     }
   },
   "en": {
@@ -1727,6 +1786,15 @@
     "T_PAK_DONE": "Mods ready: the game will start without preparing them.",
     "T_PAK_FAILED": "The mods could not be prepared here: the game will prepare them at its next start.",
     "T_PAK_DISK": "Not enough free space to prepare the mods ({0} GB needed on the game's drive): the game will try at its next start.",
+    "T_PAK_STEP_STAGES": "Preparing the stages",
+    "T_PAK_STEP_READ": "Reading the game's files",
+    "T_PAK_STEP_SCAN": "Analysing mods {0} / {1}",
+    "T_PAK_STEP_SCAN_PLAIN": "Analysing mods",
+    "T_PAK_STEP_ASSIGN": "Assigning outfits to slots",
+    "T_PAK_STEP_ASSEMBLE": "Assembling files",
+    "T_PAK_STEP_CHECK": "Checking outfits",
+    "T_PAK_STEP_SWATCHES": "Making colour swatches",
+    "T_PAK_STEP_WRITE": "Writing the pak",
     "T_I_DELETE": "Delete",
     "T_I_SHOW": "Show in Explorer",
     "T_I_REMOVED": "{0} removed",
@@ -1799,7 +1867,16 @@
     "T_HELP": "Help",
     "T_SUPPORT_ME": "Support me",
     "T_HELP_PIC_WAIT": "Downloading the picture...",
-    "T_HELP_PIC_NONE": "Picture not downloaded"
+    "T_HELP_PIC_NONE": "Picture not downloaded",
+    "T_LOST_LINE": "{0}: its files are no longer on this PC. Add it again with the file you downloaded.",
+    "T_LOST_REINSTALL": "Reinstall",
+    "T_LOST_REMOVE": "Remove",
+    "D_PICK_LOST": "Choose the file you downloaded for this mod",
+    "D_FILTER_ARCHIVES": "Mod archives ({0})",
+    "T_LOST_DIFF_Q": "This file is not the one that was installed: its content is different. Use it anyway?",
+    "T_LOST_DIFF_MORE": "It will replace the emptied archive of {0}.",
+    "T_LOST_DONE": "{0} was reinstalled.",
+    "T_LOST_FAILED": "{0} could not be reinstalled: {1}"
   },
   "fr": {
     "T_TITLE": "SF6 OVERDRIVE MANAGER",
@@ -2177,6 +2254,15 @@
     "T_PAK_DONE": "Mods prêts : le jeu démarrera sans avoir à les préparer.",
     "T_PAK_FAILED": "Les mods n'ont pas pu être préparés ici : le jeu les préparera à son prochain démarrage.",
     "T_PAK_DISK": "Pas assez d'espace libre pour préparer les mods ({0} Go nécessaires sur le disque du jeu) : le jeu essaiera à son prochain démarrage.",
+    "T_PAK_STEP_STAGES": "Préparation des stages",
+    "T_PAK_STEP_READ": "Lecture des fichiers du jeu",
+    "T_PAK_STEP_SCAN": "Analyse des mods {0} / {1}",
+    "T_PAK_STEP_SCAN_PLAIN": "Analyse des mods",
+    "T_PAK_STEP_ASSIGN": "Attribution des tenues aux emplacements",
+    "T_PAK_STEP_ASSEMBLE": "Assemblage des fichiers",
+    "T_PAK_STEP_CHECK": "Vérification des tenues",
+    "T_PAK_STEP_SWATCHES": "Création des nuanciers de couleurs",
+    "T_PAK_STEP_WRITE": "Écriture du pak",
     "T_I_DELETE": "Supprimer",
     "T_I_SHOW": "Afficher dans l'Explorateur",
     "T_I_REMOVED": "{0} supprimé",
@@ -2249,7 +2335,16 @@
     "T_HELP": "Aide",
     "T_SUPPORT_ME": "Me soutenir",
     "T_HELP_PIC_WAIT": "Téléchargement de l'image...",
-    "T_HELP_PIC_NONE": "Image non téléchargée"
+    "T_HELP_PIC_NONE": "Image non téléchargée",
+    "T_LOST_LINE": "{0} : ses fichiers ne sont plus sur ce PC. Ajoutez-le de nouveau avec le fichier que vous avez téléchargé.",
+    "T_LOST_REINSTALL": "Réinstaller",
+    "T_LOST_REMOVE": "Retirer",
+    "D_PICK_LOST": "Choisir le fichier téléchargé pour ce mod",
+    "D_FILTER_ARCHIVES": "Archives de mods ({0})",
+    "T_LOST_DIFF_Q": "Ce fichier n'est pas celui qui avait été installé : son contenu est différent. L'utiliser quand même ?",
+    "T_LOST_DIFF_MORE": "Il remplacera l'archive vidée de {0}.",
+    "T_LOST_DONE": "{0} a été réinstallé.",
+    "T_LOST_FAILED": "{0} n'a pas pu être réinstallé : {1}"
   },
   "ja": {
     "T_TITLE": "SF6 OVERDRIVE MANAGER",
@@ -2627,6 +2722,15 @@
     "T_PAK_DONE": "MODの準備完了：ゲームは準備なしで起動します。",
     "T_PAK_FAILED": "ここではMODを準備できませんでした：次回の起動時にゲームが準備します。",
     "T_PAK_DISK": "空き容量が足りないためMODを準備できません（ゲームのドライブに {0} GB 必要）：次回の起動時にゲームが試みます。",
+    "T_PAK_STEP_STAGES": "ステージを準備中",
+    "T_PAK_STEP_READ": "ゲームのファイルを読み込み中",
+    "T_PAK_STEP_SCAN": "MODを解析中 {0} / {1}",
+    "T_PAK_STEP_SCAN_PLAIN": "MODを解析中",
+    "T_PAK_STEP_ASSIGN": "コスチュームをスロットに割り当て中",
+    "T_PAK_STEP_ASSEMBLE": "ファイルを組み立て中",
+    "T_PAK_STEP_CHECK": "コスチュームを確認中",
+    "T_PAK_STEP_SWATCHES": "カラースウォッチを作成中",
+    "T_PAK_STEP_WRITE": "pakを書き込み中",
     "T_I_DELETE": "削除",
     "T_I_SHOW": "エクスプローラーで表示",
     "T_I_REMOVED": "「{0}」を削除しました",
@@ -2699,7 +2803,16 @@
     "T_HELP": "ヘルプ",
     "T_SUPPORT_ME": "応援する",
     "T_HELP_PIC_WAIT": "画像をダウンロード中...",
-    "T_HELP_PIC_NONE": "画像をダウンロードできませんでした"
+    "T_HELP_PIC_NONE": "画像をダウンロードできませんでした",
+    "T_LOST_LINE": "{0}:ファイルがこのPCにありません。ダウンロードしたファイルでもう一度追加してください。",
+    "T_LOST_REINSTALL": "再インストール",
+    "T_LOST_REMOVE": "削除",
+    "D_PICK_LOST": "このMODのためにダウンロードしたファイルを選択",
+    "D_FILTER_ARCHIVES": "MODアーカイブ ({0})",
+    "T_LOST_DIFF_Q": "このファイルはインストールされていたものと内容が異なります。それでも使用しますか？",
+    "T_LOST_DIFF_MORE": "{0} の空になったアーカイブを置き換えます。",
+    "T_LOST_DONE": "「{0}」を再インストールしました",
+    "T_LOST_FAILED": "「{0}」を再インストールできませんでした：{1}"
   },
   "zh-Hans": {
     "T_TITLE": "SF6 OVERDRIVE MANAGER",
@@ -3077,6 +3190,15 @@
     "T_PAK_DONE": "模组已就绪：游戏启动时无需再准备。",
     "T_PAK_FAILED": "无法在此准备模组：游戏将在下次启动时准备。",
     "T_PAK_DISK": "可用空间不足，无法准备模组（游戏所在磁盘需要 {0} GB）：游戏将在下次启动时尝试。",
+    "T_PAK_STEP_STAGES": "正在准备场景",
+    "T_PAK_STEP_READ": "正在读取游戏文件",
+    "T_PAK_STEP_SCAN": "正在分析模组 {0} / {1}",
+    "T_PAK_STEP_SCAN_PLAIN": "正在分析模组",
+    "T_PAK_STEP_ASSIGN": "正在为栏位分配服装",
+    "T_PAK_STEP_ASSEMBLE": "正在组装文件",
+    "T_PAK_STEP_CHECK": "正在检查服装",
+    "T_PAK_STEP_SWATCHES": "正在生成配色色板",
+    "T_PAK_STEP_WRITE": "正在写入pak",
     "T_I_DELETE": "删除",
     "T_I_SHOW": "在资源管理器中显示",
     "T_I_REMOVED": "已删除 {0}",
@@ -3149,7 +3271,16 @@
     "T_HELP": "帮助",
     "T_SUPPORT_ME": "支持我",
     "T_HELP_PIC_WAIT": "正在下载图片...",
-    "T_HELP_PIC_NONE": "图片未下载"
+    "T_HELP_PIC_NONE": "图片未下载",
+    "T_LOST_LINE": "{0}：其文件已不在此电脑上。请用你下载的文件重新添加。",
+    "T_LOST_REINSTALL": "重新安装",
+    "T_LOST_REMOVE": "移除",
+    "D_PICK_LOST": "选择为此模组下载的文件",
+    "D_FILTER_ARCHIVES": "模组压缩包 ({0})",
+    "T_LOST_DIFF_Q": "此文件不是之前安装的那个：内容不同。仍要使用吗？",
+    "T_LOST_DIFF_MORE": "它将替换 {0} 已被清空的压缩包。",
+    "T_LOST_DONE": "已重新安装 {0}",
+    "T_LOST_FAILED": "无法重新安装 {0}：{1}"
   },
   "it": {
     "T_TITLE": "SF6 OVERDRIVE MANAGER",
@@ -3527,6 +3658,15 @@
     "T_PAK_DONE": "Mod pronte: il gioco si avvierà senza doverle preparare.",
     "T_PAK_FAILED": "Non è stato possibile preparare le mod qui: il gioco le preparerà al prossimo avvio.",
     "T_PAK_DISK": "Spazio libero insufficiente per preparare le mod ({0} GB necessari sul disco del gioco): il gioco ci proverà al prossimo avvio.",
+    "T_PAK_STEP_STAGES": "Preparazione degli stage",
+    "T_PAK_STEP_READ": "Lettura dei file del gioco",
+    "T_PAK_STEP_SCAN": "Analisi delle mod {0} / {1}",
+    "T_PAK_STEP_SCAN_PLAIN": "Analisi delle mod",
+    "T_PAK_STEP_ASSIGN": "Assegnazione dei costumi agli slot",
+    "T_PAK_STEP_ASSEMBLE": "Assemblaggio dei file",
+    "T_PAK_STEP_CHECK": "Controllo dei costumi",
+    "T_PAK_STEP_SWATCHES": "Creazione dei campioni di colore",
+    "T_PAK_STEP_WRITE": "Scrittura del pak",
     "T_I_DELETE": "Elimina",
     "T_I_SHOW": "Mostra in Esplora risorse",
     "T_I_REMOVED": "{0} eliminato",
@@ -3599,7 +3739,16 @@
     "T_HELP": "Aiuto",
     "T_SUPPORT_ME": "Sostienimi",
     "T_HELP_PIC_WAIT": "Download dell'immagine...",
-    "T_HELP_PIC_NONE": "Immagine non scaricata"
+    "T_HELP_PIC_NONE": "Immagine non scaricata",
+    "T_LOST_LINE": "{0}: i suoi file non sono più su questo PC. Aggiungilo di nuovo con il file che hai scaricato.",
+    "T_LOST_REINSTALL": "Reinstalla",
+    "T_LOST_REMOVE": "Rimuovi",
+    "D_PICK_LOST": "Scegli il file scaricato per questa mod",
+    "D_FILTER_ARCHIVES": "Archivi di mod ({0})",
+    "T_LOST_DIFF_Q": "Questo file non è quello che era stato installato: il contenuto è diverso. Usarlo comunque?",
+    "T_LOST_DIFF_MORE": "Sostituirà l'archivio svuotato di {0}.",
+    "T_LOST_DONE": "{0} è stato reinstallato.",
+    "T_LOST_FAILED": "Impossibile reinstallare {0}: {1}"
   },
   "de": {
     "T_TITLE": "SF6 OVERDRIVE MANAGER",
@@ -3977,6 +4126,15 @@
     "T_PAK_DONE": "Mods bereit: Das Spiel startet, ohne sie vorbereiten zu müssen.",
     "T_PAK_FAILED": "Die Mods konnten hier nicht vorbereitet werden: Das Spiel bereitet sie beim nächsten Start vor.",
     "T_PAK_DISK": "Nicht genug freier Speicherplatz, um die Mods vorzubereiten ({0} GB auf dem Laufwerk des Spiels nötig): Das Spiel versucht es beim nächsten Start.",
+    "T_PAK_STEP_STAGES": "Stages werden vorbereitet",
+    "T_PAK_STEP_READ": "Spieldateien werden gelesen",
+    "T_PAK_STEP_SCAN": "Mods werden analysiert {0} / {1}",
+    "T_PAK_STEP_SCAN_PLAIN": "Mods werden analysiert",
+    "T_PAK_STEP_ASSIGN": "Outfits werden Slots zugewiesen",
+    "T_PAK_STEP_ASSEMBLE": "Dateien werden zusammengesetzt",
+    "T_PAK_STEP_CHECK": "Outfits werden geprüft",
+    "T_PAK_STEP_SWATCHES": "Farbmuster werden erstellt",
+    "T_PAK_STEP_WRITE": "Pak wird geschrieben",
     "T_I_DELETE": "Löschen",
     "T_I_SHOW": "Im Explorer anzeigen",
     "T_I_REMOVED": "{0} gelöscht",
@@ -4049,7 +4207,16 @@
     "T_HELP": "Hilfe",
     "T_SUPPORT_ME": "Unterstütze mich",
     "T_HELP_PIC_WAIT": "Bild wird heruntergeladen ...",
-    "T_HELP_PIC_NONE": "Bild nicht heruntergeladen"
+    "T_HELP_PIC_NONE": "Bild nicht heruntergeladen",
+    "T_LOST_LINE": "{0}: Die Dateien sind nicht mehr auf diesem PC. Füge die heruntergeladene Datei erneut hinzu.",
+    "T_LOST_REINSTALL": "Neu installieren",
+    "T_LOST_REMOVE": "Entfernen",
+    "D_PICK_LOST": "Wähle die für diese Mod heruntergeladene Datei",
+    "D_FILTER_ARCHIVES": "Mod-Archive ({0})",
+    "T_LOST_DIFF_Q": "Diese Datei ist nicht die installierte Datei: Der Inhalt ist anders. Trotzdem verwenden?",
+    "T_LOST_DIFF_MORE": "Sie ersetzt das geleerte Archiv von {0}.",
+    "T_LOST_DONE": "{0} wurde neu installiert.",
+    "T_LOST_FAILED": "{0} konnte nicht neu installiert werden: {1}"
   },
   "es": {
     "T_TITLE": "SF6 OVERDRIVE MANAGER",
@@ -4427,6 +4594,15 @@
     "T_PAK_DONE": "Mods listos: el juego se iniciará sin tener que prepararlos.",
     "T_PAK_FAILED": "No se pudieron preparar los mods aquí: el juego los preparará en su próximo inicio.",
     "T_PAK_DISK": "No hay espacio libre suficiente para preparar los mods (se necesitan {0} GB en el disco del juego): el juego lo intentará en su próximo inicio.",
+    "T_PAK_STEP_STAGES": "Preparando los escenarios",
+    "T_PAK_STEP_READ": "Leyendo los archivos del juego",
+    "T_PAK_STEP_SCAN": "Analizando mods {0} / {1}",
+    "T_PAK_STEP_SCAN_PLAIN": "Analizando mods",
+    "T_PAK_STEP_ASSIGN": "Asignando atuendos a las ranuras",
+    "T_PAK_STEP_ASSEMBLE": "Ensamblando archivos",
+    "T_PAK_STEP_CHECK": "Comprobando atuendos",
+    "T_PAK_STEP_SWATCHES": "Creando muestras de color",
+    "T_PAK_STEP_WRITE": "Escribiendo el pak",
     "T_I_DELETE": "Eliminar",
     "T_I_SHOW": "Mostrar en el Explorador",
     "T_I_REMOVED": "{0} eliminado",
@@ -4499,7 +4675,16 @@
     "T_HELP": "Ayuda",
     "T_SUPPORT_ME": "Apóyame",
     "T_HELP_PIC_WAIT": "Descargando la imagen...",
-    "T_HELP_PIC_NONE": "Imagen no descargada"
+    "T_HELP_PIC_NONE": "Imagen no descargada",
+    "T_LOST_LINE": "{0}: sus archivos ya no están en este PC. Vuelve a añadirlo con el archivo que descargaste.",
+    "T_LOST_REINSTALL": "Reinstalar",
+    "T_LOST_REMOVE": "Quitar",
+    "D_PICK_LOST": "Elige el archivo que descargaste para este mod",
+    "D_FILTER_ARCHIVES": "Archivos de mods ({0})",
+    "T_LOST_DIFF_Q": "Este archivo no es el que se instaló: su contenido es distinto. ¿Usarlo de todos modos?",
+    "T_LOST_DIFF_MORE": "Sustituirá el archivo vaciado de {0}.",
+    "T_LOST_DONE": "{0} se reinstaló.",
+    "T_LOST_FAILED": "No se pudo reinstalar {0}: {1}"
   },
   "es-419": {
     "T_TITLE": "SF6 OVERDRIVE MANAGER",
@@ -4877,6 +5062,15 @@
     "T_PAK_DONE": "Mods listos: el juego se iniciará sin tener que prepararlos.",
     "T_PAK_FAILED": "No se pudieron preparar los mods aquí: el juego los preparará en su próximo inicio.",
     "T_PAK_DISK": "No hay espacio libre suficiente para preparar los mods (se necesitan {0} GB en el disco del juego): el juego lo intentará en su próximo inicio.",
+    "T_PAK_STEP_STAGES": "Preparando los escenarios",
+    "T_PAK_STEP_READ": "Leyendo los archivos del juego",
+    "T_PAK_STEP_SCAN": "Analizando mods {0} / {1}",
+    "T_PAK_STEP_SCAN_PLAIN": "Analizando mods",
+    "T_PAK_STEP_ASSIGN": "Asignando atuendos a las ranuras",
+    "T_PAK_STEP_ASSEMBLE": "Ensamblando archivos",
+    "T_PAK_STEP_CHECK": "Comprobando atuendos",
+    "T_PAK_STEP_SWATCHES": "Creando muestras de color",
+    "T_PAK_STEP_WRITE": "Escribiendo el pak",
     "T_I_DELETE": "Eliminar",
     "T_I_SHOW": "Mostrar en el Explorador",
     "T_I_REMOVED": "{0} eliminado",
@@ -4949,7 +5143,16 @@
     "T_HELP": "Ayuda",
     "T_SUPPORT_ME": "Apóyame",
     "T_HELP_PIC_WAIT": "Descargando la imagen...",
-    "T_HELP_PIC_NONE": "Imagen no descargada"
+    "T_HELP_PIC_NONE": "Imagen no descargada",
+    "T_LOST_LINE": "{0}: sus archivos ya no están en esta PC. Vuelve a agregarlo con el archivo que descargaste.",
+    "T_LOST_REINSTALL": "Reinstalar",
+    "T_LOST_REMOVE": "Quitar",
+    "D_PICK_LOST": "Elige el archivo que descargaste para este mod",
+    "D_FILTER_ARCHIVES": "Archivos de mods ({0})",
+    "T_LOST_DIFF_Q": "Este archivo no es el que se instaló: su contenido es distinto. ¿Usarlo de todos modos?",
+    "T_LOST_DIFF_MORE": "Sustituirá el archivo vaciado de {0}.",
+    "T_LOST_DONE": "{0} se reinstaló.",
+    "T_LOST_FAILED": "No se pudo reinstalar {0}: {1}"
   },
   "ru": {
     "T_TITLE": "SF6 OVERDRIVE MANAGER",
@@ -5327,6 +5530,15 @@
     "T_PAK_DONE": "Моды готовы: игра запустится без их подготовки.",
     "T_PAK_FAILED": "Не удалось подготовить моды здесь: игра подготовит их при следующем запуске.",
     "T_PAK_DISK": "Недостаточно свободного места для подготовки модов (нужно {0} ГБ на диске игры): игра попробует при следующем запуске.",
+    "T_PAK_STEP_STAGES": "Подготовка арен",
+    "T_PAK_STEP_READ": "Чтение файлов игры",
+    "T_PAK_STEP_SCAN": "Анализ модов {0} / {1}",
+    "T_PAK_STEP_SCAN_PLAIN": "Анализ модов",
+    "T_PAK_STEP_ASSIGN": "Назначение нарядов слотам",
+    "T_PAK_STEP_ASSEMBLE": "Сборка файлов",
+    "T_PAK_STEP_CHECK": "Проверка нарядов",
+    "T_PAK_STEP_SWATCHES": "Создание образцов цветов",
+    "T_PAK_STEP_WRITE": "Запись pak",
     "T_I_DELETE": "Удалить",
     "T_I_SHOW": "Показать в проводнике",
     "T_I_REMOVED": "Удалено: {0}",
@@ -5399,7 +5611,16 @@
     "T_HELP": "Справка",
     "T_SUPPORT_ME": "Поддержать меня",
     "T_HELP_PIC_WAIT": "Загрузка изображения...",
-    "T_HELP_PIC_NONE": "Изображение не загружено"
+    "T_HELP_PIC_NONE": "Изображение не загружено",
+    "T_LOST_LINE": "{0}: его файлов больше нет на этом ПК. Добавьте его снова из скачанного файла.",
+    "T_LOST_REINSTALL": "Установить заново",
+    "T_LOST_REMOVE": "Удалить",
+    "D_PICK_LOST": "Выберите файл, скачанный для этого мода",
+    "D_FILTER_ARCHIVES": "Архивы модов ({0})",
+    "T_LOST_DIFF_Q": "Этот файл не тот, что был установлен: его содержимое отличается. Всё равно использовать?",
+    "T_LOST_DIFF_MORE": "Он заменит опустошённый архив мода {0}.",
+    "T_LOST_DONE": "{0} установлен заново.",
+    "T_LOST_FAILED": "Не удалось установить заново {0}: {1}"
   },
   "pl": {
     "T_TITLE": "SF6 OVERDRIVE MANAGER",
@@ -5777,6 +5998,15 @@
     "T_PAK_DONE": "Mody gotowe: gra uruchomi się bez ich przygotowywania.",
     "T_PAK_FAILED": "Nie udało się tu przygotować modów: gra przygotuje je przy następnym starcie.",
     "T_PAK_DISK": "Za mało wolnego miejsca, aby przygotować mody (potrzeba {0} GB na dysku gry): gra spróbuje przy następnym starcie.",
+    "T_PAK_STEP_STAGES": "Przygotowywanie aren",
+    "T_PAK_STEP_READ": "Odczyt plików gry",
+    "T_PAK_STEP_SCAN": "Analiza modów {0} / {1}",
+    "T_PAK_STEP_SCAN_PLAIN": "Analiza modów",
+    "T_PAK_STEP_ASSIGN": "Przypisywanie strojów do slotów",
+    "T_PAK_STEP_ASSEMBLE": "Składanie plików",
+    "T_PAK_STEP_CHECK": "Sprawdzanie strojów",
+    "T_PAK_STEP_SWATCHES": "Tworzenie próbek kolorów",
+    "T_PAK_STEP_WRITE": "Zapis pliku pak",
     "T_I_DELETE": "Usuń",
     "T_I_SHOW": "Pokaż w Eksploratorze",
     "T_I_REMOVED": "Usunięto: {0}",
@@ -5849,7 +6079,16 @@
     "T_HELP": "Pomoc",
     "T_SUPPORT_ME": "Wesprzyj mnie",
     "T_HELP_PIC_WAIT": "Pobieranie obrazu...",
-    "T_HELP_PIC_NONE": "Obraz nie został pobrany"
+    "T_HELP_PIC_NONE": "Obraz nie został pobrany",
+    "T_LOST_LINE": "{0}: jego plików nie ma już na tym komputerze. Dodaj go ponownie z pobranego pliku.",
+    "T_LOST_REINSTALL": "Zainstaluj ponownie",
+    "T_LOST_REMOVE": "Usuń",
+    "D_PICK_LOST": "Wybierz plik pobrany dla tego moda",
+    "D_FILTER_ARCHIVES": "Archiwa modów ({0})",
+    "T_LOST_DIFF_Q": "To nie jest plik, który był zainstalowany: jego zawartość jest inna. Użyć go mimo to?",
+    "T_LOST_DIFF_MORE": "Zastąpi opróżnione archiwum moda {0}.",
+    "T_LOST_DONE": "Zainstalowano ponownie: {0}",
+    "T_LOST_FAILED": "Nie udało się ponownie zainstalować {0}: {1}"
   },
   "pt": {
     "T_TITLE": "SF6 OVERDRIVE MANAGER",
@@ -6227,6 +6466,15 @@
     "T_PAK_DONE": "Mods prontos: o jogo vai iniciar sem precisar prepará-los.",
     "T_PAK_FAILED": "Não foi possível preparar os mods aqui: o jogo vai prepará-los no próximo início.",
     "T_PAK_DISK": "Espaço livre insuficiente para preparar os mods ({0} GB necessários no disco do jogo): o jogo vai tentar no próximo início.",
+    "T_PAK_STEP_STAGES": "Preparando os cenários",
+    "T_PAK_STEP_READ": "Lendo os arquivos do jogo",
+    "T_PAK_STEP_SCAN": "Analisando mods {0} / {1}",
+    "T_PAK_STEP_SCAN_PLAIN": "Analisando mods",
+    "T_PAK_STEP_ASSIGN": "Atribuindo trajes aos slots",
+    "T_PAK_STEP_ASSEMBLE": "Montando arquivos",
+    "T_PAK_STEP_CHECK": "Verificando trajes",
+    "T_PAK_STEP_SWATCHES": "Criando amostras de cor",
+    "T_PAK_STEP_WRITE": "Gravando o pak",
     "T_I_DELETE": "Excluir",
     "T_I_SHOW": "Mostrar no Explorador",
     "T_I_REMOVED": "{0} excluído",
@@ -6299,7 +6547,16 @@
     "T_HELP": "Ajuda",
     "T_SUPPORT_ME": "Apoie-me",
     "T_HELP_PIC_WAIT": "Baixando a imagem...",
-    "T_HELP_PIC_NONE": "Imagem não baixada"
+    "T_HELP_PIC_NONE": "Imagem não baixada",
+    "T_LOST_LINE": "{0}: os arquivos dele não estão mais neste PC. Adicione-o de novo com o arquivo que você baixou.",
+    "T_LOST_REINSTALL": "Reinstalar",
+    "T_LOST_REMOVE": "Remover",
+    "D_PICK_LOST": "Escolha o arquivo que você baixou para este mod",
+    "D_FILTER_ARCHIVES": "Arquivos de mods ({0})",
+    "T_LOST_DIFF_Q": "Este arquivo não é o que foi instalado: o conteúdo é diferente. Usá-lo mesmo assim?",
+    "T_LOST_DIFF_MORE": "Substituirá o arquivo esvaziado de {0}.",
+    "T_LOST_DONE": "{0} foi reinstalado.",
+    "T_LOST_FAILED": "Não foi possível reinstalar {0}: {1}"
   },
   "ko": {
     "T_TITLE": "SF6 OVERDRIVE MANAGER",
@@ -6677,6 +6934,15 @@
     "T_PAK_DONE": "모드 준비 완료: 게임이 준비 과정 없이 시작됩니다.",
     "T_PAK_FAILED": "여기서 모드를 준비하지 못했습니다: 다음 시작 때 게임이 준비합니다.",
     "T_PAK_DISK": "여유 공간이 부족해 모드를 준비할 수 없습니다(게임 드라이브에 {0} GB 필요): 다음 시작 때 게임이 다시 시도합니다.",
+    "T_PAK_STEP_STAGES": "스테이지 준비 중",
+    "T_PAK_STEP_READ": "게임 파일 읽는 중",
+    "T_PAK_STEP_SCAN": "모드 분석 중 {0} / {1}",
+    "T_PAK_STEP_SCAN_PLAIN": "모드 분석 중",
+    "T_PAK_STEP_ASSIGN": "코스튬을 슬롯에 배정 중",
+    "T_PAK_STEP_ASSEMBLE": "파일 조립 중",
+    "T_PAK_STEP_CHECK": "코스튬 확인 중",
+    "T_PAK_STEP_SWATCHES": "색상 견본 만드는 중",
+    "T_PAK_STEP_WRITE": "pak 쓰는 중",
     "T_I_DELETE": "삭제",
     "T_I_SHOW": "탐색기에서 보기",
     "T_I_REMOVED": "{0} 삭제됨",
@@ -6749,7 +7015,16 @@
     "T_HELP": "도움말",
     "T_SUPPORT_ME": "후원하기",
     "T_HELP_PIC_WAIT": "이미지를 다운로드하는 중...",
-    "T_HELP_PIC_NONE": "이미지를 다운로드하지 못했습니다"
+    "T_HELP_PIC_NONE": "이미지를 다운로드하지 못했습니다",
+    "T_LOST_LINE": "{0}: 파일이 더 이상 이 PC에 없습니다. 내려받은 파일로 다시 추가하세요.",
+    "T_LOST_REINSTALL": "다시 설치",
+    "T_LOST_REMOVE": "제거",
+    "D_PICK_LOST": "이 모드용으로 내려받은 파일 선택",
+    "D_FILTER_ARCHIVES": "모드 압축 파일 ({0})",
+    "T_LOST_DIFF_Q": "이 파일은 설치되어 있던 파일이 아닙니다. 내용이 다릅니다. 그래도 사용하시겠습니까?",
+    "T_LOST_DIFF_MORE": "{0}의 비워진 압축 파일을 대체합니다.",
+    "T_LOST_DONE": "{0}을(를) 다시 설치했습니다.",
+    "T_LOST_FAILED": "{0}을(를) 다시 설치하지 못했습니다: {1}"
   },
   "zh-Hant": {
     "T_TITLE": "SF6 OVERDRIVE MANAGER",
@@ -7127,6 +7402,15 @@
     "T_PAK_DONE": "模組已就緒：遊戲啟動時無需再準備。",
     "T_PAK_FAILED": "無法在此準備模組：遊戲將在下次啟動時準備。",
     "T_PAK_DISK": "可用空間不足，無法準備模組（遊戲所在磁碟需要 {0} GB）：遊戲將在下次啟動時嘗試。",
+    "T_PAK_STEP_STAGES": "正在準備場景",
+    "T_PAK_STEP_READ": "正在讀取遊戲檔案",
+    "T_PAK_STEP_SCAN": "正在分析模組 {0} / {1}",
+    "T_PAK_STEP_SCAN_PLAIN": "正在分析模組",
+    "T_PAK_STEP_ASSIGN": "正在為欄位分配服裝",
+    "T_PAK_STEP_ASSEMBLE": "正在組裝檔案",
+    "T_PAK_STEP_CHECK": "正在檢查服裝",
+    "T_PAK_STEP_SWATCHES": "正在製作配色色板",
+    "T_PAK_STEP_WRITE": "正在寫入pak",
     "T_I_DELETE": "刪除",
     "T_I_SHOW": "在檔案總管中顯示",
     "T_I_REMOVED": "已刪除 {0}",
@@ -7199,7 +7483,16 @@
     "T_HELP": "說明",
     "T_SUPPORT_ME": "支持我",
     "T_HELP_PIC_WAIT": "正在下載圖片...",
-    "T_HELP_PIC_NONE": "圖片未下載"
+    "T_HELP_PIC_NONE": "圖片未下載",
+    "T_LOST_LINE": "{0}：其檔案已不在此電腦上。請用你下載的檔案重新加入。",
+    "T_LOST_REINSTALL": "重新安裝",
+    "T_LOST_REMOVE": "移除",
+    "D_PICK_LOST": "選擇為此模組下載的檔案",
+    "D_FILTER_ARCHIVES": "模組壓縮檔 ({0})",
+    "T_LOST_DIFF_Q": "此檔案不是先前安裝的那個：內容不同。仍要使用嗎？",
+    "T_LOST_DIFF_MORE": "它將取代 {0} 已被清空的壓縮檔。",
+    "T_LOST_DONE": "已重新安裝 {0}",
+    "T_LOST_FAILED": "無法重新安裝 {0}：{1}"
   },
   "ar": {
     "T_TITLE": "SF6 OVERDRIVE MANAGER",
@@ -7577,6 +7870,15 @@
     "T_PAK_DONE": "التعديلات جاهزة: ستبدأ اللعبة دون الحاجة إلى تجهيزها.",
     "T_PAK_FAILED": "تعذّر تجهيز التعديلات هنا: ستجهّزها اللعبة عند تشغيلها التالي.",
     "T_PAK_DISK": "لا توجد مساحة حرة كافية لتجهيز التعديلات (يلزم {0} غيغابايت على قرص اللعبة): ستحاول اللعبة عند تشغيلها التالي.",
+    "T_PAK_STEP_STAGES": "جارٍ تجهيز المراحل",
+    "T_PAK_STEP_READ": "جارٍ قراءة ملفات اللعبة",
+    "T_PAK_STEP_SCAN": "جارٍ تحليل التعديلات {0} / {1}",
+    "T_PAK_STEP_SCAN_PLAIN": "جارٍ تحليل التعديلات",
+    "T_PAK_STEP_ASSIGN": "جارٍ تعيين الأزياء على الخانات",
+    "T_PAK_STEP_ASSEMBLE": "جارٍ تجميع الملفات",
+    "T_PAK_STEP_CHECK": "جارٍ فحص الأزياء",
+    "T_PAK_STEP_SWATCHES": "جارٍ إنشاء عينات الألوان",
+    "T_PAK_STEP_WRITE": "جارٍ كتابة ملف pak",
     "T_I_DELETE": "حذف",
     "T_I_SHOW": "إظهار في المستكشف",
     "T_I_REMOVED": "تم حذف {0}",
@@ -7649,6 +7951,15 @@
     "T_HELP": "مساعدة",
     "T_SUPPORT_ME": "ادعمني",
     "T_HELP_PIC_WAIT": "جارٍ تنزيل الصورة...",
-    "T_HELP_PIC_NONE": "لم يتم تنزيل الصورة"
+    "T_HELP_PIC_NONE": "لم يتم تنزيل الصورة",
+    "T_LOST_LINE": "{0}: لم تعد ملفاته على هذا الكمبيوتر. أضفه مرة أخرى بالملف الذي نزّلته.",
+    "T_LOST_REINSTALL": "إعادة التثبيت",
+    "T_LOST_REMOVE": "إزالة",
+    "D_PICK_LOST": "اختر الملف الذي نزّلته لهذا المود",
+    "D_FILTER_ARCHIVES": "أرشيفات المودات ({0})",
+    "T_LOST_DIFF_Q": "هذا الملف ليس الملف الذي تم تثبيته: محتواه مختلف. هل تريد استخدامه على أي حال؟",
+    "T_LOST_DIFF_MORE": "سيحل محل أرشيف {0} الذي أُفرغ.",
+    "T_LOST_DONE": "تمت إعادة تثبيت {0}.",
+    "T_LOST_FAILED": "تعذّرت إعادة تثبيت {0}: {1}"
   }
 }

@@ -248,7 +248,7 @@ int main(int argc, char** argv) {
     const std::string ui_data = game + "\\reframework\\data\\SF6_UISlots_Data";
     const std::string state[] = {
         costume_data + "\\registry.json", costume_data + "\\outfits.json", costume_data + "\\pak_sources.tsv",
-        costume_data + "\\loose_probes.tsv",
+        costume_data + "\\pak_sources.prev.tsv", costume_data + "\\loose_probes.tsv", costume_data + "\\build_cache.bin",
         stage_data + "\\registry.json", stage_data + "\\loader\\variants.tsv",
         title_data + "\\registry.json", ui_data + "\\registry.json",
     };

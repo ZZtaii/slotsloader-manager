@@ -18,6 +18,7 @@
 #include "music_volume.hpp"
 #include "ui_retexture.hpp"
 #include "version.hpp"
+#include "lost_mods_logic.hpp"
 #include "../../updater/src/update_host.hpp"
 
 namespace slots {
@@ -126,6 +127,7 @@ void on_late_update() {
 
     language_tick();                        // the language of our words (words.hpp): at most every 60 frames
     sf6up::host::frame();                   // the SF6 Mod Suite updater, when this copy runs it (updater/src/update_host.hpp)
+    lostmods::frame();                      // the outfits the loader could not build again: the game's box at the main menu (lost_mods.cpp)
     // (menus::shown: each of the plugin's additions to the game's menus can be left out in Manager mode)
     if (menus::shown(menus::OutfitNames)) namescroll::frame();     // long names scroll in the Costume rows: its own gate (registry reads every 15 frames)
     onlineplaylist::frame();                // Online Music: Playlist values (online_playlist.cpp)

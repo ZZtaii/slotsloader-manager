@@ -78,6 +78,16 @@ int main() {
     obj += "1";
     for (int i = 0; i < 100000; ++i) obj += "}";
     check(parse_limited(obj).is_discarded(), "json: 100 000 nested objects refused");
+
+    // ---- get_or: a value of the wrong kind, null included, gives the default and never throws (13/12: "picture": null)
+    {
+        const nlohmann::json j = parse_limited(R"({"picture":null,"s":"x","n":3,"f":2.5,"b":true,"o":{},"bad":"7"})");
+        check(get_or(j, "picture", std::string()).empty() && get_or(j, "picture", "dflt") == "dflt", "get_or: null gives the default");
+        check(get_or(j, "s", std::string()) == "x" && get_or(j, "n", 0) == 3 && get_or(j, "f", 0.0) == 2.5 && get_or(j, "b", false), "get_or: the right kinds are read");
+        check(get_or(j, "n", 0.0) == 3.0 && get_or(j, "f", 0) == 2, "get_or: a number of the other kind is converted");
+        check(get_or(j, "bad", 0) == 0 && get_or(j, "s", false) == false && get_or(j, "n", std::string("d")) == "d" && get_or(j, "o", 5) == 5, "get_or: another kind gives the default");
+        check(get_or(j, "missing", static_cast<int64_t>(9)) == 9 && get_or(nlohmann::json(), "s", 1) == 1 && get_or(nlohmann::json::array(), "s", 1) == 1, "get_or: no key, not an object");
+    }
     const std::string wide = "{\"x\":" + nested(100000) + ",\"y\":1}";
     check(parse_limited(wide).is_discarded(), "json: a deep member among others: the whole body is refused");
 

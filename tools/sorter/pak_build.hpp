@@ -30,6 +30,11 @@ struct PakBuildView {
     } state = Idle;
     int permille = 0;
     int need_gb = 0;
+    // Building: what the loader says it is doing (its progress file, read while the build child runs); step 0 = nothing said
+    // (an older loader, no file, a stale one): the percentage alone, as before
+    enum Step { None, Stages, ReadGame, Scan, Assign, Assemble, Check, Swatches, WritePak };
+    int step = None;
+    uint64_t step_done = 0, step_total = 0;   // Scan: the archives done of the total
 };
 
 // Why no build runs for that game folder (the log's words, English), "" when one can run. need / have: the bytes a build needs
@@ -48,3 +53,5 @@ void pak_build_stop();
 int pak_build_cli(const std::wstring& game_dir, int running, void (*out)(const std::string&));
 // --pak-build-child --game <folder>: the process that loads the game's amd_ags_x64.dll and builds; its lines on `out` (a handle)
 int pak_build_child(const std::wstring& game_dir, void* out);
+// The loader's progress file of a build whose child has this pid -> the step it says (PakBuildView::Step, 0 = none valid)
+int pak_build_read_step(const std::wstring& game_dir, unsigned long child_pid, uint64_t* done, uint64_t* total);

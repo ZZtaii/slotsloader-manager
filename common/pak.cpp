@@ -441,6 +441,33 @@ static uint64_t blob_signature(const std::vector<uint8_t>& b, int64_t attrib) {
     return h;
 }
 
+// blob_signature of an entry's stored bytes, read from the pak: the same bytes in the same order, only those it samples
+bool PakReader::stored_signature(const PakEntry& e, uint64_t& sig) {
+    if (auto* o = owner_of(e)) return o->stored_signature(e, sig);
+    if (!fp_ || e.compressed_size < 0 || e.offset < 0) return false;
+    const uint64_t n = uint64_t(e.compressed_size);
+    auto at = [&](uint64_t pos, uint8_t* dst, size_t k) {
+        return k == 0 || (_fseeki64(fp_, e.offset + int64_t(pos), SEEK_SET) == 0 && std::fread(dst, 1, k, fp_) == k);
+    };
+    const size_t head = size_t(std::min<uint64_t>(n, 4096));
+    std::vector<uint8_t> first(head), last(head);
+    if (!at(0, first.data(), head) || !at(n - head, last.data(), head)) return false;
+    uint64_t h = 1469598103934665603ULL;
+    auto mix = [&](uint8_t c) { h ^= c; h *= 1099511628211ULL; };
+    for (int i = 0; i < 8; ++i) mix(uint8_t(n >> (8 * i)));
+    mix(uint8_t(e.attributes));
+    for (uint8_t c : first) mix(c);
+    for (uint8_t c : last) mix(c);
+    if (n > 8192)
+        for (uint64_t k = 1; k < 64; ++k) {
+            uint8_t c = 0;
+            if (!at((n / 64) * k, &c, 1)) return false;
+            mix(c);
+        }
+    sig = h;
+    return true;
+}
+
 PakWriter::~PakWriter() {
     if (upd_) undo_update();   // update_in_place without a write() that succeeded: the pak as it was (closes the handle)
     if (spill_) CloseHandle(HANDLE(spill_));   // FILE_FLAG_DELETE_ON_CLOSE: the spill file goes with it
@@ -566,11 +593,19 @@ void PakWriter::undo_update() {
 
 void PakWriter::cancel_update() { undo_update(); }
 
+bool PakWriter::commit_update() {
+    if (!updated_ || spill_pak_.empty()) return true;
+    const std::string up = spill_pak_ + ".undo";
+    return DeleteFileA(up.c_str()) != 0 || GetFileAttributesA(up.c_str()) == INVALID_FILE_ATTRIBUTES;
+}
+
 bool PakWriter::give_back_unused(uint64_t* bytes, size_t* ranges, std::string* why) {
     if (bytes) *bytes = 0;
     if (ranges) *ranges = 0;
     auto say = [&](const char* m) { if (why) *why = m; return false; };
     if (!updated_ || spill_pak_.empty()) return say("the pak was not updated in place");
+    // (an undo file still there puts the old table back at the next start: the data it names must stay)
+    if (GetFileAttributesA((spill_pak_ + ".undo").c_str()) != INVALID_FILE_ATTRIBUTES) return say("its undo file is still there");
     HANDLE h = CreateFileA(spill_pak_.c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (h == INVALID_HANDLE_VALUE) return say("the pak cannot be opened for writing");
     BY_HANDLE_FILE_INFORMATION bi{};
@@ -722,6 +757,7 @@ bool PakWriter::add_previous(uint64_t hash, const std::string& lasting) {
     e.size = s.size;
     e.sig = s.sig;
     e.prev_at = int64_t(s.offset);
+    e.token = "s:" + lasting;
     previous_hits_++;
     previous_bytes_ += s.size;
     push_stored(std::move(e));
@@ -865,6 +901,7 @@ bool PakWriter::stored_equal(const RawEntry& a, const RawEntry& b) const {
 }
 
 void PakWriter::push(RawEntry e) {
+    mutations_++;
     by_hash_[e.hash] = entries_.size();
     e.size = e.blob.size();
     e.sig = blob_signature(e.blob, e.attributes);
@@ -887,6 +924,7 @@ void PakWriter::push(RawEntry e) {
 }
 
 void PakWriter::push_stored(RawEntry e) {
+    mutations_++;
     by_hash_[e.hash] = entries_.size();
     auto& same = by_sig_[e.sig];
     for (size_t idx : same) {
@@ -927,6 +965,8 @@ bool PakWriter::add_same_source(uint64_t hash, const std::string& source) {
         e.alias = int64_t(idx);
         e.size = first.size;
         e.sig = first.sig;
+        e.token = first.token;
+        mutations_++;
         by_hash_[hash] = entries_.size();
         dedup_count_++;
         dedup_bytes_ += e.size;
@@ -942,9 +982,11 @@ void PakWriter::note_source(const std::string& source, const std::string& lastin
     if (entries_.empty()) return;
     by_source_[source] = entries_.size() - 1;
     if (!lasting.empty()) lasting_.push_back({lasting, entries_.size() - 1});
+    if (!lasting.empty()) entries_.back().token = "s:" + lasting;
 }
 
 const PakWriter::RawEntry* PakWriter::find(uint64_t hash) const {
+    if (read_log_) read_log_->push_back(hash);
     auto it = by_hash_.find(hash);
     return it == by_hash_.end() ? nullptr : &entries_[it->second];
 }
@@ -1003,6 +1045,8 @@ bool PakWriter::replace(uint64_t hash, std::vector<uint8_t> data) {
         }
         if (heir < 0 && e.spill_at >= 0 && !spill_pak_.empty()) dead_bytes_ += e.size;   // stays in the pak, unused
     }
+    mutations_++;
+    e.token.clear();
     e.blob = std::move(data);
     e.attributes = 0;
     e.decompressed_size = int64_t(e.blob.size());
@@ -1013,6 +1057,39 @@ bool PakWriter::replace(uint64_t hash, std::vector<uint8_t> data) {
     e.sig = blob_signature(e.blob, e.attributes);
     store(e);
     return true;
+}
+
+// 128 bits of the data, two independent 64-bit mixes over its 8-byte words (content_token)
+static void content_digest(const std::vector<uint8_t>& d, uint64_t& a, uint64_t& b) {
+    a = 0x9E3779B97F4A7C15ULL ^ d.size();
+    b = 0xC2B2AE3D27D4EB4FULL + d.size();
+    size_t i = 0;
+    auto mix = [&](uint64_t w) {
+        a = (a ^ w) * 0xFF51AFD7ED558CCDULL; a ^= a >> 32;
+        b = (b + w) * 0xC4CEB9FE1A85EC53ULL; b ^= b >> 29; b = (b << 13) | (b >> 51);
+    };
+    for (; i + 8 <= d.size(); i += 8) { uint64_t w; std::memcpy(&w, d.data() + i, 8); mix(w); }
+    uint64_t t = 0;
+    if (i < d.size()) { std::memcpy(&t, d.data() + i, d.size() - i); mix(t ^ 0xA5A5A5A5A5A5A5A5ULL); }
+    a ^= a >> 33; a *= 0xC4CEB9FE1A85EC53ULL; a ^= a >> 29;
+    b ^= b >> 31; b *= 0xFF51AFD7ED558CCDULL; b ^= b >> 33;
+}
+
+std::string PakWriter::content_token(uint64_t hash) const {
+    auto it = by_hash_.find(hash);
+    if (it == by_hash_.end()) return {};
+    const RawEntry& e = entries_[it->second];
+    if (!e.token.empty()) return e.token;
+    const RawEntry& src = (e.alias >= 0) ? entries_[size_t(e.alias)] : e;
+    std::vector<uint8_t> raw;
+    stored_data(src, raw);
+    uint64_t a = 0, b = 0;
+    content_digest(raw, a, b);
+    char buf[96];
+    std::snprintf(buf, sizeof buf, "c:%016llx%016llx:%llx:%llx", (unsigned long long)a, (unsigned long long)b,
+                  (unsigned long long)e.attributes, (unsigned long long)e.decompressed_size);
+    e.token = buf;
+    return e.token;
 }
 
 void PakWriter::add_raw(uint64_t hash, std::vector<uint8_t> blob,
@@ -1138,8 +1215,8 @@ bool PakWriter::write_in_place(bool durable) {
         if (ok && half != table.size()) { FlushFileBuffers(f); update_test_stop("table"); }
         ok = ok && put_at(half, table.data() + half, table.size() - half);
         ok = ok && FlushFileBuffers(f) != 0;
-        if (ok) {   // done: nothing to undo any more
-            DeleteFileA((spill_pak_ + ".undo").c_str());
+        if (ok) {   // done: nothing to undo any more (keep_undo_until_commit: once commit_update() is called)
+            if (!keep_undo_) DeleteFileA((spill_pak_ + ".undo").c_str());
             upd_ = false;
             updated_ = true;
             upd_appended_ = end - upd_old_size_;

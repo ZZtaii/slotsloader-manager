@@ -12,6 +12,8 @@
 #include <cstdio>
 #include <cstring>
 #include <fstream>
+#include <iterator>
+#include <mutex>
 #include <sstream>
 
 #include "sorter.hpp"
@@ -311,6 +313,41 @@ std::wstring pictures_cache_dir() {
     if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &local)) && local) p = std::wstring(local) + L"\\SF6_ModSorter\\thumbs";
     if (local) CoTaskMemFree(local);
     return p;
+}
+
+double step_clock() {
+    static LARGE_INTEGER f = [] { LARGE_INTEGER q; QueryPerformanceFrequency(&q); return q; }();
+    LARGE_INTEGER c;
+    QueryPerformanceCounter(&c);
+    return double(c.QuadPart) / double(f.QuadPart);
+}
+
+void step_log(const std::string& line) {
+    static std::mutex m;
+    const std::wstring dir = settings_path();
+    if (dir.empty()) return;
+    SYSTEMTIME st;
+    GetLocalTime(&st);
+    char head[48];
+    snprintf(head, sizeof head, "[%04d-%02d-%02d %02d:%02d:%02d.%03d] ", st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond,
+             st.wMilliseconds);
+    const std::string text = head + line + "\r\n";
+    std::lock_guard<std::mutex> lk(m);
+    CreateDirectoryW(dir.c_str(), nullptr);
+    const std::wstring path = dir + L"\\timing.log";
+    WIN32_FILE_ATTRIBUTE_DATA fa{};
+    if (GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &fa) && fa.nFileSizeLow > (256u << 10)) {
+        // the last half kept, from a line's start
+        std::ifstream in(path, std::ios::binary);
+        std::string all((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        in.close();
+        size_t from = all.find('\n', all.size() / 2);
+        all = from == std::string::npos ? std::string() : all.substr(from + 1);
+        std::ofstream out(path, std::ios::binary | std::ios::trunc);
+        out << all;
+    }
+    std::ofstream out(path, std::ios::binary | std::ios::app);
+    out << text;
 }
 
 // settings.ini: "key=value" lines (game_dir, language), in UTF-8

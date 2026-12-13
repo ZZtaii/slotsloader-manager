@@ -74,6 +74,16 @@
 //                                            the window (keep_pak_existing): records them (or only counts them); prints "keep_existing <n>"
 //   --move-nsfw <mod> --game <folder>        tests: the Installed page's N without the window: <mod> (a mod of the game
 //                                            folder's costume_mods or costume_mods_nsfw) moved into the other one; one line
+//   --lost-list --game <folder>              tests: the mods the Home / Installed red line names (overdrive_needs_reinstall.json entries with
+//                                            "gone": true), one JSON line {"lost":[{"name","archive","mod"}...]}; the name as the line says it
+//                                            (the json's "name", else the file name cleaned as the Installed page does)
+//   --reinstall-lost <archive> <file> --game <folder> [--yes]
+//                                            tests: the red line's Reinstall without the window, <archive> as in the json ("costume_mods/Ryu/x.zip"),
+//                                            <file> the one picked. One JSON line {"verdict":"same|differs|unknown","asked":b,"placed":b,
+//                                            "record_updated":b,"error":"..."}: the file's sha256 against overdrive_installed.json; "differs"
+//                                            without --yes = the window would ask (Yes / No): "asked" true, nothing placed. Placed = copied over
+//                                            the archive and recorded again (keep_pak_lost_place). The pak rebuild the window asks after it
+//                                            (pak_build_request) is not run here
 //   --crash-report [--game <folder>] [--out <folder>] [--dump 0|1]
 //                                            no window: the Options tab's Crash report (crash_report.hpp), the zip into
 //                                            --out (else the Desktop), one JSON line; nothing is written in the game folder
@@ -108,6 +118,7 @@
 #include "music.hpp"
 #include "keep_pak.hpp"
 #include "pak_build.hpp"
+#include "pictures.hpp"
 #include "sorter.hpp"
 #include "suite_update.hpp"
 #include "this_pc.hpp"
@@ -302,6 +313,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     std::vector<std::wstring> place_paths;   // --place-test <archive>...: each classified and placed (place.cpp), as the window's install does
     int keep_existing_mode = 0;   // 1: --keep-existing (record), 2: --keep-existing-count
     std::wstring keep_pak_arg;   // --keep-pak on|off: the setting (settings.ini; tests: SF6_MODSORTER_SETTINGS)
+    bool lost_list = false, lost_yes = false;   // --lost-list, --yes
+    std::wstring lost_archive, lost_file;       // --reinstall-lost <archive> <file>
     std::wstring rm_action;   // --remove-test <hold|hold+undo|hold+recycle|leftovers> <mod paths>... (mod_remove.hpp)
     std::vector<std::wstring> rm_paths;
     int pak_mode = 0;      // 1: --pak-build, 2: --pak-build-child (pak_build.hpp)
@@ -375,6 +388,9 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         else if (a == L"--pak-build") pak_mode = 1;
         else if (a == L"--pak-build-child") pak_mode = 2;
         else if (a == L"--place-test") { while (i + 1 < args.size() && !is_flag(i + 1)) place_paths.push_back(full_path(args[++i])); }
+        else if (a == L"--lost-list") lost_list = true;
+        else if (a == L"--yes") lost_yes = true;
+        else if (a == L"--reinstall-lost") { lost_archive = next(); lost_file = full_path(next()); }
         else if (a == L"--keep-pak") keep_pak_arg = next();
         else if (a == L"--keep-existing") keep_existing_mode = 1;
         else if (a == L"--keep-existing-count") keep_existing_mode = 2;
@@ -475,12 +491,54 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         if (!is_game_dir(o.game_dir)) o.game_dir = detect_game_dir();
     }
     o.work_dir = make_work_dir();
+    pictures_set_work_dir(o.work_dir);   // an archive placed: its pictures made at once (pictures.hpp)
 
     int rc = 0;
     if (key_test) return keylabel::selftest([](const std::string& s) { out_line(s); }) == 0 ? 0 : 1;
     if (guide_test) return guide::pics_selftest([](const std::string& s) { out_line(s); }) == 0 ? 0 : 1;
     if (pc_mode) {
         rc = pc_test(pc_mode, pc_arg, startup_arg);
+        delete_tree(o.work_dir);
+        if (g_out != INVALID_HANDLE_VALUE) CloseHandle(g_out);
+        CoUninitialize();
+        return rc;
+    }
+    if (lost_list || !lost_archive.empty()) {
+        // tests: the Home / Installed red line's data and its Reinstall, without the window (keep_pak.hpp)
+        auto js = [](const std::string& str) {
+            std::string r = "\"";
+            for (unsigned char ch : str) {
+                if (ch == '"' || ch == '\\') { r += '\\'; r += (char)ch; }
+                else if (ch < 0x20) { char b[8]; snprintf(b, sizeof b, "\\u%04x", ch); r += b; }
+                else r += (char)ch;
+            }
+            return r + "\"";
+        };
+        if (lost_list) {
+            std::string line = "{\"lost\":[";
+            bool first = true;
+            for (auto& n : keep_pak_needs_reinstall(o.game_dir)) {
+                if (!n.gone) continue;
+                line += std::string(first ? "" : ",") + "{\"name\":" + js(keep_pak_lost_name(n)) + ",\"archive\":" + js(n.archive) + ",\"mod\":" + js(n.mod) + "}";
+                first = false;
+            }
+            out_line(line + "]}");
+        } else {
+            const std::string archive = to_utf8(lost_archive);
+            std::string sha, error;
+            const LostVerdict v = keep_pak_lost_check(o.game_dir, archive, lost_file, &sha);
+            bool asked = false, placed = false, updated = false;
+            if (sha.empty()) error = "the file cannot be read";
+            else if (v == LostVerdict::Differs && !lost_yes) asked = true;
+            else {
+                placed = keep_pak_lost_place(o.game_dir, archive, lost_file, error);
+                updated = placed && lower_w(from_utf8(keep_pak_recorded_sha(o.game_dir, archive))) == lower_w(from_utf8(sha));
+            }
+            out_line(std::string("{\"verdict\":\"") + (v == LostVerdict::Same ? "same" : v == LostVerdict::Differs ? "differs" : "unknown") +
+                     "\",\"asked\":" + (asked ? "true" : "false") + ",\"placed\":" + (placed ? "true" : "false") +
+                     ",\"record_updated\":" + (updated ? "true" : "false") + ",\"error\":" + js(error) + "}");
+            rc = error.empty() ? 0 : 1;
+        }
         delete_tree(o.work_dir);
         if (g_out != INVALID_HANDLE_VALUE) CloseHandle(g_out);
         CoUninitialize();
@@ -592,7 +650,11 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         classify_init(ctx);
         int seq = 0;
         for (auto& pth : place_paths) {
+            const double t0 = step_clock();
             const Classification c = classify(pth, ctx, ++seq);
+            char t[96];
+            snprintf(t, sizeof t, "classify: %.0f ms, %s: ", (step_clock() - t0) * 1000.0, category_key(c.cat));
+            step_log(t + to_utf8(pth));
             const PlaceResult r = place_item(o.game_dir, c, !o.nsfw_yes.empty(), !o.replace.empty());
             out_line(std::string(r.state == PlaceResult::Installed ? "installed " : r.state == PlaceResult::Skipped ? "skipped " : "failed ") +
                      to_utf8(r.dest) + (r.state == PlaceResult::Failed ? " " + tr_en(r.error) : std::string()));
