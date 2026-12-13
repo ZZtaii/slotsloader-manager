@@ -48,6 +48,7 @@
 #include "slots_ui.hpp"
 #include "words.hpp"
 #include "scroll_logic.hpp"
+#include "../../common/shared_stub.hpp"
 
 #include <cstdio>
 #include <optional>
@@ -149,7 +150,14 @@ std::optional<int32_t> ret_i32(Obj* o, const char* name) {
 }
 // A type's own method of that name (never a parent's: a flow's parent runs for every flow of the game)
 Method* own_method(TD* td, const char* name) {
-    if (td) for (auto* m : td->get_methods()) if (m && m->get_name() && std::strcmp(m->get_name(), name) == 0) return m;
+    if (td) for (auto* m : td->get_methods()) if (m && m->get_name() && std::strcmp(m->get_name(), name) == 0) {
+        // an empty body is a stub the game shares between many methods (common/shared_stub.hpp): never hooked
+        if (shared_stub::is_shared_stub(static_cast<const uint8_t*>(m->get_function_raw()))) {
+            logf("popup preview: %s.%s is a stub the game shares between many methods (an empty body): not hooked", td->get_full_name().c_str(), name);
+            return nullptr;
+        }
+        return m;
+    }
     return nullptr;
 }
 

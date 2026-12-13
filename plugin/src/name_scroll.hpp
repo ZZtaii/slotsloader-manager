@@ -31,6 +31,9 @@ bool busy(void* text);
 bool busy(void* text, float x, float y);
 // What this control measured for this text; -1 not yet. 0: it could not be measured.
 float known_width(void* text, const std::string& message);
+// While it slides: where the game has it (its Position and control point as found) and its place's left edge, in its parent's units
+// (a copy laid out on it, rto_select.cpp's arrows, keeps to these). false: it isn't sliding (its own are the game's)
+bool home(void* text, float pos[3], int* control_point, float* place_left);
 
 // A row of a game list (music_titles.cpp): as drive, but a text wider than its place slides only while `move` (the focused row);
 // otherwise it stays at its start, clipped at its place's edge, at full size. `poll` > 1: a text at rest (fits, or held at its

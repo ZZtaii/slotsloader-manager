@@ -38,8 +38,11 @@ const char* COSTUME_MARKER = COSTUME_SLOTS_MARKER;
 // Part of the fingerprint: bump it when the pak layout, the preview conversion or the checks of the
 // mods' files change. 5: GUI files kept out of the redirection. 7: tile / variation guess and banner source in the table,
 // previews from the mod's own menu pictures first. 8: a stage the mod only lends files to its scenes is no variant of its own
-// (its files go with the stage that uses them, "B" lines), the stages' root level scenes in the table ("L" lines).
-const char* FORMAT_VERSION = "stageslots-8";
+// (its files go with the stage that uses them, "B" lines), the stages' root level scenes in the table ("L" lines). 9: a stage
+// mod's add-ons (music options) are looks of its variant (its redirects with theirs over them, no pictures of their own,
+// "look_of" in the table and the registry). 10: a music option is no look nor variation but an added track (music_slots.hpp
+// StageSong), its former look's key moved to its mod's variant ("M" lines, "moved" in the registry).
+const char* FORMAT_VERSION = "stageslots-10";
 // The game's menu pictures (stage select image and thumbnail, arcade images, their prefabs...)
 const char* GUI_PREFIX = "natives/stm/product/gui/";
 const char* TEX_SUFFIX = ".tex.241101895";
@@ -300,6 +303,9 @@ struct Option {
     std::wstring screenshot;
     std::vector<OptFile> files;
     std::string modinfo;                       // its modinfo.ini's text (UI packs only)
+    std::string addon_for, requires_;          // AddonFor, Requires (a stage mod's add-ons: stage_classify.hpp stage_addon_parents)
+    bool dummy = false;                        // DummyMod=True
+    int priority = 0;                          // MenuPriority (Fluffy lists the higher first)
 };
 
 bool is_image(const std::wstring& n) {
@@ -311,8 +317,11 @@ bool archive_keep(const std::wstring& entry) {
     return l.find(L"natives/") != std::wstring::npos || ends_with(l, L".pak") || ends_with(l, L".ini") || is_image(l);
 }
 
-void read_modinfo(const std::wstring& dir, std::string& name, std::string& author, std::string& bundle,
-                  std::wstring& screenshot) {
+void read_modinfo(const std::wstring& dir, Option& opt) {
+    std::string& name = opt.name;
+    std::string& author = opt.author;
+    std::string& bundle = opt.bundle;
+    std::wstring& screenshot = opt.screenshot;
     std::vector<uint8_t> data;
     if (!read_file(dir + L"\\modinfo.ini", data)) return;
     std::string text(data.begin(), data.end());
@@ -333,6 +342,10 @@ void read_modinfo(const std::wstring& dir, std::string& name, std::string& autho
         else if (k == "author") author = v;
         else if (k == "nameasbundle") bundle = v;
         else if (k == "screenshot" && !v.empty()) screenshot = dir + L"\\" + widen(v);
+        else if (k == "addonfor") opt.addon_for = v;
+        else if (k == "requires") opt.requires_ = v;
+        else if (k == "dummymod") opt.dummy = lower_a(v) == "true" || v == "1";
+        else if (k == "menupriority") opt.priority = int(strtol(v.c_str(), nullptr, 10));
     }
 }
 
@@ -419,8 +432,10 @@ void add_pak(const std::wstring& path, Option& opt) {
 // unless list_paks (title packs): its entries listed too (list_pak; their paths found afterwards, name_pak_files).
 // nodes (UI packs, ui_slots.hpp): a folder holding only a modinfo.ini is an option too (a Fluffy title, DummyMod), its text is
 // kept, and the folders beside an option's natives tree are looked at as well (some add-ons sit inside their parent's folder).
+// titles (stage mods): such a folder's modinfo goes there instead (a DummyMod title an add-on's AddonFor may name, 11/12).
 void collect_options(const std::wstring& dir, const std::string& rel, const std::string& default_name,
-                     bool is_root, int depth, std::vector<Option>& out, bool read = true, bool nodes = false, bool list_paks = false) {
+                     bool is_root, int depth, std::vector<Option>& out, bool read = true, bool nodes = false, bool list_paks = false,
+                     std::vector<Option>* titles = nullptr) {
     auto entries = list_dir(dir);
     bool has_pak = false, has_natives = false, has_info = false, pak_left = false;
     for (auto& e : entries) {
@@ -429,10 +444,16 @@ void collect_options(const std::wstring& dir, const std::string& rel, const std:
         if (!e.dir && _wcsicmp(e.name.c_str(), L"modinfo.ini") == 0) has_info = true;
     }
     if (nodes && pak_left) slog("  ui_mods: %s: a .pak inside is not read", rel.c_str());
+    if (titles && has_info && !has_pak && !has_natives) {
+        Option t;
+        t.rel = rel;
+        read_modinfo(dir, t);
+        if (!t.name.empty()) titles->push_back(std::move(t));
+    }
     if (has_pak || has_natives || (nodes && has_info)) {
         Option opt;
         opt.rel = rel;
-        read_modinfo(dir, opt.name, opt.author, opt.bundle, opt.screenshot);
+        read_modinfo(dir, opt);
         if (opt.name.empty()) opt.name = is_root ? default_name : narrow(leaf(dir));
         if (!opt.screenshot.empty() && !file_exists(opt.screenshot)) opt.screenshot.clear();
         for (auto& e : entries) {
@@ -453,7 +474,7 @@ void collect_options(const std::wstring& dir, const std::string& rel, const std:
     if (depth >= 6) return;
     for (auto& e : entries) {
         if (!e.dir || e.name[0] == L'.' || (nodes && _wcsicmp(e.name.c_str(), L"natives") == 0)) continue;
-        collect_options(dir + L"\\" + e.name, rel + "/" + narrow(e.name), default_name, false, depth + 1, out, read, nodes, list_paks);
+        collect_options(dir + L"\\" + e.name, rel + "/" + narrow(e.name), default_name, false, depth + 1, out, read, nodes, list_paks, titles);
     }
 }
 
@@ -558,9 +579,12 @@ bool unpack_archive(const Source& s, const std::wstring& cache_root, std::wstrin
 // ---------------------------------------------------------------------------------------------
 
 std::vector<std::pair<uint64_t, uint32_t>> g_roots;   // stage_loader_roots: saved with the table ("L" lines)
+// A music option's former look key -> its mod's variant of that stage (stageslots-10: the option became an added track): saved with
+// the table ("M" lines), in registry.json's "moved" (the plugin moves a saved choice of the old key to its tile)
+std::vector<std::pair<std::string, std::string>> g_moved;
 
 bool load_table(const std::wstring& path, std::string& fingerprint, size_t& pak_entries, std::vector<StageVariant>& out,
-                std::vector<std::pair<uint64_t, uint32_t>>& roots) {
+                std::vector<std::pair<uint64_t, uint32_t>>& roots, std::vector<std::pair<std::string, std::string>>& moved) {
     std::vector<uint8_t> data;
     if (!read_file(path, data)) return false;
     std::string text(data.begin(), data.end());
@@ -595,6 +619,7 @@ bool load_table(const std::wstring& path, std::string& fingerprint, size_t& pak_
             if (f.size() >= 11) v.tile_auto = f[10] == "tile";
             if (f.size() >= 12) v.reason_auto = f[11];
             if (f.size() >= 13) v.banner = f[12];
+            if (f.size() >= 14) v.look_of = f[13];
             by_key[v.key] = out.size();
             out.push_back(v);
         } else if ((f[0] == "R" || f[0] == "B") && f.size() >= 4) {
@@ -604,6 +629,8 @@ bool load_table(const std::wstring& path, std::string& fingerprint, size_t& pak_
             list.push_back({ strtoull(f[2].c_str(), nullptr, 16), strtoull(f[3].c_str(), nullptr, 16) });
         } else if (f[0] == "L" && f.size() >= 3) {
             roots.push_back({ strtoull(f[1].c_str(), nullptr, 16), (uint32_t)strtoul(f[2].c_str(), nullptr, 10) });
+        } else if (f[0] == "M" && f.size() >= 3) {
+            moved.push_back({ f[1], f[2] });
         }
     }
     return !fingerprint.empty();
@@ -611,14 +638,15 @@ bool load_table(const std::wstring& path, std::string& fingerprint, size_t& pak_
 
 // variants.tsv: the build's result (the mod's own names, the automatic tile / variation guess)
 bool save_table(const std::wstring& data_dir, const std::string& fingerprint, size_t pak_entries, const std::vector<StageVariant>& vars,
-                const std::vector<std::pair<uint64_t, uint32_t>>& roots) {
+                const std::vector<std::pair<uint64_t, uint32_t>>& roots, const std::vector<std::pair<std::string, std::string>>& moved) {
     std::string tsv = "#fingerprint\t" + fingerprint + "\n#pak\t" + std::to_string(pak_entries) + "\n";
     for (auto& [h, id] : roots) tsv += "L\t" + hex16(h) + "\t" + std::to_string(id) + "\n";
+    for (auto& [from, to] : moved) tsv += "M\t" + from + "\t" + to + "\n";
     for (auto& v : vars) {
         tsv += "V\t" + v.key + "\t" + std::to_string(v.stage_id) + "\t" + v.ess + "\t" + (v.has_preview ? "1" : "0") + "\t" +
                tsv_clean(v.mod_name.empty() ? v.name : v.mod_name) + "\t" + tsv_clean(v.author) + "\t" + tsv_clean(v.source) + "\t" +
                tsv_clean(v.bundle) + "\t" + (v.has_thumb ? "1" : "0") + "\t" + (v.tile_auto ? "tile" : "variation") + "\t" +
-               tsv_clean(v.reason_auto) + "\t" + tsv_clean(v.banner) + "\n";
+               tsv_clean(v.reason_auto) + "\t" + tsv_clean(v.banner) + "\t" + v.look_of + "\n";
         for (auto& r : v.redirects) tsv += "R\t" + v.key + "\t" + hex16(r.first) + "\t" + hex16(r.second) + "\n";
         for (auto& r : v.borrowed) tsv += "B\t" + v.key + "\t" + hex16(r.first) + "\t" + hex16(r.second) + "\n";
     }
@@ -636,13 +664,22 @@ void apply_overrides(const std::wstring& mods_dir, std::vector<StageVariant>& va
     std::vector<std::string> bad;
     const auto list = parse_stage_overrides(std::string(data.begin(), data.end()), &bad);
     for (auto& b : bad) slog("  stage_slots.ini: line not understood, ignored: %s", b.c_str());
-    int tiles = 0, changed = 0;
+    // a bundle name two variants of one source carry is no tile's name (stage_classify.hpp tidy_tile_name)
+    auto bundle_id = [](const StageVariant& v) { return lower_a(v.source.substr(0, v.source.find('/'))) + "|" + lower_a(v.bundle); };
+    std::map<std::string, int> bundled;
+    for (auto& v : vars) if (v.look_of.empty() && !v.bundle.empty()) ++bundled[bundle_id(v)];
+    int changed = 0, tidied = 0;
+    std::vector<TileName> names;                    // the tiles' names, before and tidied (tidy_without_clash)
+    std::vector<StageVariant*> named;
     for (auto& v : vars) {
         if (!v.mod_name.empty()) { v.name = v.mod_name; v.mod_name.clear(); }
         v.tile = v.tile_auto;
         v.kind_reason = v.reason_auto;
-        if (const StageOverride* o = find_stage_override(list, v.key, v.name, v.source)) {
-            if (!o->kind.empty() && (o->kind == "tile") != v.tile_auto) {
+        // a tile's name as shown when the ini gives none; a section written with it or with the mod's own name names the variant
+        const std::string shown = v.look_of.empty() ? tidy_tile_name(v.name, v.bundle.empty() || bundled[bundle_id(v)] > 1 ? std::string() : v.bundle) : v.name;
+        const StageOverride* o = find_stage_override(list, v.key, v.name, v.source, shown);
+        if (o) {
+            if (!o->kind.empty() && (o->kind == "tile") != v.tile_auto && v.look_of.empty()) {
                 v.tile = o->kind == "tile";
                 v.kind_reason = "stage_slots.ini [" + o->section + "] (guess: " + (v.tile_auto ? "tile, " : "variation, ") + v.reason_auto + ")";
                 ++changed;
@@ -653,14 +690,36 @@ void apply_overrides(const std::wstring& mods_dir, std::vector<StageVariant>& va
                 ++changed;
             }
         }
-        tiles += v.tile ? 1 : 0;
+        if (v.tile && v.look_of.empty()) {
+            names.push_back({ v.stage_id, v.name, !o || o->name.empty() ? shown : v.name });
+            named.push_back(&v);
+        }
     }
-    slog("  %d tile(s), %zu variation(s)%s", tiles, vars.size() - tiles,
-         changed ? (", " + std::to_string(changed) + " change(s) from stage_slots.ini").c_str() : "");
+    const std::vector<std::string> tidy = tidy_without_clash(names);
+    for (size_t i = 0; i < named.size(); ++i) {
+        StageVariant& v = *named[i];
+        if (tidy[i] == v.name) continue;
+        v.mod_name = v.name;
+        v.name = tidy[i];
+        ++tidied;
+    }
+    // a look: its mod variant's kind (the music option of a tile is a look of that tile, of a variation a variation)
+    int tiles = 0, looks = 0;
+    for (auto& v : vars) {
+        if (!v.look_of.empty())
+            for (auto& m : vars)
+                if (m.key == v.look_of && m.stage_id == v.stage_id) { v.tile = m.tile; break; }
+        if (v.look_of.empty()) tiles += v.tile ? 1 : 0;
+        else looks += v.tile ? 1 : 0;
+    }
+    slog("  %d tile(s), %d look(s) of tiles, %zu variation(s)%s%s", tiles, looks, vars.size() - tiles - looks,
+         changed ? (", " + std::to_string(changed) + " change(s) from stage_slots.ini").c_str() : "",
+         tidied ? (", " + std::to_string(tidied) + " tile name(s) tidied").c_str() : "");
 }
 
 // registry.json: what the plugin shows (stage_slots.ini applied). Written only when its text changes.
-bool save_registry(const std::wstring& data_dir, const std::string& fingerprint, const std::vector<StageVariant>& vars) {
+bool save_registry(const std::wstring& data_dir, const std::string& fingerprint, const std::vector<StageVariant>& vars,
+                   const std::vector<std::pair<std::string, std::string>>& moved) {
     std::map<uint32_t, std::vector<const StageVariant*>> by_stage;
     for (auto& v : vars) by_stage[v.stage_id].push_back(&v);
     std::string js = "{\n  \"version\": 1,\n  \"fingerprint\": \"" + fingerprint + "\",\n  \"stages\": [";
@@ -671,18 +730,26 @@ bool save_registry(const std::wstring& data_dir, const std::string& fingerprint,
         js += "    { \"stage_id\": " + std::to_string(id) + ", \"ess\": \"" + list[0]->ess + "\", \"variants\": [";
         for (size_t i = 0; i < list.size(); ++i) {
             auto* v = list[i];
+            const std::string& pics = v->look_of.empty() ? v->key : v->look_of;   // a look shows its mod variant's pictures
             js += i ? ",\n" : "\n";
             js += "      { \"key\": \"" + v->key + "\", \"name\": \"" + json_escape(v->name) + "\", \"author\": \"" +
                   json_escape(v->author) + "\", \"bundle\": \"" + json_escape(v->bundle) + "\", \"source\": \"" + json_escape(v->source) + "\", \"preview\": \"" +
-                  (v->has_preview ? stage_preview_resource(v->key) : std::string()) + "\", \"thumb\": \"" +
-                  (v->has_thumb ? stage_thumb_resource(v->key) : std::string()) + "\", \"files\": " +
+                  (v->has_preview ? stage_preview_resource(pics) : std::string()) + "\", \"thumb\": \"" +
+                  (v->has_thumb ? stage_thumb_resource(pics) : std::string()) + "\", \"files\": " +
                   std::to_string(v->redirects.size()) + ", \"kind\": \"" + (v->tile ? "tile" : "variation") +
                   "\", \"kind_reason\": \"" + json_escape(v->kind_reason) + "\", \"banner\": \"" + json_escape(v->banner) +
-                  "\", \"mod_name\": \"" + json_escape(v->mod_name) + "\" }";
+                  "\", \"mod_name\": \"" + json_escape(v->mod_name) + "\", \"look_of\": \"" + v->look_of + "\" }";
         }
         js += "\n    ] }";
     }
-    js += "\n  ]\n}\n";
+    js += "\n  ]";
+    // a music option's former look key -> its mod's variant (the plugin moves a saved choice of it there)
+    if (!moved.empty()) {
+        js += ",\n  \"moved\": {";
+        for (size_t i = 0; i < moved.size(); ++i) js += std::string(i ? ", " : "") + "\"" + moved[i].first + "\": \"" + moved[i].second + "\"";
+        js += "}";
+    }
+    js += "\n}\n";
     const std::wstring path = data_dir + L"\\registry.json";
     std::vector<uint8_t> old;
     if (read_file(path, old) && std::string(old.begin(), old.end()) == js) return true;
@@ -1944,11 +2011,12 @@ void run(const std::wstring& game_dir, std::vector<StageVariant>& out) {
     CreateDirectoryW((data_dir + L"\\loader").c_str(), nullptr);
     g_unpacked.clear();
     g_roots.clear();
+    g_moved.clear();
 
     auto sources = list_sources(mods_dir);
     TitleScan title = scan_titles(game_dir);
     UIScan ui = scan_ui(game_dir);
-    const music_slots::Scan music = music_slots::scan(game_dir);   // reframework\music_mods: added music ("" without any)
+    music_slots::Scan music = music_slots::scan(game_dir);   // reframework\music_mods: added music ("" without any); stage mods' music below
     const SuiteScan suite = scan_suite(game_dir);                   // reframework\data\SF6_SuitePictures ("" without any)
     const std::string fp = compute_fingerprint(sources, index_path, title.fingerprint + ui.fingerprint + music.fingerprint + suite.fingerprint);
 
@@ -1977,7 +2045,8 @@ void run(const std::wstring& game_dir, std::vector<StageVariant>& out) {
         size_t saved_entries = 0;
         std::vector<StageVariant> saved;
         std::vector<std::pair<uint64_t, uint32_t>> roots;
-        if (load_table(table_path, saved_fp, saved_entries, saved, roots) && saved_fp == fp) {
+        std::vector<std::pair<std::string, std::string>> moved;
+        if (load_table(table_path, saved_fp, saved_entries, saved, roots, moved) && saved_fp == fp) {
             const bool had_pak = !saved.empty() || saved_entries > 0;
             bool pak_ok = !had_pak ? stage_paks.empty()
                                    : (stage_paks.size() == 1 && stage_paks[0].num == target
@@ -1985,8 +2054,9 @@ void run(const std::wstring& game_dir, std::vector<StageVariant>& out) {
             if (pak_ok) {
                 out = std::move(saved);
                 g_roots = std::move(roots);
+                g_moved = std::move(moved);
                 apply_overrides(mods_dir, out);
-                if (!save_registry(data_dir, fp, out)) slog("ERROR: cannot write the registry");
+                if (!save_registry(data_dir, fp, out, g_moved)) slog("ERROR: cannot write the registry");
                 if (!save_title_registry(game_dir, title)) slog("ERROR: cannot write the title packs' registry");
                 make_title_tables(title, target_path);
                 make_ui_tables(ui, target_path);
@@ -2021,17 +2091,17 @@ void run(const std::wstring& game_dir, std::vector<StageVariant>& out) {
         std::sort(g_roots.begin(), g_roots.end());
     }
 
-    // Options of every source
-    std::vector<Option> options;
+    // Options of every source (and the DummyMod titles an add-on's AddonFor may name)
+    std::vector<Option> options, titles;
     uint64_t scanned = 0;   // build_progress.hpp: a source each
     for (auto& s : sources) {
         build_progress::report("stages.scan", scanned++, sources.size());
         std::string n = narrow(s.name);
         if (s.dir) {
-            collect_options(s.path, n, n, true, 0, options);
+            collect_options(s.path, n, n, true, 0, options, true, false, false, &titles);
         } else if (s.archive != ArchiveKind::None) {
             std::wstring dir;
-            if (unpack_archive(s, mods_dir + L"\\.cache", dir)) collect_options(dir, n, narrow(stem(s.name)), true, 0, options);
+            if (unpack_archive(s, mods_dir + L"\\.cache", dir)) collect_options(dir, n, narrow(stem(s.name)), true, 0, options, true, false, false, &titles);
         } else {
             Option opt;
             opt.rel = n;
@@ -2051,10 +2121,103 @@ void run(const std::wstring& game_dir, std::vector<StageVariant>& out) {
     PakWriter writer;
     // the title packs' movies are hundreds of MB: big data waits in a scratch file instead of memory (deleted with the writer)
     writer.spill_to(ascii_path(data_dir + L"\\loader", L"stage_spill.tmp").c_str(), 1 << 20, 64ull << 20);
+
+    // A stage mod's add-ons (its music options, stage_classify.hpp stage_addon_parents): per option, the option it is an add-on
+    // of (its variants become looks of that option's, below), -1 none, -2 not offered (its mod is not installed)
+    std::vector<int> addon_of;
+    {
+        std::vector<AddonNode> nodes;
+        auto node = [](const Option& o, bool dummy) {
+            AddonNode a;
+            a.source = o.rel.substr(0, o.rel.find('/'));
+            a.name = o.name; a.bundle = o.bundle; a.addon_for = o.addon_for; a.requires_ = o.requires_;
+            a.dummy = dummy;
+            return a;
+        };
+        for (auto& opt : options) {
+            AddonNode a = node(opt, opt.dummy && opt.files.empty());
+            std::set<std::string> stages;
+            bool sound = false, other = false;
+            for (auto& f : opt.files) {
+                auto it = index.find(f.hash);
+                if (it == index.end()) continue;
+                stages.insert(lower_a(it->second));
+                auto ip = index_paths.find(f.hash);
+                const std::string p = !f.path.empty() ? lower_a(f.path) : ip != index_paths.end() ? ip->second : std::string();
+                (p.find("/product/sound/") != std::string::npos ? sound : other) = true;
+            }
+            a.sound_only = sound && !other;
+            a.stages.assign(stages.begin(), stages.end());
+            nodes.push_back(std::move(a));
+        }
+        for (auto& t : titles) nodes.push_back(node(t, true));
+        std::vector<std::string> why;
+        const std::vector<int> parent = stage_addon_parents(nodes, &why);
+        for (auto& w : why) slog("  add-on: %s", w.c_str());
+        addon_of.assign(parent.begin(), parent.begin() + static_cast<std::ptrdiff_t>(options.size()));
+    }
+    // A stage mod's music options (Wael 11/12: "variations must be visual only; the musics go into the whole music list, the stage
+    // stays alone, normal"): an option whose stage files are all music files (stage_classify.hpp stage_music_only) is no look and no
+    // variation. It is handed to the added music (music_slots.hpp StageSong): a track of the game's music list, in a series named
+    // after its stage mod, or nothing when it carries no song of its own (said in the log). Its former look's key moves to its mod's
+    // variant of that stage (g_moved). A main option shipping music keeps it: it is a tile or a variation by its other files.
+    auto path_of_file = [&](const OptFile& f) -> std::string {
+        if (!f.path.empty()) return lower_a(f.path);
+        auto ip = index_paths.find(f.hash);
+        return ip != index_paths.end() ? ip->second : std::string();
+    };
+    std::vector<bool> music_opt(options.size(), false);
+    for (size_t oi = 0; oi < options.size(); ++oi) {
+        std::vector<std::string> paths;
+        for (auto& f : options[oi].files) if (index.count(f.hash)) paths.push_back(path_of_file(f));
+        music_opt[oi] = addon_of[oi] != -2 && stage_music_only(paths);
+    }
+    auto variant_key = [](const std::string& rel, const std::string& ess) { return "s" + hex16(fnv64(rel + "|" + ess)).substr(0, 12); };
+    std::vector<std::pair<std::string, std::string>> moving;   // a music option's former look key -> its mod's variant key
     std::vector<StageVariant> vars;
+    std::vector<size_t> var_opt;   // each variant's option
     uint64_t made = 0;   // build_progress.hpp: an option each
-    for (auto& opt : options) {
+    for (size_t oi = 0; oi < options.size(); ++oi) {
+        Option& opt = options[oi];
         build_progress::report("stages.variants", made++, options.size());
+        if (addon_of[oi] == -2) {
+            slog("  %s: an add-on of a mod that is not installed: not offered", opt.rel.c_str());
+            continue;
+        }
+        if (music_opt[oi]) {
+            const int p = addon_of[oi];
+            music_slots::StageSong ss;
+            if (p >= 0) {                                // its mod's name as its tile shows it
+                const Option& mod = options[static_cast<size_t>(p)];
+                ss.series = tidy_tile_name(mod.name, mod.bundle);
+                ss.picture = mod.screenshot;
+            } else if (!opt.bundle.empty()) {
+                ss.series = opt.bundle;
+            } else {                                     // the archive or folder it comes from (an archive without its extension)
+                ss.series = opt.rel.substr(0, opt.rel.find('/'));
+                for (auto& s : sources) if (!s.dir && narrow(s.name) == ss.series) ss.series = narrow(stem(s.name));
+            }
+            if (ss.picture.empty()) ss.picture = opt.screenshot;
+            ss.title = opt.name;
+            const size_t slash = opt.rel.find('/');
+            ss.option = slash == std::string::npos ? opt.name : opt.rel.substr(slash + 1);
+            ss.source = opt.rel;
+            std::set<std::string> stages;
+            for (auto& f : opt.files) {
+                const std::string path = path_of_file(f);
+                auto it = index.find(f.hash);
+                if (it != index.end()) stages.insert(it->second);
+                if (path.empty()) continue;
+                const int comp = int(f.attrib & 0xFF);
+                ss.files.push_back({ path, comp ? pak_decompress(f.data, comp, f.dsize) : std::move(f.data) });
+            }
+            if (p >= 0)
+                for (auto& ess : stages) moving.push_back({ variant_key(opt.rel, ess), variant_key(options[static_cast<size_t>(p)].rel, ess) });
+            slog("  %s: music only: handed to the added music (a track of the series \"%s\"), no look nor variation", opt.rel.c_str(), ss.series.c_str());
+            music.stage.push_back(std::move(ss));
+            continue;
+        }
+        const bool addon = addon_of[oi] >= 0;   // a look: its mod variant's pictures, none of its own
         check_textures(opt);
         std::map<std::string, std::vector<size_t>> by_ess, gui_by_ess;
         std::vector<size_t> shared, gui_shared;
@@ -2186,7 +2349,7 @@ void run(const std::wstring& game_dir, std::vector<StageVariant>& out) {
                 }
                 return false;
             };
-            {
+            if (!addon) {
                 std::vector<uint8_t> tex, thumb;
                 const bool own_img = own_picture("tex_stageimage_", false, tex);
                 bool own_thumb = own_picture("tex_stagethumb_", true, thumb);
@@ -2203,7 +2366,7 @@ void run(const std::wstring& game_dir, std::vector<StageVariant>& out) {
                 }
                 if (own_img || own_thumb) v.banner = "mod";
             }
-            if (!opt.screenshot.empty() && !(v.has_preview && v.has_thumb)) {
+            if (!addon && !opt.screenshot.empty() && !(v.has_preview && v.has_thumb)) {
                 std::string err;
                 bool made = false;
                 if (!v.has_preview) {
@@ -2242,12 +2405,70 @@ void run(const std::wstring& game_dir, std::vector<StageVariant>& out) {
                      v.key.c_str(), kept.size(), names.c_str());
             }
             vars.push_back(std::move(v));
+            var_opt.push_back(oi);
         }
     }
-    std::stable_sort(vars.begin(), vars.end(), [](const StageVariant& a, const StageVariant& b) {
-        if (a.stage_id != b.stage_id) return a.stage_id < b.stage_id;
-        return _stricmp(a.name.c_str(), b.name.c_str()) < 0;
-    });
+    // An add-on's variant becomes a look of its mod's variant of the same stage: that variant's redirects under its own (the
+    // same copies in the pak, nothing copied twice), its lent files, its pictures. A mod that changes nothing of that stage: the
+    // add-on stays a variant of its own.
+    {
+        std::map<std::pair<size_t, std::string>, size_t> var_at;   // (option, stage) -> variant
+        for (size_t i = 0; i < vars.size(); ++i) var_at[{ var_opt[i], vars[i].ess }] = i;
+        for (size_t i = 0; i < vars.size(); ++i) {
+            const int p = addon_of[var_opt[i]];
+            if (p < 0) continue;
+            StageVariant& v = vars[i];
+            auto m = var_at.find({ static_cast<size_t>(p), v.ess });
+            if (m == var_at.end()) {
+                slog("  variant %s: \"%s\" is an add-on of %s, which changes nothing of %s: a variant of its own", v.key.c_str(),
+                     v.name.c_str(), options[static_cast<size_t>(p)].rel.c_str(), v.ess.c_str());
+                continue;
+            }
+            const StageVariant& mv = vars[m->second];
+            std::set<uint64_t> own;
+            for (auto& r : v.redirects) own.insert(r.first);
+            const size_t own_files = v.redirects.size();
+            for (auto& r : mv.redirects) if (!own.count(r.first)) v.redirects.push_back(r);
+            for (auto& r : mv.borrowed) if (!own.count(r.first)) v.borrowed.push_back(r);
+            v.look_of = mv.key;
+            v.has_preview = mv.has_preview;
+            v.has_thumb = mv.has_thumb;
+            v.banner = mv.banner;
+            v.tile_auto = mv.tile_auto;
+            v.reason_auto = "a look of \"" + mv.name + "\", its add-on (" + v.reason_auto + ")";
+            slog("  variant %s: a look of %s \"%s\": %zu file(s) of its own over its %zu", v.key.c_str(), mv.key.c_str(), mv.name.c_str(),
+                 own_files, mv.redirects.size());
+        }
+    }
+    // By stage, then by name; a look right after its mod's variant, by MenuPriority (Fluffy's order: the higher first), then by
+    // its folder (the archives number their options)
+    {
+        std::map<std::string, std::pair<std::string, size_t>> group;   // a variant's key -> its name, its place before the sort
+        std::map<std::string, int> priority;
+        for (size_t i = 0; i < vars.size(); ++i) {
+            group[vars[i].key] = { vars[i].name, i };
+            priority[vars[i].key] = options[var_opt[i]].priority;
+        }
+        std::stable_sort(vars.begin(), vars.end(), [&](const StageVariant& a, const StageVariant& b) {
+            if (a.stage_id != b.stage_id) return a.stage_id < b.stage_id;
+            const auto& ga = group.at(a.look_of.empty() ? a.key : a.look_of);
+            const auto& gb = group.at(b.look_of.empty() ? b.key : b.look_of);
+            if (ga.second != gb.second) {
+                const int c = _stricmp(ga.first.c_str(), gb.first.c_str());
+                return c != 0 ? c < 0 : ga.second < gb.second;
+            }
+            if (a.look_of.empty() != b.look_of.empty()) return a.look_of.empty();
+            const int pa = priority.at(a.key), pb = priority.at(b.key);
+            if (pa != pb) return pa > pb;
+            return _stricmp(a.source.c_str(), b.source.c_str()) < 0;
+        });
+    }
+    // the music options' former look keys whose mod has a variant of that stage: a saved choice of one goes to that variant
+    for (auto& [from, to] : moving)
+        for (auto& v : vars)
+            if (v.key == to && v.look_of.empty()) { g_moved.push_back({ from, to }); break; }
+    if (!music.stage.empty())
+        slog("  %zu music option(s) handed to the added music, %zu former look key(s) moved to their mod's variant", music.stage.size(), g_moved.size());
 
     // The title packs' files: every pack's at its private paths, the chosen one's at the real paths too
     size_t title_files = 0, startup_files = 0, title_private = 0;
@@ -2271,9 +2492,10 @@ void run(const std::wstring& game_dir, std::vector<StageVariant>& out) {
     const size_t ui_pictures = add_ui_previews(ui, writer);
     if (ui.present) slog("  ui packs: %zu private copies, %zu picture(s) (%.0f ms in all)", ui_private, ui_pictures, ms() - t_ui);
 
-    // Added music (music_slots.cpp): its tracks', series' and the game tables' files at their real paths
+    // Added music (music_slots.cpp): its tracks', series' and the game tables' files at their real paths (music_mods' and the stage
+    // mods' music options)
     music_slots::Result music_res;
-    if (!music.fingerprint.empty()) {
+    if (!music.fingerprint.empty() || !music.stage.empty()) {
         PakReader mbase;
         std::vector<std::unique_ptr<PakReader>> msubs;
         if (open_game_paks(game_dir, mbase, msubs)) {
@@ -2325,9 +2547,9 @@ void run(const std::wstring& game_dir, std::vector<StageVariant>& out) {
         pak_entries = writer.entry_count();
         if (!suite_packed.empty() && !write_text(suite_list, suite_packed)) slog("ERROR: cannot write %s", narrow(suite_list).c_str());
     }
-    if (!save_table(data_dir, fp, pak_entries, vars, g_roots)) slog("ERROR: cannot write the table");
+    if (!save_table(data_dir, fp, pak_entries, vars, g_roots, g_moved)) slog("ERROR: cannot write the table");
     apply_overrides(mods_dir, vars);
-    if (!save_registry(data_dir, fp, vars)) slog("ERROR: cannot write the registry");
+    if (!save_registry(data_dir, fp, vars, g_moved)) slog("ERROR: cannot write the registry");
     if (!save_title_registry(game_dir, title)) slog("ERROR: cannot write the title packs' registry");
     make_title_tables(title, target_path);
     make_ui_tables(ui, target_path);

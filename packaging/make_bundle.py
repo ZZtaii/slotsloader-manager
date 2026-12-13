@@ -26,8 +26,9 @@ v1.5.9.1. The suite's DLLs ask for plugin API 1.10 (docs/REFRAMEWORK_COMPATIBILI
 Run it after make_suite_packages.py, once every package of the release is in the folder. Two packages shipping the
 same path with different contents stop the build. A root file stops it too when it is no ROOT_TOOLS name, a name a
 package ships, not tracked by git or changed since the last commit, or (a .bat) not CRLF only or with a BOM: cmd.exe
-needs both. It then writes the folder's manifest.json (make_manifest.py): upload it
-to the GitHub release with the zips, the in-game updater reads it.
+needs both. It then writes the folder's manifest.json (make_manifest.py) and signs it (sign_manifest.py: manifest.json.sig
+beside it, made with the active private key and verified at once against the release keys; the script stops when it cannot):
+upload both to the GitHub release with the zips, the in-game updater reads them (updater/README.md, Publishing a release).
 
 Usage: python make_bundle.py --version <release version> [--release "<folder>"] [--root-file <repo file>]...
                               [--reframework <SF6.zip> --reframework-license <LICENSE>]
@@ -38,6 +39,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 from make_manifest import REFRAMEWORK_PREFIX, write_manifest  # noqa: E402
+from sign_manifest import sign as sign_manifest  # noqa: E402
 CRLF = chr(13) + chr(10)
 BUNDLE_PREFIX = "SF6_ModSuite_AllInOne_"
 # official REFramework builds (--reframework): tag -> (sha256 of the release's SF6.zip, sha256 of LICENSE at that tag)
@@ -235,6 +237,7 @@ def main():
         print("  " + p)
     print("zip: %s %d bytes md5 %s" % (out, os.path.getsize(out), hashlib.md5(open(out, "rb").read()).hexdigest()))
     write_manifest(a.release, a.version)
+    sign_manifest(a.release)
 
 
 if __name__ == "__main__":

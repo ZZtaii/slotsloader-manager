@@ -4,18 +4,18 @@
   "packages": {
     "slots_loader": {
       "name": "SF6 Slots Loader",
-      "version": "1.39.1",
-      "release": "v1.70.1",
-      "file": "SF6_SlotsLoader_v1.39.1.zip",
-      "size": 6669726,
-      "sha256": "0840556c86f106fcb6f8e043385930c42b1c2c97b821c95b88862bdc3a4bd14c",
+      "version": "1.40.0",
+      "release": "v1.73.3",
+      "file": "SF6_SlotsLoader_v1.40.0.zip",
+      "size": 6869680,
+      "sha256": "f4e158cd97bf6ec34350096f16862d2d0ba2b69413ef378344edf6ded0796761",
       "slim": {
         "repository": "ZZtaii/slotsloader-manager",
-        "release": "slotsloader-v1.39.1",
-        "file": "SF6_SlotsLoader_v1.39.1-manager.zip",
-        "size": 4005182,
-        "sha256": "cc7c78d871c85fbc41cd1e6d77aeb29ecb1e7483f54d53b427d0079b844c614d",
-        "from_sha256": "0840556c86f106fcb6f8e043385930c42b1c2c97b821c95b88862bdc3a4bd14c",
+        "release": "slotsloader-v1.40.0",
+        "file": "SF6_SlotsLoader_v1.40.0-manager.zip",
+        "size": 4191637,
+        "sha256": "8f386478c019ca9faa3dc1af1f210e85388f5a0cffe35d56b55146b57631e7a8",
+        "from_sha256": "f4e158cd97bf6ec34350096f16862d2d0ba2b69413ef378344edf6ded0796761",
         "skip": [
           "SF6_SlotsClean.exe",
           "reframework/data/SF6_CostumeSlots_data/slots_loader_cover.jpg",
@@ -30,11 +30,11 @@
     },
     "native_core": {
       "name": "SF6 Native Core",
-      "version": "0.9.67",
-      "release": "v1.70.1",
-      "file": "SF6_NativeCore_0.9.67.zip",
-      "size": 1074582,
-      "sha256": "c75ac79188f9ffefcce0af4ad4d6d35953bcf6f5324b3775077b9a464bd19dbc"
+      "version": "0.9.73",
+      "release": "v1.73.3",
+      "file": "SF6_NativeCore_0.9.73.zip",
+      "size": 1125208,
+      "sha256": "279c5727820af584053eb552d15c7884444f954b7c4452581dcdd3ef63fa7731"
     }
   }
 }

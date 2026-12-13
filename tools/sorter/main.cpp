@@ -5,7 +5,7 @@
 //   SF6_ModSorter.exe                        the window (its Home page; the To install page when files are dropped on its icon)
 //   SF6_ModSorter.exe --classify <path>...   no window: one JSON line per path (category, character, reason, destination...)
 //   SF6_ModSorter.exe --shot <out.png> [--items <path>...] [--lang <code>] [--select N | --select-sub N] [--install]
-//                     [--nsfw N] [--replace N] [--size WxH] [--page installed|options|crash] [--lang-step N] [--category N] [--running 0|1|2]
+//                     [--nsfw N] [--replace N] [--size WxH] [--page installed|options|crash|more|help|support] [--lang-step N] [--category N] [--running 0|1|2]
 //                     [--move] [--maximized] [--update check|checking|installing|install|downloading|self-downloading]
 //                     [--manifest <file>] [--home choose] [--choose all|<id>,<id>...] [--wait-game]
 //                                            renders the window offscreen at 100 % into a PNG and exits: no window, no focus
@@ -84,6 +84,9 @@
 //                                            the crop tool open on a series of music_mods, a new series' name being typed,
 //                                            music track N of --items put in that series; --select N on the Installed tab's
 //                                            music is its row N, on the Options tab its row N (3: the crash report)
+//   --help-wait S, --hint-layout <KLID>      tests, with --shot (--page help): the guide's pictures waited for up to S seconds (they come from the
+//                                            site); the key hints drawn as that keyboard layout shows them (00000409 US, 0000040C AZERTY)
+//   --key-selftest                           the scan code -> key label mapping on the US and the French AZERTY layouts (keylabel.hpp), offline
 //
 // See classify.cpp for what goes where, probes.hpp for the loaders' code it runs.
 
@@ -99,6 +102,8 @@
 
 #include "archive.hpp"
 #include "crash_report.hpp"
+#include "guide_pics.hpp"
+#include "keylabel.hpp"
 #include "mod_remove.hpp"
 #include "music.hpp"
 #include "keep_pak.hpp"
@@ -300,6 +305,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     std::wstring rm_action;   // --remove-test <hold|hold+undo|hold+recycle|leftovers> <mod paths>... (mod_remove.hpp)
     std::vector<std::wstring> rm_paths;
     int pak_mode = 0;      // 1: --pak-build, 2: --pak-build-child (pak_build.hpp)
+    bool key_test = false;     // --key-selftest: the scan code -> key label mapping on the US and AZERTY layouts (keylabel.hpp)
+    bool guide_test = false;   // --guide-selftest: the Help pictures' integrity checks, offline (guide_pics.hpp)
     int pc_mode = 0;       // tests of this_pc.hpp: 1 --pc-install, 2 --pc-startup, 3 --pc-remove, 4 --pc-handoff, 5 --instance-test, 6 --tray-test
     std::wstring pc_arg, startup_arg;
     std::wstring move_path, choose;
@@ -339,8 +346,17 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         else if (a == L"--game") { const std::wstring g = next(); game = g == L"none" ? L"" : full_path(g); game_given = true; }   // none: as if there were no game folder (tests)
         else if (a == L"--page") {
             const std::wstring p = next();
-            o.page = p == L"installed" ? 1 : p == L"options" ? 2 : p == L"crash" ? 3 : p == L"home" ? 4 : p == L"more" ? 5 : 0;
+            o.page = p == L"installed" ? 1 : p == L"options" ? 2 : p == L"crash" ? 3 : p == L"home" ? 4 : p == L"more" ? 5 : p == L"help" ? 6 : p == L"support" ? 7 : 0;
         }
+        else if (a == L"--help-page") { o.help_page = next(); o.page = 6; }
+        else if (a == L"--help-chapter") { o.help_chapter = next(); o.page = 6; }
+        else if (a == L"--help-pad") o.help_ps = next() == L"ps" ? 1 : 0;
+        else if (a == L"--help-scroll") o.help_scroll = (float)_wtof(next().c_str());
+        else if (a == L"--help-focus") o.help_focus = _wtoi(next().c_str());
+        else if (a == L"--help-zoom") o.help_zoom = _wtoi(next().c_str());
+        else if (a == L"--help-wait") o.help_wait = (float)_wtof(next().c_str());
+        else if (a == L"--hint-layout") o.hint_layout = next();
+        else if (a == L"--key-selftest") key_test = true;
         else if (a == L"--home") { const std::wstring v = next(); o.home_list = v == L"choose"; o.home_news = v == L"news"; }
         else if (a == L"--drop-demo") o.drop_demo = true;
         else if (a == L"--inst-demo") o.inst_demo = next();
@@ -355,6 +371,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         else if (a == L"--pc-handoff") pc_mode = 4;
         else if (a == L"--instance-test") { pc_mode = 5; pc_arg = next(); }
         else if (a == L"--tray-test") pc_mode = 6;
+        else if (a == L"--guide-selftest") guide_test = true;
         else if (a == L"--pak-build") pak_mode = 1;
         else if (a == L"--pak-build-child") pak_mode = 2;
         else if (a == L"--place-test") { while (i + 1 < args.size() && !is_flag(i + 1)) place_paths.push_back(full_path(args[++i])); }
@@ -460,6 +477,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     o.work_dir = make_work_dir();
 
     int rc = 0;
+    if (key_test) return keylabel::selftest([](const std::string& s) { out_line(s); }) == 0 ? 0 : 1;
+    if (guide_test) return guide::pics_selftest([](const std::string& s) { out_line(s); }) == 0 ? 0 : 1;
     if (pc_mode) {
         rc = pc_test(pc_mode, pc_arg, startup_arg);
         delete_tree(o.work_dir);

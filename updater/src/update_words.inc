@@ -16,6 +16,7 @@ enum class Word : int {
     Downloading,   // update.downloading
     Installing,   // update.installing
     LineNew,   // update.line_new
+    Details,   // update.details
     Count
 };
 
@@ -38,6 +39,7 @@ inline constexpr const char* kText[kLangCount][static_cast<int>(Word::Count)] = 
         "Downloading SF6 OVERDRIVE EDITION %s: %s %%",
         "Installing SF6 OVERDRIVE EDITION %s...",
         "%s %s (new)",
+        "Details",
     },
     {   // fr
         "Mise \303\240 jour de SF6 OVERDRIVE EDITION",
@@ -55,6 +57,7 @@ inline constexpr const char* kText[kLangCount][static_cast<int>(Word::Count)] = 
         "T\303\251l\303\251chargement de SF6 OVERDRIVE EDITION %s : %s %%",
         "Installation de SF6 OVERDRIVE EDITION %s...",
         "%s %s (nouveau)",
+        "D\303\251tails",
     },
     {   // ja
         "SF6 OVERDRIVE EDITION \343\201\256\343\202\242\343\203\203\343\203\227\343\203\207\343\203\274\343\203\210",
@@ -72,6 +75,7 @@ inline constexpr const char* kText[kLangCount][static_cast<int>(Word::Count)] = 
         "SF6 OVERDRIVE EDITION %s \343\202\222\343\203\200\343\202\246\343\203\263\343\203\255\343\203\274\343\203\211\344\270\255\357\274\232%s%%",
         "SF6 OVERDRIVE EDITION %s \343\202\222\343\202\244\343\203\263\343\202\271\343\203\210\343\203\274\343\203\253\344\270\255...",
         "%s %s\357\274\210\346\226\260\350\246\217\357\274\211",
+        "\350\251\263\347\264\260",
     },
     {   // zh-Hans
         "SF6 OVERDRIVE EDITION \346\233\264\346\226\260",
@@ -89,6 +93,7 @@ inline constexpr const char* kText[kLangCount][static_cast<int>(Word::Count)] = 
         "\346\255\243\345\234\250\344\270\213\350\275\275 SF6 OVERDRIVE EDITION %s\357\274\232%s%%",
         "\346\255\243\345\234\250\345\256\211\350\243\205 SF6 OVERDRIVE EDITION %s...",
         "%s %s\357\274\210\346\226\260\357\274\211",
+        "\350\257\246\346\203\205",
     },
     {   // it
         "Aggiornamento di SF6 OVERDRIVE EDITION",
@@ -106,6 +111,7 @@ inline constexpr const char* kText[kLangCount][static_cast<int>(Word::Count)] = 
         "Download di SF6 OVERDRIVE EDITION %s: %s %%",
         "Installazione di SF6 OVERDRIVE EDITION %s...",
         "%s %s (nuovo)",
+        "Dettagli",
     },
     {   // de
         "SF6 OVERDRIVE EDITION-Update",
@@ -123,6 +129,7 @@ inline constexpr const char* kText[kLangCount][static_cast<int>(Word::Count)] = 
         "SF6 OVERDRIVE EDITION %s wird heruntergeladen: %s %%",
         "SF6 OVERDRIVE EDITION %s wird installiert...",
         "%s %s (neu)",
+        "Details",
     },
     {   // es
         "Actualizaci\303\263n de SF6 OVERDRIVE EDITION",
@@ -140,6 +147,7 @@ inline constexpr const char* kText[kLangCount][static_cast<int>(Word::Count)] = 
         "Descargando SF6 OVERDRIVE EDITION %s: %s %%",
         "Instalando SF6 OVERDRIVE EDITION %s...",
         "%s %s (nuevo)",
+        "Detalles",
     },
     {   // es-419
         "Actualizaci\303\263n de SF6 OVERDRIVE EDITION",
@@ -157,6 +165,7 @@ inline constexpr const char* kText[kLangCount][static_cast<int>(Word::Count)] = 
         "Descargando SF6 OVERDRIVE EDITION %s: %s %%",
         "Instalando SF6 OVERDRIVE EDITION %s...",
         "%s %s (nuevo)",
+        "Detalles",
     },
     {   // ru
         "\320\236\320\261\320\275\320\276\320\262\320\273\320\265\320\275\320\270\320\265 SF6 OVERDRIVE EDITION",
@@ -174,6 +183,7 @@ inline constexpr const char* kText[kLangCount][static_cast<int>(Word::Count)] = 
         "\320\227\320\260\320\263\321\200\321\203\320\267\320\272\320\260 SF6 OVERDRIVE EDITION %s: %s %%",
         "\320\243\321\201\321\202\320\260\320\275\320\276\320\262\320\272\320\260 SF6 OVERDRIVE EDITION %s...",
         "%s %s (\320\275\320\276\320\262\321\213\320\271)",
+        "\320\237\320\276\320\264\321\200\320\276\320\261\320\275\320\276",
     },
     {   // pl
         "Aktualizacja SF6 OVERDRIVE EDITION",
@@ -191,6 +201,7 @@ inline constexpr const char* kText[kLangCount][static_cast<int>(Word::Count)] = 
         "Pobieranie SF6 OVERDRIVE EDITION %s: %s%%",
         "Instalowanie SF6 OVERDRIVE EDITION %s...",
         "%s %s (nowy)",
+        "Szczeg\303\263\305\202y",
     },
     {   // pt
         "Atualiza\303\247\303\243o do SF6 OVERDRIVE EDITION",
@@ -208,6 +219,7 @@ inline constexpr const char* kText[kLangCount][static_cast<int>(Word::Count)] = 
         "Baixando o SF6 OVERDRIVE EDITION %s: %s%%",
         "Instalando o SF6 OVERDRIVE EDITION %s...",
         "%s %s (novo)",
+        "Detalhes",
     },
     {   // ko
         "SF6 OVERDRIVE EDITION \354\227\205\353\215\260\354\235\264\355\212\270",
@@ -225,6 +237,7 @@ inline constexpr const char* kText[kLangCount][static_cast<int>(Word::Count)] = 
         "SF6 OVERDRIVE EDITION %s \353\213\244\354\232\264\353\241\234\353\223\234 \354\244\221: %s%%",
         "SF6 OVERDRIVE EDITION %s \354\204\244\354\271\230 \354\244\221...",
         "%s %s (\354\213\240\352\267\234)",
+        "\354\203\201\354\204\270 \355\221\234\354\213\234",
     },
     {   // zh-Hant
         "SF6 OVERDRIVE EDITION \346\233\264\346\226\260",
@@ -242,6 +255,7 @@ inline constexpr const char* kText[kLangCount][static_cast<int>(Word::Count)] = 
         "\346\255\243\345\234\250\344\270\213\350\274\211 SF6 OVERDRIVE EDITION %s\357\274\232%s%%",
         "\346\255\243\345\234\250\345\256\211\350\243\235 SF6 OVERDRIVE EDITION %s...",
         "%s %s\357\274\210\346\226\260\357\274\211",
+        "\350\251\263\347\264\260",
     },
     {   // ar
         "\330\252\330\255\330\257\331\212\330\253 SF6 OVERDRIVE EDITION",
@@ -259,5 +273,6 @@ inline constexpr const char* kText[kLangCount][static_cast<int>(Word::Count)] = 
         "\330\254\330\247\330\261\331\215 \330\252\331\206\330\262\331\212\331\204 SF6 OVERDRIVE EDITION %s: %s%%",
         "\330\254\330\247\330\261\331\215 \330\252\330\253\330\250\331\212\330\252 SF6 OVERDRIVE EDITION %s...",
         "%s %s (\330\254\330\257\331\212\330\257)",
+        "\330\247\331\204\330\252\331\201\330\247\330\265\331\212\331\204",
     },
 };
