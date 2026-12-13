@@ -2,7 +2,12 @@
 
 ## Next
 
-### A refusal names whose patch PAK holds the file (9 Dec 2026, for 1.2)
+### Manager 1.2: Slotsloader 1.40.0, new icon (14 Dec 2026, 1.2)
+
+- Slotsloader 1.40.0 (Mod Suite v1.73.3, Native Core 0.9.73, sync PR #87, merged on the user's word) is the approved and bundled loader. It holds the Slotsloader Manager mode weapon fix (1.39.2): an extra outfit without a weapon of its own shows the game's weapon.
+- New app icon, the swatch fan (`assets/slotsloader.ico`, vector master `assets/slotsloader.svg`), picked by the user from several sketches; a thin dark keyline keeps the white swatch visible on light taskbars.
+
+### A refusal names whose patch PAK holds the file (9 Dec 2026, 1.2)
 
 - A player's report: Replace original of a stage mod (SiRN Training Room) was refused because two VS walkout textures were "also in the patch PAK re_chunk_000.pak.patch_001.pak, which is never modified", with no word of whose PAK that was. It was the Slots Loader's: Native Core had taken the two textures as a Round Announcement UI (a Slots Loader issue, not the Manager's).
 - The Report's line and the install step's refusal now say whose PAK it is, as replace-status does: Slotsloader's stage PAK, Slotsloader's costume PAK (left behind, or not rebuilt while Slotsloader is incomplete), this Manager's mod, the external mod manager's mod, a leftover PAK no mod manager lists, or a PAK no mod in this Manager lists (`ReplaceEngine.PatchPakOwner`, read once per PAK in `ReplacePlanner`).
