@@ -10,7 +10,7 @@ the public repository and the source from the same tag in the private one.
 
 ## Copied from
 
-Synced to: `ea5d30a025081f6db59236007d19fef07657f706` (release `v1.73.3`).
+Synced to: `641d8681c741d646e153937d14e50a1202164dc8` (release `v1.73.4`).
 
 Until Wael3rd/SF6_ModSuite_Private#6 is in a suite release, this repository carries that pull request on top of the
 commit above (`costumes/loader/loader_core.cpp`, `plugin/src/rto_data.*`, `plugin/tests/rto_test.cpp`,

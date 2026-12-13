@@ -139,8 +139,44 @@ static SF6SlotsBuildProgress g_build_cb = nullptr;
 static void* g_build_ctx = nullptr;
 static int g_build_phase = 0, g_build_permille = 0;
 
+// Where the build is, for the Manager's window (the step's name and how far in it): one small text file beside the loader's data,
+// written whole under another name then renamed over the old one, so a reader never sees half of it. The Manager reads it only
+// when its pid line is its own build child's. Nothing here can fail the build: no folder, no file, no report.
+static void build_report_file(int phase, const char* step, unsigned long long done, unsigned long long total) {
+    static std::wstring path, tmp;
+    static bool tried = false, ok = false;
+    static std::string last_step;
+    static int last_phase = -2;
+    static ULONGLONG last_at = 0;
+    if (!tried) {
+        tried = true;
+        const std::wstring dir = std::wstring(g_dll_dir) + L"\\reframework\\data\\SF6_CostumeSlots_data";
+        const DWORD a = GetFileAttributesW(dir.c_str());
+        ok = a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_DIRECTORY);
+        path = dir + L"\\build_progress.txt";
+        tmp = path + L".tmp";
+    }
+    if (!ok) return;
+    const ULONGLONG now = GetTickCount64();
+    const bool changed = last_step != step || last_phase != phase;
+    if (!changed && now - last_at < 120 && !(total && done + 1 >= total)) return;
+    last_step = step;
+    last_phase = phase;
+    last_at = now;
+    char text[256];
+    const int n = _snprintf_s(text, sizeof text, _TRUNCATE, "v1\n%lu\n%d\n%s\n%llu\n%llu\n", GetCurrentProcessId(), phase, step, done, total);
+    if (n <= 0) return;
+    HANDLE f = CreateFileW(tmp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (f == INVALID_HANDLE_VALUE) return;
+    DWORD w = 0;
+    const BOOL wrote = WriteFile(f, text, DWORD(n), &w, nullptr);
+    CloseHandle(f);
+    if (!wrote || !MoveFileExW(tmp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING)) DeleteFileW(tmp.c_str());
+}
+
 static void build_say(int permille, int phase) {
     if (phase != g_build_phase || permille > g_build_permille) {
+        if (phase != g_build_phase) build_report_file(phase, "phase", 0, 0);
         g_build_phase = phase;
         if (permille > g_build_permille) g_build_permille = permille;
         if (g_build_cb) g_build_cb(g_build_ctx, g_build_permille, g_build_phase);
@@ -150,6 +186,7 @@ static void build_say(int permille, int phase) {
 // The steps the passes report (build_progress.hpp) placed in the whole: the stage pass 0-150, the costume pass 150-1000 (its
 // steps by the share of a rebuild's time they take). A step of another name moves nothing.
 static void build_step(void*, const char* step, unsigned long long done, unsigned long long total) {
+    build_report_file(g_build_phase, step, done, total);
     struct Span { const char* step; int from, to; };
     static const Span stages[] = { {"stages.scan", 0, 60}, {"stages.variants", 60, 110}, {"pak.write", 110, 150} };
     static const Span outfits[] = {
@@ -251,6 +288,10 @@ extern "C" __declspec(dllexport) int SF6SlotsLoader_Build(int abi, SF6SlotsBuild
     else if (c != 0) rc |= 2;
     if (pak_lock) { ReleaseMutex(pak_lock); CloseHandle(pak_lock); }
     build_say(1000, 2);
+    {   // the report is the Manager's window's only: gone with the build
+        const std::wstring f = std::wstring(g_dll_dir) + L"\\reframework\\data\\SF6_CostumeSlots_data\\build_progress.txt";
+        DeleteFileW(f.c_str());
+    }
     build_progress::g_fn = nullptr;
     g_build_cb = nullptr;
     return rc;

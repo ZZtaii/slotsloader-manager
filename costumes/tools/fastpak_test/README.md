@@ -84,8 +84,34 @@ A hollow file of such an archive is read from the previous pak; the previous pak
 (variant turned off) are kept under a private hash; an archive whose hollow files the previous pak cannot give back is left
 out of the build and listed in `overdrive_needs_reinstall.json` (the Manager's Installed page shows "reinstall it"). Lab
 proof: (a) build, archive hollow, forced build = the reference pak; (b) every variant of a mod off (its files leave the game's
-paths: kept entries, the extra entries are exactly those), back on: the reference pak; (c) `pak_sources.tsv` deleted: the
-hollowed mods left out and listed, the pak equal to a lab without them; (d) a hand-dropped archive keeps its bytes.
+paths: kept entries, the extra entries are exactly those), back on: the reference pak; (c) `pak_sources.tsv` deleted: no build
+since 13/12 (below); (d) a hand-dropped archive keeps its bytes.
+
+### The pak is the only copy (13/12): never a build without the hollow archives' bytes
+
+12/12, a player's PC: a build found no usable `pak_sources.tsv`, left two hollow Manager archives out and still replaced the pak:
+their only copy was gone (and the log that held the cause, deleted by the rotation). Since then (`loader_core.cpp`):
+- a hollow archive whose bytes are found nowhere (not in the pak by its list or its table, cache folder gone) is left out, every
+  other mod is built, and it is listed in `overdrive_needs_reinstall.json` with `"gone": true` and its display name: the game says
+  so at the main menu in its own OK box (`plugin/src/lost_mods.cpp`), the Manager shows a red line with Reinstall / Remove. Its
+  bytes the list still maps (a read that failed) are carried into the new pak (`add_kept_entries`);
+- one case still stops the build (`hollow_build_blocked`): no list maps a pak of ours in place at all (`pak_sources.tsv` missing or
+  of another format): the bytes may still be in that pak, so pak, list and registry stay the same bytes (the archives listed all the same);
+- a list whose header names no pak in place (the pak's date changed, an earlier state of a pak updated in place) is checked entry by
+  entry against the pak's own table (offset, sizes, attributes, content signature read from the pak) before giving up;
+- the new pak's list is saved before that pak goes live (the rename, or the deletion of `<pak>.undo` for an update in place); the
+  list it replaces stays as `pak_sources.prev.tsv` until the registry is saved, and a start takes it back when it is the one naming
+  the pak in place (`settle_pak_sources`); a list that cannot be saved stops the build and changes nothing; the new pak goes in
+  before the old ones go out;
+- the log over 1 MB is kept as `SF6_CostumeLoader.log.1`.
+`hollow_test.ps1` scenarios listlost, listheader, pakdate, listsave(_anew), killlist(_anew), killlive, killtable, normal, gonelist,
+cachegone, nopak (test hook `SF6_COSTUME_TEST_STOP=list|live`); the box's text: `plugin/tests/lost_mods_test.cpp`.
+
+An older loader's file (v1.69.0 to v1.73.3: `{archive, mod, why}`, no `"gone"`, no display name) is written again in this format at an
+"Up to date" start (`reinstall_list_up_to_date`, 13/12: a player updated with nothing else changed was never told): each archive it
+lists and every hollow archive get a build's verdict against the pak in place (cache folder gone, or hollow files its list does not
+hold = gone); nothing gone = the file is deleted; the pak, its list and the registry are not touched (scenario `oldlist`). The game's
+box and the Manager also read such a file as it is: an entry without `"gone"` is gone unless its reason is a read that failed.
 
 ### "Keep my mods already in the folders" (07/12): the "Up to date" start empties what the Manager recorded since
 
@@ -115,3 +141,22 @@ does nothing, a forced build from the emptied archives has the entries of the fi
   without it (twice at most), the rest builds.
 - `skip` (M1): `SF6_COSTUME_TEST_SKIP_UNLOCKED=1` plays the 10-minute lock wait that timed out: with emptied files in the caches no build.
 - `slotsclean` (C2): SF6_SlotsClean lists the hollow archives and stops unless YES is typed (`--delete-hollow-archives`); dry runs list them.
+
+## build_cache_test.ps1 (the build cache)
+
+The costly checks of a build (a mod's outfit against the game's, versions and identical meshes, add-ons' fit, the slot
+check, the colour swatches...) are kept in `build_cache.bin` beside the registry with everything they read, and taken
+back while none of it changed (`bcache` in `loader_core.cpp`). Each scenario changes the lab's mods, builds with the
+cache, then builds from the same state with a reference loader and no previous pak (a full build); every pak entry and
+every file written beside it must be the same. `BuildCache=off` in `settings.ini` (or `SF6_COSTUME_TEST_NO_BUILD_CACHE=1`)
+builds without it; `SF6_COSTUME_TEST_BUILD_CACHE_LOG=1` names each kept check made again and what it read that changed.
+`SF6_COSTUME_TEST_DLC_DIR` reads the game's DLC paks from its own folder (nothing linked into the lab).
+
+```
+powershell -File build_cache_test.ps1 -Name <scenario> -Lab <lab> -BasePak <game>\re_chunk_000.pak -DlcDir <game>\dlc `
+    -New build\costume_loader.exe -Old <reference costume_loader.exe> -PakTool build\paktool.exe
+```
+
+Scenarios run on 13/12 (82 archives, 62 outfits): an archive added with a cache made by another build of the loader, two
+removed, two added, one removed, one added, a variant turned off (`variant_choices.json`), an archive made a folder mod,
+a texture of that folder changed in place (same size), an archive rewritten under its own name: all the same.

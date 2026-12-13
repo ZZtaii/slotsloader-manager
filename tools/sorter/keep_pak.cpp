@@ -10,7 +10,9 @@
 #include "../../common/file_sha256.hpp"
 #include "../../common/hollow_file.hpp"
 #include "keep_pak.hpp"
+#include "mod_remove.hpp"
 #include "nlohmann/json.hpp"
+#include "pictures.hpp"
 #include "sorter.hpp"
 
 namespace {
@@ -257,8 +259,68 @@ std::vector<NeedsReinstall> keep_pak_needs_reinstall(const std::wstring& game_di
         std::string a = e["archive"].get<std::string>();
         for (auto& c : a) if (c == '\\') c = '/';
         n.archive_lc = lower(a);
+        n.archive = a;
         if (e.contains("mod") && e["mod"].is_string()) n.mod = e["mod"].get<std::string>();
+        if (e.contains("name") && e["name"].is_string()) n.name = e["name"].get<std::string>();
+        // a file of an older loader (v1.69.0 to v1.73.3) has no "gone": it listed only the mods it left out, each gone unless its
+        // reason is a read that failed (its bytes are still in the pak); the loader writes it again at its next start
+        if (e.contains("gone")) n.gone = e["gone"].is_boolean() && e["gone"].get<bool>();
+        else n.gone = !(e.contains("why") && e["why"].is_string() && e["why"].get<std::string>() == "its files could not be read");
         out.push_back(std::move(n));
     }
     return out;
+}
+
+std::string keep_pak_lost_name(const NeedsReinstall& n) {
+    if (!n.name.empty()) return n.name;
+    std::string m = n.mod;
+    if (m.empty()) m = n.archive.substr(n.archive.find_last_of('/') + 1);
+    return to_utf8(mod_clean_name(from_utf8(m)));
+}
+
+std::string keep_pak_recorded_sha(const std::wstring& game_dir, const std::string& archive) {
+    std::string a = archive;
+    for (auto& c : a) if (c == '\\') c = '/';
+    const std::string la = lower(a);
+    std::lock_guard<std::mutex> lock(g_mu);
+    for (auto& r : load(game_dir)) if (lower(r.path) == la) return r.sha256;
+    return std::string();
+}
+
+LostVerdict keep_pak_lost_check(const std::wstring& game_dir, const std::string& archive, const std::wstring& src, std::string* sha_out) {
+    const std::string have = file_sha256::hex(long_path_w(src).c_str());
+    if (sha_out) *sha_out = have;
+    const std::string rec = keep_pak_recorded_sha(game_dir, archive);
+    if (rec.size() != 64 || have.size() != 64) return LostVerdict::Unknown;
+    return lower(rec) == lower(have) ? LostVerdict::Same : LostVerdict::Differs;
+}
+
+bool keep_pak_lost_place(const std::wstring& game_dir, const std::string& archive_in, const std::wstring& src, std::string& why) {
+    std::string archive = archive_in;
+    for (auto& c : archive) if (c == '\\') c = '/';
+    if (game_dir.empty() || !is_costume_archive(archive) || archive.find("..") != std::string::npos || archive.find(':') != std::string::npos) {
+        why = "not a costume_mods archive path";
+        return false;
+    }
+    std::wstring rel = L"reframework\\" + from_utf8(archive);
+    for (auto& c : rel) if (c == L'/') c = L'\\';
+    const std::wstring dest = game_dir + L"\\" + rel;
+    const std::wstring dir = dest.substr(0, dest.find_last_of(L'\\'));
+    for (size_t i = game_dir.size() + 1; i <= dir.size(); ++i)
+        if (i == dir.size() || dir[i] == L'\\') CreateDirectoryW(long_path_w(dir.substr(0, i)).c_str(), nullptr);
+    const std::wstring tmp = dest + L".reinstall.tmp";
+    DeleteFileW(long_path_w(tmp).c_str());
+    if (!CopyFileW(long_path_w(src).c_str(), long_path_w(tmp).c_str(), FALSE)) {
+        why = win_error(GetLastError());
+        return false;
+    }
+    SetFileAttributesW(long_path_w(dest).c_str(), FILE_ATTRIBUTE_NORMAL);   // the emptied file may be read-only / sparse: replaced as a whole
+    if (!MoveFileExW(long_path_w(tmp).c_str(), long_path_w(dest).c_str(), MOVEFILE_REPLACE_EXISTING)) {
+        why = win_error(GetLastError());
+        DeleteFileW(long_path_w(tmp).c_str());
+        return false;
+    }
+    keep_pak_installed(game_dir, rel);   // path, size, mtime and sha256 of the file now in place
+    pictures_make_now(dest);              // its pictures, before the build empties it again (pictures.hpp)
+    return true;
 }

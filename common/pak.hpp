@@ -139,6 +139,10 @@ public:
     // file is can be told from them without unpacking a big one. Empty when they cannot be read; never throws.
     std::vector<uint8_t> read_head(const PakEntry& e, size_t n);
 
+    // The content signature PakWriter gives an entry's stored bytes (PakWriter::SourceData::sig), computed from this pak's
+    // bytes: only the bytes the signature samples are read. False when they cannot be read.
+    bool stored_signature(const PakEntry& e, uint64_t& sig);
+
     using EntryMap = std::unordered_map<uint64_t, PakEntry>;
     const EntryMap& entries() const { return entries_; }
 
@@ -171,6 +175,7 @@ public:
         uint64_t             size = 0;     // size of the stored (possibly compressed) data
         uint64_t             sig = 0;      // content signature of that data
         bool                 replaced = false;
+        mutable std::string  token;        // what these bytes are, for content_token(): empty until known
     };
 
     PakWriter() = default;
@@ -235,6 +240,12 @@ public:
     // update_in_place() done, write() not yet: the pak is put back as it was now (the build keeps the pak it has).
     void cancel_update();
     bool updated_in_place() const { return updated_; }
+    // Before write(): the undo file of an update in place stays after write() until commit_update(), so that the caller saves
+    // what names the new pak first (pak_sources.tsv). A run cut short in between gets the pak back as it was at the next start
+    // (pak_undo_apply); the caller can do the same at once when its own save fails.
+    void keep_undo_until_commit() { keep_undo_ = true; }
+    // The update in place is final: its undo file goes. True when none is left (nothing to commit included).
+    bool commit_update();
     // After an update in place, at the very end of the build (the new table flushed, <pak>.undo gone, pak_sources.tsv and the
     // registry saved: the undo needs the old data until then, and an older list naming the data would let a later build take zeros
     // for a mod's bytes): the bytes no entry of the new table refers to any more are given back to the disk (the pak is sparse;
@@ -280,6 +291,14 @@ public:
     size_t previous_hits() const { return previous_hits_; }
     uint64_t previous_bytes() const { return previous_bytes_; }
 
+    // The costume loader's build cache: an entry's bytes named so that the same bytes have the same name at the next build ("s:" +
+    // the lasting source the data came from, else "c:" + a digest of the data itself, computed once when asked); "" when no
+    // entry has this hash. The hashes looked up (find, get, head, range) are added to `log` while one is set; mutations() counts
+    // every entry added or replaced.
+    std::string content_token(uint64_t hash) const;
+    void set_read_log(std::vector<uint64_t>* log) const { read_log_ = log; }
+    uint64_t mutations() const { return mutations_; }
+
 private:
     void push(RawEntry e);
     void push_stored(RawEntry e);   // e's data is not in memory (previous pak): same sharing as push()
@@ -311,6 +330,7 @@ private:
     bool write_in_place(bool durable);
     // update_in_place
     bool upd_ = false, updated_ = false;
+    bool keep_undo_ = false;   // keep_undo_until_commit
     uint32_t upd_free_rows_ = 0;
     uint64_t upd_dead_before_ = 0, upd_first_data_ = 0, upd_appended_ = 0, upd_dead_after_ = 0;
     uint64_t upd_old_size_ = 0, upd_old_table_len_ = 0;
@@ -325,4 +345,6 @@ private:
     uint64_t previous_bytes_ = 0;
     std::vector<std::pair<std::string, size_t>> lasting_;   // lasting source -> entry noted
     std::vector<int64_t> written_at_;   // offset of each entry's data in the pak written
+    mutable std::vector<uint64_t>* read_log_ = nullptr;   // set_read_log
+    uint64_t mutations_ = 0;
 };

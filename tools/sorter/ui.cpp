@@ -104,6 +104,7 @@ enum Action { A_NONE, A_ROW, A_LEFT, A_RIGHT, A_TOGGLE, A_BROWSE, A_GAME, A_INST
               A_MORE, A_HBACK, A_HOME_NEWS, A_HOME_PLAY, A_MORE_ROW,
               A_HELP_XLINK, A_HELP_LINK, A_HELP_PREV, A_HELP_NEXT, A_HELP_ZOOM, A_HELP_ZCLOSE, A_HELP_PAD, A_HELP_ACT,   // the Help section (see help_*)
               A_DEL, A_UNDO, A_ADD_LINK,
+              A_LOST_REINSTALL, A_LOST_REMOVE,   // the red line of a mod whose files are gone: Reinstall, Remove (item: its index in App::reinstall)
               A_CTX_ROW, A_CTX_OUT,
               A_SHOW, A_SHOW_KEY, A_HIDDEN_ONLY,   // Installed, Costumes: an outfit's row (item: its card, row: its row), H, V
               A_DLG_BTN };   // the dialog the Manager draws itself: a button (item)   // the context menu: a row (item), a click anywhere else   // the gear, the header's Back, "What's new", "Play anyway", a row of the More page (item)
@@ -224,10 +225,17 @@ private:
                 if (!PostMessageW(target, MSG_INIT, 0, (LPARAM)r)) delete r;
             } else if (j.type == Job::Classify) {
                 auto* r = new ClassResult{j.gen, j.item, {}};
+                const double t0 = step_clock();
+                double t1 = t0;
                 {
                     std::lock_guard<std::mutex> lock(archive_mutex());   // not while the picture thread reads an archive
+                    t1 = step_clock();
                     r->c = classify(j.path, ctx_, j.seq);
                 }
+                char t[120];
+                snprintf(t, sizeof t, "classify: %.0f ms (%.0f ms waiting for the picture thread), %s: ", (step_clock() - t1) * 1000.0,
+                         (t1 - t0) * 1000.0, category_key(r->c.cat));
+                step_log(t + to_utf8(j.path));
                 if (!PostMessageW(target, MSG_CLASSIFIED, 0, (LPARAM)r)) delete r;
             } else {
                 Prog pr{target, j.item, -1, &quit};
@@ -486,6 +494,7 @@ struct App {
     double sel_t0 = 0;                // when the selection changed (the marquee waits a little)
     bool installing = false, install_done_note = false;
     int install_total = 0, install_count = 0;
+    double install_t0 = 0;             // step_clock() at Install (timing.log)
     HWND hwnd = nullptr;
     Worker* worker = nullptr;
     ID2D1HwndRenderTarget* rt = nullptr;
@@ -622,6 +631,14 @@ struct App {
     bool startup_on = false;          // Start with Windows (its shortcut in the Startup folder)
     bool keep_pak = true;             // Options: record the archives the Manager installs for the loader to hollow (keep_pak.hpp)
     std::vector<NeedsReinstall> reinstall;   // Installed: the mods the Slots Loader had to leave out (overdrive_needs_reinstall.json)
+    // The ones with "gone" (their bytes are found nowhere: kept in the game's pak only) have a red line on the Home and the Installed page
+    // with Reinstall / Remove; the ones dealt with are kept here (the loader rewrites its file at its next build) and left out of the list
+    std::vector<std::string> lost_done;      // archive_lc of the mods reinstalled or removed since the Manager started
+    int lost_focus = -1;                     // the keys' focus on those buttons: 2 * line + (0 Reinstall, 1 Remove), -1 none
+    std::string lost_pend;                   // Reinstall: the archive (archive_lc) whose chosen file differs from the installed one, the dialog asks
+    std::wstring lost_pend_file;             //   ... and that file
+    Msg lost_note;                           // the Home's line after Reinstall / Remove (the Installed page uses its footer note)
+    bool lost_note_error = false;
     // Installed, the costume categories: each outfit shown or hidden in the game (costume_show.hpp, costume_slots.ini)
     bool show_file = false;           // costume_slots.ini was read (else: no file yet, the game not started with that loader)
     unsigned long show_err = 0;       // there but not readable (its Windows error): said in the footer, no outfit rows
@@ -774,11 +791,13 @@ void keep_existing(App& a);
 void notify_updates(App& a);
 
 void finalize_removals(App& a);
+void reload_reinstall(App& a);
 void ctx_close(App& a);
 
 void set_game_dir(App& a, const std::wstring& dir) {
     finalize_removals(a);   // the mods removed in the folder left go to the Recycle Bin
     a.game_dir = dir;
+    reload_reinstall(a);
     a.inst_multi.clear();   // the mods chosen were the other folder's
     if (a.hwnd && !dir.empty()) mods_recycle_leftovers(a.hwnd, dir);   // what a crash left in the holding folder (mod_remove.hpp)
     if (a.page == 1) scan_installed(a);
@@ -855,6 +874,8 @@ void install_all(App& a) {
     a.install_count = 0;
     a.installing = n > 0;
     a.install_done_note = n == 0;
+    a.install_t0 = step_clock();
+    if (n > 0) step_log("install: " + std::to_string(n) + " item(s) to place");
     invalidate(a);
 }
 
@@ -963,7 +984,7 @@ void browse(App& a) {
 
 // ---- the dialog the Manager draws itself (Painter::dialog): a question, a muted line, Yes / No (or OK) ----
 
-enum { DLG_NOT_GAME = 0, DLG_KEEP = 1, DLG_REMOVE = 2 };
+enum { DLG_NOT_GAME = 0, DLG_KEEP = 1, DLG_REMOVE = 2, DLG_LOST_DIFF = 3 };
 
 void dlg_open(App& a, int kind, int n = 0) {
     App::Dlg& d = a.dlg;
@@ -972,7 +993,14 @@ void dlg_open(App& a, int kind, int n = 0) {
     d.kind = kind;
     d.n = n;
     if (kind == DLG_NOT_GAME) { d.q = T(D_NOT_GAME); d.btn = {T(T_OK)}; d.focus = 0; }
-    else {
+    else if (kind == DLG_LOST_DIFF) {
+        std::string nm;
+        for (auto& r : a.reinstall) if (r.archive_lc == a.lost_pend) nm = keep_pak_lost_name(r);
+        d.q = T(T_LOST_DIFF_Q);
+        d.more = T(T_LOST_DIFF_MORE, {nm});
+        d.btn = {T(T_YES), T(T_NO)};
+        d.focus = 1;   // No by default
+    } else {
         d.q = kind == DLG_KEEP ? (n == 1 ? T(T_KEEPEXIST_CONFIRM_ONE) : T(T_KEEPEXIST_CONFIRM, {std::to_string(n)})) : T(T_REMOVE_CONFIRM);
         d.more = T(kind == DLG_KEEP ? (n == 1 ? T_KEEPEXIST_CONFIRM_MORE_ONE : T_KEEPEXIST_CONFIRM_MORE) : T_REMOVE_CONFIRM_MORE);
         d.btn = {T(T_YES), T(T_NO)};
@@ -1043,6 +1071,23 @@ void list_mods(const std::wstring& dir, bool colours, std::vector<InstEntry>& fo
     std::sort(files.begin(), files.end(), less);
 }
 
+// ---- the mods whose files are gone from this PC (overdrive_needs_reinstall.json, "gone"): a red line, Reinstall, Remove ----
+// The loader's list, less what was dealt with since the Manager started (it rewrites its file at its next build)
+void reload_reinstall(App& a) {
+    a.reinstall = keep_pak_needs_reinstall(a.game_dir);
+    for (size_t i = a.reinstall.size(); i-- > 0;)
+        if (std::find(a.lost_done.begin(), a.lost_done.end(), a.reinstall[i].archive_lc) != a.lost_done.end()) a.reinstall.erase(a.reinstall.begin() + i);
+}
+// The lines of the red block: the indexes (in App::reinstall) of the "gone" ones
+std::vector<int> lost_idx(const App& a) {
+    std::vector<int> v;
+    for (int i = 0; i < (int)a.reinstall.size(); ++i) if (a.reinstall[i].gone) v.push_back(i);
+    return v;
+}
+const float kLostRowH = 46.f;
+// The Installed page: the room the red lines take between the panel's title band and its grid
+float lost_block_h(const App& a) { const size_t n = lost_idx(a).size(); return n ? n * kLostRowH + 4.f : 0.f; }
+
 void scan_installed(App& a) {
     static const struct { TextId label; const wchar_t* dir; bool by_char, colours; } kCats[] = {
         { T_I_COSTUMES, L"costume_mods", true, false }, { T_I_COSTUMES_NSFW, L"costume_mods_nsfw", true, false },
@@ -1110,7 +1155,7 @@ void scan_installed(App& a) {
         a.inst.push_back(c);
     }
     a.cat = std::max(0, std::min(a.cat, (int)a.inst.size() - 1));
-    a.reinstall = keep_pak_needs_reinstall(a.game_dir);
+    reload_reinstall(a);
     show_load(a);
 }
 
@@ -1202,7 +1247,7 @@ InstPanel inst_panel(const App& a) {
     p.px = 36.f + std::floor((a.W - 72.f) * 0.33f) + 48.f;
     p.pr = a.W - 36.f;
     p.top = 108.f;
-    p.y0 = p.top + 40.f;
+    p.y0 = p.top + 40.f + lost_block_h(a);   // the red lines of the mods whose files are gone come first
     p.bottom = a.H - 100.f;
     p.lx = p.px + 22.f;
     p.gx1 = p.pr - 16.f;
@@ -1587,6 +1632,9 @@ void set_page(App& a, int page) {
     a.home_news = false;
     a.back_page = 5;
     a.drop_lines.clear();
+    a.lost_focus = -1;
+    a.lost_note = Msg();
+    if (page == 1 || page == 4) reload_reinstall(a);
     if (page == 6) { help_sync(a); help_enter(a); }
     if (page == 7) {   // Support me: Ko-fi has the keys at first
         a.help_level = 0; a.help_zoom = -1; a.help_scroll = 0; a.help_focus = -1; a.help_t.clear();
@@ -1859,7 +1907,14 @@ void finalize_removals(App& a) {
     std::vector<HeldMod> items, kept;
     items.swap(a.undo_items);
     a.undo_names.clear();
+    const double t_bin = step_clock();
     mods_recycle(a.hwnd, a.game_dir, items, kept);
+    {
+        char t[96];
+        snprintf(t, sizeof t, "remove: %zu mod(s) to the Recycle Bin in %.0f ms (%zu kept)", items.size(), (step_clock() - t_bin) * 1000.0,
+                 kept.size());
+        step_log(t);
+    }
     if (!kept.empty()) {
         const std::wstring n = mod_clean_name(kept[0].orig.substr(kept[0].orig.find_last_of(L'\\') + 1));
         scan_installed(a);
@@ -1960,6 +2015,126 @@ void undo_removal(App& a) {
     a.sel_t0 = now_s();
     if (!failed.empty()) note(a, {T_I_UNDO_FAILED, {to_utf8(failed)}}, true);
     invalidate(a);
+}
+
+// ---- the red line of a mod whose files are gone: Reinstall (the file the player downloaded put back), Remove ----
+
+int lost_find(const App& a, const std::string& archive_lc) {
+    for (int i = 0; i < (int)a.reinstall.size(); ++i) if (a.reinstall[i].gone && a.reinstall[i].archive_lc == archive_lc) return i;
+    return -1;
+}
+
+void lost_say(App& a, const Msg& m, bool error) {
+    a.lost_note = m;
+    a.lost_note_error = error;
+    note(a, m, error);   // the Installed page's footer
+}
+
+// The chosen archive (the tool's file dialog, as Browse's)
+std::wstring pick_archive(App& a) {
+    std::wstring chosen;
+    if (!a.hwnd) return chosen;
+    IFileOpenDialog* d = nullptr;
+    if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&d)))) return chosen;
+    DWORD o = 0;
+    d->GetOptions(&o);
+    d->SetOptions(o | FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST);
+    d->SetTitle(T(D_PICK_LOST).c_str());
+    const std::wstring f_arc = filter_name(D_FILTER_ARCHIVES, "*.zip; *.7z; *.rar");
+    COMDLG_FILTERSPEC spec[] = { { f_arc.c_str(), L"*.zip;*.7z;*.rar" }, { L"*.*", L"*.*" } };
+    d->SetFileTypes(2, spec);
+    if (SUCCEEDED(d->Show(a.hwnd))) {
+        IShellItem* si = nullptr;
+        if (SUCCEEDED(d->GetResult(&si)) && si) {
+            PWSTR p = nullptr;
+            if (SUCCEEDED(si->GetDisplayName(SIGDN_FILESYSPATH, &p)) && p) { chosen = p; CoTaskMemFree(p); }
+            si->Release();
+        }
+    }
+    d->Release();
+    return chosen;
+}
+
+// The file goes where the emptied archive is and its record is written again (keep_pak.hpp); the paks are built with it at once
+// (pak_build.hpp, as after any install), the Installed page reads its folders again
+void lost_place(App& a, const std::string& archive_lc, const std::wstring& file) {
+    const int i = lost_find(a, archive_lc);
+    if (i < 0) return;
+    const NeedsReinstall n = a.reinstall[i];
+    const std::string name = keep_pak_lost_name(n);
+    std::string why;
+    if (!keep_pak_lost_place(a.game_dir, n.archive, file, why)) {
+        lost_say(a, {T_LOST_FAILED, {name, why}}, true);
+        return;
+    }
+    a.lost_done.push_back(n.archive_lc);
+    a.lost_focus = -1;
+    reload_reinstall(a);
+    scan_installed(a);
+    lost_say(a, {T_LOST_DONE, {name}}, false);
+    if (a.hwnd && !a.game_dir.empty()) pak_build_request(a.hwnd, a.game_dir, "mods put in place");
+    invalidate(a);
+}
+
+void lost_reinstall(App& a, int idx) {
+    if (idx < 0 || idx >= (int)a.reinstall.size() || !a.reinstall[idx].gone || a.game_dir.empty() || a.installing || a.dlg.open) return;
+    const NeedsReinstall n = a.reinstall[idx];
+    const std::wstring file = pick_archive(a);
+    if (file.empty()) return;
+    std::string sha;
+    const LostVerdict v = keep_pak_lost_check(a.game_dir, n.archive, file, &sha);
+    if (sha.empty()) { lost_say(a, {T_LOST_FAILED, {keep_pak_lost_name(n), win_error(GetLastError())}}, true); return; }
+    if (v == LostVerdict::Differs) {   // not the file the Manager installed: asked first (Yes goes on in lost_diff_yes)
+        a.lost_pend = n.archive_lc;
+        a.lost_pend_file = file;
+        dlg_open(a, DLG_LOST_DIFF);
+        return;
+    }
+    lost_place(a, n.archive_lc, file);
+}
+
+void lost_diff_yes(App& a) {
+    const std::string arch = a.lost_pend;
+    const std::wstring file = a.lost_pend_file;
+    a.lost_pend.clear();
+    a.lost_pend_file.clear();
+    lost_place(a, arch, file);
+}
+
+// Remove: what the Installed page's remove does (mod_hold: out of the game's sight at once, the Undo bar, then the Recycle Bin and
+// the paks built without it, finalize_removals); an archive no longer on the disk at all only loses its record
+void lost_remove(App& a, int idx) {
+    if (idx < 0 || idx >= (int)a.reinstall.size() || !a.reinstall[idx].gone || a.game_dir.empty() || a.installing || a.dlg.open) return;
+    const NeedsReinstall n = a.reinstall[idx];
+    const std::string name = keep_pak_lost_name(n);
+    finalize_removals(a);   // an earlier removal still waiting for its Undo: final now
+    std::wstring rel = L"reframework\\" + from_utf8(n.archive);
+    for (auto& c : rel) if (c == L'/') c = L'\\';
+    const std::wstring path = a.game_dir + L"\\" + rel;
+    if (GetFileAttributesW(long_path_w(path).c_str()) == INVALID_FILE_ATTRIBUTES) {
+        keep_pak_forget(a.game_dir, rel);
+        if (a.hwnd) pak_build_request(a.hwnd, a.game_dir, "mods removed");
+    } else {
+        HeldMod h;
+        std::string why;
+        if (!mod_hold(a.game_dir, path, h, why)) { lost_say(a, {T_I_IN_USE, {name}}, true); return; }
+        a.undo_items = {h};
+        a.undo_names = {from_utf8(name)};
+        if (a.hwnd) SetTimer(a.hwnd, 8, 8000, nullptr);   // the Undo bar stays 8 seconds, then the removal is final
+    }
+    a.lost_done.push_back(n.archive_lc);
+    a.lost_focus = -1;
+    reload_reinstall(a);
+    scan_installed(a);
+    lost_say(a, {T_I_REMOVED, {name}}, false);
+    invalidate(a);
+}
+
+void lost_run(App& a, int line_btn) {   // a key's focus: 2 * line + button
+    const std::vector<int> v = lost_idx(a);
+    const int line = line_btn / 2;
+    if (line < 0 || line >= (int)v.size()) return;
+    if (line_btn % 2 == 0) lost_reinstall(a, v[line]); else lost_remove(a, v[line]);
 }
 
 void inst_toggle_multi(App& a, int i) {
@@ -2785,6 +2960,7 @@ void dlg_press(App& a, int i) {
     if (i != 0) return;   // No
     if (kind == DLG_KEEP) keep_existing_yes(a);
     else if (kind == DLG_REMOVE) remove_yes(a);
+    else if (kind == DLG_LOST_DIFF) lost_diff_yes(a);
 }
 
 // ---- the Home: SF6 OVERDRIVE EDITION installed in one press, or chosen from its list ----
@@ -4250,6 +4426,63 @@ struct Painter {
         }
     }
 
+    // ---- the red lines of the mods whose files are gone (Home and Installed): the line, Reinstall, Remove ----
+    // A small button in the Undo bar's look; the one the keys are on has a white frame; Remove turns red under the pointer
+    D2D1_RECT_F lost_button(float x, float y, float w, float h, const std::wstring& lab, Action act, int idx, bool focus, bool danger) {
+        const D2D1_RECT_F r = D2D1::RectF(x, y, x + w, y + h);
+        const bool hot = a.mouse.x >= 0 && hit_at(r);
+        const uint32_t bg = danger ? (hot || focus ? 0xD9382E : 0x2B2F3E) : (hot || focus ? 0x2A6FE0 : 0x1565D8);
+        rt->FillRoundedRectangle(D2D1::RoundedRect(r, 7.f, 7.f), B(bg, 1.f));
+        if (focus) rt->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(r.left - 2.f, r.top - 2.f, r.right + 2.f, r.bottom + 2.f), 9.f, 9.f), B(0xFFFFFF, 0.95f), 1.6f);
+        const float lw = std::min(text_w(lab, g_f.footer), w - 12.f);
+        text(lab, g_f.footer, std::floor(r.left + (w - lw) / 2), r.top, lw + 6.f, h, 0xFFFFFF);
+        a.hits.push_back({r, act, idx});
+        return r;
+    }
+    float lost_button_w(TextId id) { return std::min(190.f, text_w(T(id), g_f.footer) + 30.f); }
+
+    // Installed: under the panel's title band, one row per mod (inst_panel made room for them)
+    void lost_rows_installed(const InstPanel& ip) {
+        const std::vector<int> v = lost_idx(a);
+        if (a.lost_focus >= 2 * (int)v.size()) a.lost_focus = -1;
+        float y = ip.top + 42.f;
+        const bool rtl = language_rtl();
+        for (int k = 0; k < (int)v.size(); ++k) {
+            const NeedsReinstall& n = a.reinstall[v[k]];
+            const D2D1_RECT_F row = D2D1::RectF(ip.px, y, ip.pr - 6.f, y + kLostRowH - 6.f);
+            fill(row, 0xD9382E, 0.14f);
+            fill(rtl ? D2D1::RectF(row.right - 4.f, row.top, row.right, row.bottom) : D2D1::RectF(row.left, row.top, row.left + 4.f, row.bottom), kRed);
+            const float bh = 30.f, by = row.top + (row.bottom - row.top - bh) / 2;
+            const float w1 = lost_button_w(T_LOST_REINSTALL), w2 = lost_button_w(T_LOST_REMOVE), gap = 8.f;
+            const float bx2 = rtl ? row.left + 10.f : row.right - 10.f - w2, bx1 = rtl ? bx2 + w2 + gap : bx2 - gap - w1;
+            lost_button(bx1, by, w1, bh, T(T_LOST_REINSTALL), A_LOST_REINSTALL, v[k], a.lost_focus == 2 * k, false);
+            lost_button(bx2, by, w2, bh, T(T_LOST_REMOVE), A_LOST_REMOVE, v[k], a.lost_focus == 2 * k + 1, true);
+            const float tl = rtl ? bx1 + w1 + 14.f : row.left + 16.f, tr = rtl ? row.right - 16.f : bx1 - 14.f;
+            marquee(T(T_LOST_LINE, {keep_pak_lost_name(n)}), g_f.footer, tl, row.top, tr - tl, row.bottom - row.top, kRed, true, 0);
+            y += kLostRowH;
+        }
+    }
+
+    // Home: under the suite's button, a centred red line per mod and its two buttons; then what the last Reinstall / Remove did
+    float home_lost(float y0) {
+        float y = y0;
+        const std::vector<int> v = lost_idx(a);
+        if (a.lost_focus >= 2 * (int)v.size()) a.lost_focus = -1;
+        for (int k = 0; k < (int)v.size(); ++k) {
+            const NeedsReinstall& n = a.reinstall[v[k]];
+            y += 16.f;
+            y += centre_wrap(T(T_LOST_LINE, {keep_pak_lost_name(n)}), y, kRed) + 10.f;
+            const float w1 = lost_button_w(T_LOST_REINSTALL), w2 = lost_button_w(T_LOST_REMOVE), gap = 12.f, bh = 34.f;
+            const float x1 = std::floor(a.W / 2 - (w1 + w2 + gap) / 2);
+            const bool rtl = language_rtl();
+            lost_button(rtl ? x1 + w2 + gap : x1, y, w1, bh, T(T_LOST_REINSTALL), A_LOST_REINSTALL, v[k], a.lost_focus == 2 * k, false);
+            lost_button(rtl ? x1 : x1 + w1 + gap, y, w2, bh, T(T_LOST_REMOVE), A_LOST_REMOVE, v[k], a.lost_focus == 2 * k + 1, true);
+            y += bh + 6.f;
+        }
+        if (a.lost_note.id != T__COUNT) { y += 12.f; y += centre_wrap(T(a.lost_note), y, a.lost_note_error ? kRed : kYellow) + 6.f; }
+        return y - y0;
+    }
+
     // ---- the Installed page: the mod folders at the left, what the selected one holds at the right ----
     void installed() {
         const float x0 = 36.f, x1 = 36.f + std::floor((a.W - 72.f) * 0.33f);
@@ -4280,6 +4513,7 @@ struct Painter {
         const InstCat* c = a.cat >= 0 && a.cat < (int)a.inst.size() ? &a.inst[a.cat] : nullptr;
         const bool only = c && hidden_filter(a, *c);   // V: the mods with a hidden outfit only
         panel_band(px, pr, ptop, !c ? std::wstring() : only ? T(T_I_HIDDEN_TITLE, {tr(c->label)}) : T(c->label));
+        lost_rows_installed(ip);
         const float y0 = ip.y0;
         // the grid of pictures: its height is known before anything is drawn
         const bool pictures = c && c->pictures && !c->groups.empty();
@@ -4612,12 +4846,32 @@ struct Painter {
     // ---- pak_build.hpp: the Slots Loader's paks built by the Manager ----
     // Its sentence: while it waits for the game or builds, everywhere; how it ended, only after mods put in place (done_note) and
     // on the Home (the game not running: then the footer's own sentences say to restart it)
+    // What the loader says it is doing, in words ("" when it says nothing valid: the percentage alone speaks)
+    std::wstring pak_step_text(const PakBuildView& v) {
+        switch (v.step) {
+            case PakBuildView::Stages: return T(T_PAK_STEP_STAGES);
+            case PakBuildView::ReadGame: return T(T_PAK_STEP_READ);
+            case PakBuildView::Scan:
+                return v.step_total ? T(T_PAK_STEP_SCAN, {std::to_string(v.step_done), std::to_string(v.step_total)}) : T(T_PAK_STEP_SCAN_PLAIN);
+            case PakBuildView::Assign: return T(T_PAK_STEP_ASSIGN);
+            case PakBuildView::Assemble: return T(T_PAK_STEP_ASSEMBLE);
+            case PakBuildView::Check: return T(T_PAK_STEP_CHECK);
+            case PakBuildView::Swatches: return T(T_PAK_STEP_SWATCHES);
+            case PakBuildView::WritePak: return T(T_PAK_STEP_WRITE);
+            default: return L"";
+        }
+    }
     bool pak_note(bool done_note, uint32_t* colour, std::wstring* out) {
         const PakBuildView v = pak_build_view();
         const bool after = (done_note || a.page == 4) && !a.game_running;
         switch (v.state) {
             case PakBuildView::Waiting: *out = T(T_PAK_WAITING); *colour = kYellow; return true;
-            case PakBuildView::Building: *out = T(T_PAK_BUILDING, {std::to_string(v.permille / 10)}); *colour = kText; return true;
+            case PakBuildView::Building: {
+                const std::wstring st = pak_step_text(v);
+                *out = st.empty() ? T(T_PAK_BUILDING, {std::to_string(v.permille / 10)}) : st;
+                *colour = kText;
+                return true;
+            }
             case PakBuildView::Done: if (!after) return false; *out = T(T_PAK_DONE); *colour = kYellow; return true;
             case PakBuildView::Failed: if (!after) return false; *out = T(T_PAK_FAILED); *colour = kYellow; return true;
             case PakBuildView::NoSpace: if (!after) return false; *out = T(T_PAK_DISK, {std::to_string(v.need_gb)}); *colour = kYellow; return true;
@@ -4632,7 +4886,10 @@ struct Painter {
         fill(D2D1::RectF(x, by, x + w, by + 6.f), 0xFFFFFF, 0.10f);
         fill(D2D1::RectF(x, by, x + w * (v.permille / 1000.f), by + 6.f), 0x1E6FD9);
         rt->DrawRectangle(D2D1::RectF(x - 0.5f, by - 0.5f, x + w + 0.5f, by + 6.5f), B(kLine, 0.35f), 1.f);
-        return 24.f;
+        const std::wstring st = pak_step_text(v);
+        if (st.empty()) return 24.f;
+        centre_line(st, by + 6.f, 30.f, kTextSoft, false, false);   // the phase, under the bar
+        return 54.f;
     }
 
     void home() {
@@ -4723,6 +4980,7 @@ struct Painter {
                 y += centre_wrap(T(T_NOTE_STARTUP), y, kTextDim) + 6.f;
             }
         }
+        if (!progress) y += home_lost(y);   // the mods whose files are gone: a red line, Reinstall, Remove
         // an install that failed: the updater's own sentence, under it
         if (!a.up_fail.empty() && !progress) y += centre_wrap(marked(W8(up_fail_text(a))), y + 10.f, kRed) + 14.f;
         // files dropped: being read / placed, then what became of each
@@ -6469,6 +6727,8 @@ void do_action(App& a, const Hit& h) {
         case A_CTX_ROW: ctx_run(a, h.item); break;
         case A_DEL: remove_cells(a, removal_cells(a, h.item)); break;
         case A_UNDO: undo_removal(a); break;
+        case A_LOST_REINSTALL: lost_reinstall(a, h.item); break;
+        case A_LOST_REMOVE: lost_remove(a, h.item); break;
         case A_ADD_LINK: set_page(a, 0); break;
         case A_OPEN: open_category(a); break;
         case A_LAUNCH: launch_game(a); break;
@@ -6977,6 +7237,25 @@ LRESULT CALLBACK wnd_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
             }
             return 0;
         }
+        if ((a.page == 4 && !a.home_list && !a.home_news) || a.page == 1) {   // the red lines' buttons (Home, Installed): Tab goes there, then the arrows, Enter / F, Esc
+            const int nl = 2 * (int)lost_idx(a).size();
+            if (nl > 0) {
+                const bool once = !(lp & (1 << 30)), shift = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
+                if (a.lost_focus >= nl) a.lost_focus = -1;
+                if (wp == VK_TAB) {   // none -> first button -> ... -> last -> none
+                    a.lost_focus = shift ? (a.lost_focus < 0 ? nl - 1 : a.lost_focus - 1) : (a.lost_focus + 1 >= nl ? -1 : a.lost_focus + 1);
+                    invalidate(a);
+                    return 0;
+                }
+                if (a.lost_focus >= 0) {
+                    if (wp == VK_ESCAPE) { a.lost_focus = -1; invalidate(a); return 0; }
+                    if (wp == VK_LEFT || wp == VK_RIGHT) { a.lost_focus ^= 1; invalidate(a); return 0; }
+                    if (wp == VK_UP) { a.lost_focus = std::max(0, a.lost_focus - 2); invalidate(a); return 0; }
+                    if (wp == VK_DOWN) { a.lost_focus = std::min(nl - 1, a.lost_focus + 2); invalidate(a); return 0; }
+                    if (wp == VK_RETURN || wp == VK_SPACE || wp == 'F') { if (once) lost_run(a, a.lost_focus); return 0; }
+                }
+            }
+        }
         // the game's keys: Q / E change the tab (they wrap), F confirms, Esc leaves
         switch (wp) {
             case 'Q': step_page(a, -1); return 0;
@@ -7209,6 +7488,9 @@ LRESULT CALLBACK wnd_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
         if (++a.install_count >= a.install_total) {
             a.installing = false;
             a.install_done_note = true;
+            char t[96];
+            snprintf(t, sizeof t, "install: %d item(s) placed in %.0f ms", a.install_count, (step_clock() - a.install_t0) * 1000.0);
+            step_log(t);
             // ---- pak_build.hpp: mods put in place, the paks built with them now ----
             bool placed = false;
             for (auto& i : a.items) placed = placed || i.done == Item::Installed;
@@ -7372,6 +7654,7 @@ int run_shot(const UiOptions& o) {
     a.page = o.page >= 0 && o.page < kPages ? o.page : o.items.empty() || o.drop_demo ? 4 : 0;
     help_shot_setup(a, o);
     a.cat = o.category;
+    reload_reinstall(a);   // the Home's red lines
     if (a.page == 1) scan_installed(a);
     if (a.page == 2) a.kept_zip = has_kept_zip(a);
     if (a.page == 1 && o.select >= 0) { a.inst_grid = true; a.inst_sel = o.select; }

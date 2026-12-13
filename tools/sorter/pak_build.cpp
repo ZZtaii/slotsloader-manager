@@ -141,6 +141,7 @@ std::string result_text(int code) {
 }
 
 // ---- the child: this exe again, --pak-build-child; its lines read as they come ----
+std::atomic<unsigned long> g_child_pid{ 0 };   // the build child's, while it runs (its progress file names it)
 struct ChildOut {
     int code = 14;                 // result_text's codes; 14 until a "result" line comes
 };
@@ -177,6 +178,7 @@ ChildOut run_child(const std::wstring& game_dir, const std::function<void(int pe
     CloseHandle(wr);
     if (!started) { CloseHandle(rd); r.code = 13; return r; }
     CloseHandle(pi.hThread);
+    g_child_pid.store(pi.dwProcessId);
     std::string pending;
     char buf[4096];
     DWORD got = 0;
@@ -194,7 +196,51 @@ ChildOut run_child(const std::wstring& game_dir, const std::function<void(int pe
     CloseHandle(rd);
     WaitForSingleObject(pi.hProcess, INFINITE);   // the pipe closed: it is ending
     CloseHandle(pi.hProcess);
+    g_child_pid.store(0);
     return r;
+}
+
+// The loader's progress file (proxy/slots_proxy.cpp: "v1", the writer's pid, the phase, the step's name, done, total; one line each),
+// written beside its data while the build runs. Only the build child's own pid is believed: a file left by an older run, another
+// build or a loader that writes none says nothing, and the window shows the percentage alone. Never throws, never waits.
+int read_step_file(const std::wstring& game_dir, unsigned long child_pid, uint64_t* done, uint64_t* total) {
+    *done = *total = 0;
+    if (!child_pid || game_dir.empty()) return PakBuildView::None;
+    std::wstring dir = game_dir;
+    while (!dir.empty() && (dir.back() == L'\\' || dir.back() == L'/')) dir.pop_back();
+    HANDLE f = CreateFileW((dir + L"\\reframework\\data\\SF6_CostumeSlots_data\\build_progress.txt").c_str(), GENERIC_READ,
+                           FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (f == INVALID_HANDLE_VALUE) return PakBuildView::None;
+    char buf[512];
+    DWORD got = 0;
+    const BOOL ok = ReadFile(f, buf, sizeof(buf) - 1, &got, nullptr);
+    CloseHandle(f);
+    if (!ok || !got) return PakBuildView::None;
+    buf[got] = 0;
+    std::vector<std::string> L;
+    for (char* p = buf; *p;) {
+        char* e = strchr(p, '\n');
+        if (!e) break;   // a line without its end: cut short, not believed
+        L.emplace_back(p, e - p);
+        p = e + 1;
+    }
+    if (L.size() < 6 || L[0] != "v1") return PakBuildView::None;
+    if (strtoul(L[1].c_str(), nullptr, 10) != child_pid) return PakBuildView::None;
+    const int phase = atoi(L[2].c_str());
+    const std::string& n = L[3];
+    *done = strtoull(L[4].c_str(), nullptr, 10);
+    *total = strtoull(L[5].c_str(), nullptr, 10);
+    if (phase == 0) { *done = *total = 0; return PakBuildView::None; }   // waiting for another build
+    if (phase == 1) { *done = *total = 0; return PakBuildView::Stages; }
+    if (n == "outfits.scan") { if (*done < *total) ++*done; return PakBuildView::Scan; }   // done = the one being opened
+    *done = *total = 0;
+    if (n == "mods scanned") return PakBuildView::Assign;
+    if (n == "slots assigned" || n == "outfits.assemble") return PakBuildView::Assemble;
+    if (n == "files assembled") return PakBuildView::Check;
+    if (n == "slots checked" || n == "colour swatches made") return PakBuildView::Swatches;
+    if (n == "game outfits' swatches made" || n == "pak.write" || n == "new pak written" || n == "pak in place") return PakBuildView::WritePak;
+    if (n == "game files read") return PakBuildView::ReadGame;
+    return PakBuildView::ReadGame;
 }
 
 // ---- the window's build: one thread, one build at a time ----
@@ -251,7 +297,9 @@ struct Outcome {
 Outcome build_once(const std::wstring& dir, const std::string& why, int running,
                    const std::function<void(PakBuildView::State, int permille, int phase)>& on) {
     Outcome o;
+    const double t_gate = step_clock();
     o.why = pak_build_gate(dir, &o.need, &o.have);
+    const double gate_ms = (step_clock() - t_gate) * 1000.0;
     if (o.why.empty() && (running == 1 || (running < 0 && game_process_running()))) {
         on(PakBuildView::Waiting, 0, 0);
         log_line(dir, "asked (" + why + ") while the game runs: built once it is closed");
@@ -266,9 +314,24 @@ Outcome build_once(const std::wstring& dir, const std::string& why, int running,
     }
     on(PakBuildView::Building, 0, 0);
     const double t0 = now_s();
-    const ChildOut r = run_child(dir, [&](int permille, int phase) { on(PakBuildView::Building, permille, phase); });
+    // timing.log: when each phase of the child's first started (0 waits for another build, 1 the stage pass, 2 the costume pass)
+    double phase_at[3] = { -1, -1, -1 };
+    const ChildOut r = run_child(dir, [&](int permille, int phase) {
+        if (phase >= 0 && phase < 3 && phase_at[phase] < 0) phase_at[phase] = now_s();
+        on(PakBuildView::Building, permille, phase);
+    });
     o.secs = now_s() - t0;
     o.code = r.code;
+    {
+        const double end = t0 + o.secs;
+        const double s1 = phase_at[1] >= 0 ? phase_at[1] : (phase_at[2] >= 0 ? phase_at[2] : end);
+        const double s2 = phase_at[2] >= 0 ? phase_at[2] : end;
+        char t[260];
+        snprintf(t, sizeof t, "build (%s): gate %.0f ms, child up %.0f ms, waited %.0f ms, stage pass %.0f ms, costume pass %.0f ms, "
+                 "total %.0f ms, code %d", why.c_str(), gate_ms, ((phase_at[0] >= 0 ? phase_at[0] : s1) - t0) * 1000.0,
+                 phase_at[0] >= 0 ? (s1 - phase_at[0]) * 1000.0 : 0.0, (s2 - s1) * 1000.0, (end - s2) * 1000.0, o.secs * 1000.0, r.code);
+        step_log(t);
+    }
     char secs[32];
     snprintf(secs, sizeof secs, "%.1f s", o.secs);
     if (r.code == 0) {
@@ -314,10 +377,17 @@ std::string pak_build_gate(const std::wstring& game_dir, uint64_t* need, uint64_
     if (need) *need = 0;
     if (have) *have = 0;
     if (game_dir.empty() || !is_game_dir(game_dir)) return "no game folder";
+    const double t0 = step_clock();
     if (!dll_exports(game_dir + L"\\amd_ags_x64.dll", kBuildExport))
         return "no Slots Loader that builds outside the game in that folder (none, an older one, or another program's amd_ags_x64.dll)";
+    const double t1 = step_clock();
     if (sf6up::manager_mode(game_dir)) return "the Slotsloader Manager's install (Manager mode): its paks are left to it";
+    const double t2 = step_clock();
     const uint64_t n = space_needed(game_dir);
+    char t[120];
+    snprintf(t, sizeof t, "gate: the loader's export %.0f ms, Manager mode %.0f ms, free space %.0f ms", (t1 - t0) * 1000.0,
+             (t2 - t1) * 1000.0, (step_clock() - t2) * 1000.0);
+    step_log(t);
     ULARGE_INTEGER free_bytes{};
     if (!GetDiskFreeSpaceExW(game_dir.c_str(), &free_bytes, nullptr, nullptr)) return "";   // not known: the loader says if it fails
     if (need) *need = n;
@@ -348,14 +418,25 @@ PakBuildView pak_build_view() {
     v.state = PakBuildView::State(g.state.load());
     v.permille = g.permille.load();
     v.need_gb = g.need_gb.load();
-    // tests (--shot): SF6_PAK_BUILD_VIEW=<state>:<number>, state 1..5 as PakBuildView::State, the number its per mille / GB
+    if (v.state == PakBuildView::Building) {
+        std::wstring dir;
+        {
+            std::lock_guard<std::mutex> lk(g.m);
+            dir = g.game_dir;
+        }
+        v.step = read_step_file(dir, g_child_pid.load(), &v.step_done, &v.step_total);
+    }
+    // tests (--shot): SF6_PAK_BUILD_VIEW=<state>:<number>[:<step>:<done>:<total>], state 1..5 as PakBuildView::State, the number its per mille / GB
     static const PakBuildView forced = [] {
         PakBuildView f;
         f.state = PakBuildView::State(-1);
         char t[32] = {};
         if (GetEnvironmentVariableA("SF6_PAK_BUILD_VIEW", t, sizeof t) > 0) {
-            int s = 0, n = 0;
-            if (sscanf_s(t, "%d:%d", &s, &n) == 2 && s >= 1 && s <= 5) { f.state = PakBuildView::State(s); f.permille = n; f.need_gb = n; }
+            int s = 0, n = 0, st = 0, d = 0, tot = 0;   // optional: :<step>:<done>:<total> (PakBuildView::Step)
+            if (sscanf_s(t, "%d:%d:%d:%d:%d", &s, &n, &st, &d, &tot) >= 2 && s >= 1 && s <= 5) {
+                f.state = PakBuildView::State(s); f.permille = n; f.need_gb = n;
+                f.step = st; f.step_done = d; f.step_total = tot;
+            }
         }
         return f;
     }();
@@ -376,7 +457,10 @@ int pak_build_cli(const std::wstring& game_dir, int running, void (*out)(const s
         if (s == PakBuildView::Waiting) out("waiting");
         if (s != PakBuildView::Building || (permille == last && phase != 0)) return;
         last = permille;
-        out("progress " + std::to_string(permille) + " " + std::to_string(phase));
+        uint64_t d = 0, t = 0;
+        const int st = read_step_file(game_dir, g_child_pid.load(), &d, &t);
+        out("progress " + std::to_string(permille) + " " + std::to_string(phase) + " step " + std::to_string(st) + " " +
+            std::to_string(d) + " " + std::to_string(t));
     });
     static const char* const names[] = { "skipped", "waiting", "building", "done", "failed", "no_space" };
     std::string w;
@@ -386,6 +470,10 @@ int pak_build_cli(const std::wstring& game_dir, int running, void (*out)(const s
              o.have / double(kGB));
     out(std::string("{\"pak_build\":\"") + names[o.state] + "\"," + t + ",\"why\":\"" + w + "\"}");
     return o.state == PakBuildView::Done ? 0 : o.state == PakBuildView::Failed ? 1 : o.state == PakBuildView::Waiting ? 3 : 2;
+}
+
+int pak_build_read_step(const std::wstring& game_dir, unsigned long child_pid, uint64_t* done, uint64_t* total) {
+    return read_step_file(game_dir, child_pid, done, total);
 }
 
 int pak_build_child(const std::wstring& game_dir, void* out_handle) {

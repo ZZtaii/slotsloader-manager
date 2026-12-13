@@ -143,6 +143,7 @@ PlaceResult place_item(const std::wstring& game_dir, const Classification& c, bo
     PlaceResult r;
     if (game_dir.empty()) { r.error = {E_NO_GAME, {}}; return r; }
     if (c.cat == Category::Unknown) return r;
+    const double t_place0 = step_clock();
     const std::wstring rel = destination_rel(c, nsfw);
     r.dest = rel;
     const DWORD sa = GetFileAttributesW(long_path_w(c.path).c_str());
@@ -227,8 +228,20 @@ PlaceResult place_item(const std::wstring& game_dir, const Classification& c, bo
         return r;
     }
     if (exists) remove_any(old);
-    // an archive of costume_mods / costume_mods_nsfw: listed for the Slots Loader (keep_pak.hpp), read AFTER it is in place
-    if (c.cat == Category::Costume && c.kind == ItemKind::Archive && !c.unpack && c.copy_root.empty()) keep_pak_installed(game_dir, rel);
+    const double t_copied = step_clock();
+    double t_recorded = t_copied, t_pictures = t_copied;
+    // an archive of costume_mods / costume_mods_nsfw: listed for the Slots Loader (keep_pak.hpp), read AFTER it is in place; its
+    // pictures made now, while it is whole (the build right after may empty it: pictures.hpp pictures_make_now)
+    if (c.cat == Category::Costume && c.kind == ItemKind::Archive && !c.unpack && c.copy_root.empty()) {
+        keep_pak_installed(game_dir, rel);
+        t_recorded = step_clock();
+        if (keep_pak_enabled()) pictures_make_now(target);
+        t_pictures = step_clock();
+    }
+    char t[200];
+    snprintf(t, sizeof t, "place: copy %.0f ms (%.1f MB), record %.0f ms, pictures %.0f ms: ", (t_copied - t_place0) * 1000.0,
+             cp.total / 1048576.0, (t_recorded - t_copied) * 1000.0, (t_pictures - t_recorded) * 1000.0);
+    step_log(t + to_utf8(rel));
     r.state = PlaceResult::Installed;
     return r;
 }
@@ -258,6 +271,7 @@ MoveResult move_costume_root(const std::wstring& game_dir, bool from_nsfw, const
         undo_dirs();
         return r;
     }
+    const std::wstring pic_key = pictures_key(src);   // its pictures follow it (pictures.hpp)
     // no MOVEFILE_REPLACE_EXISTING: a name that appeared meanwhile is not overwritten either
     if (!MoveFileExW(long_path_w(src).c_str(), long_path_w(dst).c_str(), 0)) {
         r.error = {T_NOTE_MOVE_FAILED, {win_error(GetLastError())}};
@@ -267,6 +281,7 @@ MoveResult move_costume_root(const std::wstring& game_dir, bool from_nsfw, const
     // the character folder it left, when nothing else is in it (RemoveDirectoryW never removes a folder that holds anything)
     if (!folder.empty()) RemoveDirectoryW(long_path_w(from_dir).c_str());
     keep_pak_renamed(game_dir, std::wstring(L"reframework\\") + (from_nsfw ? L"costume_mods_nsfw" : L"costume_mods") + sub + L"\\" + name, r.dest);
+    pictures_rekey(pic_key, dst);
     r.ok = true;
     return r;
 }

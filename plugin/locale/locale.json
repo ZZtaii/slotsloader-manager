@@ -437,6 +437,18 @@
       "max": 28,
       "game": "MultiplatformSteamMessage1",
       "guid": "ca72e844-970d-4773-995e-049555704ca5"
+    },
+    "lost.title": {
+      "where": "The game's own message box at the main menu (OK only), its title: the outfits the Slots Loader could not build again (lost_mods.cpp). Brand name, never translated."
+    },
+    "lost.one": {
+      "where": "The same box, its text when one outfit could not be built again: %s = its mod's name. The first sentence, a line break, then what to do. SF6 OVERDRIVE MANAGER is the tool's name (never translated)."
+    },
+    "lost.many": {
+      "where": "The same box, its text for several outfits: %d = how many, %s = their mods' names joined by lost.sep (at most 8, then an ellipsis). The first sentence, a line break, then what to do."
+    },
+    "lost.sep": {
+      "where": "Between two mod names in lost.many (a comma and a space; the ideographic comma in ja / zh)."
     }
   },
   "en": {
@@ -554,7 +566,11 @@
     "replay.bgm_character": "Your Character's",
     "replay.bgm_opponent": "Opponent Character's",
     "replay.bgm_stage": "Stage",
-    "title.press_any_button": "PRESS ANY BUTTON"
+    "title.press_any_button": "PRESS ANY BUTTON",
+    "lost.title": "SF6 OVERDRIVE EDITION",
+    "lost.one": "1 outfit could not be built again: %s.\nIts files are no longer on this PC. Add it again in SF6 OVERDRIVE MANAGER with the file you downloaded.",
+    "lost.many": "%d outfits could not be built again: %s.\nTheir files are no longer on this PC. Add them again in SF6 OVERDRIVE MANAGER with the files you downloaded.",
+    "lost.sep": ", "
   },
   "fr": {
     "replay.tab": "Paramètres",
@@ -671,7 +687,11 @@
     "replay.bgm_character": "Personnage",
     "replay.bgm_opponent": "Adversaire",
     "replay.bgm_stage": "Stage",
-    "title.press_any_button": "APPUYEZ SUR UNE TOUCHE"
+    "title.press_any_button": "APPUYEZ SUR UNE TOUCHE",
+    "lost.title": "SF6 OVERDRIVE EDITION",
+    "lost.one": "1 tenue n'a pas pu être reconstruite : %s.\nSes fichiers ne sont plus sur ce PC. Ajoutez-la de nouveau dans SF6 OVERDRIVE MANAGER avec le fichier que vous avez téléchargé.",
+    "lost.many": "%d tenues n'ont pas pu être reconstruites : %s.\nLeurs fichiers ne sont plus sur ce PC. Ajoutez-les de nouveau dans SF6 OVERDRIVE MANAGER avec les fichiers que vous avez téléchargés.",
+    "lost.sep": ", "
   },
   "ja": {
     "replay.tab": "設定",
@@ -788,7 +808,11 @@
     "replay.bgm_character": "自分のキャラクター",
     "replay.bgm_opponent": "相手のキャラクター",
     "replay.bgm_stage": "Stage",
-    "title.press_any_button": "PRESS ANY BUTTON"
+    "title.press_any_button": "PRESS ANY BUTTON",
+    "lost.title": "SF6 OVERDRIVE EDITION",
+    "lost.one": "1つのコスチュームを再構築できませんでした：%s。\nファイルがこのPCにありません。ダウンロードしたファイルを使って、SF6 OVERDRIVE MANAGERでもう一度追加してください。",
+    "lost.many": "%d個のコスチュームを再構築できませんでした：%s。\nファイルがこのPCにありません。ダウンロードしたファイルを使って、SF6 OVERDRIVE MANAGERでもう一度追加してください。",
+    "lost.sep": "、"
   },
   "zh-Hans": {
     "replay.tab": "设置",
@@ -905,7 +929,11 @@
     "replay.bgm_character": "我",
     "replay.bgm_opponent": "我的对手",
     "replay.bgm_stage": "场景",
-    "title.press_any_button": "请按任意按键"
+    "title.press_any_button": "请按任意按键",
+    "lost.title": "SF6 OVERDRIVE EDITION",
+    "lost.one": "1套服装无法重新构建：%s。\n其文件已不在这台电脑上。请使用你下载的文件，在SF6 OVERDRIVE MANAGER中重新添加。",
+    "lost.many": "%d套服装无法重新构建：%s。\n它们的文件已不在这台电脑上。请使用你下载的文件，在SF6 OVERDRIVE MANAGER中重新添加。",
+    "lost.sep": "、"
   },
   "it": {
     "replay.tab": "Impostazioni",
@@ -1022,7 +1050,11 @@
     "replay.bgm_character": "Il tuo personaggio",
     "replay.bgm_opponent": "Il tuo avversario",
     "replay.bgm_stage": "Arena",
-    "title.press_any_button": "PREMI UN TASTO"
+    "title.press_any_button": "PREMI UN TASTO",
+    "lost.title": "SF6 OVERDRIVE EDITION",
+    "lost.one": "1 costume non è stato ricostruito: %s.\nI suoi file non sono più su questo PC. Aggiungilo di nuovo in SF6 OVERDRIVE MANAGER con il file che hai scaricato.",
+    "lost.many": "%d costumi non sono stati ricostruiti: %s.\nI loro file non sono più su questo PC. Aggiungili di nuovo in SF6 OVERDRIVE MANAGER con i file che hai scaricato.",
+    "lost.sep": ", "
   },
   "de": {
     "replay.tab": "Einstellungen",
@@ -1139,7 +1171,11 @@
     "replay.bgm_character": "Deines Charakters",
     "replay.bgm_opponent": "Charakter deines Gegners",
     "replay.bgm_stage": "Stage",
-    "title.press_any_button": "Taste drücken"
+    "title.press_any_button": "Taste drücken",
+    "lost.title": "SF6 OVERDRIVE EDITION",
+    "lost.one": "1 Outfit konnte nicht neu erstellt werden: %s.\nSeine Dateien sind nicht mehr auf diesem PC. Füge es in SF6 OVERDRIVE MANAGER mit der heruntergeladenen Datei erneut hinzu.",
+    "lost.many": "%d Outfits konnten nicht neu erstellt werden: %s.\nIhre Dateien sind nicht mehr auf diesem PC. Füge sie in SF6 OVERDRIVE MANAGER mit den heruntergeladenen Dateien erneut hinzu.",
+    "lost.sep": ", "
   },
   "es": {
     "replay.tab": "Ajustes",
@@ -1256,7 +1292,11 @@
     "replay.bgm_character": "Tu personaje",
     "replay.bgm_opponent": "Personaje del rival",
     "replay.bgm_stage": "Escenario",
-    "title.press_any_button": "Pulsa cualquier botón"
+    "title.press_any_button": "Pulsa cualquier botón",
+    "lost.title": "SF6 OVERDRIVE EDITION",
+    "lost.one": "No se ha podido volver a crear 1 atuendo: %s.\nSus archivos ya no están en este PC. Vuelve a añadirlo en SF6 OVERDRIVE MANAGER con el archivo que descargaste.",
+    "lost.many": "No se han podido volver a crear %d atuendos: %s.\nSus archivos ya no están en este PC. Vuelve a añadirlos en SF6 OVERDRIVE MANAGER con los archivos que descargaste.",
+    "lost.sep": ", "
   },
   "es-419": {
     "replay.tab": "Ajustes",
@@ -1373,7 +1413,11 @@
     "replay.bgm_character": "Tu personaje",
     "replay.bgm_opponent": "Personaje del rival",
     "replay.bgm_stage": "Escenario",
-    "title.press_any_button": "Oprime cualquier botón"
+    "title.press_any_button": "Oprime cualquier botón",
+    "lost.title": "SF6 OVERDRIVE EDITION",
+    "lost.one": "No se pudo volver a crear 1 atuendo: %s.\nSus archivos ya no están en esta PC. Vuelve a agregarlo en SF6 OVERDRIVE MANAGER con el archivo que descargaste.",
+    "lost.many": "No se pudieron volver a crear %d atuendos: %s.\nSus archivos ya no están en esta PC. Vuelve a agregarlos en SF6 OVERDRIVE MANAGER con los archivos que descargaste.",
+    "lost.sep": ", "
   },
   "ru": {
     "replay.tab": "Настройки",
@@ -1490,7 +1534,11 @@
     "replay.bgm_character": "Вашего персонажа",
     "replay.bgm_opponent": "Персонажа соперника",
     "replay.bgm_stage": "АРЕНА",
-    "title.press_any_button": "Нажмите любую кнопку"
+    "title.press_any_button": "Нажмите любую кнопку",
+    "lost.title": "SF6 OVERDRIVE EDITION",
+    "lost.one": "Не удалось заново собрать костюм: %s.\nЕго файлов больше нет на этом ПК. Добавьте его снова в SF6 OVERDRIVE MANAGER из скачанного файла.",
+    "lost.many": "Не удалось заново собрать костюмы (%d): %s.\nИх файлов больше нет на этом ПК. Добавьте их снова в SF6 OVERDRIVE MANAGER из скачанных файлов.",
+    "lost.sep": ", "
   },
   "pl": {
     "replay.tab": "Ustawienia",
@@ -1607,7 +1655,11 @@
     "replay.bgm_character": "Twojej postaci",
     "replay.bgm_opponent": "Postaci przeciwnika",
     "replay.bgm_stage": "ARENA",
-    "title.press_any_button": "Naciśnij dowolny przycisk"
+    "title.press_any_button": "Naciśnij dowolny przycisk",
+    "lost.title": "SF6 OVERDRIVE EDITION",
+    "lost.one": "Nie udało się ponownie zbudować stroju: %s.\nJego pliki nie znajdują się już na tym PC. Dodaj go ponownie w SF6 OVERDRIVE MANAGER z pobranego pliku.",
+    "lost.many": "Nie udało się ponownie zbudować strojów (%d): %s.\nIch pliki nie znajdują się już na tym PC. Dodaj je ponownie w SF6 OVERDRIVE MANAGER z pobranych plików.",
+    "lost.sep": ", "
   },
   "pt": {
     "replay.tab": "Configurações",
@@ -1724,7 +1776,11 @@
     "replay.bgm_character": "Seu Personagem",
     "replay.bgm_opponent": "Personagem Oponente",
     "replay.bgm_stage": "Estágio",
-    "title.press_any_button": "Pressione qualquer botão"
+    "title.press_any_button": "Pressione qualquer botão",
+    "lost.title": "SF6 OVERDRIVE EDITION",
+    "lost.one": "Não foi possível recriar 1 traje: %s.\nOs arquivos dele não estão mais neste PC. Adicione-o novamente no SF6 OVERDRIVE MANAGER com o arquivo que você baixou.",
+    "lost.many": "Não foi possível recriar %d trajes: %s.\nOs arquivos deles não estão mais neste PC. Adicione-os novamente no SF6 OVERDRIVE MANAGER com os arquivos que você baixou.",
+    "lost.sep": ", "
   },
   "ko": {
     "replay.tab": "설정",
@@ -1841,7 +1897,11 @@
     "replay.bgm_character": "내 캐릭터",
     "replay.bgm_opponent": "상대 캐릭터",
     "replay.bgm_stage": "Stage",
-    "title.press_any_button": "아무 버튼이나 누르세요"
+    "title.press_any_button": "아무 버튼이나 누르세요",
+    "lost.title": "SF6 OVERDRIVE EDITION",
+    "lost.one": "코스튬 1개를 다시 만들 수 없습니다: %s.\n파일이 더 이상 이 PC에 없습니다. 다운로드한 파일로 SF6 OVERDRIVE MANAGER에서 다시 추가하세요.",
+    "lost.many": "코스튬 %d개를 다시 만들 수 없습니다: %s.\n파일이 더 이상 이 PC에 없습니다. 다운로드한 파일로 SF6 OVERDRIVE MANAGER에서 다시 추가하세요.",
+    "lost.sep": ", "
   },
   "zh-Hant": {
     "replay.tab": "設定",
@@ -1958,7 +2018,11 @@
     "replay.bgm_character": "自己的角色",
     "replay.bgm_opponent": "對手的角色",
     "replay.bgm_stage": "擂台",
-    "title.press_any_button": "按任何按鈕"
+    "title.press_any_button": "按任何按鈕",
+    "lost.title": "SF6 OVERDRIVE EDITION",
+    "lost.one": "1套服裝無法重新建置：%s。\n其檔案已不在這台電腦上。請使用你下載的檔案，在SF6 OVERDRIVE MANAGER中重新加入。",
+    "lost.many": "%d套服裝無法重新建置：%s。\n它們的檔案已不在這台電腦上。請使用你下載的檔案，在SF6 OVERDRIVE MANAGER中重新加入。",
+    "lost.sep": "、"
   },
   "ar": {
     "replay.tab": "الإعدادات",
@@ -2075,6 +2139,10 @@
     "replay.bgm_character": "شخصيتك",
     "replay.bgm_opponent": "شخصية الخصم",
     "replay.bgm_stage": "الحلبة",
-    "title.press_any_button": "اضغط على أي زر"
+    "title.press_any_button": "اضغط على أي زر",
+    "lost.title": "SF6 OVERDRIVE EDITION",
+    "lost.one": "تعذّرت إعادة إنشاء زي واحد: %s.\nلم تعد ملفاته موجودة على هذا الكمبيوتر. أضفه مجددًا في SF6 OVERDRIVE MANAGER باستخدام الملف الذي نزّلته.",
+    "lost.many": "تعذّرت إعادة إنشاء %d من الأزياء: %s.\nلم تعد ملفاتها موجودة على هذا الكمبيوتر. أضفها مجددًا في SF6 OVERDRIVE MANAGER باستخدام الملفات التي نزّلتها.",
+    "lost.sep": "، "
   }
 }

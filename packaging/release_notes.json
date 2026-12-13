@@ -2,6 +2,16 @@
   "format": "sf6suite-notes-1",
   "releases": [
     {
+      "version": "1.73.4",
+      "date": "2026-12-13",
+      "new": [
+        "Installing mods is much faster: adding or removing an outfit rebuilds only what changed, not every mod.",
+        "A mod whose files were lost is now named clearly, in game at the main menu and in the Manager, with Reinstall and Remove; a mod's only copy is never dropped by a build.",
+        "The Manager shows the real step of a build (analysing mods, assembling, writing the pak) instead of a frozen bar, and keeps a mod's picture even after its archive is emptied.",
+        "News screen: a server answer with a missing value no longer freezes the screen or its tabs."
+      ]
+    },
+    {
       "version": "1.73.3",
       "date": "2026-12-12",
       "new": [

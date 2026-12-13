@@ -104,6 +104,9 @@ static Game make_game(const char* name, const std::vector<std::string>& listed) 
     put(g.root + "\\reframework\\data\\SF6_Costumes_Data\\registry.json", "{}");
     put(g.root + "\\reframework\\data\\SF6_Costumes_Data\\outfits.json", "{}");
     put(g.root + "\\reframework\\data\\SF6_Costumes_Data\\loose_probes.tsv", "none\tnatives/stm/product/model/1.tex.241101895\n");
+    put(g.root + "\\reframework\\data\\SF6_Costumes_Data\\pak_sources.prev.tsv", "sf6-pak-sources-2\tx\tre_chunk_000.pak.patch_002.pak\t1\t1\n");
+    put(g.root + "\\reframework\\data\\SF6_Costumes_Data\\build_cache.bin", "cache");
+    put(g.root + "\\SF6_CostumeLoader.log.1", "older log");
     put(g.root + "\\reframework\\data\\SF6_Costumes_Data\\fluffy_location.txt", g.fluffy);
     put(g.root + "\\reframework\\data\\SF6_StageSlots_Data\\loader\\stage_paths.txt", "shipped");
     put(g.root + "\\reframework\\data\\SF6_StageSlots_Data\\loader\\variants.tsv", "#fingerprint\tx\n");
@@ -139,11 +142,12 @@ static bool has(const std::string& s, const char* t) { return s.find(t) != std::
 static const char* STATE[] = {
     "\\reframework\\data\\SF6_Costumes_Data\\registry.json", "\\reframework\\data\\SF6_Costumes_Data\\outfits.json",
     "\\reframework\\data\\SF6_Costumes_Data\\loose_probes.tsv",
+    "\\reframework\\data\\SF6_Costumes_Data\\pak_sources.prev.tsv", "\\reframework\\data\\SF6_Costumes_Data\\build_cache.bin",
     "\\reframework\\data\\SF6_StageSlots_Data\\registry.json", "\\reframework\\data\\SF6_StageSlots_Data\\loader\\variants.tsv",
     "\\reframework\\data\\SF6_TitleSlots_Data\\registry.json", "\\reframework\\data\\SF6_UISlots_Data\\registry.json",
 };
 static const char* KEPT[] = {
-    "\\re_chunk_000.pak", "\\SF6_CostumeLoader.log", "\\reframework\\costume_mods\\Ryu\\Cool.zip",
+    "\\re_chunk_000.pak", "\\SF6_CostumeLoader.log", "\\SF6_CostumeLoader.log.1", "\\reframework\\costume_mods\\Ryu\\Cool.zip",
     "\\reframework\\costume_mods\\settings.ini", "\\reframework\\data\\OtherMod\\save.json",
     "\\reframework\\data\\SF6_Costumes_Data\\loader\\vanilla_costume_index.tsv",
     "\\reframework\\data\\SF6_Costumes_Data\\fluffy_location.txt",
