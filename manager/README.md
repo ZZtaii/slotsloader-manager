@@ -13,7 +13,7 @@ A Windows mod manager for Street Fighter 6. It installs mods from your ZIP, RAR,
 ## What changed
 
 - 1.2:
-  - Comes with Slotsloader 1.40.0: stage mods' music options become music list tracks; a mod with versions for several game outfits shows one outfit per look; costume options show on the first pick and long names scroll; an extra outfit without its own weapon shows the game's weapon; a rare crash at game start is fixed. The first start after updating rebuilds mod outfits and stages once.
+  - Comes with Slotsloader 1.41.0: builds redo only what changed; stage mods' music options become music list tracks; a mod with versions for several game outfits shows one outfit per look; costume options show on the first pick and long names scroll; an extra outfit without its own weapon shows the game's weapon; a rare crash at game start is fixed. The first start after updating rebuilds mod outfits and stages once.
   - New app icon.
   - A refused replacement says whose patch PAK already has the file.
 
