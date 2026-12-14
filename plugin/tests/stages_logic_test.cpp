@@ -16,6 +16,9 @@ static void check(bool ok, const char* what) {
     if (!ok) ++fails;
 }
 
+// A variant as registry.json gives it, for looks_of_entry / entry_of_key: key, the tile it is a look of, kind tile
+struct LookVar { std::string key, look_of; bool tile = false; };
+
 // The loader's own scan of state.json (stages/loader/stage_redirect.cpp parse_state), copied: what it serves
 static std::vector<std::pair<uint32_t, std::string>> loader_parse(const std::string& js) {
     std::vector<std::pair<uint32_t, std::string>> out;
@@ -119,11 +122,12 @@ static void test_cycle_keys() {
           "label: no middle dot, one name");
     // the hint
     check(kVariationKeyId == 341, "the key: UIOpponentCosSettingToggleEXDXColors (341)");
-    check(variation_hint(true, false, 2, true), "hint: focused stage with variations");
-    check(!variation_hint(true, false, 0, true), "no hint: a stage without variations");
-    check(!variation_hint(true, true, 0, true) && !variation_hint(true, true, 3, true), "no hint: a tile");
-    check(!variation_hint(false, false, 2, true), "no hint: the grid has not the focus");
-    check(!variation_hint(true, false, 2, false), "no hint: no key symbol");
+    check(variation_hint(true, 2, true), "hint: focused stage with variations");
+    check(!variation_hint(true, 0, true), "no hint: a stage without variations, a tile without looks");
+    check(variation_hint(true, static_cast<int>(looks_of_entry(std::vector<LookVar>{ { "moon", "", true }, { "m01", "moon", true } }, "moon").size()) - 1, true),
+          "hint: a tile with looks (its music options, 11/12)");
+    check(!variation_hint(false, 2, true), "no hint: the grid has not the focus");
+    check(!variation_hint(true, 2, false), "no hint: no key symbol");
     check(variation_hint_text("<ICON KeyR>") == "<ICON KeyR> Stage Variation", "hint text: the game's icon, then the label");
     check(guide_hint_text("<ICON KeyR>", "Costume options") == "<ICON KeyR> Costume options", "hint text: another entry on the same key");
     // the keyboard key of a symbol (QWERTY places)
@@ -420,7 +424,128 @@ static void test_classic_list() {
     check(loader_parse(js).size() == 1 && loader_parse(js)[0].second == "a2", "the loader still reads only \"selected\"");
 }
 
+// A stage mod's music options (11/12): looks of its tile, cycled on the tile's entry, never variations of the plain stage
+static void test_tile_looks() {
+    std::printf("a tile's looks (a stage mod's music options)\n");
+    // Training Room: a lighting variation, the Moonlit tile with two tracks, another tile, a variation's own look (not a tile's)
+    const std::vector<LookVar> vars = { { "red", "", false }, { "moon", "", true }, { "m01", "moon", true }, { "m05", "moon", true },
+                                  { "dojo", "", true }, { "red_theme", "red", false } };
+    check(looks_of_entry(vars, "") == std::vector<std::string>({ "", "red", "red_theme" }),
+          "the stage's own entry: its own look, then its variations (no track of a tile)");
+    check(looks_of_entry(vars, "moon") == std::vector<std::string>({ "moon", "m01", "m05" }),
+          "a tile's entry: the tile alone first (the game's music), then one look per track");
+    check(looks_of_entry(vars, "dojo") == std::vector<std::string>({ "dojo" }), "a tile without tracks: itself only");
+    check(entry_of_key(vars, "m05") == "moon" && entry_of_key(vars, "moon") == "moon", "a track chosen: its tile's entry");
+    check(entry_of_key(vars, "red") == "" && entry_of_key(vars, "") == "" && entry_of_key(vars, "gone") == "",
+          "a variation, the own look, an unknown key: the stage's own entry");
+    const auto moon = looks_of_entry(vars, "moon");
+    check(look_index(moon, "m05") == 2 && look_index(moon, "moon") == 0 && look_index(moon, "red") == 0, "a key's place among the looks");
+    // Training's grid: the tile (entry 21) chosen with its first track; the key previews, moving off puts the choice back
+    Preview p;
+    p = preview_next(21, 21, 1, p, static_cast<int>(moon.size()) - 1);
+    check(p.entry == 21 && p.var == 2 && moon[static_cast<size_t>(p.var)] == "m05", "the key on the tile: its next track");
+    p = preview_next(21, 21, 1, p, static_cast<int>(moon.size()) - 1);
+    check(p.var == 0 && moon[0] == "moon", "again: the tile alone");
+    p = preview_follow(p, 20);
+    check(shown_variation(21, 21, 1, p) == 1, "left without Confirm: its chosen track again");
+    // Random: a tile keeps its one chance among the entries; landing on it, each of its looks as likely
+    const std::map<uint32_t, std::vector<std::string>> keys_of = { { 0, { "", "moon", "dojo" } } };
+    check(draw_entries({ 0 }, keys_of, {}, 999999, 500000).size() == 3, "Random: the tracks add no entry to the draw");
+    int seen[3] = {};
+    for (uint32_t r = 0; r < 30; ++r) {
+        const std::string k = random_entry_look(moon, r);
+        for (size_t i = 0; i < moon.size(); ++i) seen[i] += moon[i] == k ? 1 : 0;
+    }
+    check(seen[0] == 10 && seen[1] == 10 && seen[2] == 10, "Random on the tile: the tile alone and each track, as likely");
+    check(random_entry_look({}, 3).empty(), "Random on nothing: the own look");
+    // the classic list: a tile group's looks are each tile followed by its tracks
+    std::vector<TileGroup> g = { { 0, { "moon" } }, { 0, { "dojo", "dojo2" } } };
+    g = groups_with_looks(g, [&](uint32_t, const std::string& t) { return looks_of_entry(vars, t); });
+    check(g[0].keys == std::vector<std::string>({ "moon", "m01", "m05" }) && g[1].keys == std::vector<std::string>({ "dojo", "dojo2" }),
+          "classic list: a tile's tracks follow it in its entry's looks");
+    // the classic list's Random (Versus, Training's Stage Select: stages.cpp classic_random): an entry, then one of its looks,
+    // over the groups with their tracks: a track can be drawn, and each entry keeps its one chance
+    std::vector<int> counts = { 1, static_cast<int>(g[0].keys.size()), static_cast<int>(g[1].keys.size()) };
+    int entry_seen[3] = {}, track = 0;
+    for (uint32_t r = 0; r < 900; ++r) {
+        const auto [e, l] = random_pick(counts, r, r / 3);
+        ++entry_seen[e];
+        track += e == 1 && l > 0 ? 1 : 0;
+    }
+    check(entry_seen[0] == 300 && entry_seen[1] == 300 && entry_seen[2] == 300 && track == 200,
+          "classic list Random: every entry as likely, the tile's tracks drawn 2 times in 3 on its entry");
+}
+
+// Battle Settings: the variation key keeps a look on the entry it is pressed on (11/12: browsing Moonlit replaced the chosen
+// SiRN Training Room for online stage 0)
+static void test_battle_keep() {
+    std::printf("Battle Settings: the variation key on an entry not chosen\n");
+    Choice c = { { 0, "sirn" }, { 40000, "night" } };
+    Kept kept;
+    // the key on Moonlit (a tile of stage 0, not chosen): its track kept on it, SiRN stays the stage's choice
+    check(battle_look(c, kept, 0, "moon", "sirn") == "moon", "a tile not chosen shows itself");
+    battle_keep(c, kept, 0, "moon", "sirn", "m01");
+    check(c.at(0) == "sirn" && battle_look(c, kept, 0, "moon", "sirn") == "m01", "browsing Moonlit: SiRN stays chosen, Moonlit shows its track");
+    battle_keep(c, kept, 0, "moon", "sirn", "moon");
+    check(kept.empty() && c.at(0) == "sirn", "back to the tile alone: nothing kept");
+    battle_keep(c, kept, 0, "", "sirn", "red");
+    check(c.at(0) == "sirn" && battle_look(c, kept, 0, "", "sirn") == "red", "the stage's own entry, not chosen: its variation kept on it");
+    // the key on the chosen entry: the stage's choice at once (Wael 09/11)
+    battle_keep(c, kept, 0, "sirn", "sirn", "sirn_bgm");
+    check(c.at(0) == "sirn_bgm", "the chosen tile: its look is the stage's choice at once");
+    // Confirm on Moonlit showing its track: chosen; SiRN keeps its look for later
+    battle_keep(c, kept, 0, "moon", "sirn", "m05");
+    battle_confirm(c, kept, 0, "moon", "sirn", battle_look(c, kept, 0, "moon", "sirn"));
+    check(c.at(0) == "m05" && battle_look(c, kept, 0, "sirn", "moon") == "sirn_bgm" && !kept.count(kept_id(0, "moon")),
+          "Confirm on Moonlit: its track chosen, SiRN shows the look it had");
+    battle_confirm(c, kept, 0, "", "moon", "");
+    check(!c.count(0) && battle_look(c, kept, 0, "moon", "") == "m05", "the stage's own look confirmed: nothing served, Moonlit keeps its track");
+    check(c.at(40000) == "night", "another stage untouched");
+    State st;
+    st.battle_kept = kept;
+    State back;
+    check(parse_state(state_json(st), back) && back.battle_kept == kept, "the kept looks come back from state.json");
+    check(loader_parse(state_json(st)).empty(), "the loader reads only \"selected\"");
+}
+
+// Training entered through the classic Stage Select (11/12): the look its files loaded with becomes Training's choice
+static void test_adopt_loaded() {
+    std::printf("Training entered through the Stage Select\n");
+    const Choice training = { { 0, "geese" }, { 40000, "night" } };
+    check(adopt_loaded(training, 0, { { 0, "m01" }, { 10000, "x" } }) == Choice({ { 0, "m01" }, { 40000, "night" } }),
+          "the screen's Moonlit track loaded: Training's choice for stage 0, its other stages kept");
+    check(adopt_loaded(training, 0, { { 10000, "x" } }) == Choice({ { 40000, "night" } }), "the stage's own look loaded: no choice for it");
+    check(adopt_loaded({}, 40000, { { 40000, "night" } }) == Choice({ { 40000, "night" } }), "nothing remembered: the look loaded");
+}
+
+// A stage mod's music option became a track (stageslots-10): a saved choice of its former look key follows to its mod's tile
+static void test_follow_moved() {
+    std::printf("Keys the loader moved (music options now tracks)\n");
+    State s;
+    s.active = { { 0, "m03" }, { 40000, "night" } };
+    s.menu[kClassic] = { { 0, "m03" } };
+    s.menu[kBattle] = { { 0, "moonlit" } };
+    s.menu[kTraining] = { { 0, "m05" }, { 40000, "night" } };
+    s.tile_pick = { { "moonlit", "m03" } };
+    s.battle_kept = { { "0|moonlit", "m05" }, { "0|geese", "geese" } };
+    const std::map<std::string, std::string> moved = { { "m03", "moonlit" }, { "m05", "moonlit" } };
+    State before = s;
+    check(follow_moved(s, moved), "a choice of a moved key: changed");
+    check(s.active == Choice({ { 0, "moonlit" }, { 40000, "night" } }) && s.menu[kClassic] == Choice({ { 0, "moonlit" } }) &&
+          s.menu[kBattle] == before.menu[kBattle] && s.menu[kTraining] == Choice({ { 0, "moonlit" }, { 40000, "night" } }),
+          "served and each menu's choice: the tile's key, the other stages kept");
+    check(s.tile_pick.at("moonlit") == "moonlit" && s.battle_kept.at("0|moonlit") == "moonlit" && s.battle_kept.at("0|geese") == "geese",
+          "a tile's picked look and a kept look: the tile");
+    check(!follow_moved(s, moved), "again: nothing left to move");
+    State none = before;
+    check(!follow_moved(none, {}) && none.active == before.active, "no key moved: nothing changes");
+}
+
 int main() {
+    test_tile_looks();
+    test_battle_keep();
+    test_adopt_loaded();
+    test_follow_moved();
     test_classic_list();
     test_state();
     test_grid();

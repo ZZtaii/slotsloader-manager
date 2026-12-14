@@ -19,6 +19,7 @@
 #include "update_fs.hpp"
 #include "update_logic.hpp"
 #include "update_net.hpp"
+#include "update_sign.hpp"
 
 namespace sf6up {
 
@@ -49,9 +50,13 @@ struct CheckResult {
     std::string why;
     Plan plan;                    // plan.items empty: nothing to offer
 };
-// manifest_text: the manifest's text, as fetched (http in game, a file in the tests). The player's answers about new packages
-// (state.json declined_new / seen_installed) are read here; the packages installed and not yet in seen_installed are added to it.
-CheckResult run_check(const Paths& p, const VersionReader& version_of, const std::string& manifest_text, const std::string& ignored);
+// manifest: the manifest as fetched, its signature checked (fetch_manifest in game; verify_manifest on a file in the tests). One whose
+// signature was not checked is refused before anything of it is read. Then (updater 11) a manifest of a lower suite than state.json's
+// highest_verified_suite (an older signed manifest replayed) is refused, and a higher one raises it (only where a package of the
+// suite is installed: nothing is written elsewhere). The plan of an accepted manifest carries verified. The player's answers about
+// new packages (state.json declined_new / seen_installed) are read here; the packages installed and not yet in seen_installed are
+// added to it.
+CheckResult run_check(const Paths& p, const VersionReader& version_of, const SignedManifest& manifest, const std::string& ignored);
 
 // ---- the install ----
 enum class Fail { None, Download, Check, Package, Blocked, Files };
@@ -74,9 +79,13 @@ struct Progress {
 // Fetch one package's zip to `dest` (in game: https from the release; the tests: a local copy), telling `bytes` what it has
 // received so far. Its size and sha256 are checked after.
 using Fetch = std::function<bool(const PlanItem&, const std::wstring& dest, const BytesFn& bytes, std::string* why)>;
-// How a planned zip's files go into the staging tree. Empty (the game, the tests): extract_zip, every entry checked. The Manager
-// (tools/sorter) gives its own for a zip that is no package (REFramework's: two files of its root), extract_zip for the rest.
-using Unpack = std::function<bool(const PlanItem&, const std::wstring& zip, const std::wstring& tree, Staged* out, std::string* why)>;
+// How a planned zip's files go into the staging tree, from the zip's bytes (read once, size and sha256 checked on these very bytes
+// just before). Empty (the game, the tests): extract_zip_data, every entry checked. The Manager (tools/sorter) gives its own for a
+// zip that is no package (REFramework's: two files of its root), extract_zip_data for the rest.
+using Unpack = std::function<bool(const PlanItem&, const std::string& zip_data, const std::wstring& tree, Staged* out, std::string* why)>;
+// A plan without `verified` (not made from a signed manifest) is refused: nothing is fetched. Each zip is fetched, its size and
+// sha256 checked (a mismatch stops everything, nothing changed); then each one is read once into memory, those bytes checked again and
+// unpacked (a zip changed on disk since its first check is refused, never unpacked).
 InstallResult run_install(const Paths& p, const Plan& plan, const Fetch& fetch, const LogFn& log, int fail_at = -1,
                           Progress* progress = nullptr, const Unpack& unpack = nullptr);
 // After an install: its zips (in `from`) moved into downloads/; a zip of the same package already there (asset_family) goes to
@@ -90,7 +99,11 @@ bool show_downloads(const Paths& p);
 
 // The fetch the game uses: the asset of the manifest's release on GitHub
 bool fetch_from_github(const std::string& tag, const PlanItem& item, const std::wstring& dest, const BytesFn& bytes, std::string* why);
-// The manifest of the latest release
-bool fetch_manifest(std::string* text, std::string* why);
+// The manifest of the latest release and its signature, manifest.json.sig of the same release (the tag the latest address redirects
+// to), checked (update_sign.hpp) before anything of it is read: false (why says it) when either cannot be fetched or the signature
+// is not a valid one of its exact bytes by one of `keys` = no manifest.
+bool fetch_manifest(SignedManifest* out, std::string* why, const KeySet& keys = trusted_keys());
+// The same for one release, by its tag ("v1.69.0": the Manager's look at a release the server announced)
+bool fetch_manifest_at(const std::string& tag, SignedManifest* out, std::string* why, const KeySet& keys = trusted_keys());
 
 }  // namespace sf6up

@@ -140,6 +140,10 @@ bool popup_pending(const Slot& slot, int side, std::vector<std::string>* ids);
 bool active(int side);                // side 1 / 2 shows the options
 int claim(int side, int who, int op); // SF6Slots_SelectPanelClaim
 int guide_entry(int side, int pad, char* buf, int cap);   // SF6Slots_SelectGuideEntry
+// The rows the options show on this panel's agent (a select side's, the Training popup's), found this frame (R35): each
+// one's control, title and value text, for the name scroller (name_scroll.cpp). 0: the options are not on there
+struct OptionRow { void* row = nullptr; void* title = nullptr; void* value = nullptr; };
+int option_rows(void* agent, OptionRow* out, int cap);
 }
 
 // rto_camera.cpp: the preview's turn / zoom / pan and the Move / Zoom hints while the menu is open, the same as

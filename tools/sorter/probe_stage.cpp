@@ -159,6 +159,23 @@ StageProbe stage_probe(const std::wstring& root, const std::string& rel, const s
             for (auto& [e, v] : gui_by_ess) r.gui_files += v.size();
             continue;
         }
+        {   // a music option, as the stage loader decides it (stage_loader.cpp music_opt: its stage files all music files)
+            std::vector<std::string> paths;
+            for (auto& f : opt->files) {
+                if (!ix.code.count(f.hash)) continue;
+                auto ip = ix.paths.find(f.hash);
+                paths.push_back(!f.path.empty() ? lower_a(f.path) : ip != ix.paths.end() ? ip->second : std::string());
+            }
+            if (stage_music_only(paths)) {
+                StageVariantInfo v;
+                v.ess = by_ess.begin()->first;
+                v.option = opt->name;
+                v.music = true;
+                v.files = paths.size();
+                r.variants.push_back(v);
+                continue;
+            }
+        }
         for (auto& [ess, idx] : by_ess) {
             std::vector<std::string> kind_paths;
             for (size_t i : idx) {

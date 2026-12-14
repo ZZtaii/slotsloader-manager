@@ -2,6 +2,102 @@
   "format": "sf6suite-notes-1",
   "releases": [
     {
+      "version": "1.73.4",
+      "date": "2026-12-13",
+      "new": [
+        "Installing mods is much faster: adding or removing an outfit rebuilds only what changed, not every mod.",
+        "A mod whose files were lost is now named clearly, in game at the main menu and in the Manager, with Reinstall and Remove; a mod's only copy is never dropped by a build.",
+        "The Manager shows the real step of a build (analysing mods, assembling, writing the pak) instead of a frozen bar, and keeps a mod's picture even after its archive is emptied.",
+        "News screen: a server answer with a missing value no longer freezes the screen or its tabs."
+      ]
+    },
+    {
+      "version": "1.73.3",
+      "date": "2026-12-12",
+      "new": [
+        "[Manager 2.3.0] Help and Support me are now tabs. Help looks like the guide's website, with pictures. Keyboard shortcuts follow your keyboard layout (AZERTY, QWERTZ...)."
+      ]
+    },
+    {
+      "version": "1.73.2",
+      "date": "2026-12-12",
+      "new": [
+        "[Manager] Help: the pages no longer show See also links."
+      ]
+    },
+    {
+      "version": "1.73.1",
+      "date": "2026-12-12",
+      "new": [
+        "[Manager] Help: the whole player's guide inside the Manager, in 14 languages (pictures downloaded from the guide's website, never with Disable Online on).",
+        "[Manager] Options: Support the project (Ko-fi, Patreon)."
+      ]
+    },
+    {
+      "version": "1.73.0",
+      "date": "2026-12-12",
+      "new": [
+        "[Slots Loader] A stage mod's music options become music list tracks (Music Player, Character BGM), in a series named after the mod. Stage variations are visual only.",
+        "[Slots Loader] A mod with versions for several game outfits shows one outfit per look: identical versions merge, different ones stay separate.",
+        "[Slots Loader] A lone colour-only add-on in costume_mods gets its own entry.",
+        "[Manager] Installed: each mod outfit can be Shown or Hidden in the game (from its next start; files stay installed). Stage mods' music options are named as music."
+      ],
+      "fixed": [
+        "[Slots Loader] A rare crash when the game starts.",
+        "[Slots Loader] Costume options show on a fighter's first pick; long option names, window titles and Fighter Settings' outfit name scroll, never cut.",
+        "[Slots Loader] An option that could crash a fight when switched (another number of materials) becomes an outfit of its own.",
+        "[Slots Loader] Outfit mods: missing files no longer break the character select, a required option is always worn, high-resolution-only textures are used.",
+        "[Slots Loader] Training keeps the Stage Select's stage; in Battle Settings each stage mod keeps its own look.",
+        "[Slots Loader] Report a bug lists only mods, no cache or settings files.",
+        "[Suite] More texts in the game's language: update box, Function Button Settings 2, [REC] row, Perfect Parry, Doctor's Office, Chinese Zen Mode."
+      ],
+      "modified": [
+        "[Slots Loader] Tidier names: stage mods drop \"Over Training Room\" and versions; outfits named after an archive drop the download suffix."
+      ]
+    },
+    {
+      "version": "1.72.0",
+      "date": "2026-12-09",
+      "new": [
+        "[Suite] New option Disable Online (Options > Interface > Other Settings): it turns off every online feature of OVERDRIVE EDITION (shared drills and combos, Doctor's Office, bug reports, news pictures, Steam name, update check).",
+        "[Suite] Online entries hide by themselves when the community server has the matching feature switched off."
+      ]
+    },
+    {
+      "version": "1.71.0",
+      "date": "2026-12-09",
+      "new": [
+        "[Suite] Updates are signed: the game and SF6 OVERDRIVE MANAGER install a release only after checking its signature."
+      ],
+      "fixed": [
+        "[Suite] Community content (drills, shared combo trials, Doctor's Office, News) is checked more strictly before it is shown or saved.",
+        "[Custom Combos] Doctor's Office: when your sign-in has expired, it signs you in again by itself.",
+        "[Slots Loader] Slotsloader Manager mode: an added outfit without a weapon of its own shows the game's weapon, not the one of a mod that replaces the original outfit."
+      ]
+    },
+    {
+      "version": "1.70.1",
+      "date": "2026-12-08",
+      "fixed": [
+        "[Slots Loader] Two outfit mods with the same files and sizes (e.g. two colour versions of one outfit) each show their own name in the game.",
+        "[Slots Loader] Slotsloader Manager mode: an outfit made from one of a mod's variants keeps its own costume options choice when the mod's other variants are turned off."
+      ]
+    },
+    {
+      "version": "1.70.0",
+      "date": "2026-12-08",
+      "new": [
+        "[Custom Combos] Share your combo trials and download the community's, as with drills: sort by recent, popular or downloads, and vote for the ones you like.",
+        "[Slots Loader] Character Music playlists: L2 / R2 lower or raise the selected track's volume.",
+        "[Slots Loader] Master Volume goes up to 20: above 10 the game plays louder than its maximum.",
+        "[Slots Loader] Battle Settings > Online Music: one of your Music Player playlists can be chosen for online matches."
+      ],
+      "fixed": [
+        "[Training Lab] SF Alpha 3 battle HUD: each part of the Super Art gauge fills with its own level.",
+        "[Slots Loader] Mods that keep textures in their own folders outside the fighters' folders show the modded outfit."
+      ]
+    },
+    {
       "version": "1.69.0",
       "date": "2026-12-06",
       "new": [

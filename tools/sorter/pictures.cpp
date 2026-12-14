@@ -21,6 +21,7 @@
 #include <cwchar>
 
 #include "archive.hpp"
+#include "hollow_file.hpp"
 #include "pictures.hpp"
 #include "keep_pak.hpp"
 #include "sorter.hpp"
@@ -333,12 +334,32 @@ bool PictureLoader::from_folder(const std::wstring& dir, int max_side, ModPictur
     return false;
 }
 
-bool PictureLoader::from_archive(const std::wstring& arc, int max_side, ModPicture& out) {
+// Emptied on the disk by the Slots Loader (keep_pak.hpp): its bytes say so (the sparse flag, a tail of zeros a real archive never
+// ends with), or (by_list) hollow_archives.txt names it. Never read, and never marked as having no picture: its picture was in it.
+// A file just copied into place is judged by its bytes alone: put back by the red line's Reinstall, it has the name, size and date
+// the list gives its emptied predecessor until the next build.
+static bool emptied_archive(const std::wstring& arc, bool by_list) {
+    const std::wstring lp = long_path_w(arc);
+    return hollow::is_sparse(lp) || hollow::tail_is_zero(lp) || (by_list && keep_pak_is_hollow(L"", arc));
+}
+
+bool PictureLoader::from_archive(const std::wstring& arc, const int* sides, int n, ModPicture& out, bool by_list) {
     const std::wstring key = stamp_key(arc);
-    bool none = false;
-    if (cached(key, max_side, out, none)) return true;
-    if (none) return false;
-    if (keep_pak_is_hollow(L"", arc)) return false;   // emptied on the disk by the Slots Loader (keep_pak.hpp): never read
+    // the sides not made yet; out: sides[0]'s when it was
+    std::vector<int> missing;
+    bool have_first = false;
+    for (int i = 0; i < n; ++i) {
+        ModPicture p;
+        bool none = false;
+        if (cached(key, sides[i], p, none)) {
+            if (i == 0) { out = std::move(p); have_first = true; }
+            continue;
+        }
+        if (none) return false;
+        missing.push_back(sides[i]);
+    }
+    if (missing.empty()) return have_first;
+    if (emptied_archive(arc, by_list)) return false;
 
     bool got = false;
     const std::wstring tmp = work_dir_ + L"\\pic" + std::to_wstring(GetCurrentThreadId()) + L"_" + std::to_wstring(++seq_);
@@ -372,12 +393,75 @@ bool PictureLoader::from_archive(const std::wstring& arc, int max_side, ModPictu
             if (!shot.empty()) named.push_back(lower_w(dir_of(n)) + shot);
         }
         const std::vector<Cand> cands = candidates(names, named, {});
-        for (size_t i = 0; i < cands.size() && !got; ++i) got = decode(wic_, tmp + L"\\" + to_backslashes(cands[i].name), max_side, out);
+        // the first picture that decodes, at each side still missing
+        for (size_t i = 0; i < cands.size() && !got; ++i) {
+            const std::wstring file = tmp + L"\\" + to_backslashes(cands[i].name);
+            ModPicture p;
+            if (!decode(wic_, file, missing[0], p)) continue;
+            got = true;
+            keep(key, missing[0], &p);
+            if (missing[0] == sides[0]) out = std::move(p);
+            for (size_t k = 1; k < missing.size(); ++k) {
+                ModPicture q;
+                if (!decode(wic_, file, missing[k], q)) continue;
+                keep(key, missing[k], &q);
+                if (missing[k] == sides[0]) out = std::move(q);
+            }
+        }
         delete_tree(tmp);
         RemoveDirectoryW(long_path_w(tmp).c_str());
     }
-    keep(key, max_side, got ? &out : nullptr);
-    return got;
+    if (got) return have_first || !out.bgra.empty();
+    if (!emptied_archive(arc, by_list)) keep(key, missing[0], nullptr);   // no picture in it (a .none); never for an emptied one
+    return false;
+}
+
+bool PictureLoader::make(const std::wstring& arc, const int* sides, int n) {
+    if (n <= 0 || archive_sniff(arc) == ArchiveKind::None) return false;
+    ModPicture first;
+    return from_archive(arc, sides, n, first, false);
+}
+
+namespace {
+std::mutex g_work_mu;
+std::wstring g_work_dir;
+}  // namespace
+
+void pictures_set_work_dir(const std::wstring& dir) {
+    std::lock_guard<std::mutex> lk(g_work_mu);
+    g_work_dir = dir;
+}
+
+std::wstring pictures_key(const std::wstring& path) { return stamp_key(path); }
+
+void pictures_rekey(const std::wstring& old_key, const std::wstring& new_path) {
+    const std::wstring dir = pictures_cache_dir(), key = stamp_key(new_path);
+    if (dir.empty() || old_key.empty() || key.empty() || key == old_key) return;
+    WIN32_FIND_DATAW fd;
+    HANDLE h = FindFirstFileW((dir + L"\\" + old_key + L"*").c_str(), &fd);
+    if (h == INVALID_HANDLE_VALUE) return;
+    do {
+        const std::wstring n = fd.cFileName;   // <key>_<side>.jpg, <key>.none
+        if (n.size() <= old_key.size() || (n[old_key.size()] != L'_' && n[old_key.size()] != L'.')) continue;
+        CopyFileW((dir + L"\\" + n).c_str(), (dir + L"\\" + key + n.substr(old_key.size())).c_str(), FALSE);
+    } while (FindNextFileW(h, &fd));
+    FindClose(h);
+}
+
+void pictures_make_now(const std::wstring& arc) {
+    std::wstring work;
+    {
+        std::lock_guard<std::mutex> lk(g_work_mu);
+        work = g_work_dir;
+    }
+    if (work.empty()) return;
+    const HRESULT co = CoInitializeEx(nullptr, COINIT_MULTITHREADED);   // RPC_E_CHANGED_MODE: the thread has its own already
+    {
+        PictureLoader loader(work, pictures_cache_dir());
+        static const int kSides[] = { 256, 384 };   // ui.cpp: the Installed page's picture_side(256), at 100 % and scaled up
+        loader.make(arc, kSides, 2);
+    }
+    if (SUCCEEDED(co)) CoUninitialize();
 }
 
 bool PictureLoader::load(const std::wstring& mod_path, int max_side, ModPicture& out) {
@@ -395,5 +479,5 @@ bool PictureLoader::load(const std::wstring& mod_path, int max_side, ModPicture&
         return ok;
     }
     if (archive_sniff(mod_path) == ArchiveKind::None) return false;   // a lone .pak, a colour file: no picture
-    return from_archive(mod_path, max_side, out);
+    return from_archive(mod_path, &max_side, 1, out, true);
 }

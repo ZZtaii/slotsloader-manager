@@ -60,6 +60,10 @@ uint64_t stamp(const char* path) {
 void refresh() {
     if (uint64_t s = stamp(kRegistry); s != g_reg_stamp) {
         g_reg = parse_registry(read_file(kRegistry, 16u << 20), &g_random);
+        // an outfit costume_slots.ini hides is as a mod removed: a replay forced to it, or a match it was worn in, shows what
+        // the replay recorded
+        g_reg.erase(std::remove_if(g_reg.begin(), g_reg.end(), [](const RegSlot& r) { return costumes::slot_hidden(r.fighter, r.costume); }),
+                    g_reg.end());
         g_reg_stamp = s;
     }
     if (uint64_t s = stamp(kOutfits); s != g_forced_stamp) {

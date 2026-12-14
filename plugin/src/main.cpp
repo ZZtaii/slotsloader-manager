@@ -13,9 +13,12 @@
 #include "popup_preview.hpp"
 #include "name_scroll.hpp"
 #include "music_titles.hpp"
+#include "master_gain.hpp"
+#include "online_playlist.hpp"
 #include "music_volume.hpp"
 #include "ui_retexture.hpp"
 #include "version.hpp"
+#include "lost_mods_logic.hpp"
 #include "../../updater/src/update_host.hpp"
 
 namespace slots {
@@ -124,10 +127,13 @@ void on_late_update() {
 
     language_tick();                        // the language of our words (words.hpp): at most every 60 frames
     sf6up::host::frame();                   // the SF6 Mod Suite updater, when this copy runs it (updater/src/update_host.hpp)
+    lostmods::frame();                      // the outfits the loader could not build again: the game's box at the main menu (lost_mods.cpp)
     // (menus::shown: each of the plugin's additions to the game's menus can be left out in Manager mode)
     if (menus::shown(menus::OutfitNames)) namescroll::frame();     // long names scroll in the Costume rows: its own gate (registry reads every 15 frames)
+    onlineplaylist::frame();                // Online Music: Playlist values (online_playlist.cpp)
+    mastergain::frame();                    // Master Volume above the game's top (master_gain.cpp)
+    musicvol::frame();                      // music volume per track (first: the percent it writes on a row's title is what the scroller below then measures)
     musictitles::frame();                   // the music lists' titles never squeezed (the game's own lists, every player): its own gate
-    musicvol::frame();                      // music volume per track: the music starts the hooks saw, the Music Player's Y: its own gate
     if (menus::shown(menus::TitleScreen)) titleprev::frame();      // Options' Title Screen row: its value slides, Confirm shows the pack's picture: its own gate
     if (menus::shown(menus::InterfacePacks)) uipacks::frame();     // Options' Interface Packs section and its editor: its own gate (nothing before setup)
     oppsum::frame();                        // Opponent Outfit Settings: the summary's lines past the game's: its own gate

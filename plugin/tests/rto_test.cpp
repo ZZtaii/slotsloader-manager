@@ -637,16 +637,6 @@ int main(int argc, char** argv) {
         check(former_of(q, 25, 8, &fo) == &t && fo && has(fo->ids, "tigr0001"), "merged outfits: the former slot of a version moves here, that version picked");
     }
 
-    {   // the menu title: a long outfit name is cut, UTF-8 aware
-        check(clip_name("Ingrid - Fly In A Bucket - Drive Tech", kTitleNameChars) == "Ingrid - Fly In A Bucket - Drive Tech",
-              "title: a name of 40 characters or less is kept");
-        const std::string longer = "Ingrid - Fly In A Bucket - Drive Tech + Ingrid - True... meme book";
-        const std::string cut = clip_name(longer, kTitleNameChars);
-        check(cut == "Ingrid - Fly In A Bucket - Drive Tech..." && cut.size() == 40, "title: a longer name ends with ...");
-        const std::string u8 = "\xC3\xA9\xC3\xA9\xC3\xA9\xC3\xA9\xC3\xA9\xC3\xA9";   // 6 characters, 12 bytes
-        check(clip_name(u8, 6) == u8 && clip_name(u8, 5) == "\xC3\xA9\xC3\xA9...", "title: characters, not bytes (UTF-8)");
-    }
-
     {   // names shown in the menu: no sort-order prefixes
         check(display_name("3) addon - remove mais facial wrinkles") == "Remove mais facial wrinkles", "name: number and addon prefix");
         check(display_name("!C2 Mai face accessories") == "C2 Mai face accessories", "name: leading !");
@@ -800,6 +790,17 @@ int main(int argc, char** argv) {
         check(panel_arrow_left(85, 18, 45, 8) == 40, "arrow: 45 left of the title (in game 20/10: title at 85, arrow at 40)");
         check(panel_arrow_left(85, 40, 45, 8) == 37, "arrow: a wide glyph ends 8 left of the title");
         check(panel_arrow_left(85, -5, -1, -2) == 85, "arrow: a negative width, offset or gap counts as 0");
+        // the options entry and the model's outfit (11/12, Akuma Type 1 on the first pick: the grid hover built the model
+        // at frame 100, the pick wrote the panel at 160, the model was not built again)
+        {
+            Slot t1, t2;
+            check(worn_is_shown(&t1, 100, &t1, 160), "entry: the model wears the panel's outfit, identified before the pick: offered");
+            check(!worn_is_shown(&t2, 100, &t1, 160), "entry: the model still wears the outfit before the change: not offered");
+            check(!worn_is_shown(&t2, 200, &t1, 160), "entry: identified after the change but another outfit (not rebuilt yet): not offered");
+            check(!worn_is_shown(nullptr, 200, &t1, 160), "entry: the model wears no outfit with options: not offered");
+            check(!worn_is_shown(&t1, 100, nullptr, 160) && worn_is_shown(&t1, 160, nullptr, 160) && worn_is_shown(&t1, 200, nullptr, 0),
+                  "entry: the menu's outfit unknown (Random, Battle Settings): identified after its last change, as before");
+        }
         // the VS screen's models: esfNNNvMM < Pos < Left | Right < FighterEmoteCtrl
         int root = 9;
         check(vs_model_side({ "esf002v00", "Pos", "Left", "FighterEmoteCtrl", "VS" }, &root) == 1 && root == 2, "vs: Left under FighterEmoteCtrl = P1, root Left");

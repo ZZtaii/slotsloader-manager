@@ -66,6 +66,11 @@ stage select screen (Fighting Ground > Versus) keeps its UP / DOWN, unchanged.
   its stage (lighting, colours, a few textures). The guess and its reason are in `registry.json` (`kind`,
   `kind_reason`).
 - A tile gets a cell of its own after the game's stages, with its picture and name.
+- A stage mod's **music option** (an option holding only the stage's music files: Moonlit Wilderness' 11 songs, SOTN
+  Bloodlines' 12, SiRN Training Room's 7 BGM choices) is no look and no variation since stageslots-10: its song is a track
+  of the game's music list (see Added music), the tile keeps only its visual looks. The main option's own music stays with
+  its stage. A look of such an option chosen before moves to its mod's tile (`registry.json` `moved`, followed by the plugin
+  at its start).
 - A variation belongs to its stage's cell. **X** (pad) or **R** (keyboard; the game's own key for it) previews the
   next one on the focused cell; the guide bar shows "Stage Variation" only when that stage has some (this hint needs the
   Native Core 0.8.2 or newer). **Confirm** chooses the shown variation; leaving the cell without confirming puts
@@ -222,6 +227,13 @@ Player, Character BGM settings and battle BGM; nothing of the game's music is re
 - A replacement-style music mod (an archive or folder with the game's sound files, `snd_container\cnt_bgm\...`, as Fluffy
   installs them): its banks are renumbered and added as a new track named from its `modinfo.ini`; its own containers (the
   redirect of the game's track) are not used, the game's track stays.
+- A stage mod's music option (`reframework\stage_mods`, handed over by the stage loader: `music_slots.hpp` `StageSong`):
+  a track named after the option, in a series named after the stage mod (its logo cut from the mod's screenshot), ordered
+  by the option's folder name, key `stage:<mod>/<option folder>`. Its song is carried as it is: the one Wwise Vorbis media
+  its bank streams (every media id of the bank must hold the same bytes), not decoded, not levelled. Not offered anywhere,
+  with a log line saying why: an option with no music of its own (SiRN's: its containers point the stage at a game music),
+  a music in pieces (a dynamic music, media of different contents), a media other than Wwise Vorbis. The same option
+  seen twice (the mod installed twice) or the same song in two options: added once.
 - A track's title (`common/music_title.hpp`, shared with the Mod Sorter): the file's title tag (ID3v2 / ID3v1, OGG and FLAC
   Vorbis comments, WAV LIST/INFO INAM) when not blank, else the file name without its extension and its ordering prefix
   (leading digits then `.`, `-`, `_` or `)`, spaces around allowed: `07 - Song`, `123.Song`; not `99 Luftballons`, not
@@ -240,7 +252,8 @@ Per track and use (battle, Music Player, preview): the prefab, container, event 
 70009018 renamed; its bank derived from that track's bank (the intro segment once, the main segment looped, the battle bank's
 MusicSwitch state tree kept; the main segment's short extra layer taken out), playing one media: the audio decoded (dr_mp3,
 stb_vorbis, dr_wav, dr_flac), stereo, 48 kHz, Wwise IMA ADPCM (the format the game played in the tests of 28/11), streamed
-from its package with a 0.5 s prefetch in the bank. Then one row each in `bgmuidatauserdata` (SortId 1000000 +: after every
+from its package with a 0.5 s prefetch in the bank (a stage mod's song: its Vorbis media as it is, the bank's plugin Vorbis,
+the prefetch its head up to the first packet boundary 0.5 s in). Then one row each in `bgmuidatauserdata` (SortId 1000000 +: after every
 game row, StreamNG off), `bgmtitlemessage.msg` and the prefab containers of `flow/version_update/ver_02_0110/snd_cmn.scn`
 (BGM_JUKEBOX, BGM_JUKEBOXPREVIEW, BGM_BATTLEJUKEBOX: the Music Player finds a track's prefab there by its number's text);
 per series a row of `bgmseriesmessageuserdata`, its name in `bgmseriesmessage.msg`, a logo pair and a row of
@@ -256,7 +269,10 @@ is not converted again. The stage pak is rebuilt when `music_mods` changes; with
 Online: the music is local. The plugin's `music_guard.cpp` replaces our numbers by the game's main theme in the Music Player and
 Character BGM settings the game sends to Capcom's server (`HatoClientAPI.Api.Outlog`); OFF until checked in game.
 `stagetest --music <game dir> <work dir> [music mod...]` builds three times on a scratch folder (conversion, cache, a file
-removed) and checks every structure read back.
+removed) and checks every structure read back. `stagetest --music-base <game dir> <out.pak>` writes a stand-in
+`re_chunk_000.pak` (the game files the music reads, 33 MB) for a scratch game folder with stage mods; after `stagetest <that
+folder>`, `stagetest --music-check <game dir> <that folder> <its stage pak>` checks the same structures and each stage mod's
+song (carried byte for byte, Vorbis in its 3 banks, prefetch on a packet boundary).
 
 ## Limits
 

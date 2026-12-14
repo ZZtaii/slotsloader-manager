@@ -28,7 +28,7 @@ namespace SlotsInstaller
         private FlatButton BuildAddonModeButton()
         {
             addonModeButton = Button("Add-on mode", false, 112, delegate { SetAddonMode(!addonMode, true); });
-            addonModeButton.Navigation = true; addonModeButton.Font = Palette.Small; addonModeButton.Dock = DockStyle.Right; addonModeButton.Margin = Padding.Empty;
+            addonModeButton.Navigation = true; addonModeButton.Font = Palette.Small; addonModeButton.Margin = Padding.Empty;
             addonModeButton.Name = "addonModeButton";
             UpdateAddonModeButton();
             return addonModeButton;
@@ -36,8 +36,8 @@ namespace SlotsInstaller
         private void UpdateAddonModeButton()
         {
             if (addonModeButton == null) return;
-            string text = addonMode ? "✓ Add-on mode" : "Add-on mode";
-            if (addonModeButton.Text != text) addonModeButton.Text = text;
+            string text = AddonText(choiceTabsShort);   // the short label in a narrow row (MainFormChoiceTabs.cs)
+            if (addonModeButton.Text != text) { addonModeButton.Text = text; RelayoutChoiceTabs(); }
             addonModeButton.SetActive(addonMode);
             addonModeButton.AccessibleName = addonMode ? "Add-on mode is on" : "Add-on mode is off";
             addonModeButton.AccessibleDescription = "On: several options of a choose-one group can be ticked. An Extra outfit offers the ones that share files as one choice in the game's costume options.";

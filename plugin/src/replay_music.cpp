@@ -42,6 +42,7 @@ constexpr int kPlayer = 0;                  // the menus' player
 constexpr int kGoneFrames = 10;             // no handle for that long: over (a handle may be added a frame late)
 constexpr uint32_t kDialogFighter = 1;      // the fighter InitMenu reads, Ryu: nothing of him is ever shown
 constexpr int kLoadPlayer1 = 1;             // loadBgmPrefab's type: app.EBgmSet.Player1
+constexpr int kLoadPlayer2 = 2;             // app.EBgmSet.Player2: online, Self is the local player's side, Player2 when he plays on the right
 constexpr float kTitleRegionW = 1000;       // the dialog's heading: wider than any of ours, never squeezed nor cut
 constexpr const char* kCodecheckCache = "reframework/data/SF6_CostumeSlots_data/codecheck_music.txt";
 
@@ -85,8 +86,12 @@ std::vector<uint32_t> g_swap_list;
 std::atomic<uintptr_t> g_swap_map{ 0 };      // the replay's flow map (compared, never used as an object unless it is alive)
 TD* g_swap_map_type = nullptr;
 thread_local bool tl_swap = false;
+thread_local bool tl_online = false;         // the swap in scope is the online playlist's
+std::vector<uint32_t> g_online_list;         // the online playlist (guarded by g_mx); empty = none
+std::atomic<bool> g_online_on{ false };
 thread_local int32_t tl_fighter = 0;
 std::atomic<bool> g_swap_logged{ false };
+std::atomic<bool> g_online_logged{ false };   // the online swap's own line (the replay's flag is reset at each replay)
 
 void init() {
     if (g_init) return;
@@ -153,13 +158,24 @@ void post_init_menu(void**, REFrameworkTypeDefinitionHandle, unsigned long long)
 // BattleFlowMap.loadBgmPrefab(type, random): the scope of the swap
 int pre_load_bgm(int argc, void** argv, REFrameworkTypeDefinitionHandle*, unsigned long long) {
     tl_swap = false;
+    tl_online = false;
+    if (argc < 3 || g_closing.load(std::memory_order_relaxed)) return kCall;
+    const int32_t type = static_cast<int32_t>(reinterpret_cast<uintptr_t>(argv[2]));
+    if (type != kLoadPlayer1 && type != kLoadPlayer2) return kCall;
     const uintptr_t armed = g_swap_map.load();
-    if (!armed || argc < 3 || reinterpret_cast<uintptr_t>(argv[1]) != armed || g_closing.load(std::memory_order_relaxed)) return kCall;
-    if (static_cast<int32_t>(reinterpret_cast<uintptr_t>(argv[2])) != kLoadPlayer1) return kCall;
-    try { tl_swap = replay_map_ok(reinterpret_cast<Obj*>(argv[1])); } catch (...) { tl_swap = false; }
+    try {
+        if (armed && reinterpret_cast<uintptr_t>(argv[1]) == armed) tl_swap = type == kLoadPlayer1 && replay_map_ok(reinterpret_cast<Obj*>(argv[1]));
+        // online with Self in the save (online_playlist.cpp keeps it there): the local player's side, either one
+        else if (g_online_on.load()) {
+            Obj* map = reinterpret_cast<Obj*>(argv[1]);
+            Obj* desc = alive(map) ? get_obj(map, "m_desc") : nullptr;
+            bool net = false;
+            if (alive(desc) && get_bool(desc, "IsNetwork", net) && net) tl_swap = tl_online = true;
+        }
+    } catch (...) { tl_swap = tl_online = false; }
     return kCall;
 }
-void post_load_bgm(void**, REFrameworkTypeDefinitionHandle, unsigned long long) { tl_swap = false; }
+void post_load_bgm(void**, REFrameworkTypeDefinitionHandle, unsigned long long) { tl_swap = false; tl_online = false; }
 
 // SystemSaveManager.GetCharaBgmIdSettingList(fighter): inside that scope only, the new list it made gets ours
 int pre_get_list(int argc, void** argv, REFrameworkTypeDefinitionHandle*, unsigned long long) {
@@ -167,7 +183,7 @@ int pre_get_list(int argc, void** argv, REFrameworkTypeDefinitionHandle*, unsign
     return kCall;
 }
 void post_get_list(void** ret_val, REFrameworkTypeDefinitionHandle, unsigned long long) {
-    if (!tl_swap || !ret_val || !*ret_val || !g_swap_map.load()) return;
+    if (!tl_swap || !ret_val || !*ret_val || (!g_swap_map.load() && !tl_online)) return;
     try {
         Obj* list = reinterpret_cast<Obj*>(*ret_val);
         Obj* fsd = call_obj(m_saved, nullptr, { arg_i32(tl_fighter) });
@@ -177,11 +193,11 @@ void post_get_list(void** ret_val, REFrameworkTypeDefinitionHandle, unsigned lon
             return;
         }
         std::vector<uint32_t> ids;
-        { std::lock_guard lk(g_mx); ids = g_swap_list; }
+        { std::lock_guard lk(g_mx); ids = tl_online ? g_online_list : g_swap_list; }
         call(m_clear, list);
         for (uint32_t id : ids) call(m_add, list, { arg_i32(static_cast<int32_t>(id)) });
-        if (!g_swap_logged.exchange(true))
-            logf("replay music: Custom, %zu track%s in the copy made for fighter %d; its list in the save untouched (%d)", ids.size(), ids.size() == 1 ? "" : "s",
+        if (!(tl_online ? g_online_logged : g_swap_logged).exchange(true))
+            logf(tl_online ? "online music: playlist, %zu track%s in the copy" : "replay music: Custom, %zu track%s in the copy made for fighter %d; its list in the save untouched (%d)", ids.size(), ids.size() == 1 ? "" : "s",
                  tl_fighter, saved && m_count ? static_cast<int>(call(m_count, saved).dword) : 0);
     } catch (...) { logf("replay music: EXCEPTION at the list's swap"); }
 }
@@ -412,6 +428,13 @@ void arm_replay(Obj* map, std::vector<uint32_t> list) {
     g_swap_map_type = map ? map->get_type_definition() : nullptr;
     g_swap_logged.store(false);
     g_swap_map.store(reinterpret_cast<uintptr_t>(map));
+}
+
+void set_online_list(std::vector<uint32_t> list) {
+    init();
+    const bool on = !list.empty();
+    { std::lock_guard lk(g_mx); g_online_list = std::move(list); }
+    g_online_on.store(on);
 }
 
 }  // namespace slots::replaymusic

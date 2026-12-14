@@ -141,18 +141,30 @@ namespace SlotsInstaller
             string data = Path.Combine(f.Game, "reframework", "data", "SF6_Costumes_Data", "loader");
             Directory.Move(data, data + ".off");
             check = ReplaceChecks.Check(f, "drive");
-            Require(!check.CanInstall && has(check, "error", "is also in the patch PAK re_chunk_000.pak.patch_002.pak, which is never modified"), "incomplete loader: " + items(check));
+            Require(!check.CanInstall && has(check, "error", "is also in the patch PAK re_chunk_000.pak.patch_002.pak (Slotsloader's costume PAK, which nothing rebuilds while Slotsloader is incomplete), which is never modified"), "incomplete loader: " + items(check));
             Directory.Move(data + ".off", data);
             // The stage loader's pak is another tool's.
             File.Delete(cache); PakWriter.WriteFixture(cache, cacheRows(LoaderCostumePak.StageMarker), 0, 0);
             check = ReplaceChecks.Check(f, "drive");
-            Require(!check.CanInstall && has(check, "error", "is also in the patch PAK re_chunk_000.pak.patch_002.pak"), "stage pak");
+            Require(!check.CanInstall && has(check, "error", "is also in the patch PAK re_chunk_000.pak.patch_002.pak (Slotsloader's stage PAK, rebuilt at SF6 start from the mods in the reframework folder), which is never modified"), "stage pak: " + items(check));
             // Without Slotsloader (an orphan pak) the same.
             f.Engine.Uninstall(loaderMod.Id);
             if (File.Exists(cache)) File.Delete(cache);
             PakWriter.WriteFixture(cache, cacheRows(LoaderCostumePak.CostumeMarker), 0, 0);
             check = ReplaceChecks.Check(f, "drive");
-            Require(!check.CanInstall && has(check, "error", "is also in the patch PAK re_chunk_000.pak.patch_002.pak, which is never modified"), "orphan pak: " + items(check));
+            Require(!check.CanInstall && has(check, "error", "is also in the patch PAK re_chunk_000.pak.patch_002.pak (Slotsloader's costume PAK, left behind: Slotsloader isn't installed), which is never modified"), "orphan pak: " + items(check));
+            // 9 Dec 2026: the install step names the owner too. A PAK no mod lists appears while the replacement is
+            // disabled; enabling it again is refused, and nothing changes.
+            File.Delete(cache);
+            f.Engine.FluffyProvider = delegate { return FluffyInstalls.Load(new string[0]); };
+            ReplaceMod again = ReplaceChecks.Install(f, "drive", "Sakura as Ryu C1");
+            f.Engine.SetEnabled(again.Id, false);
+            PakWriter.WriteFixture(cache, new List<KeyValuePair<string, byte[]>> { new KeyValuePair<string, byte[]>(drive, B("a PAK copied in by hand")) }, 0, 0);
+            var handPak = ReplaceChecks.Snapshot(f.Game);
+            ReplaceChecks.Refused(delegate { f.Engine.SetEnabled(again.Id, true); }, "re_chunk_000.pak.patch_002.pak (a PAK no mod in this Manager lists), which is never modified");
+            ReplaceChecks.SameSnapshot(game(handPak), game(ReplaceChecks.Snapshot(f.Game)), "after the refused enable");
+            File.Delete(cache);
+            f.Engine.Uninstall(again.Id);
             Require(!f.Engine.LoadState().Mods.Any(), "records left");
         }
 

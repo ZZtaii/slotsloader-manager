@@ -402,6 +402,18 @@
       "where": "Music Player, the guide bar at the bottom, All tab: the entry after the game's own ones, after the Y / T key's symbol (the core writes '<symbol> Volume'): Y sets the focused track's own volume. One short word, like the game's entries (Back, Play/Stop).",
       "max": 16
     },
+    "music.row_volume": {
+      "where": "Playlist dialog (Character Music / Replay Music's Custom list) and Music Player: a track's row, the track's own volume before its title when it is not 100 (a long title scrolls and would hide it at the end): first %s the percent (0 to 100), second %s the game's title text; %% is a percent sign. Same in every language (a number and a sign). A long title scrolls (namescroll), never squeezed.",
+      "max": 60
+    },
+    "online.playlist": {
+      "where": "Battle Settings > Others > Online Music row (and its summary on the right): the value that plays one of the Music Player playlists in online matches. Used alone when only one playlist has tracks.",
+      "max": 24
+    },
+    "online.playlist_n": {
+      "where": "Same row when several playlists have tracks: the word, then %s = the playlist page number (1 to 5), e.g. Playlist 2. Keep %s once.",
+      "max": 30
+    },
     "replay.bgm_character": {
       "where": "Replays > Settings, Replay Music row: the value character. Only when the game's own message cannot be read (the plugin asks it by GUID first); the game's text, copied.",
       "max": 24,
@@ -425,6 +437,18 @@
       "max": 28,
       "game": "MultiplatformSteamMessage1",
       "guid": "ca72e844-970d-4773-995e-049555704ca5"
+    },
+    "lost.title": {
+      "where": "The game's own message box at the main menu (OK only), its title: the outfits the Slots Loader could not build again (lost_mods.cpp). Brand name, never translated."
+    },
+    "lost.one": {
+      "where": "The same box, its text when one outfit could not be built again: %s = its mod's name. The first sentence, a line break, then what to do. SF6 OVERDRIVE MANAGER is the tool's name (never translated)."
+    },
+    "lost.many": {
+      "where": "The same box, its text for several outfits: %d = how many, %s = their mods' names joined by lost.sep (at most 8, then an ellipsis). The first sentence, a line break, then what to do."
+    },
+    "lost.sep": {
+      "where": "Between two mod names in lost.many (a comma and a space; the ideographic comma in ja / zh)."
     }
   },
   "en": {
@@ -536,10 +560,17 @@
     "online.damage_desc": "Shows battle damage on the fighters in every online match, spectating included, on your screen only: your opponent sees what their own options say. Replays have their own row, in the Replays menu. Applies from the next match.",
     "music.volume_value": "%s  -  %s %%  +",
     "music.volume_guide": "Volume",
+    "music.row_volume": "(%s %%)  %s",
+    "online.playlist": "Playlist",
+    "online.playlist_n": "Playlist %s",
     "replay.bgm_character": "Your Character's",
     "replay.bgm_opponent": "Opponent Character's",
     "replay.bgm_stage": "Stage",
-    "title.press_any_button": "PRESS ANY BUTTON"
+    "title.press_any_button": "PRESS ANY BUTTON",
+    "lost.title": "SF6 OVERDRIVE EDITION",
+    "lost.one": "1 outfit could not be built again: %s.\nIts files are no longer on this PC. Add it again in SF6 OVERDRIVE MANAGER with the file you downloaded.",
+    "lost.many": "%d outfits could not be built again: %s.\nTheir files are no longer on this PC. Add them again in SF6 OVERDRIVE MANAGER with the files you downloaded.",
+    "lost.sep": ", "
   },
   "fr": {
     "replay.tab": "Paramètres",
@@ -650,10 +681,17 @@
     "online.damage_desc": "Affiche les dégâts sur les personnages dans tous les matchs en ligne, en spectateur aussi, sur votre écran seulement : votre adversaire voit ce que ses propres options indiquent. Les replays ont leur propre ligne, dans le menu Replays. S'applique dès le prochain match.",
     "music.volume_value": "%s  -  %s %%  +",
     "music.volume_guide": "Volume",
+    "music.row_volume": "(%s %%)  %s",
+    "online.playlist": "Playlist",
+    "online.playlist_n": "Playlist %s",
     "replay.bgm_character": "Personnage",
     "replay.bgm_opponent": "Adversaire",
     "replay.bgm_stage": "Stage",
-    "title.press_any_button": "APPUYEZ SUR UNE TOUCHE"
+    "title.press_any_button": "APPUYEZ SUR UNE TOUCHE",
+    "lost.title": "SF6 OVERDRIVE EDITION",
+    "lost.one": "1 tenue n'a pas pu être reconstruite : %s.\nSes fichiers ne sont plus sur ce PC. Ajoutez-la de nouveau dans SF6 OVERDRIVE MANAGER avec le fichier que vous avez téléchargé.",
+    "lost.many": "%d tenues n'ont pas pu être reconstruites : %s.\nLeurs fichiers ne sont plus sur ce PC. Ajoutez-les de nouveau dans SF6 OVERDRIVE MANAGER avec les fichiers que vous avez téléchargés.",
+    "lost.sep": ", "
   },
   "ja": {
     "replay.tab": "設定",
@@ -764,10 +802,17 @@
     "online.damage_desc": "すべてのオンライン対戦（観戦を含む）でキャラクターのダメージ表現を表示します。表示はあなたの画面だけで、対戦相手には相手自身の設定どおりに表示されます。リプレイはリプレイメニューの専用項目で設定します。次の対戦から反映されます。",
     "music.volume_value": "%s  -  %s %%  +",
     "music.volume_guide": "音量",
+    "music.row_volume": "(%s %%)  %s",
+    "online.playlist": "プレイリスト",
+    "online.playlist_n": "プレイリスト %s",
     "replay.bgm_character": "自分のキャラクター",
     "replay.bgm_opponent": "相手のキャラクター",
     "replay.bgm_stage": "Stage",
-    "title.press_any_button": "PRESS ANY BUTTON"
+    "title.press_any_button": "PRESS ANY BUTTON",
+    "lost.title": "SF6 OVERDRIVE EDITION",
+    "lost.one": "1つのコスチュームを再構築できませんでした：%s。\nファイルがこのPCにありません。ダウンロードしたファイルを使って、SF6 OVERDRIVE MANAGERでもう一度追加してください。",
+    "lost.many": "%d個のコスチュームを再構築できませんでした：%s。\nファイルがこのPCにありません。ダウンロードしたファイルを使って、SF6 OVERDRIVE MANAGERでもう一度追加してください。",
+    "lost.sep": "、"
   },
   "zh-Hans": {
     "replay.tab": "设置",
@@ -878,10 +923,17 @@
     "online.damage_desc": "在所有线上对战（包括观战）中显示角色的伤害效果，仅显示在你的画面上：对手看到的由其自己的设置决定。回放在回放菜单中有单独的选项。从下一场对战开始生效。",
     "music.volume_value": "%s  -  %s %%  +",
     "music.volume_guide": "音量",
+    "music.row_volume": "(%s %%)  %s",
+    "online.playlist": "播放列表",
+    "online.playlist_n": "播放列表 %s",
     "replay.bgm_character": "我",
     "replay.bgm_opponent": "我的对手",
     "replay.bgm_stage": "场景",
-    "title.press_any_button": "请按任意按键"
+    "title.press_any_button": "请按任意按键",
+    "lost.title": "SF6 OVERDRIVE EDITION",
+    "lost.one": "1套服装无法重新构建：%s。\n其文件已不在这台电脑上。请使用你下载的文件，在SF6 OVERDRIVE MANAGER中重新添加。",
+    "lost.many": "%d套服装无法重新构建：%s。\n它们的文件已不在这台电脑上。请使用你下载的文件，在SF6 OVERDRIVE MANAGER中重新添加。",
+    "lost.sep": "、"
   },
   "it": {
     "replay.tab": "Impostazioni",
@@ -992,10 +1044,17 @@
     "online.damage_desc": "Mostra le ferite sui personaggi in tutti i match online, anche da spettatore, solo sul tuo schermo: l'avversario vede ciò che indicano le sue opzioni. I replay hanno una loro riga, nel menu Replay. Si applica dal prossimo match.",
     "music.volume_value": "%s  -  %s %%  +",
     "music.volume_guide": "Volume",
+    "music.row_volume": "(%s %%)  %s",
+    "online.playlist": "Playlist",
+    "online.playlist_n": "Playlist %s",
     "replay.bgm_character": "Il tuo personaggio",
     "replay.bgm_opponent": "Il tuo avversario",
     "replay.bgm_stage": "Arena",
-    "title.press_any_button": "PREMI UN TASTO"
+    "title.press_any_button": "PREMI UN TASTO",
+    "lost.title": "SF6 OVERDRIVE EDITION",
+    "lost.one": "1 costume non è stato ricostruito: %s.\nI suoi file non sono più su questo PC. Aggiungilo di nuovo in SF6 OVERDRIVE MANAGER con il file che hai scaricato.",
+    "lost.many": "%d costumi non sono stati ricostruiti: %s.\nI loro file non sono più su questo PC. Aggiungili di nuovo in SF6 OVERDRIVE MANAGER con i file che hai scaricato.",
+    "lost.sep": ", "
   },
   "de": {
     "replay.tab": "Einstellungen",
@@ -1106,10 +1165,17 @@
     "online.damage_desc": "Zeigt in allen Online-Kämpfen, auch als Zuschauer, Schadenseffekte an den Charakteren an, nur auf deinem Bildschirm: Dein Gegner sieht, was seine eigenen Optionen festlegen. Replays haben eine eigene Zeile im Replay-Menü. Gilt ab dem nächsten Kampf.",
     "music.volume_value": "%s  -  %s %%  +",
     "music.volume_guide": "Lautstärke",
+    "music.row_volume": "(%s %%)  %s",
+    "online.playlist": "Playlist",
+    "online.playlist_n": "Playlist %s",
     "replay.bgm_character": "Deines Charakters",
     "replay.bgm_opponent": "Charakter deines Gegners",
     "replay.bgm_stage": "Stage",
-    "title.press_any_button": "Taste drücken"
+    "title.press_any_button": "Taste drücken",
+    "lost.title": "SF6 OVERDRIVE EDITION",
+    "lost.one": "1 Outfit konnte nicht neu erstellt werden: %s.\nSeine Dateien sind nicht mehr auf diesem PC. Füge es in SF6 OVERDRIVE MANAGER mit der heruntergeladenen Datei erneut hinzu.",
+    "lost.many": "%d Outfits konnten nicht neu erstellt werden: %s.\nIhre Dateien sind nicht mehr auf diesem PC. Füge sie in SF6 OVERDRIVE MANAGER mit den heruntergeladenen Dateien erneut hinzu.",
+    "lost.sep": ", "
   },
   "es": {
     "replay.tab": "Ajustes",
@@ -1220,10 +1286,17 @@
     "online.damage_desc": "Muestra el daño en los personajes en todas las partidas en línea, también como espectador, solo en tu pantalla: tu rival ve lo que indiquen sus propias opciones. Las repeticiones tienen su propia fila, en el menú de repeticiones. Se aplica desde la próxima partida.",
     "music.volume_value": "%s  -  %s %%  +",
     "music.volume_guide": "Volumen",
+    "music.row_volume": "(%s %%)  %s",
+    "online.playlist": "Lista de reproducción",
+    "online.playlist_n": "Lista de reproducción %s",
     "replay.bgm_character": "Tu personaje",
     "replay.bgm_opponent": "Personaje del rival",
     "replay.bgm_stage": "Escenario",
-    "title.press_any_button": "Pulsa cualquier botón"
+    "title.press_any_button": "Pulsa cualquier botón",
+    "lost.title": "SF6 OVERDRIVE EDITION",
+    "lost.one": "No se ha podido volver a crear 1 atuendo: %s.\nSus archivos ya no están en este PC. Vuelve a añadirlo en SF6 OVERDRIVE MANAGER con el archivo que descargaste.",
+    "lost.many": "No se han podido volver a crear %d atuendos: %s.\nSus archivos ya no están en este PC. Vuelve a añadirlos en SF6 OVERDRIVE MANAGER con los archivos que descargaste.",
+    "lost.sep": ", "
   },
   "es-419": {
     "replay.tab": "Ajustes",
@@ -1334,10 +1407,17 @@
     "online.damage_desc": "Muestra el daño en los personajes en todas las partidas en línea, también como espectador, solo en tu pantalla: tu rival ve lo que indiquen sus propias opciones. Las repeticiones tienen su propia fila, en el menú de repeticiones. Se aplica desde la próxima partida.",
     "music.volume_value": "%s  -  %s %%  +",
     "music.volume_guide": "Volumen",
+    "music.row_volume": "(%s %%)  %s",
+    "online.playlist": "Lista de reproducción",
+    "online.playlist_n": "Lista de reproducción %s",
     "replay.bgm_character": "Tu personaje",
     "replay.bgm_opponent": "Personaje del rival",
     "replay.bgm_stage": "Escenario",
-    "title.press_any_button": "Oprime cualquier botón"
+    "title.press_any_button": "Oprime cualquier botón",
+    "lost.title": "SF6 OVERDRIVE EDITION",
+    "lost.one": "No se pudo volver a crear 1 atuendo: %s.\nSus archivos ya no están en esta PC. Vuelve a agregarlo en SF6 OVERDRIVE MANAGER con el archivo que descargaste.",
+    "lost.many": "No se pudieron volver a crear %d atuendos: %s.\nSus archivos ya no están en esta PC. Vuelve a agregarlos en SF6 OVERDRIVE MANAGER con los archivos que descargaste.",
+    "lost.sep": ", "
   },
   "ru": {
     "replay.tab": "Настройки",
@@ -1448,10 +1528,17 @@
     "online.damage_desc": "Показывает повреждения персонажей во всех онлайн-матчах, в том числе при просмотре, только на вашем экране: соперник видит то, что задано в его настройках. Для повторов есть своя строка в меню повторов. Применяется со следующего матча.",
     "music.volume_value": "%s  -  %s %%  +",
     "music.volume_guide": "Громкость",
+    "music.row_volume": "(%s %%)  %s",
+    "online.playlist": "Плейлист",
+    "online.playlist_n": "Плейлист %s",
     "replay.bgm_character": "Вашего персонажа",
     "replay.bgm_opponent": "Персонажа соперника",
     "replay.bgm_stage": "АРЕНА",
-    "title.press_any_button": "Нажмите любую кнопку"
+    "title.press_any_button": "Нажмите любую кнопку",
+    "lost.title": "SF6 OVERDRIVE EDITION",
+    "lost.one": "Не удалось заново собрать костюм: %s.\nЕго файлов больше нет на этом ПК. Добавьте его снова в SF6 OVERDRIVE MANAGER из скачанного файла.",
+    "lost.many": "Не удалось заново собрать костюмы (%d): %s.\nИх файлов больше нет на этом ПК. Добавьте их снова в SF6 OVERDRIVE MANAGER из скачанных файлов.",
+    "lost.sep": ", "
   },
   "pl": {
     "replay.tab": "Ustawienia",
@@ -1562,10 +1649,17 @@
     "online.damage_desc": "Pokazuje obrażenia postaci we wszystkich walkach online, także podczas oglądania, tylko na twoim ekranie: przeciwnik widzi to, co ustawił we własnych opcjach. Powtórki mają własny wiersz w menu powtórek. Działa od następnej walki.",
     "music.volume_value": "%s  -  %s %%  +",
     "music.volume_guide": "Głośność",
+    "music.row_volume": "(%s %%)  %s",
+    "online.playlist": "Playlista",
+    "online.playlist_n": "Playlista %s",
     "replay.bgm_character": "Twojej postaci",
     "replay.bgm_opponent": "Postaci przeciwnika",
     "replay.bgm_stage": "ARENA",
-    "title.press_any_button": "Naciśnij dowolny przycisk"
+    "title.press_any_button": "Naciśnij dowolny przycisk",
+    "lost.title": "SF6 OVERDRIVE EDITION",
+    "lost.one": "Nie udało się ponownie zbudować stroju: %s.\nJego pliki nie znajdują się już na tym PC. Dodaj go ponownie w SF6 OVERDRIVE MANAGER z pobranego pliku.",
+    "lost.many": "Nie udało się ponownie zbudować strojów (%d): %s.\nIch pliki nie znajdują się już na tym PC. Dodaj je ponownie w SF6 OVERDRIVE MANAGER z pobranych plików.",
+    "lost.sep": ", "
   },
   "pt": {
     "replay.tab": "Configurações",
@@ -1676,10 +1770,17 @@
     "online.damage_desc": "Mostra o dano de batalha nos personagens em todas as partidas online, também como espectador, apenas na sua tela: o oponente vê o que as opções dele definem. Os replays têm sua própria linha, no menu de replays. Vale a partir da próxima partida.",
     "music.volume_value": "%s  -  %s %%  +",
     "music.volume_guide": "Volume",
+    "music.row_volume": "(%s %%)  %s",
+    "online.playlist": "Playlist",
+    "online.playlist_n": "Playlist %s",
     "replay.bgm_character": "Seu Personagem",
     "replay.bgm_opponent": "Personagem Oponente",
     "replay.bgm_stage": "Estágio",
-    "title.press_any_button": "Pressione qualquer botão"
+    "title.press_any_button": "Pressione qualquer botão",
+    "lost.title": "SF6 OVERDRIVE EDITION",
+    "lost.one": "Não foi possível recriar 1 traje: %s.\nOs arquivos dele não estão mais neste PC. Adicione-o novamente no SF6 OVERDRIVE MANAGER com o arquivo que você baixou.",
+    "lost.many": "Não foi possível recriar %d trajes: %s.\nOs arquivos deles não estão mais neste PC. Adicione-os novamente no SF6 OVERDRIVE MANAGER com os arquivos que você baixou.",
+    "lost.sep": ", "
   },
   "ko": {
     "replay.tab": "설정",
@@ -1790,10 +1891,17 @@
     "online.damage_desc": "모든 온라인 대전(관전 포함)에서 캐릭터의 대미지 표현을 표시합니다. 내 화면에만 표시되며, 상대에게는 상대의 설정대로 표시됩니다. 리플레이는 리플레이 메뉴의 별도 항목에서 설정합니다. 다음 대전부터 적용됩니다.",
     "music.volume_value": "%s  -  %s %%  +",
     "music.volume_guide": "음량",
+    "music.row_volume": "(%s %%)  %s",
+    "online.playlist": "플레이리스트",
+    "online.playlist_n": "플레이리스트 %s",
     "replay.bgm_character": "내 캐릭터",
     "replay.bgm_opponent": "상대 캐릭터",
     "replay.bgm_stage": "Stage",
-    "title.press_any_button": "아무 버튼이나 누르세요"
+    "title.press_any_button": "아무 버튼이나 누르세요",
+    "lost.title": "SF6 OVERDRIVE EDITION",
+    "lost.one": "코스튬 1개를 다시 만들 수 없습니다: %s.\n파일이 더 이상 이 PC에 없습니다. 다운로드한 파일로 SF6 OVERDRIVE MANAGER에서 다시 추가하세요.",
+    "lost.many": "코스튬 %d개를 다시 만들 수 없습니다: %s.\n파일이 더 이상 이 PC에 없습니다. 다운로드한 파일로 SF6 OVERDRIVE MANAGER에서 다시 추가하세요.",
+    "lost.sep": ", "
   },
   "zh-Hant": {
     "replay.tab": "設定",
@@ -1904,10 +2012,17 @@
     "online.damage_desc": "在所有線上對戰（包括觀戰）中顯示角色的傷害效果，僅顯示在你的畫面上：對手看到的由其自己的設定決定。重播在重播選單中有獨立的選項。從下一場對戰開始生效。",
     "music.volume_value": "%s  -  %s %%  +",
     "music.volume_guide": "音量",
+    "music.row_volume": "(%s %%)  %s",
+    "online.playlist": "播放清單",
+    "online.playlist_n": "播放清單 %s",
     "replay.bgm_character": "自己的角色",
     "replay.bgm_opponent": "對手的角色",
     "replay.bgm_stage": "擂台",
-    "title.press_any_button": "按任何按鈕"
+    "title.press_any_button": "按任何按鈕",
+    "lost.title": "SF6 OVERDRIVE EDITION",
+    "lost.one": "1套服裝無法重新建置：%s。\n其檔案已不在這台電腦上。請使用你下載的檔案，在SF6 OVERDRIVE MANAGER中重新加入。",
+    "lost.many": "%d套服裝無法重新建置：%s。\n它們的檔案已不在這台電腦上。請使用你下載的檔案，在SF6 OVERDRIVE MANAGER中重新加入。",
+    "lost.sep": "、"
   },
   "ar": {
     "replay.tab": "الإعدادات",
@@ -2018,9 +2133,16 @@
     "online.damage_desc": "يُظهر ضرر القتال على الشخصيات في كل مباريات الإنترنت، بما فيها المشاهدة، على شاشتك فقط: يرى خصمك ما تحدده إعداداته الخاصة. للإعادات سطرها الخاص في قائمة الإعادات. يُطبَّق بدءًا من المباراة التالية.",
     "music.volume_value": "%s  -  %s %%  +",
     "music.volume_guide": "مستوى الصوت",
+    "music.row_volume": "(%s %%)  %s",
+    "online.playlist": "قائمة التشغيل",
+    "online.playlist_n": "قائمة التشغيل %s",
     "replay.bgm_character": "شخصيتك",
     "replay.bgm_opponent": "شخصية الخصم",
     "replay.bgm_stage": "الحلبة",
-    "title.press_any_button": "اضغط على أي زر"
+    "title.press_any_button": "اضغط على أي زر",
+    "lost.title": "SF6 OVERDRIVE EDITION",
+    "lost.one": "تعذّرت إعادة إنشاء زي واحد: %s.\nلم تعد ملفاته موجودة على هذا الكمبيوتر. أضفه مجددًا في SF6 OVERDRIVE MANAGER باستخدام الملف الذي نزّلته.",
+    "lost.many": "تعذّرت إعادة إنشاء %d من الأزياء: %s.\nلم تعد ملفاتها موجودة على هذا الكمبيوتر. أضفها مجددًا في SF6 OVERDRIVE MANAGER باستخدام الملفات التي نزّلتها.",
+    "lost.sep": "، "
   }
 }

@@ -60,6 +60,7 @@
 #include "name_scroll.hpp"
 #include "slots_ui.hpp"
 #include "words.hpp"
+#include "../../common/shared_stub.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -94,7 +95,6 @@ constexpr const char* kSettings = "reframework/data/SF6_CostumeSlots_data/settin
 constexpr uint32_t kActFlags = 2 | 8;
 constexpr uint32_t kSettleFrames = 20;              // the panel active this long before it is borrowed (DI mode: 20)
 constexpr uint32_t kCancelBlock = 15;               // the press that left the mode neither confirms nor backs out
-constexpr size_t kTitleChars = 24, kLabelChars = 28;
 enum Owner { kFree = 0, kOurs = 1, kColorMod = 2 };
 
 const SF6CoreAPI* A() { return ui::core(); }
@@ -366,9 +366,18 @@ int pre_popup_event(int, void**, REFrameworkTypeDefinitionHandle*, unsigned long
     if (!g_closing.load(std::memory_order_relaxed)) post(EV_POPUP);
     return REFRAMEWORK_HOOK_CALL_ORIGINAL;
 }
-// A type's own method of that name (never a parent's: a flow's parent runs for every flow of the game)
+// A type's own method of that name (never a parent's: a flow's parent runs for every flow of the game), and its own code: an empty
+// body is a stub the game shares between many methods (common/shared_stub.hpp: Wait.OnUpdate is the `ret 0` of ~50 application
+// entries, run on every thread; 12/12 its hook crashed a boot), never hooked
 Method* own_method(TD* td, const char* name) {
-    if (td) for (auto* m : td->get_methods()) if (m && m->get_name() && std::strcmp(m->get_name(), name) == 0) return m;
+    if (td) for (auto* m : td->get_methods()) if (m && m->get_name() && std::strcmp(m->get_name(), name) == 0) {
+        const auto* code = static_cast<const uint8_t*>(m->get_function_raw());
+        if (shared_stub::is_shared_stub(code)) {
+            logf("rto select: %s.%s is a stub the game shares between many methods (an empty body): not hooked", td->get_full_name().c_str(), name);
+            return nullptr;
+        }
+        return m;
+    }
     return nullptr;
 }
 
@@ -848,7 +857,7 @@ std::string row_title(const Side& st, int k) {
     const int i = st.w.win + k;
     // the arrow is a copy in the row's left margin (paint_arrows); in the title only when no copy can be made
     const char* a = ck_of(st).off ? panel_arrow(k, st.w.win, static_cast<int>(st.rows.size()), st.n) : "";
-    return std::string(a) + clip_name(st.rows[static_cast<size_t>(i)].title, kTitleChars);
+    return std::string(a) + st.rows[static_cast<size_t>(i)].title;   // whole: a long one scrolls (name_scroll.cpp)
 }
 
 // ---- the arrows: copies of a row's title in its left margin (header) ----
@@ -864,10 +873,10 @@ bool shown_el(Obj* o) {
     if (ok) return v;
     return call_bool(o, "get_Visible", {}, &ok) && ok;
 }
+int valid_cp(int cp) { return (cp < 0 || cp > 10 || cp % 4 > 2) ? 0 : cp; }
 int cp_of(Obj* o) {
     const Ret r = call(o, "get_ControlPoint");
-    int cp = r.exception_thrown ? 0 : static_cast<int>(r.dword);
-    return (cp < 0 || cp > 10 || cp % 4 > 2) ? 0 : cp;
+    return r.exception_thrown ? 0 : valid_cp(static_cast<int>(r.dword));
 }
 // The row's visible frame, for the log only: the leftmost left edge (root space) of the row's visible elements drawn
 // as a shape (not a text, at least 40 wide), the glow left out (e_tex_glow reaches off the panel: x -32 for a frame
@@ -912,13 +921,25 @@ bool arrow_geo(Side::Arrow& ar, void* row, void* title) {
     if (!ret_floats(t, "get_Scale", sc, 2) || !(std::fabs(sc[0]) > 1e-3)) sc[0] = 1;
     if (!ret_floats(t, "get_GlobalScale", gs, 2) || !(std::fabs(gs[0]) > 1e-3)) gs[0] = sc[0];
     const double tw = ret_floats(t, "get_DisplaySize", dw, 2) && std::isfinite(dw[0]) && dw[0] > 0 ? dw[0] : 0.0;
-    ar.x = p[0]; ar.y = p[1]; ar.z = p[2];
-    ar.cp = cp_of(t);
     ar.gsx = gs[0];
     ar.k = sc[0] / gs[0];                           // root units -> the title's parent's units
-    ar.title_l = p[0] - (ar.cp % 4) * 0.5 * tw * sc[0];
-    ar.title_lg = gp[0] - (ar.cp % 4) * 0.5 * tw * gs[0];
-    ar.title_gx = gp[0];
+    // a long title the name scroller slides (name_scroll.cpp): its place and point as the game has them, its left edge
+    // its place's (where it is now is the slide's)
+    float home[3] = {}, place_l = 0;
+    int home_cp = 0;
+    if (namescroll::home(t, home, &home_cp, &place_l)) {
+        ar.x = home[0]; ar.y = home[1]; ar.z = home[2];
+        ar.cp = valid_cp(home_cp);
+        ar.title_l = place_l;
+        ar.title_lg = gp[0] + (place_l - p[0]) / ar.k;
+        ar.title_gx = gp[0] + (home[0] - p[0]) / ar.k;
+    } else {
+        ar.x = p[0]; ar.y = p[1]; ar.z = p[2];
+        ar.cp = cp_of(t);
+        ar.title_l = p[0] - (ar.cp % 4) * 0.5 * tw * sc[0];
+        ar.title_lg = gp[0] - (ar.cp % 4) * 0.5 * tw * gs[0];
+        ar.title_gx = gp[0];
+    }
     ar.region_h = ret_floats(t, "get_RegionSize", rs, 2) && std::isfinite(rs[1]) && rs[1] > 0 ? rs[1] : 0.0f;
     ar.glyph = (ret_floats(t, "get_FontSize", fs, 2) && std::isfinite(fs[0]) && fs[0] > 0 ? fs[0] : 24.0) * std::fabs(gs[0]);
     double best = NAN;
@@ -1010,8 +1031,10 @@ void arrow_place(void* c, Side::Arrow& ar, void* title, int s, int k, bool focus
     const double left = panel_arrow_left(ar.title_lg, ar.glyph, kArrowOffset, kArrowGap);
     const int cp = (ar.cp / 4) * 4 + 2;                                            // the title's row, its right point
     Obj* co = reinterpret_cast<Obj*>(c);
-    float tp[3] = {};                                                              // the title's place now
-    if (!ret_floats(reinterpret_cast<Obj*>(title), "get_Position", tp, 3)) { tp[0] = ar.x; tp[1] = ar.y; tp[2] = ar.z; }
+    float tp[3] = {};                                // the title's place now (a sliding title: the game's place for it)
+    if (!namescroll::home(title, tp, nullptr, nullptr) && !ret_floats(reinterpret_cast<Obj*>(title), "get_Position", tp, 3)) {
+        tp[0] = ar.x; tp[1] = ar.y; tp[2] = ar.z;
+    }
     const float w = static_cast<float>(std::max(1.0, (ar.title_gx - left) / std::max(1e-3, std::fabs(ar.gsx))));   // copy units
     const float h = ar.region_h > 0 ? ar.region_h : 40.0f;
     if (ar.laid) {
@@ -1068,6 +1091,7 @@ void paint_arrows(Side& st, int s, void* cm) {
         void* c = arrow_copy(p.title);
         if (!c) { if (!glyph.empty()) missing = true; continue; }
         if (glyph.empty() || ar.failed) { arrow_hide(c, ar); continue; }
+        if (!ar.geo && namescroll::state_of(p.title) == 1) continue;   // its title being measured (name_scroll.cpp): read after
         if (!ar.geo && !arrow_geo(ar, p.ctrl, p.title)) { ar.failed = true; logf("rto select: %s arrow row %d: the title's place unread, no arrow", tag(s), k); continue; }
         if (!ar.styled) arrow_style(c, ar, s, k);
         // written only when it changes (never an identical set_Message; the core compares too)
@@ -1124,7 +1148,7 @@ void hide_arrows(Side& st, void* cm) {
 }
 std::string row_value(const Row& r) {
     const int v = std::max(1, std::min(r.value, static_cast<int>(r.labels.size())));
-    return r.labels.empty() ? std::string() : clip_name(r.labels[static_cast<size_t>(v - 1)], kLabelChars);
+    return r.labels.empty() ? std::string() : r.labels[static_cast<size_t>(v - 1)];   // whole: a long one scrolls
 }
 
 // Each frame while on (the game's own refresh rewrites the rows: the DI mode's repaint)
@@ -1149,7 +1173,8 @@ void paint(Side& st, int s) {
                 || std::fabs(cur[1] - st.ref_pos[1]) > 0.5f)
                 A()->ui_set_position(C(), p.list, st.ref_pos[0], st.ref_pos[1], st.ref_pos[2]);
         }
-        if (p.text && st.has_ref_region) A()->ui_set_region_size(C(), p.text, st.ref_region[0], st.ref_region[1]);   // compares
+        // compares; not while the name scroller holds the text (it measures on a wider region, then puts it back)
+        if (p.text && st.has_ref_region && !namescroll::busy(p.text)) A()->ui_set_region_size(C(), p.text, st.ref_region[0], st.ref_region[1]);
         spin_set(st.rs[k].spin, 0, 1 + static_cast<int32_t>(r.labels.size()), r.value);
     }
     for (int k = st.n; k < st.found; ++k) vis(parts_of(cm, *st.kind, k).ctrl, false);   // a row left out (no spin): hidden
@@ -1305,6 +1330,8 @@ void leave(int s, const char* why) {
         const RowSave& rs = st.rs[k];
         RowParts p = cm ? parts_of(cm, kd, k) : RowParts{};
         if (k >= st.n) { if (p.ctrl) vis(p.ctrl, rs.visible); continue; }   // a row left out: as it was
+        namescroll::release(p.title);                // a sliding name put back first: what the row was is then restored
+        namescroll::release(p.text);
         spin_set(rs.spin, rs.smin, rs.smax, rs.snum);
         if (rs.has_disabled) inv_b(rs.spin, "set_IsDisable", rs.disabled);
         if (p.title && rs.has_mid) A()->ui_set_message_id(C(), p.title, rs.mid);
@@ -1439,7 +1466,7 @@ void side_tick(int s, bool net) {
     const bool active = param && call_bool(param, "IsActive", {}, &ok) && ok;
     if (active && !st.was_active) st.active_since = g_frame;
     st.was_active = active;
-    if (!st.on && param) {                          // the outfit shown (its options: identified after a change only)
+    if (!st.on && param) {                          // the outfit shown (its options: the model's once it wears it)
         const int f = ret_i32(param, "get_FighterId").value_or(-1), c = ret_i32(param, "GetCostumeId").value_or(-1);
         if (f != st.fighter || c != st.costume) { if (st.fighter != -1 || st.costume != -1) st.changed_at = g_frame; st.fighter = f; st.costume = c; }
     }
@@ -1449,12 +1476,13 @@ void side_tick(int s, bool net) {
 
     if (st.on) { run(st, s, press, s); return; }
 
-    // not on: the entry and the key
+    // not on: the entry and the key. The model's outfit counts when it is the panel's own (rto_data worn_is_shown)
     uint32_t since = 0;
     const Slot* slot = active ? select_slot(s, &since) : nullptr;
+    const Slot* shown = active ? outfit_slot(st.fighter, st.costume) : nullptr;
     const bool settled = active && g_frame - st.active_since > kSettleFrames;
     if (active && !g_guide_logged && g_frame - st.active_since > 60) log_game_guide("on the character select");
-    const bool has = slot && since >= st.changed_at;
+    const bool has = worn_is_shown(slot, since, shown, st.changed_at);
     const bool other_active = [&] {
         Side& o = g_s[3 - s];
         bool ok2 = false;
@@ -1463,7 +1491,8 @@ void side_tick(int s, bool net) {
     const char* why = nullptr;
     if (!color_mod_ok()) why = "the Color Mod loaded is older (no panel claim)";
     else if (!settled) why = "the panel is not settled";
-    else if (!has) why = slot ? "the select model was not seen again since the outfit changed" : "this outfit has no options";
+    else if (!has) why = !slot ? (shown ? "the select model does not wear this outfit yet" : "this outfit has no options")
+                       : shown ? "the select model still wears another outfit" : "the select model was not seen again since the outfit changed";
     else if (g_owner[s].load() == kColorMod || di_on(s)) why = "the Color Mod's DI mode holds this panel";
     else if (net && other_active) why = "online, both panels active: whose is the player's is not known";
     else if (SF6CORE_HAS(A(), opt_window_open) && A()->opt_window_open()) why = "an option window is open (the colour editor's C)";
@@ -1844,6 +1873,22 @@ bool popup_guard() {
 }
 
 bool active(int side) { return side >= 1 && side <= 2 && g_s[side].on; }
+
+int option_rows(void* agent, OptionRow* out, int cap) {
+    for (int s = 1; s <= kPop; ++s) {
+        const Side& st = g_s[s];
+        if (!st.on || !agent || st.agent != agent) continue;
+        void* cm = control_main(st.agent);
+        int n = 0;
+        const int shown = std::min(st.n, static_cast<int>(st.rows.size()) - st.w.win);   // the rows with an option row
+        for (int k = 0; cm && k < shown && n < cap; ++k) {
+            RowParts p = parts_of(cm, *st.kind, k);
+            if (p.ctrl) out[n++] = { p.ctrl, p.title, p.text };
+        }
+        return n;
+    }
+    return 0;
+}
 
 int claim(int side, int who, int op) {
     if (side < 1 || side > 2) return 0;

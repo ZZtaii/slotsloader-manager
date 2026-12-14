@@ -2,6 +2,25 @@
 
 ## Next
 
+### Manager 1.2: Slotsloader 1.41.0, new icon (14 Dec 2026, 1.2)
+
+- Slotsloader 1.40.0 (Mod Suite v1.73.3, Native Core 0.9.73, sync PR #87, merged on the user's word) shipped first. It holds the Slotsloader Manager mode weapon fix (1.39.2): an extra outfit without a weapon of its own shows the game's weapon.
+- The same day Slotsloader 1.41.0 (v1.73.4, Native Core 0.9.74, sync PR #89, build cache: a build reads only what changed; lost mods named) replaced it, merged on the user's word. The user had marked 1.2 a pre-release; its download was rebuilt with 1.41.0 (same version, file swap).
+- New app icon, the swatch fan (`assets/slotsloader.ico`, vector master `assets/slotsloader.svg`), picked by the user from several sketches; a thin dark keyline keeps the white swatch visible on light taskbars.
+
+### A refusal names whose patch PAK holds the file (9 Dec 2026, 1.2)
+
+- A player's report: Replace original of a stage mod (SiRN Training Room) was refused because two VS walkout textures were "also in the patch PAK re_chunk_000.pak.patch_001.pak, which is never modified", with no word of whose PAK that was. It was the Slots Loader's: Native Core had taken the two textures as a Round Announcement UI (a Slots Loader issue, not the Manager's).
+- The Report's line and the install step's refusal now say whose PAK it is, as replace-status does: Slotsloader's stage PAK, Slotsloader's costume PAK (left behind, or not rebuilt while Slotsloader is incomplete), this Manager's mod, the external mod manager's mod, a leftover PAK no mod manager lists, or a PAK no mod in this Manager lists (`ReplaceEngine.PatchPakOwner`, read once per PAK in `ReplacePlanner`).
+- Checks: the replace group's leftover check names each owner; the Slotsloader costume pak check expects the owner in the incomplete-loader, stage and orphan refusals, and a PAK copied in by hand refuses re-enabling a disabled replacement with its owner named and the game folder unchanged.
+
+### Manager 1.1: new numbering, new-setup defaults, option row that never overlaps (9 Dec 2026, 1.1)
+
+- Slotsloader 1.39.0 (Mod Suite v1.70.0, sync PR #80) shipped first; the same day Slotsloader 1.39.1 (v1.70.1, sync PR #82, same-content outfit names) replaced it, both merged on the user's word, and the 1.1 download was rebuilt with it (same version, asset swap).
+- Versions now go 1.1, 1.2, 1.3 for every release (the user, 8 Dec 2026). The window title shows the written version.
+- A setup with no `loader-flags.json` starts with the Replays Settings tab, Mod names in the costume lists and Mod name on Fighter Settings on.
+- The user: with options changed, Reset options covered Merged files. The Options / Merged files row (`MainFormChoiceTabs.cs`) lays itself out by label width: as it narrows the "N selected" count goes, then Reset options and Add-on mode become Reset and Add-on, then the tabs shrink to their labels, then the padding. Layout check sweeps the row down to 300 px with Reset shown.
+
 ### Slotsloader 1.38.0; a stale loader undo file never reaches another PAK (7 Dec 2026, 1.0.29 package)
 
 - The 1.0.29 pre-release's package was rebuilt with Slotsloader 1.38.0 (sync PR #76), same version number.

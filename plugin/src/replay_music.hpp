@@ -36,6 +36,9 @@ std::vector<uint32_t> owned_tracks();
 // map, the copy of the playlist it asks for gets this list instead. The save and the fighters' lists are never written.
 // `map` nullptr: nothing armed. Any thread.
 void arm_replay(Obj* map, std::vector<uint32_t> list);
+// Online Music, a Music Player playlist: while the game loads the local player's music (Player1 or Player2) for an online battle's map, the copy of the playlist
+// gets this list. Empty = off. Any thread.
+void set_online_list(std::vector<uint32_t> list);
 bool can_swap();      // the hooks of the swap are in
 
 }  // namespace slots::replaymusic

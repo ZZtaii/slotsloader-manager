@@ -1,5 +1,6 @@
 // Unit test of common/outfit_display.hpp: the text the game shows for an extra outfit (the loader's costume name message). Made-up
-// names only. Build and run: build_names_test.bat (prints "all ok" and exits 0 when every check passes).
+// names, and the download names of the mods on the test PC (names_here.inc). Build and run: build_names_test.bat (prints "all ok" and
+// exits 0 when every check passes).
 #include "../../common/outfit_display.hpp"
 #include "../src/scroll_logic.hpp"
 
@@ -57,6 +58,55 @@ int main() {
     check(outfit_display_matches("Majin Vegeta.rar", "Majin Vegeta") && outfit_display_matches("Majin Vegeta.rar", "Majin Vegeta.rar"), "both rows match");
     check(!outfit_display_matches("Majin Vegeta.rar", "Majin") && !outfit_display_matches("", "") && !outfit_display_matches("<>", ""), "no other");
     check(outfit_display_matches("Aloha Ryu", "Aloha Ryu") && !outfit_display_matches("Aloha Ryu", "Aloha Ryu.rar"), "a plain label: itself only");
+
+    // an archive's name without the download site's suffix (11/12: "Yasmine Vee C2 3953 1.0 2026-09-07T05-41Z GsZX69dFm" in game)
+    auto tidy = [](const char* s) { return outfit_display_name(outfit_display_tidy(s)); };
+    check(tidy("Yasmine Vee C2 3953 1.0 2026-09-07T05-41Z GsZX69dFm.zip") == "Yasmine Vee C2", "number, version with dots, time, code: gone");
+    check(tidy("Yasmine Josie Rider Outfit 3938 1 2026-09-03T00-57Z k63nXLaL2.zip") == "Yasmine Josie Rider Outfit", "a version without dots");
+    check(tidy("Ryu_Gi_1234_v2.0.3_2026-01-02T03-04Z_AbCd1234.7z") == "Ryu_Gi" && tidy("Ryu Gi 1234 1.0 2026-01-02T03-04Z AbCd1234") == "Ryu Gi",
+          "'_' between them, a v, no extension");
+    check(tidy("Jamie Wulong-2331-1-0-1734713414.rar") == "Jamie Wulong" && tidy("Jamie Iron Fist-2457-1-1739326232.rar") == "Jamie Iron Fist",
+          "Nexus Mods: number, version, Unix time");
+    check(tidy("Cammy C4 - PALE Skin - No TAN-2850-2-0-1760033506.zip") == "Cammy C4 - PALE Skin - No TAN", "Nexus Mods, dashes in the name stay");
+    check(tidy("Jamie Wulong-2331-1-0-1734713414.rar - Body") == "Jamie Wulong - Body" &&
+          tidy("Yasmine Vee C2 3953 1.0 2026-09-07T05-41Z GsZX69dFm.zip - Hair") == "Yasmine Vee C2 - Hair", "an option's name after it stays");
+    check(tidy("Majin Vegeta.rar") == "Majin Vegeta" && tidy("C. Viper Battlesuit C2.1") == "C. Viper Battlesuit C2.1" && tidy("Mai v1.5") == "Mai v1.5",
+          "no suffix: as before");
+    check(tidy("Ryu 1.0 2026-09-07T05-41Z GsZX69dFm.zip") == "Ryu 1.0 2026-09-07T05-41Z GsZX69dFm" &&
+          tidy("Ryu 3953 1.0 2026-09-07 05-41 GsZX69dFm.zip") == "Ryu 3953 1.0 2026-09-07 05-41 GsZX69dFm" &&
+          tidy("Ryu 3953 1.0 2026-09-07T05-41Z G$.zip") == "Ryu 3953 1.0 2026-09-07T05-41Z G$", "a suffix of another form: kept");
+    check(tidy("Ken 1234-5-1700000000.zip") == "Ken 1234-5-1700000000" && tidy("Ken-2-3-17000.zip") == "Ken-2-3-17000" && tidy("Ken-2024.zip") == "Ken-2024",
+          "Nexus Mods' form, not whole: kept");
+    check(tidy("3953 1.0 2026-09-07T05-41Z GsZX69dFm.zip") == "3953 1.0 2026-09-07T05-41Z GsZX69dFm" && tidy("2331-1-0-1734713414.rar") == "2331-1-0-1734713414",
+          "nothing left: kept");
+    check(outfit_display_tidy(outfit_display_tidy("Jamie Wulong-2331-1-0-1734713414.rar")) == outfit_display_tidy("Jamie Wulong-2331-1-0-1734713414.rar"),
+          "twice is once");
+    check(outfit_display_matches("Yasmine Vee C2 3953 1.0 2026-09-07T05-41Z GsZX69dFm.zip", "Yasmine Vee C2") &&
+          outfit_display_matches("Yasmine Vee C2 3953 1.0 2026-09-07T05-41Z GsZX69dFm.zip", "Yasmine Vee C2 3953 1.0 2026-09-07T05-41Z GsZX69dFm"),
+          "the row of today and of a pak built before both match");
+    check(!outfit_display_matches("Yasmine Vee C2 3953 1.0 2026-09-07T05-41Z GsZX69dFm.zip", "Yasmine Vee"), "no other");
+    // a version with letters (11/12: C. Viper Battlesuit's "1.1B" kept the whole suffix in game)
+    check(tidy("C. Viper Battlesuit C2.1 YPATCH 3055 1.1B 2026-08-05T05-49Z b1CyOVPAa.zip") == "C. Viper Battlesuit C2.1 YPATCH" &&
+          tidy("Nostalgia Juri C1 680 S4 2026-08-07T23-00Z iELGwoeCE.rar") == "Nostalgia Juri C1", "a version with letters: 1.1B, S4");
+    check(tidy("Ryu-1234-1-1B-1700000000.zip") == "Ryu" && tidy("Ryu-1234-v2-1700000000.zip") == "Ryu" && tidy("Ryu-1234-1-0-3a-1700000000.zip") == "Ryu" &&
+          tidy("greenbuttleotardwillsaveus-2007-main-1725886648.rar") == "greenbuttleotardwillsaveus", "Nexus Mods: version parts with letters");
+    check(tidy("Spider-Man-1234-1-0-1700000000.zip") == "Spider-Man" && tidy("01outfit-2676-1-01-1748684713.zip") == "01outfit" &&
+          tidy("Ken Gi-2-3055-1-0-1700000000.zip") == "Ken Gi-2" && tidy("Gi-2024-3055-1-0-1700000000.zip") == "Gi-2024",
+          "Nexus Mods: the name's own words before the mod's number stay");
+    check(tidy("Ken-Gi-1700000000.zip") == "Ken-Gi-1700000000" && tidy("Ken-12-1700000000.zip") == "Ken-12-1700000000" &&
+          tidy("Ken 3953 1.0+x 2026-09-07T05-41Z GsZX69dFm") == "Ken 3953 1.0+x 2026-09-07T05-41Z GsZX69dFm" &&
+          tidy("Ken 3953 1..0 2026-09-07T05-41Z GsZX69dFm") == "Ken 3953 1..0 2026-09-07T05-41Z GsZX69dFm", "no mod number, no version, or not a version: kept");
+    // every mod folder and archive name in costume_mods and stage_mods on the test PC (11/12): none loses a real word
+    {
+        struct Case { const char* name; const char* shown; };
+        static const Case kHere[] = {
+#include "names_here.inc"
+        };
+        int bad = 0;
+        for (const Case& c : kHere)
+            if (tidy(c.name) != c.shown) { ++bad; std::printf("    %s -> %s (want %s)\n", c.name, tidy(c.name).c_str(), c.shown); }
+        check(bad == 0, "the mods of the test PC: each one's name as reviewed");
+    }
 
     // ---- the scrolling ----
     using namespace slots::scroll;

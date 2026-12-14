@@ -171,7 +171,9 @@ Everything of contract 1, and:
      `mods` entry of that key (the mod's groups and variants); `costume_choices.json` saves under it. Each outfit
      starts on its own variant's options, and a change on one never dresses the others. Choices saved under the mod's
      own key before are not read for these outfits. A mod with one outfit, a game outfit given options and the
-     one-outfit layout keep the mod's key, as outside Manager mode;
+     one-outfit layout keep the mod's key, as outside Manager mode. A mod's outfits are counted from its `variants.json`
+     rows, the ones `variant_choices.json` turns off included: turning every variant but one off leaves that one on its
+     own key and choice;
    - no NSFW detection by keywords;
    - a modular mod with one menu level ("01 Main files" and its options) keeps the fork's variant labels, made from its path
      below `costume_mods` (`Ryu/Sakura as Ryu C1.zip/01 Main files - Sakura as Ryu C1 - Combined hair`, not `Sakura as Ryu C1 -
@@ -235,7 +237,12 @@ Everything of contract 1, and:
      colour files, physics, the scene). What a slot still names at a game path of its fighter's model folders whose row a
      replacement turned off (a part its mod does not ship, a texture the game's material names, a chain) comes into the
      slot from that row under its own name, only the folder changed, and the references follow in place, same length; the
-     wind and pose chains the scene names take the slot's number in their name. A path the slot keeps at the game's path
+     wind and pose chains the scene names take the slot's number in their name. The weapon list the scene names
+     (`battle_ud/<fd>vNN_model_parts.user`, the only place the costume names its weapons and props) is followed too: when
+     a weapon file it names comes into the slot, the slot gets its own copy of the list in `battle<NNN>/` and the scene names
+     it (`slot esf028/014 (...): the weapon list comes into the slot with them (...)`; before, an extra outfit that ships no
+     weapon wore the weapon of a Replace original mod, "Mai - High Priestess" on Mai Outfit 2). A pak built before this is
+     built again once, in Manager mode only (`;manager_mode11` in the fingerprint, in place of `;manager_mode10`). A path the slot keeps at the game's path
      while its row is on is kept as `s` below: a replacement installed over it later builds again. Not covered: a
      replacement installed as loose files only (its row stays on), files outside the fighter's model folders that do not
      carry the outfit's name (animations, effects, sounds), and a file whose turned-off row cannot be told, which the log
@@ -245,6 +252,11 @@ Everything of contract 1, and:
      only (`;manager_mode9` in the fingerprint; `LOADER_PAK_ID` and `LOADER_META_ID` are kept, so nobody else rebuilds).
      `SF6_COSTUME_TEST_FOLLOW_REPLACEMENTS=1` builds as before, for tests, and `SF6_COSTUME_TEST_OWN_DEBUG=1` logs each
      lookup under a replacement with how it was decided;
+   - two mods with the same file names and sizes (one content id; the second by path gets an id of its own) each give
+     their outfit their own name: the first no longer shows the name of the last one read (two colour tests of one
+     costume were both listed under the second's name). The normal mode makes two outfits of them too and names them
+     the same way. A pak built before this is built again once (`LOADER_PAK_ID` `2026-12-08-own-names`; `;manager_mode10`
+     in the fingerprint, in place of `;manager_mode9`);
    - the costume pak in place is kept after a replacement is installed over the game, or removed, when no outfit was built
      from the files it touches (as ZZtaii's Slotsloader fork keeps it). The Manager's "Replace original" turns rows of
      `re_chunk_000.pak` off, puts its files in the game's `natives` folder and writes `manager_installs.json` again; the

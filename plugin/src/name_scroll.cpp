@@ -1,9 +1,11 @@
 // SF6 Slots -- long names scroll inside their place instead of being squeezed or cut (scroll_logic.hpp).
 //
 // Where: the Costume rows (Fighter Settings, the character select's panels, Training's popup, Opponent Outfit Settings), the Opponent
-// Outfit summary's lines and every row of the option window (the game's OptionDialog: the core's option menus - costume options, Report a
+// Outfit summary's lines, the costume options window's title and every row of the option window (the game's OptionDialog: the core's option menus - costume options, Report a
 // bug, the Interface sections - and the game's own: a value between its arrows, a title in its region; Wael 09/11, "keep the whole name,
-// let it scroll") and every row of the Options screen's right list (its own and the interface packs' sections, 10/11), from here; Replays > Settings' summary lines and its banner's name (replay_tab.cpp); the banner's name on Battle
+// let it scroll") and every row of the Options screen's right list (its own and the interface packs' sections, 10/11), and every row the costume
+// options borrow on the character select's panels and Training's popup (rto_select.cpp: its value between its arrows, its title in its region;
+// 11/12, a title cut at 24 characters before), from here; Replays > Settings' summary lines and its banner's name (replay_tab.cpp); the banner's name on Battle
 // Settings' and Training's stage grids (stages.cpp).
 //
 // A Costume row's place runs between its two arrows, read on that row (Wael, 07/11: the text's region reaches past the arrows on the character
@@ -30,7 +32,8 @@
 //
 // R1: every write from LateUpdateBehavior, through the core. R35: the controls are found by name each frame; an address is kept for
 // comparison only, never used to reach an object. A row whose panel is claimed (SF6Slots_SelectPanelClaim: the costume options or the Color
-// Mod's DI mode borrow the rows) is left to its owner.
+// Mod's DI mode borrow the rows) is left to its owner, except the costume options' rows, driven here (the mode puts each one back here
+// before it gives the rows back, and writes no region on a text held here).
 #include "slots.hpp"
 #include "slots_ui.hpp"
 #include "name_scroll.hpp"
@@ -53,6 +56,7 @@ constexpr float kArrowHalf = 6;             // a row's arrow: 12 wide, on every 
 constexpr float kArrowMargin = 8;           // a name never touches it
 constexpr size_t kWidthsKept = 64;
 constexpr int kSummaryItems = 40;           // Opponent Outfit Settings' summary: its lines, at most
+constexpr int kOptionRows = 6;              // the costume options' rows on a panel, at most (Training's popup: six)
 constexpr int kNotYet = -1000000;           // no offset written yet
 constexpr const char* kFitSig = "set_AutoRegionFit(via.gui.RegionFitType)";
 constexpr const char* kWrapSig = "set_AutoWrap(System.Boolean)";
@@ -368,6 +372,13 @@ template <class F> void unit_rows(const SF6CoreAPI* a, Obj* units, bool spin, F 
     }
 }
 template <class F> void option_rows(const SF6CoreAPI* a, Obj* cm, F f) { unit_rows(a, static_cast<Obj*>(a->ui_find_cached(cm, "p_Group_main_v_kc")), false, f); }
+// The option window's title (c_dialog > e_title, the Color Mod's editor lays it out by that name): that text, or the text in it
+// (11/12, Battle Settings' costume options: the outfit's name whole, no longer cut at 40 / 30 characters)
+void* window_title(const SF6CoreAPI* a, Obj* cm) {
+    void* t = a->ui_find_cached(cm, "e_title");
+    if (!t || type_name(static_cast<Obj*>(t)) == "via.gui.Text") return t;
+    return a->ui_find_child(t, "e_text", 2);
+}
 template <class F> void settings_rows(const SF6CoreAPI* a, Obj* cm, F f) {
     void* sub = a->ui_find_cached(cm, "p_GroupScroll_sub_v");
     unit_rows(a, static_cast<Obj*>(sub ? a->ui_find_child(sub, "c_scroll", 1) : nullptr), true, f);
@@ -462,6 +473,31 @@ float known_width(void* text, const std::string& message) {
     return w == it->second.widths.end() ? -1 : w->second;
 }
 
+bool home(void* text, float pos[3], int* control_point, float* place_left) {
+    auto it = g_states.find(reinterpret_cast<uintptr_t>(text));
+    if (it == g_states.end() || !it->second.sliding || !it->second.found.have) return false;
+    const State& s = it->second;
+    if (pos) { pos[0] = s.found.x; pos[1] = s.found.y; pos[2] = s.found.z; }
+    if (control_point) *control_point = static_cast<int>(s.found.cp);
+    if (place_left) *place_left = s.left;
+    return true;
+}
+
+// Once a session, for the log: the option window's title as found while it is measured (its fit: what the game does with a long title
+// there when the names feature is off and nothing scrolls it), or that it was not found
+static void tell_title(void* t) {
+    static int told = 0;                    // 1 found, 2 not found
+    if (told == 1) return;
+    if (!t) {
+        if (!told) { told = 2; logf("name scroll: the option window's title (c_dialog > e_title) not found: it does not scroll"); }
+        return;
+    }
+    auto it = g_states.find(reinterpret_cast<uintptr_t>(t));
+    if (it == g_states.end() || !it->second.found.have) return;
+    told = 1;
+    logf("name scroll: the option window's title, as found: %s", describe(t).c_str());
+}
+
 void frame() {
     ++g_frame;
     g_ticked = true;
@@ -480,6 +516,15 @@ void frame() {
                 if (!cm) continue;
                 const bool on = drawn(agent) && shown(cm);
                 g_any = g_any || on;
+                // the costume options on this panel (rto_select.cpp borrows its rows, the Costume row's among them): each row's value
+                // between its arrows, its title in its region, as the option window's rows
+                rto::select::OptionRow rows[kOptionRows];
+                const int nr = sc.side ? rto::select::option_rows(agent, rows, kOptionRows) : 0;
+                for (int k = 0; k < nr; ++k) {
+                    if (rows[k].value) { step(rows[k].value, 0, rows[k].row, 1, on); if (busy(rows[k].value)) g_row_sliding = true; }
+                    if (rows[k].title) { step(rows[k].title, 0, nullptr, 1, on); if (busy(rows[k].title)) g_row_sliding = true; }
+                }
+                if (nr > 0) continue;
                 void* spin = a->ui_find_cached(cm, "p_Spin_costume");
                 if (void* text = spin ? a->ui_find_cached(spin, "e_text") : nullptr) {
                     step(text, 0, spin, 1, on && !claimed(sc.side));
@@ -501,8 +546,17 @@ void frame() {
                 if (value) { step(value, 0, row, 5, on); if (busy(value)) g_row_sliding = true; }
                 if (title) step(title, 0, nullptr, 15, on);
             };
-            if (window) option_rows(a, cm, each);
-            else settings_rows(a, cm, each);
+            if (window) {
+                option_rows(a, cm, each);
+                // its title in its region, as a row's title, while the window is the costume options' (rto_menu.cpp: the Color Mod's
+                // editor lays its own title out)
+                void* t = window_title(a, cm);
+                if (!rto::menu::active()) release(t);        // another menu's: as the game has it (put back if ours slid it)
+                else {
+                    if (t) { step(t, 0, nullptr, 1, on); if (busy(t)) g_row_sliding = true; }
+                    if (on) tell_title(t);
+                }
+            } else settings_rows(a, cm, each);
         });
     } catch (...) {
         static bool once = false;
@@ -527,23 +581,20 @@ void post_frame() {
     if (!a || !C()) return;
     option_screens(a, [&](Obj* cm, bool, bool window) {
         auto each = [&](void* value, void*, void*) { hold_place(value); };
-        if (window) option_rows(a, cm, each);
+        if (window) { option_rows(a, cm, each); if (rto::menu::active()) hold_place(window_title(a, cm)); }
         else settings_rows(a, cm, each);
     });
     for (const Screen& sc : kScreens) {
         void* buf[2] = {};
         const uint32_t n = a->ui_agents(sc.agent, buf, 2);
         for (uint32_t i = 0; i < n && i < 2; ++i) {
+            rto::select::OptionRow rows[kOptionRows];
+            const int nr = sc.side ? rto::select::option_rows(buf[i], rows, kOptionRows) : 0;
+            for (int k = 0; k < nr; ++k) { hold_place(rows[k].value); hold_place(rows[k].title); }
+            if (nr > 0) continue;
             Obj* cm = call_obj(static_cast<Obj*>(buf[i]), "get_ControlMain");
             void* spin = cm ? a->ui_find_cached(cm, "p_Spin_costume") : nullptr;
-            void* text = spin ? a->ui_find_cached(spin, "e_text") : nullptr;
-            if (!text) continue;
-            auto it = g_states.find(reinterpret_cast<uintptr_t>(text));
-            if (it == g_states.end() || !it->second.sliding || it->second.last == kNotYet) continue;
-            const State& s = it->second;
-            float p[3] = {};
-            if (floats_of(static_cast<Obj*>(text), "get_Position", p, 3) && std::fabs(p[0] - s.last_x) > 0.25f)
-                a->ui_set_position(C(), text, s.last_x, s.found.y, s.found.z);
+            hold_place(spin ? a->ui_find_cached(spin, "e_text") : nullptr);
         }
     }
 }

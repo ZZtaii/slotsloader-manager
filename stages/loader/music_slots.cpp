@@ -326,6 +326,8 @@ struct Track {
     std::wstring file;               // an audio file
     bool mod = false;                // a replacement-style mod: its banks (uses) below
     UseData uses[3];
+    std::vector<uint8_t> carried;    // a stage mod's song (a Wwise Vorbis media), carried as it is
+    std::string source;              // a stage mod's option: its place in stage_mods (the log)
     uint32_t id = 0, series = 0;
 };
 struct SeriesIn { std::string key, name; std::wstring image; uint32_t id = 0; };
@@ -411,6 +413,42 @@ bool read_mod(const std::wstring& root, Track& t, std::string& why) {
             break;
         }
     return true;
+}
+
+// A stage mod's music option: the song of its music bank (natives/stm/product/sound/wwise/<name>.sbnk.1.x64) and of that bank's
+// streamed package (natives/stm/streaming/product/sound/wwise/<name>.spck.1.x64), music_bank::stage_song; or why not
+bool read_stage_song(const StageSong& ss, std::vector<uint8_t>& song, std::string& why) {
+    const std::string wwise = "natives/stm/product/sound/wwise/", streamed = "natives/stm/streaming/product/sound/wwise/", ext = ".sbnk.1.x64";
+    std::vector<size_t> banks;
+    for (size_t i = 0; i < ss.files.size(); ++i) {
+        const std::string& p = ss.files[i].first;
+        if (p.rfind(wwise, 0) == 0 && p.size() > wwise.size() + ext.size() && p.compare(p.size() - ext.size(), ext.size(), ext) == 0) banks.push_back(i);
+    }
+    if (banks.empty()) {
+        // a container alone (SiRN Training Room's options): it points the stage's music at a music of the game
+        std::string to;
+        for (auto& [p, d] : ss.files) {
+            if (p.find("/snd_container/") == std::string::npos) continue;
+            for (auto& s : usr_strings(d, true)) {
+                const std::string l = lower_a(s);
+                if (l.find("snd_eventlist/") == std::string::npos) continue;
+                to = l.substr(l.find_last_of('/') + 1);
+                if (to.rfind("snd_", 0) == 0) to.erase(0, 4);
+                if (to.size() > 5 && to.compare(to.size() - 5, 5, ".user") == 0) to.resize(to.size() - 5);
+                const size_t r = to.find("battle_replase_");
+                if (r != std::string::npos && to.size() == r + 15 + 9) to = "track " + std::to_string(strtoul(to.c_str() + r + 15, nullptr, 10));
+            }
+        }
+        why = to.empty() ? "no music bank of its own" : "no music of its own: it plays the game's " + to;
+        return false;
+    }
+    if (banks.size() > 1) { why = std::to_string(banks.size()) + " music banks: one song per option is expected"; return false; }
+    const std::string& bp = ss.files[banks[0]].first;
+    const std::string sp = streamed + bp.substr(wwise.size(), bp.size() - wwise.size() - ext.size()) + ".spck.1.x64";
+    for (auto& [p, d] : ss.files)
+        if (p == sp) return music_bank::stage_song(ss.files[banks[0]].second, d, song, why);
+    why = "no streamed package beside its bank (" + sp + ")";
+    return false;
 }
 
 }  // namespace
@@ -502,7 +540,7 @@ bool build(const Scan& sc, PakWriter& w, PakReader& game, const Unpack& unpack, 
     const auto t0 = clk::now();
     auto ms_since = [](clk::time_point a) { return std::chrono::duration<double, std::milli>(clk::now() - a).count(); };
     res = Result{};
-    if (!sc.present || sc.fingerprint.empty()) return false;
+    if (!sc.present || (sc.fingerprint.empty() && sc.stage.empty())) return false;
     CreateDirectoryW(sc.data_dir.substr(0, sc.data_dir.find_last_of(L'\\')).c_str(), nullptr);   // reframework\data
     CreateDirectoryW(sc.data_dir.c_str(), nullptr);
     CreateDirectoryW((sc.data_dir + L"\\cache").c_str(), nullptr);
@@ -569,6 +607,31 @@ bool build(const Scan& sc, PakWriter& w, PakReader& game, const Unpack& unpack, 
         if (si.image.empty()) si.image = first_image;
         if (!n) { slog("  music: folder %s: no music file (.mp3 .ogg .wav .flac): left out", narrow(src.name).c_str()); continue; }
         series_in[skey] = si;
+    }
+    // the stage mods' music options: a track each in its stage mod's series (key "stage:<mod name>", no folder of music_mods can be
+    // named so); an option seen twice (the same mod in two archives) or a song another option already carries is added once
+    std::set<std::string> stage_keys, stage_audio;
+    for (auto& ss : sc.stage) {
+        std::string mod = lower_a(ss.series);
+        for (auto& c : mod) if (c == '/') c = ' ';
+        Track t;
+        t.series_key = "stage:" + mod;
+        t.key = t.series_key + "/" + lower_a(ss.option);
+        t.title = ss.title; t.order_name = lower_a(ss.option); t.source = ss.source;
+        if (!stage_keys.insert(t.key).second) { slog("  music: stage mod %s: \"%s\" is there twice: added once", ss.source.c_str(), ss.title.c_str()); continue; }
+        std::string why;
+        if (!read_stage_song(ss, t.carried, why)) {
+            slog("  music: stage mod %s: \"%s\" not added (%s)", ss.source.c_str(), ss.title.c_str(), why.c_str());
+            ++res.skipped;
+            continue;
+        }
+        t.audio = "wem" + hex16(fnv64(t.carried.data(), t.carried.size())) + "_" + std::to_string(t.carried.size());
+        if (!stage_audio.insert(t.audio).second) {
+            slog("  music: stage mod %s: \"%s\": the same song as an option already added: added once", ss.source.c_str(), ss.title.c_str());
+            continue;
+        }
+        if (!series_in.count(t.series_key)) series_in[t.series_key] = SeriesIn{ t.series_key, ss.series, ss.picture, 0 };
+        tracks.push_back(std::move(t));
     }
 
     // 2. the game's files (the self-checks: each table must rebuild byte-identical from its parse)
@@ -663,7 +726,21 @@ bool build(const Scan& sc, PakWriter& w, PakReader& game, const Unpack& unpack, 
         const auto tt = clk::now();
         std::vector<uint8_t> wem;
         double dur_ms = 0;
-        if (!t.mod) {
+        uint32_t plugin = music_wem::kPluginAdpcm;
+        size_t prefetch_bytes = 0;                    // the media's head the bank holds
+        if (!t.carried.empty()) {
+            // a stage mod's song: its own Wwise Vorbis media as it is (we cannot re-encode it, so its level stays the mod's)
+            wem = std::move(t.carried);
+            mb::Vorbis v;
+            mb::vorbis_layout(wem, v);                // read_stage_song checked it
+            dur_ms = double(v.samples) * 1000.0 / v.rate;
+            plugin = mb::kPluginVorbis;
+            prefetch_bytes = mb::vorbis_prefetch(wem, v, 500.0);
+            ++res.carried;
+            slog("  music: %u \"%s\" (stage mod %s, place %u): its song carried as it is (Wwise Vorbis, %u Hz, %u channel(s), %.1f s, "
+                 "its level not changed), prefetch %zu bytes (%.0f ms)", t.id, t.title.c_str(), t.source.c_str(), t.order, v.rate, v.channels,
+                 dur_ms / 1000, prefetch_bytes, ms_since(tt));
+        } else if (!t.mod) {
             if (!t.readable) { slog("  music: %s: not readable, left out", narrow(t.file).c_str()); ++res.skipped; continue; }
             // the cache name carries the level the track was brought to: a conversion made before (1.52.2's name, then the
             // unlevelled one) or for another level is converted again, its old file removed
@@ -707,6 +784,8 @@ bool build(const Scan& sc, PakWriter& w, PakReader& game, const Unpack& unpack, 
             uint32_t data_size;
             memcpy(&data_size, &wem[music_wem::wem_header_size() - 4], 4);
             dur_ms = double(data_size) / (0x24 * 2) * 64 / 48.0;
+            const size_t blocks = (24000 + 63) / 64;                                    // 0.5 s of whole ADPCM blocks
+            prefetch_bytes = std::min(wem.size(), music_wem::wem_header_size() + size_t(0x24 * 2) * blocks);
             slog("  music: %u \"%s\" (title from %s, place %u): %s, %.1f s of audio, %s%s (%.0f ms)", t.id, t.title.c_str(),
                  t.from_tag ? "the file's tag" : t.prefix_cut ? "the file name, ordering prefix cut" : "the file name", t.order,
                  narrow(t.file.substr(sc.dir.size() + 1)).c_str(), dur_ms / 1000, from_cache ? "from the cache" : "converted to Wwise ADPCM",
@@ -732,9 +811,8 @@ bool build(const Scan& sc, PakWriter& w, PakReader& game, const Unpack& unpack, 
                 for (uint32_t id : mb::own_ids(bank)) map[id] = id == d.media ? media_new : new_id(tag + std::to_string(id));
                 if (mb::renumber(bank, map) < 0) { err = "renumbering"; break; }
                 d.intro_track = map[d.intro_track]; d.main_track = map[d.main_track]; d.media = media_new;
-                const size_t blocks = (24000 + 63) / 64;                                // 0.5 s of whole ADPCM blocks
-                std::vector<uint8_t> prefetch(wem.begin(), wem.begin() + std::min(wem.size(), music_wem::wem_header_size() + size_t(0x24 * 2) * blocks));
-                if (!mb::retime(bank, d, music_wem::kPluginAdpcm, prefetch, dur_ms, std::min(kIntroMs, dur_ms / 4), &err)) break;
+                std::vector<uint8_t> prefetch(wem.begin(), wem.begin() + prefetch_bytes);
+                if (!mb::retime(bank, d, plugin, prefetch, dur_ms, std::min(kIntroMs, dur_ms / 4), &err)) break;
                 media.push_back({ media_new, wem });
             } else {
                 const UseData& ud = t.uses[src_use];
@@ -865,7 +943,10 @@ bool build(const Scan& sc, PakWriter& w, PakReader& game, const Unpack& unpack, 
         logo_items.push_back({ mr::kLogoPrefab, { mr::U(0), mr::S(std::string("Product/GUI/data/MusicPlayer_Logo/texture_s/prefab/tex_bgmsr") + n3 + "_s_IAM.pfb") } });
         logo_items.push_back({ mr::kLogoPrefab, { mr::U(0), mr::S(std::string("Product/GUI/data/MusicPlayer_Logo/texture_l/prefab/tex_bgmsr") + n3 + "_IAM.pfb") } });
         logo_items.push_back({ mr::kLogoRow, { mr::U(sid), mr::U(mr::File::kNew + uint32_t(k)), mr::U(mr::File::kNew + uint32_t(k + 1)) } });
-        slog("  music: series %u \"%s\": logo from %s", sid, s.name.c_str(), default_logo ? "the default (Wael3rd)" : narrow(s.image.substr(sc.dir.size() + 1)).c_str());
+        // the picture's path from music_mods (a folder's), else from the game folder (a stage mod's screenshot)
+        const std::wstring& base = s.image.compare(0, sc.dir.size() + 1, sc.dir + L"\\") == 0 ? sc.dir : game_dir;
+        slog("  music: series %u \"%s\": logo from %s", sid, s.name.c_str(), default_logo ? "the default (Wael3rd)" :
+             narrow(s.image.size() > base.size() ? s.image.substr(base.size() + 1) : s.image).c_str());
         ++res.series;
     }
     if (!ser_items.empty()) {
@@ -925,8 +1006,9 @@ bool build(const Scan& sc, PakWriter& w, PakReader& game, const Unpack& unpack, 
     put(SCENE, scene.build());
 
     save_registry(reg_path, reg);
-    slog("  music: %zu track(s) added in %zu series, %zu converted, %zu from the cache, %zu numbers without a row (aliases, removed files), %zu skipped, %zu files (%.0f ms)",
-         res.tracks, res.series, res.converted, res.cached, res.removed, res.skipped, res.files, ms_since(t0));
+    slog("  music: %zu track(s) added in %zu series, %zu converted, %zu from the cache, %zu stage mods' songs carried as they are, %zu numbers "
+         "without a row (aliases, removed files), %zu skipped, %zu files (%.0f ms)",
+         res.tracks, res.series, res.converted, res.cached, res.carried, res.removed, res.skipped, res.files, ms_since(t0));
     return true;
 }
 

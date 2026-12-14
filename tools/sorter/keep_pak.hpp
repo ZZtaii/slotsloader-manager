@@ -39,5 +39,21 @@ constexpr const wchar_t* kHollowListRel = L"reframework\\data\\SF6_Costumes_Data
 bool keep_pak_is_hollow(const std::wstring& game_dir, const std::wstring& path);
 
 // What the loader left out: archive paths ("costume_mods/Ryu/x.zip", lower case) -> the mod's name. Missing / garbage: empty.
-struct NeedsReinstall { std::string archive_lc; std::string mod; };
+// archive: the path as the loader wrote it (case kept); mod: the file name; name: the display name the loader wrote ("" in older
+// files: keep_pak_lost_name falls back to mod_clean_name(mod)); gone: an archive the Manager installed and emptied whose bytes are
+// found nowhere now (the loader leaves it out of the game) -- the Home / Installed red line, Reinstall and Remove. An older loader's
+// file (no "gone"): every entry is gone but a read that failed ("why": "its files could not be read").
+struct NeedsReinstall { std::string archive_lc; std::string mod; std::string archive, name; bool gone = false; };
 std::vector<NeedsReinstall> keep_pak_needs_reinstall(const std::wstring& game_dir);
+std::string keep_pak_lost_name(const NeedsReinstall& n);   // the name as the red line says it (UTF-8)
+
+// Reinstall of a "gone" archive: the file the player picked (src) is compared with the record of overdrive_installed.json for
+// that archive (the sha256 of the file the Manager installed). Unknown: no record (or none with a sha256); Same / Differs.
+enum class LostVerdict { Unknown, Same, Differs };
+LostVerdict keep_pak_lost_check(const std::wstring& game_dir, const std::string& archive, const std::wstring& src, std::string* sha_out = nullptr);
+// The record's sha256 of an archive ("" when it has none)
+std::string keep_pak_recorded_sha(const std::wstring& game_dir, const std::string& archive);
+// src put where the emptied archive is (game_dir\reframework\<archive>: same folder, same name, replacing it: copied beside it
+// first, then renamed over it), and its record written again (keep_pak_installed: path, size, mtime, sha256 of the new file).
+// false: `why` holds Windows' words (the archive path is not a costume archive, the copy failed...); nothing changed then.
+bool keep_pak_lost_place(const std::wstring& game_dir, const std::string& archive, const std::wstring& src, std::string& why);

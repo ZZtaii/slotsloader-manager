@@ -224,6 +224,7 @@ namespace SlotsInstaller
                     Require(AllNodes(tree.Nodes).Any(n => n.Checked), context + ": default main selection was not retained.");
                     Require(AllNodes(tree.Nodes).Where(n => n.Nodes.Count > 0).All(n => n.IsExpanded), context + ": an option group did not expand.");
                 }
+                CheckChoiceTabs(form, context, report);
                 CheckNavigation(form, layoutHost, settings, context);
                 CheckLibraryUninstall(form, layoutHost, context, report);
                 if (logicalSize.Width == 1232) CheckLibraryContextMenu(form, context, report);
@@ -233,6 +234,39 @@ namespace SlotsInstaller
                 report.Add("PASS: " + context + (canvasGeometry ? " canvas" : " native client") + " options " + tree.ClientSize.Width + "x" + tree.ClientSize.Height + "; " + tree.ItemHeight + "px rows; " + tree.Font.SizeInPoints.ToString("0.#") + "pt font; inspector and actions fit; Installed/Library and gear/Settings navigation works" + (previewChecked ? "; hover images/latest request preserve selections without busy state." : "."));
                 form.Close();
             }
+        }
+
+        // 9 Dec 2026: with Reset options shown, the Options / Merged files row never overlaps or cuts a label, at the
+        // window's own width and down to a 300 px wide row (the user saw Reset options cover Merged files).
+        private static void CheckChoiceTabs(MainForm form, string context, List<string> report)
+        {
+            Control options = ControlField<Control>(form, "componentTab"), files = ControlField<Control>(form, "filesTab"), reset = ControlField<Control>(form, "resetOptionsButton"), addon = ControlField<Control>(form, "addonModeButton"), count = ControlField<Control>(form, "selectedLabel");
+            Control row = options.Parent;
+            FieldInfo shown = Field("resetOptionsShown");
+            bool wasShown = (bool)shown.GetValue(form), wasVisible = reset.Visible; DockStyle dock = row.Dock; int width = row.Width;
+            try
+            {
+                shown.SetValue(form, true); reset.Visible = true;
+                List<int> widths = new List<int> { -1 };
+                for (int logical = 700; logical >= 300; logical -= 20) widths.Add(DpiMetrics.Px(form, logical));
+                foreach (int w in widths)
+                {
+                    if (w > 0) { row.Dock = DockStyle.None; row.Width = w; }
+                    row.PerformLayout();
+                    string at = context + " (option row " + row.ClientSize.Width + " px)";
+                    Control[] buttons = { options, files, reset, addon };
+                    for (int i = 0; i < buttons.Length; i++)
+                    {
+                        Control b = buttons[i];
+                        Require(b.Left >= 0 && b.Right <= row.ClientSize.Width, at + ": " + b.Text + " leaves the row " + b.Bounds);
+                        Require(b.Width >= TextRenderer.MeasureText(b.Text, b.Font, Size.Empty, TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix).Width + b.Padding.Horizontal, at + ": " + b.Text + " label cut " + b.Bounds);
+                        for (int j = i + 1; j < buttons.Length; j++) Require(!b.Bounds.IntersectsWith(buttons[j].Bounds), at + ": " + b.Text + " overlaps " + buttons[j].Text);
+                        if (count.Width > 0) Require(!b.Bounds.IntersectsWith(count.Bounds), at + ": " + b.Text + " overlaps " + count.Text);
+                    }
+                }
+            }
+            finally { row.Dock = dock; if (dock == DockStyle.None) row.Width = width; shown.SetValue(form, wasShown); reset.Visible = wasVisible; row.PerformLayout(); }
+            report.Add("PASS: " + context + ": Options / Merged files / Reset options / Add-on mode never overlap or cut a label from the window's width down to a 300 px row.");
         }
 
         private static void CheckLibraryUninstall(MainForm form, Control layoutHost, string context, List<string> report)

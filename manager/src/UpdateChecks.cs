@@ -811,12 +811,15 @@ namespace SlotsInstaller
                         "the update check inside the game must not be an option");
                     Require(gameMenus.Length == LoaderMenu.All.Length && gameMenus.Select((b, i) => b.Text == LoaderMenu.All[i].Label).All(same => same)
                         && !AllControls(loaderPanel).OfType<CheckBox>().Any(c => c.Text.IndexOf("Show the menus", StringComparison.OrdinalIgnoreCase) >= 0), "one box per addition, no single switch for all of them");
-                    Require(gameMenus.Select((b, i) => b.Visible && b.Checked == LoaderMenu.All[i].Always && !b.AutoCheck).All(ok => ok) && gameNote.Text == "The installed Slotsloader adds no menus.", "in-game switches with a Slotsloader that adds no menus: " + gameNote.Text);
+                    // 1.1: a new setup starts with three switches on (LoaderFlagChoices); they show ticked, muted, until offered.
+                    LoaderFlagChoices fresh = new LoaderFlagChoices();
+                    string defaults = String.Concat(LoaderMenu.All.Select(m => m.Always || m.Get(fresh) ? "1" : "0"));
+                    Require(gameMenus.Select((b, i) => b.Visible && b.Checked == (defaults[i] == '1') && !b.AutoCheck).All(ok => ok) && gameNote.Text == "The installed Slotsloader adds no menus.", "in-game switches with a Slotsloader that adds no menus: " + String.Concat(gameMenus.Select(b => b.Checked ? "1" : "0")) + " (new setup " + defaults + "), " + gameNote.Text);
                     // Not offered is muted text that stays readable, never a disabled control (Windows' own dark grey on this background).
                     Require(gameMenus.All(b => b.Enabled && b.ForeColor == Palette.Muted && !b.TabStop), "a switch not offered must be muted, not disabled");
                     typeof(CheckBox).GetMethod("OnClick", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(gameMenus[0], new object[] { EventArgs.Empty }); Application.DoEvents();   // a click, without touching the keyboard or the mouse
                     typeof(CheckBox).GetMethod("OnClick", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(gameMenus[2], new object[] { EventArgs.Empty }); Application.DoEvents();
-                    Require(gameMenus[0].Checked && !gameMenus[2].Checked && chosen() == "1000000", "a box that is not offered must not change (the always-on costume options stay ticked)");
+                    Require(gameMenus[0].Checked && gameMenus[2].Checked == (defaults[2] == '1') && chosen() == defaults, "a box that is not offered must not change (the always-on costume options stay ticked): " + chosen());
                     int noteTop = gameNote.PointToScreen(Point.Empty).Y;
                     Require(gameMenus.All(b => b.PointToScreen(new Point(0, b.Height)).Y <= noteTop && b.Height >= b.PreferredSize.Height - DpiMetrics.Px(form, 2) && b.Width >= b.PreferredSize.Width)
                         && gameNote.PointToScreen(new Point(0, gameNote.Height)).Y <= loaderPanel.PointToScreen(new Point(0, loaderPanel.Height)).Y,
@@ -865,6 +868,10 @@ namespace SlotsInstaller
                     Require(preview.OptionId == LoaderMenu.OthersSeeId && preview.Title == LoaderMenu.OthersSeeLabel && preview.About == LoaderMenu.OthersSeeAbout, "the keyboard on a choice shows that choice: " + preview.OptionId);
                     Require(LoaderMenu.All.All(m => m.About.Length > 20 && m.About.EndsWith(".") && m.About.IndexOf('—') < 0) && LoaderMenu.All.Select(m => m.About).Distinct().Count() == LoaderMenu.All.Length
                         && gameMenus.Select((b, i) => b.AccessibleDescription == LoaderMenu.All[i].About).All(same => same), "every addition says what it is, to a screen reader too");
+                    // 1.1: the steps below count from all off; untick the switches a new setup starts with.
+                    for (int i = 0; i < gameMenus.Length; i++) if (!LoaderMenu.All[i].Always && gameMenus[i].Checked) gameMenus[i].Checked = false;
+                    Application.DoEvents();
+                    Require(chosen() == "1000000", "the new-setup switches untick: " + chosen());
                     gameMenus[2].Checked = true; Application.DoEvents();
                     Require(chosen() == "1010000" && gameMenus[2].Checked && gameMenus.Count(b => b.Checked) == 2 && LoaderFlags.Load(AppConfig.DataDir).OutfitOptions == null, "ticking one box saves that choice alone, and does not choose the costume options: " + chosen());
                     gameMenus[5].Checked = true; gameMenus[2].Checked = false; Application.DoEvents();

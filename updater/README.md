@@ -75,7 +75,8 @@ ships a plugin with updater 10; that updater then offers Training Lab and the Na
 
 ## The manifest
 
-`manifest.json`, an asset of each GitHub release, written by `packaging/make_manifest.py` (called by `make_bundle.py`). The game reads
+`manifest.json`, an asset of each GitHub release, written by `packaging/make_manifest.py` (called by `make_bundle.py`), signed in
+`manifest.json.sig` beside it (since updater 11, see Signing). The game reads
 `https://github.com/Wael3rd/SF6-ModSuite/releases/latest/download/manifest.json` and the zips from
 `https://github.com/Wael3rd/SF6-ModSuite/releases/download/<tag>/<asset>`: fixed addresses, HTTPS (WinHTTP, the system's certificate
 checks), redirects followed by hand only to `github.com`, `release-assets.githubusercontent.com` and `objects.githubusercontent.com`. No
@@ -117,10 +118,80 @@ note). Updaters before 10 look up the keys they know by name and ignore these; t
 (`requires` is level 4). Checked with the parsers of updaters 4 (1.37.0), 8 (1.51.2) and 9 on the 1.52.0 manifest: read, the Native
 Core offered, `training_lab` skipped (4, 8) or left out as not installed (9).
 
+## Signing (updater 11)
+
+The manifest is signed: `manifest.json.sig`, an asset of the same release, is a detached **Ed25519** signature (RFC 8032, SHA-512:
+Monocypher 4.0.3's optional `monocypher-ed25519`, `common/third_party/monocypher`, THIRD_PARTY.md) of the manifest's exact bytes, in
+128 hex digits and a line end. Whoever can publish a release can no longer push code to the players: a manifest is read only when
+it is signed by a private key that never leaves the owner's PC.
+
+**Where it is checked** (fail closed, before anything of the manifest is read: no valid signature = no manifest: nothing offered, one
+line in `update.log`, no new text for the player):
+
+- `update_install.cpp` `fetch_manifest` (in game) fetches `manifest.json`, then `manifest.json.sig` of the release the latest address
+  redirected to (`releases/download/<tag>/manifest.json.sig`, the tag read from the first redirect, `release_tag_of`; the latest
+  address only when that redirect is not the expected one), under the same rules (fixed hosts, https, redirects, 256 bytes at most),
+  and checks it (`update_sign.cpp` `verify_manifest`). `fetch_manifest_at` does the same for one tag (the Manager's look at a
+  release the server announced). What they return is a `SignedManifest`, the only thing `run_check` reads.
+- `update_install.cpp` `run_check` refuses a `SignedManifest` that was not verified, then a manifest whose suite is lower than
+  `state.json`'s `highest_verified_suite` (an old signed manifest replayed); a higher one raises it (only where a package of the suite
+  is installed). Its plan carries `verified`; `run_install` refuses a plan without it before fetching anything.
+- `update_host.cpp` `check_worker` hands the manifest's text to the News tab (`HostInfo::notes`) only once `run_check` accepted it.
+- SF6 OVERDRIVE MANAGER, `tools/sorter/suite_update.cpp` `suite_check`: the latest manifest, the announced tag's
+  (`fetch_manifest_at`), and a manifest file of the tests (`--manifest <file>`, its signature in `<file>.sig`) all go through
+  `verify_manifest`; a suite lower than the Manager's own `highest_verified_suite` (its `settings.ini`, `%APPDATA%\SF6_ModSorter`)
+  is refused too, with or without a game folder. `suite_install` and `self_install` refuse a plan whose manifest was not verified.
+  The released exe trusts the release keys only, so a manifest file is no way around the check: only a manifest the owner signed
+  can be read from a file. The offline tests run `build\update_tests\SF6_OVERDRIVE_Manager_testkeys.exe`, the same objects linked
+  with `update_sign.cpp` built with `SF6UP_TEST_KEYS` (it trusts the test keys only); `packaging/sign_manifest.py` stops a release
+  whose programs hold a test key.
+
+The zips: `run_install` checks each download's size and sha256 as before, then reads each zip once into memory, checks those bytes
+again and unpacks those bytes (`verify_bytes`, `extract_zip_data`); the Manager's own update the same (`extract_one_data`). A zip
+changed on disk after its check is refused, never unpacked.
+
+**The keys** (`updater/src/manifest_keys.hpp`, one header for the updater, the Manager and `sf6sign.exe`): two public keys, `active`
+and `standby`; a signature by either is accepted. Their private halves, made by `sf6sign.exe keygen`, readable by the owner's
+Windows account only, never in the repository:
+
+- `%USERPROFILE%\.sf6_admin\manifest_key_active.priv`: signs every release (`packaging/sign_manifest.py`, called by `make_bundle.py`);
+- `%USERPROFILE%\.sf6_admin\manifest_key_standby.priv`: unused while the active one is safe.
+
+**Back both `.priv` files up, apart from this PC** (64 hex digits each; the `.pub` files and the header can be made again from
+them). Losing both means no update can ever be offered again to a player whose updater checks signatures: they would have to install
+a new release by hand. One lost or stolen: sign the next release with the other (`SF6_MANIFEST_KEY=<its .priv>`), and ship in it
+clients whose `manifest_keys.hpp` holds that key and a new standby (`sf6sign.exe keygen`); a stolen key stays trusted by every
+client that has it until the players update.
+
+**Tests' keys**: `updater/tests/keys/` (`test_active`, `test_standby`, `test_unknown`) and `updater/tests/test_keys.hpp`, public on
+purpose; only binaries built with `SF6UP_TEST_KEYS` trust them (`update_test.exe`, `update_e2e.exe`, the Manager's test build), and
+those trust nothing else.
+
+**Which updater checks.** An updater before 11 never fetches the `.sig` and keeps reading the manifest unchecked: the update TO the
+first signed release is still run by the old code, without the check. The core and the plugin of that release carry updater 11: from
+the next start the election (Who runs it) makes that copy run, and it reads only signed manifests. So the first signed release must
+ship a rebuilt **Native Core and Slots Loader plugin under new versions** (the updater offers only a newer version): a player who gets
+neither stays on the unchecked path. `sign_manifest.py` names every program of a release whose updater does not check signatures.
+The off switch is unchanged; a release with **no manifest** is still the kill switch (nothing offered by any updater).
+
+## Publishing a release
+
+1. `make_bundle.py` writes `manifest.json` and `manifest.json.sig` (`sign_manifest.py`: signed with the active key, verified at once
+   with `build\sf6sign.exe verify`); it stops when either fails. `build.bat sign` first when the tool is older than its sources.
+2. Create the release as a **draft** with every asset, `manifest.json.sig` included (`gh release create <tag> --draft ...`).
+3. Download the draft's assets (`gh release download <tag> -D <empty folder>`), compare every sha256 with the local files, and run
+   `build\sf6sign.exe verify <folder>\manifest.json <folder>\manifest.json.sig`: it must print `valid`.
+4. Only then publish it (`gh release edit <tag> --draft=false`).
+
+Never publish a release that has a `manifest.json` without a valid `manifest.json.sig`: every updater 11 reads it as no manifest and
+offers nothing, while the updaters before 11 still read it unchecked. A release without `manifest.json` (and its `.sig`) stays the kill
+switch. A release published after a newer one was seen by a player (the newer one deleted) offers nothing to that player: the next
+release must have a higher version.
+
 ## What happens
 
-1. At start (a worker thread): a swap that stopped in the middle is undone (`swap_journal.json`), the manifest is fetched, the installed
-   packages (their main DLL in the game folder) are compared with it. The Slots Loader is left out when ZZtaii's Slotsloader Manager
+1. At start (a worker thread): a swap that stopped in the middle is undone (`swap_journal.json`), the manifest is fetched with its
+   signature (updater 11: checked first, see Signing), the installed packages (their main DLL in the game folder) are compared with it. The Slots Loader is left out when ZZtaii's Slotsloader Manager
    installed it (`common/manager_mode.hpp`: the Manager owns those files, and a plugin of another size or other bytes would end its Manager mode).
 2. Something newer, at the main menu (a screen held 5 s, no battle, replay or training loaded, no message box of the game's up): the box
    lists the release and each package `old -> new`, with three buttons (the game's Yes / No / Cancel box, the third button's word
@@ -162,7 +233,8 @@ a package does not ship are never touched, and files a new version no longer shi
 ## Files
 
 `reframework/data/SF6_Update_data/` of the game folder: `state.json` (`check_for_updates`, `ignored_suite_version`,
-`pending_cleanup`, and since updater 10 `declined_new` / `seen_installed`, package ids; other keys are kept), `update.log`, and only during an install `staging/` and `swap_journal.json`.
+`pending_cleanup`, and since updater 10 `declined_new` / `seen_installed`, package ids; since updater 11 `highest_verified_suite`;
+other keys are kept), `update.log`, and only during an install `staging/` and `swap_journal.json`.
 **The Slotsloader Manager's installs**: when ZZtaii's Slotsloader Manager installed the Slots Loader (`common/manager_mode.hpp`), the
 game fetches nothing: its players update in the Manager. The Manager installed it when its `manager_installs.json` lists the
 plugin at the size it has on disk and, when the entry gives a `sha256` (the Manager writes one), with the plugin's SHA-256: a loader
@@ -193,19 +265,30 @@ Fluffy uninstalls the mod.
 - `build\update_tests\update_test.exe --work <folder>`: versions, the manifest as hostile input, the plan, zip slip, the swap failing
   at each step, a locked file, the journal of a crash, the clean-up, the ignored release, the off switch, the restart's waiter run on a
   real short process; packages new to the player (`offer_new`, `requires` met / pulled in / not met, declined, removed, Manager
-  mode, a fresh install for real: a bad hash, a swap failing half way, the next start).
+  mode, a fresh install for real: a bad hash, a swap failing half way, the next start); updater 11: Ed25519 against RFC 8032's
+  vectors, the keys (two release keys, the test seeds), the `.sig`'s text, a valid signature, a tampered manifest, a tampered
+  signature, a missing `.sig`, the standby key, an unknown key, a test key against the release keys, an unchecked manifest and an
+  unverified plan refused, an older signed manifest replayed, a zip changed on disk between its check and its unpacking. Both test
+  binaries are built with `SF6UP_TEST_KEYS`.
 - `python updater\tests\run_e2e.py --old build\release_<a> --new build\release_<b> --work <folder> [--fetch]`: a fresh install of
   release a in a fake game folder, updated by the updater's own code from local copies of release b's zips, compared with a fresh
-  install of b (a package new in b is part of it when its entry says `offer_new`); `--fetch`: one real download of a release asset,
-  checked against the digest the GitHub API gives. 1.51.2 -> 1.52.0 (28/11): the Native Core updated and Training Lab added, the
-  tree identical to a fresh 1.52.0 install.
+  install of b (a package new in b is part of it when its entry says `offer_new`); the manifests written again and signed with the
+  test key (`build\sf6sign.exe`), then refused when changed after signing, without `.sig`, signed by an unknown key, and a's own
+  signed manifest replayed over the updated folder. `--fetch`: one real download of a release asset, checked against the digest the
+  GitHub API gives, and the real latest manifest with its `.sig` against the release keys (a release before signing must read "no
+  manifest", a signed one "signed by the active / standby release key"). 1.51.2 -> 1.52.0 (28/11): the Native Core updated and
+  Training Lab added, the tree identical to a fresh 1.52.0 install. 1.70.0 -> 1.70.1 (09/12, updater 11): passed.
+- `python tools\sorter\tests\manager_install_test.py --exe build\update_tests\SF6_OVERDRIVE_Manager_testkeys.exe ...`: the Manager's
+  installs and its own update from signed manifest files, then its signature cases (part 9).
 
 To watch the strip on a fast line: an empty `slow_download.txt` in `reframework/data/SF6_Update_data/` holds the download at about
 250 KiB/s (a test knob; delete it afterwards).
 
 ## Trying the popup in the game without publishing a release
 
-The address is fixed: no file points the updater elsewhere, so the test uses the real latest release.
+The address is fixed: no file points the updater elsewhere, so the test uses the real latest release. Since updater 11 the manifest
+uploaded in step 1 needs its `manifest.json.sig` beside it (`python packaging\sign_manifest.py --release build\release_<v>`, the
+active key), or the updater reads nothing.
 
 1. Give the latest release a manifest: `python packaging\make_manifest.py --release build\release_1.31.0 --version 1.31.0`
    and upload that `manifest.json` to the v1.31.0 release (with its zips already there). Players' current DLLs never read it.

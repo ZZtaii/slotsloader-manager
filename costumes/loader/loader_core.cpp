@@ -14,6 +14,7 @@
 #include "archive.hpp"
 #include "nsfw_keywords.hpp"
 #include "manager_mode.hpp"
+#include "costume_slots_ini.hpp"
 #include "outfit_display.hpp"
 #include "swap_repairs.hpp"
 #include "colour_follow.hpp"
@@ -36,6 +37,7 @@
 #include <memory>
 #include <functional>
 #include <array>
+#include <optional>
 #include <cmath>
 
 #define NOMINMAX
@@ -56,14 +58,23 @@ extern bool g_is_exe;
 
 static FILE* g_log = nullptr;
 
-static void log_open(const std::string& game_dir) {
-    std::string path = game_dir + "\\SF6_CostumeLoader.log";
+// The log over 1 MB is started again: once per build, before its first line (costume_loader_run). Never in log_open: the
+// costume_slots.ini step and a second pass of the same build opened it again and deleted the build's own log once it had
+// passed 1 MB (12/12).
+// The log it replaces is kept as SF6_CostumeLoader.log.1 (one generation, never deleted when it cannot be renamed: the log
+// then goes on growing): what led to a build stays readable after it (12/12, a build that left out hollow archives had
+// deleted the log of the one before).
+static void log_rotate(const std::string& game_dir) {
+    const std::string path = game_dir + "\\SF6_CostumeLoader.log";
     WIN32_FILE_ATTRIBUTE_DATA fa;
     if (GetFileAttributesExA(path.c_str(), GetFileExInfoStandard, &fa)) {
         uint64_t sz = (uint64_t(fa.nFileSizeHigh) << 32) | fa.nFileSizeLow;
-        if (sz > 1024 * 1024) DeleteFileA(path.c_str());
+        if (sz > 1024 * 1024) MoveFileExA(path.c_str(), (path + ".1").c_str(), MOVEFILE_REPLACE_EXISTING);
     }
-    g_log = fopen(path.c_str(), "a");
+}
+
+static void log_open(const std::string& game_dir) {
+    g_log = fopen((game_dir + "\\SF6_CostumeLoader.log").c_str(), "a");
 }
 
 static void log_close() { if (g_log) { fclose(g_log); g_log = nullptr; } }
@@ -179,7 +190,7 @@ static const int   N_OLD_TEX = 1;
 // (apply_outfit_labels), "Outfit VII" when it has none. Id of the static table's first name message ("Outfit I"),
 // static_meta.json msg_id_base.
 static const uint32_t STATIC_MSG_ID_BASE = 5000;
-static const char* LOADER_PAK_ID = "2026-12-06-outfit-words";   // was "2026-11-28-own-material"; the slots' placeholder names in the game's word for Outfit, per language
+static const char* LOADER_PAK_ID = "2026-12-12-fight-safe-options";   // was "2026-12-11-fight-safe-versions"; an option whose mesh has another number of materials than what the outfit loads there is never swapped live either (an outfit of its own, "Leon as Luke - Optional - Leon Hair"), nor a base copy; was "2026-12-11-merge-versions"; a version (or a choice of the versions) with a part of another number of materials is never swapped live (an outfit of its own, Heihachi "- Mask"), a material under an alpha map zero everywhere is not part of a look (Heihachi C3 = C1); was "2026-12-11-fixes-refs"; a modular mod's outfits for several game outfits are versions of one outfit (merge_versions), a version made for another game outfit with the base's look has no option of its own, a version's part goes where the base wears it (000/), an add-on of one version only is a choice of the versions
 static const char* LOADER_META_ID = "2026-11-27-swatch-area";   // was "2026-10-20-fastpak"; swatches weigh by triangles
 // The rules of game_swatches.json, in its key after the meta id: another value makes it again at the next launch, the pak
 // kept ("|ccvd|": a game outfit's colours in its colour list's order, Ex / Dx files included, 27/11)
@@ -209,8 +220,16 @@ static bool needs_content_patch(const std::string& p) {
         || str_ends_with(l,".chain.52") || str_ends_with(l,".scn.20");
 }
 
-// Replace printf with logf throughout
-#define printf logf
+// Replace printf with logf throughout (bc_logf: logf's very text, also kept by the build cache while it records, bcache)
+static void bc_capture(const char* text);
+static void bc_logf(const char* fmt, ...) {
+    va_list ap; va_start(ap, fmt);
+    char buf[2048]; vsnprintf(buf, sizeof(buf), fmt, ap);
+    va_end(ap);
+    bc_capture(buf);
+    logf("%s", buf);
+}
+#define printf bc_logf
 
 static std::string read_file_text(const char* path) {
     FILE* f = fopen(path, "rb");
@@ -819,7 +838,77 @@ struct PutReading {
     ~PutReading() { g_put_reading = before; }
 };
 
+// Build cache (bcache, with the build's steps below): the outcome of the costly checks of a build (a mod's outfit tested
+// against the game's, a slot's colour swatches...) is kept beside the registry, with everything it read, and taken back at the
+// next build when none of that changed: adding or removing a mod reads again only what it touches. While such a check runs,
+// what it reads, writes in the log and changes for the rest of the build is recorded here; a check taken back does the
+// changes again (replay), so the build comes out exactly as if it had run.
+struct ModFileRef;
+namespace bcache {
+struct Rec {
+    std::vector<uint64_t> wreads;    // hashes looked up in our pak (PakWriter::set_read_log)
+    std::vector<std::string> files;  // files of the disk read: their path (a mod pak: the pak's)
+    std::vector<std::string> loose;  // game paths whose loose file was looked for
+    std::string effects;             // what a hit does again: "<kind><text>\x1f" each
+    std::string log;                 // what it wrote in the log: "<text>\x1e" per call
+    bool spoiled = false;            // something it did cannot be done again: not kept
+};
+static Rec* g_rec = nullptr;
+static void read_file(const std::string& path) { if (g_rec) g_rec->files.push_back(path); }
+static void loose(const std::string& pak_path) { if (g_rec) g_rec->loose.push_back(pak_path); }
+static void effect(char kind, const std::string& text) {
+    if (!g_rec) return;
+    g_rec->effects += kind;
+    g_rec->effects += text;
+    g_rec->effects += '\x1f';
+}
+static void spoil() { if (g_rec) g_rec->spoiled = true; }
+static std::string mf_id(const ModFileRef& mf);   // a mod file named by what it is now, "" when it cannot be (below)
+static std::string files_key(const std::unordered_map<std::string, ModFileRef>& files);   // files by path, so named (below)
+static bool g_on = false;                       // this build keeps its checks (open)
+static const PakWriter* g_writer = nullptr;     // our pak while the build makes it: what a check reads of it is recorded
+struct Kept;
+static const Kept* find(const std::string& digest);   // a kept check whose reads are all as they were, else null
+static const std::string& replay(const Kept& k);      // does again what it did, returns its outcome
+static void keep(const std::string& digest, const std::string& what, const std::string& value, Rec& rec);
+static std::string digest(const std::string& key);
+// The outcome of run(), a check whose every input is named by key (but the files it reads: recorded): taken back when kept
+// and nothing it read changed, else run and kept. An empty key (an input that cannot be named) runs it as before.
+template <class F> static std::string memo(const std::string& key, F&& run) {
+    if (!g_on || g_rec || key.empty()) return run();
+    const std::string d = digest(key);
+    if (const Kept* k = find(d)) return replay(*k);
+    Rec rec;
+    struct Recording {
+        Rec& rec;
+        uint64_t m0;
+        explicit Recording(Rec& r) : rec(r), m0(g_writer ? g_writer->mutations() : 0) {
+            g_rec = &rec;
+            if (g_writer) g_writer->set_read_log(&rec.wreads);
+        }
+        ~Recording() {
+            g_rec = nullptr;
+            if (g_writer) {
+                g_writer->set_read_log(nullptr);
+                if (g_writer->mutations() != m0) rec.spoiled = true;   // it changed our pak: run again each time
+            }
+        }
+    };
+    std::string v;
+    { Recording on(rec); v = run(); }
+    if (!rec.spoiled) keep(d, key.substr(0, key.find('\n')), v, rec);
+    return v;
+}
+}
+static void bcache_pak_read(const PakReader* r);   // a mod pak's entry read (below, with g_pak_ident)
+static void bc_capture(const char* text) {
+    if (!bcache::g_rec) return;
+    bcache::g_rec->log += text;
+    bcache::g_rec->log += '\x1e';
+}
+
 static std::vector<uint8_t> read_file_long(const std::string& path) {
+    bcache::read_file(path);
     { std::vector<uint8_t> v; if (cache_virtual(path, v)) { if (v.empty()) cache_read_failed(path); return v; } }
     if (!cache_guard(path)) { cache_read_failed(path); return {}; }
     auto wp = make_wide_path(path);
@@ -1008,20 +1097,21 @@ static size_t upgrade_mod_user(std::vector<uint8_t>& data, const std::string& so
     if (data.size() >= 4 && memcmp(data.data(), "TEX\0", 4) == 0) {
         int fixed = 0;
         int bad = texture_mip_check(data, true, &fixed);
-        if (fixed) g_tex_repaired_files.insert(source);
-        if (bad) g_tex_bad_files.insert(source);
+        if (fixed) { g_tex_repaired_files.insert(source); bcache::effect('T', source); }
+        if (bad) { g_tex_bad_files.insert(source); bcache::effect('B', source); }
         return size_t(fixed);
     }
     if (g_current_crc.empty() || data.size() < 4 || memcmp(data.data(), "USR\0", 4) != 0) return 0;
     size_t garments = 0;
     if (upgrade_costume_material_layout(data, g_current_crc, g_cmd_reference, &garments)) {
         g_layout_upgraded_files.insert(source);
+        bcache::effect('L', source);
         return garments;
     }
     std::unordered_set<uint32_t> stale;
     size_t n = upgrade_user_crcs(data, g_current_crc, CRC_UPGRADABLE, &stale);
-    if (n > 0) g_crc_upgraded_files.insert(source);
-    for (uint32_t t : stale) g_crc_stale_files[t].insert(source);
+    if (n > 0) { g_crc_upgraded_files.insert(source); bcache::effect('U', source); }
+    for (uint32_t t : stale) { g_crc_stale_files[t].insert(source); bcache::effect('S', std::to_string(t) + "|" + source); }
     return n;
 }
 
@@ -1036,6 +1126,7 @@ static void probe_asked_loose(const std::string& pak_path);   // (below, with th
 // The loose copy of a game file in the game folder (natives\...), or empty when there is none
 static std::string loose_game_path(const std::string& pak_path) {
     if (g_game_dir.empty() || str_lower(pak_path).compare(0, 8, "natives/") != 0) return {};
+    bcache::loose(pak_path);
     probe_asked_loose(pak_path);
     std::string p = g_game_dir + "\\" + pak_path;
     for (auto& c : p) if (c == '/') c = '\\';
@@ -1112,6 +1203,7 @@ static std::string loose_exists_state(const std::string& pak_path) {
     return LOOSE_THERE;
 }
 static void probe_loose(const std::string& pak_path) {
+    bcache::effect('P', pak_path);
     const std::string low = str_lower(pak_path);
     if (low.compare(0, 8, "natives/") != 0) return;
     if (!g_manager_mode && low.compare(0, 30, "natives/stm/product/model/esf/") == 0) return;   // the folder walk sees those
@@ -1363,6 +1455,7 @@ struct ModFileRef {
 
     // Read decompressed data (from pak or disk). User files come back with current type signatures.
     std::vector<uint8_t> read_data(bool* known_swap_user = nullptr) const {
+        if (disk_path.empty()) bcache_pak_read(pak);
         auto d = disk_path.empty() ? pak->read(*pak->find(hash)) : read_file_long(disk_path);
         repair_mod_swap(d, pak_path, source(), known_swap_user);
         upgrade_mod_user(d, source());
@@ -1374,6 +1467,7 @@ struct ModFileRef {
     std::vector<uint8_t> read_head(size_t n) const {
         if (disk_path.empty()) { auto d = read_data(); if (d.size() > n) d.resize(n); return d; }
         if (n > hollow::kKeepHead && !cache_guard(disk_path)) { cache_read_failed(disk_path); return {}; }
+        bcache::read_file(disk_path);
         HANDLE h = CreateFileW(make_wide_path(disk_path).c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
         if (h == INVALID_HANDLE_VALUE) return {};
         std::vector<uint8_t> d(n);
@@ -1395,6 +1489,7 @@ struct ModFileRef {
             attrib = 0; dsize = (int64_t)out.size();
             return;
         }
+        bcache_pak_read(pak);
         auto* e = pak->find(hash);
         if (e->decompressed_size <= (1 << 20) || (e->attributes & 0xFF) == 0
             || (g_swap_repairs && (str_ends_with(pak_path, ".scn.20") || str_ends_with(pak_path, ".user.2")))) {
@@ -1430,6 +1525,12 @@ static std::unordered_map<const PakReader*, std::string> g_pak_ident;   // mod p
 static void note_pak_ident(const PakReader* r, const std::string& path) {
     uint64_t sz = 0, mt = 0;
     if (file_stat_long(path, sz, mt)) g_pak_ident[r] = str_lower(path) + "|" + std::to_string(sz) + "|" + std::to_string(mt);
+}
+static void bcache_pak_read(const PakReader* r) {
+    if (!bcache::g_rec) return;
+    auto it = g_pak_ident.find(r);
+    if (it == g_pak_ident.end()) { bcache::spoil(); return; }   // (a pak of no known file)
+    bcache::read_file(it->second.substr(0, it->second.find('|')));
 }
 // The rules that can change a mod file's bytes as it is read (read_data / read_raw), each with its own id, part of the
 // lasting key of the files it can touch: change an id when its code changes what it writes, and the next build reads
@@ -1932,6 +2033,9 @@ struct ModCostume {
     // Variant of a modular mod with runtime options: the mod's options, and those this costume is made of
     std::shared_ptr<const RtoMod> rto;
     std::vector<size_t> rto_selected;
+    // Options of rto never offered on this outfit: each would swap a part live with another number of materials than the
+    // outfit wears there (fight_safe_options): an outfit of its own instead
+    std::set<size_t> rto_refused;
 };
 
 // allow_partial: a costume that replaces only some parts (a head, an accessory) is kept as long as it
@@ -2248,6 +2352,10 @@ struct RtoGame {
     RtoSlotOut out;
 };
 static std::vector<RtoGame> g_rto_game;
+// Every mod's runtime options as the scan made them, each once, those of the variants turned off included
+// (apply_variant_choices, before it takes them out): write_options_json counts the outfits a mod makes from them
+struct RtoMade { std::string fighter_dir; std::shared_ptr<const RtoMod> mod; bool nsfw_dir = false; };
+static std::vector<RtoMade> g_rto_made;
 static std::string rel_tail(const std::string& rel);
 
 // Whether a game costume loads a file (lowercase pak path): its scene or material files name it, or it is a file of
@@ -2432,9 +2540,15 @@ static void write_options_json(const std::string& path, const std::vector<SlotIn
     // the label variants.json gives the variant, its path below costume_mods, lower case: the same through a mod update),
     // so each starts on its own combination and a change on one never dresses the others. Each such key is a mod entry
     // of its own (same groups and variants). Outside Manager mode, or with one outfit per mod, one choice per mod as before.
+    // A mod's outfits are counted from its variants (variants.json's rows, the ones turned off in the Manager included), not
+    // from the outfits built now: turning every variant but one off never sends that one back to the mod's key (and to the
+    // choice saved there), and turning them on again never moves it back to its own
     if (g_manager_mode && g_rto_layout != RtoLayout::One) {
-        std::map<std::string, int> per_key;
-        for (auto& o : outs) if (!o.game) ++per_key[o.key];
+        std::map<std::string, int> per_key, built;
+        for (auto& r : g_rto_made)
+            for (auto& v : r.mod->variants) if (!v.row.empty()) ++per_key[key_of(r.fighter_dir, *r.mod, r.nsfw_dir)];
+        for (auto& o : outs) if (!o.game) ++built[o.key];
+        for (auto& [k, n] : built) per_key[k] = std::max(per_key[k], n);   // (two mods under one key: at least the outfits built)
         for (auto& o : outs)
             if (!o.game && !o.mod_id.empty() && per_key[o.key] > 1) o.key += "#" + str_lower(mod_label(o.mod_id));
     }
@@ -3303,6 +3417,34 @@ static std::string addon_fit(PakWriter& writer, PakReader& base_pak, const std::
 // built): the runtime options' fit checks look where the slot check looks
 static std::vector<PakReader*> g_game_patch_paks;
 }
+// Why an option's files are not fight-safe on a model, or empty: a mesh among `paths` (not a streaming twin) with another
+// number of materials than what the model loads at its place (`worn`: the slot's file there, empty when it loads none).
+// Run 8 / run 9: Heihachi's versions (hair 5 materials -> 1, body 11 -> 14) and Leon as Luke's hair options (3 over the
+// game's 4) crashed the fight at StreetFighter6.exe+0x82f7220, in app.battle.CharacterShaderLight.LateUpdate, just after
+// the plugin swapped them; Aloha Ryu C2's head (9 materials of other names over 9) loads. The loader's own fight check
+// (costumes/tools/fight_swap_check reads what it wrote the same way); counted in g_fight_checked / g_fight_refused.
+static size_t g_fight_checked = 0, g_fight_refused = 0;
+static std::string fight_unsafe_mesh(const std::unordered_map<std::string, ModFileRef>& files, const std::vector<std::string>& paths,
+                                     const std::function<std::vector<uint8_t>(const std::string&)>& worn) {
+    for (auto& p : paths) {
+        const std::string low = str_lower(p);
+        if (low.find(".mesh.") == std::string::npos || low.compare(0, strlen(STREAM_PFX), STREAM_PFX) == 0) continue;
+        const std::vector<uint8_t> there = worn(p);
+        auto f = files.find(p);
+        std::vector<std::string> was, now;
+        if (there.empty() || f == files.end() || !slotcheck::mesh_materials(there, was)
+            || !slotcheck::mesh_materials(f->second.read_data(), now)) continue;
+        g_fight_checked++;
+        bcache::effect('F', {});
+        if (was.size() != now.size()) {
+            g_fight_refused++;
+            bcache::effect('X', {});
+            return rel_tail(low) + " has " + std::to_string(now.size()) + " materials over the " + std::to_string(was.size())
+                   + " the outfit loads there: never swapped in a fight";
+        }
+    }
+    return {};
+}
 // Meshes taken over by donate_parts(): the slot check does not pair them with a material file (the mod's
 // part may name a material no file defines, on purpose: the game then draws nothing for it)
 static std::unordered_set<std::string> g_donated_meshes;
@@ -3729,6 +3871,28 @@ static void add_slot_files(PakWriter& writer,
     std::unordered_set<std::string> mod_tex_keys = tex_keys_for(mc->files_in_folder, old_f);
     // Shared 000/ textures shipped by the mod: phase 1c relocates them into the new folder
     std::unordered_set<std::string> shared_tex_keys = tex_keys_for(mc->files_shared, "000");
+    // Textures the mod ships only in their high-resolution form (natives/stm/streaming/...), in the outfit's folder or in
+    // 000/, where the game has the low-resolution file: a replacement install pairs the game's low-resolution file with the
+    // mod's. Left out, the slot's material files kept naming the original path, where the pak has the game's pair, and the
+    // slot wore the game's texture (Akuma, Classic Akuma 3rd Strike Restoration for C2: its body colour mask; the mod's
+    // colours fell on the game's mask, pale limbs in Colour 01). The slot gets the pair under its own path (after the
+    // relocation below) and its material files point there. (folder, low-resolution path)
+    std::vector<std::pair<std::string, std::string>> stream_only;
+    for (const std::string& folder : {old_f, std::string("000")}) {
+        const std::string sdir = std::string(STREAM_PFX) + "model/esf/" + fd + "/" + folder + "/";
+        for (auto* files : own_files)
+            for (auto& [p, mf] : *files) {
+                const size_t dot = p.find(".tex.", sdir.size());
+                if (p.compare(0, sdir.size(), sdir) != 0 || dot == std::string::npos) continue;
+                const std::string low_res = std::string(BASE_PFX) + p.substr(strlen(STREAM_PFX));
+                bool shipped = false;
+                for (auto* f2 : own_files) if (f2->count(low_res)) { shipped = true; break; }
+                if (shipped || std::find(stream_only.begin(), stream_only.end(), std::make_pair(folder, low_res)) != stream_only.end()
+                    || !own_find(base_pak, pak_path_hash(std::string_view(low_res)))) continue;
+                stream_only.push_back({folder, low_res});
+                (folder == "000" ? shared_tex_keys : mod_tex_keys).insert(p.substr(sdir.size(), dot + 4 - sdir.size()));
+            }
+    }
     // Points a material file at the relocated textures of the costume folder and of 000/
     auto patch_material = [&](std::vector<uint8_t>& d) -> size_t {
         size_t n = patch_mdf2_minimal(d, fd, old_f, new_f, mod_tex_keys);
@@ -3821,6 +3985,20 @@ static void add_slot_files(PakWriter& writer,
     // Streaming twins for relocated textures
     for (auto& [orig, np] : tex_pairs)
         streaming_count += write_streaming_twin(writer, written_paths, orig, np, all_mod, base_pak, &own_files);
+    // The textures the mod ships only in high resolution (stream_only, above): the game's low-resolution file and the mod's
+    // under the slot's path, named as the slot's other files of that folder
+    for (auto& [folder, low_res] : stream_only) {
+        const std::string np = relocate_path(low_res, fd, folder, new_f);
+        auto* ge = own_find(base_pak, pak_path_hash(std::string_view(low_res)));
+        if (!ge || written_paths.count(np)) continue;
+        put_game_raw(writer, pak_path_hash(std::string_view(np)), base_pak, *ge);
+        written_paths.insert(np);
+        note_target(low_res, np);
+        count++;
+        streaming_count += write_streaming_twin(writer, written_paths, low_res, np, all_mod, base_pak, &own_files);
+    }
+    if (!stream_only.empty())
+        printf("      %zu textures the mod ships in high resolution only: with the game's low-resolution file\n", stream_only.size());
 
     std::vector<std::string> relocated_vanilla_mdf2;   // vanilla materials relocated by phase 1b
     // ---- Phase 1b: vanilla mdf2 relocation for the parts the mod gives no material ----
@@ -4982,61 +5160,116 @@ static void add_slot_files(PakWriter& writer,
             }
             return rf;
         };
+        // (each option's check below kept by the build cache: named by what this slot is and wears, the option's files and
+        // where they were moved from; what it reads of our pak is recorded)
+        std::string slot_key;
+        {
+            auto sorted = [](auto& c) { std::vector<std::string> v; for (auto& x : c) v.push_back(x); std::sort(v.begin(), v.end()); return v; };
+            slot_key = "slot_option\n" + fd + "|" + new_f + "|" + old_f + "|" + std::to_string(slot.fighter) + "|"
+                     + std::to_string(slot.original_costume_no) + "\n";
+            std::vector<std::string> st;
+            for (auto& [o, t] : slot_targets) st.push_back("target " + o + "=" + t);
+            std::sort(st.begin(), st.end());
+            for (auto& s : st) slot_key += s + "\n";
+            for (auto& [nn, refs] : scene_part) for (auto& r : refs) slot_key += "part " + nn + "=" + r + "\n";
+            for (auto& t : named_tex) slot_key += "named " + t + "\n";
+            for (auto& t : sorted(mod_tex_keys)) slot_key += "own tex " + t + "\n";
+            for (auto& t : sorted(shared_tex_keys)) slot_key += "shared tex " + t + "\n";
+        }
         for (size_t oi = 0; oi < rm.options.size(); ++oi) {
             const RtoOption& op = rm.options[oi];
             if (op.mode == "base") continue;
+            if (mc->rto_refused.count(oi)) {
+                printf("      runtime options: %s: an outfit of its own (fight_safe_options): not offered here\n", op.name.c_str());
+                continue;
+            }
             std::vector<std::string> paths;
             for (auto& [p, mf] : op.files) if (belongs(p)) paths.push_back(p);
             if (paths.empty()) continue;
             std::sort(paths.begin(), paths.end());
-            if (op.retouch) {   // a file this outfit does not load (a texture no material file of it names): left out
-                const size_t before = paths.size();
-                paths.erase(std::remove_if(paths.begin(), paths.end(), [&](const std::string& p) {
-                    return worn(target_of(p)).empty();
-                }), paths.end());
-                if (paths.size() != before)
-                    printf("      runtime options: %s: %zu of its files are not loaded by this outfit: left out\n",
-                           op.name.c_str(), before - paths.size());
-                if (paths.empty()) continue;
-            }
             // The textures the option ships, as its materials name them -> the option's copies
             std::unordered_map<std::string, std::string> rebind;
-            for (auto& p : paths) {
-                if (str_lower(p).find(".tex.") == std::string::npos) continue;
-                const std::string stored = resource_name(stored_of(op.id, target_of(p)));
-                rebind[resource_name(p)] = stored;
-                rebind[resource_name(target_of(p))] = stored;
-            }
             std::set<std::string> own_tex;   // the option's own copies
-            for (auto& [k, v] : rebind) own_tex.insert(v);
-            // Textures its material files name by their path in the mod (files moved from another costume folder):
-            // the option's copy when it ships the file here, else what this outfit loads at the new path
-            for (auto& [np, orig] : op.origin) {
-                if (str_lower(np).find(".tex.") == std::string::npos) continue;
-                const bool own = std::find(paths.begin(), paths.end(), np) != paths.end();
-                rebind[resource_name(orig)] = resource_name(own ? stored_of(op.id, target_of(np)) : target_of(np));
-            }
-            // A separate add-on's option (attach_addons): only where it fits what this slot wears
-            if (op.addon) {
-                std::string why, which;
-                std::set<std::string> fit_tex = own_tex;
-                fit_tex.insert(named_tex.begin(), named_tex.end());
+            auto name_textures = [&] {
                 for (auto& p : paths) {
-                    const std::string kd = rto_kind(str_lower(p));
-                    if (kd != "mesh" && kd != "material" && kd != "texture" && kd != "chain") continue;
-                    std::vector<uint8_t> d;
-                    if (kd == "material") {
-                        d = material_data(p, &op.files.at(p));
-                        if (!rebind.empty()) mdf2_rebind_textures(d, rebind);
-                    } else d = op.files.at(p).read_data();
-                    why = slotcheck::addon_fit(writer, base_pak, inv.suffixes, op.files, p, d, target_of(p), worn, fit_tex, &op.origin);
-                    if (!why.empty()) { which = p; break; }
+                    if (str_lower(p).find(".tex.") == std::string::npos) continue;
+                    const std::string stored = resource_name(stored_of(op.id, target_of(p)));
+                    rebind[resource_name(p)] = stored;
+                    rebind[resource_name(target_of(p))] = stored;
                 }
-                if (!why.empty()) {
-                    printf("      runtime options: %s does not fit this outfit (%s: %s): not offered here\n",
-                           op.name.c_str(), rel_tail(which).c_str(), why.c_str());
-                    continue;
+                for (auto& [k, v] : rebind) own_tex.insert(v);
+                // Textures its material files name by their path in the mod (files moved from another costume folder):
+                // the option's copy when it ships the file here, else what this outfit loads at the new path
+                for (auto& [np, orig] : op.origin) {
+                    if (str_lower(np).find(".tex.") == std::string::npos) continue;
+                    const bool own = std::find(paths.begin(), paths.end(), np) != paths.end();
+                    rebind[resource_name(orig)] = resource_name(own ? stored_of(op.id, target_of(np)) : target_of(np));
                 }
+            };
+            std::string okey;
+            if (const std::string fk = bcache::files_key(op.files); !fk.empty()) {
+                okey = slot_key + op.id + "|" + op.mode + "|" + (op.retouch ? "retouch" : "") + "|" + (op.addon ? "addon" : "") + "|"
+                     + op.name + "\n" + fk;
+                std::vector<std::pair<std::string, std::string>> org(op.origin.begin(), op.origin.end());
+                std::sort(org.begin(), org.end());
+                for (auto& [np, orig] : org) okey += "origin " + np + "=" + orig + "\n";
+            }
+            bool decided = false;
+            const std::string offered = bcache::memo(okey, [&]() -> std::string {
+                decided = true;
+                // Never a mesh swapped live over what the slot loads at its target with another number of materials (the
+                // fight's lights crash the game: fight_safe_options, which made it an outfit of its own where it could)
+                if (const std::string why = fight_unsafe_mesh(op.files, paths, [&](const std::string& p) { return worn(target_of(p)); });
+                    !why.empty()) {
+                    printf("      WARN: runtime options: %s: %s: not offered here\n", op.name.c_str(), why.c_str());
+                    return {};
+                }
+                if (op.retouch) {   // a file this outfit does not load (a texture no material file of it names): left out
+                    const size_t before = paths.size();
+                    paths.erase(std::remove_if(paths.begin(), paths.end(), [&](const std::string& p) {
+                        return worn(target_of(p)).empty();
+                    }), paths.end());
+                    if (paths.size() != before)
+                        printf("      runtime options: %s: %zu of its files are not loaded by this outfit: left out\n",
+                               op.name.c_str(), before - paths.size());
+                    if (paths.empty()) return {};
+                }
+                name_textures();
+                // A separate add-on's option (attach_addons): only where it fits what this slot wears
+                if (op.addon) {
+                    std::string why, which;
+                    std::set<std::string> fit_tex = own_tex;
+                    fit_tex.insert(named_tex.begin(), named_tex.end());
+                    for (auto& p : paths) {
+                        const std::string kd = rto_kind(str_lower(p));
+                        if (kd != "mesh" && kd != "material" && kd != "texture" && kd != "chain") continue;
+                        std::vector<uint8_t> d;
+                        if (kd == "material") {
+                            d = material_data(p, &op.files.at(p));
+                            if (!rebind.empty()) mdf2_rebind_textures(d, rebind);
+                        } else d = op.files.at(p).read_data();
+                        why = slotcheck::addon_fit(writer, base_pak, inv.suffixes, op.files, p, d, target_of(p), worn, fit_tex, &op.origin);
+                        if (!why.empty()) { which = p; break; }
+                    }
+                    if (!why.empty()) {
+                        printf("      runtime options: %s does not fit this outfit (%s: %s): not offered here\n",
+                               op.name.c_str(), rel_tail(which).c_str(), why.c_str());
+                        return {};
+                    }
+                }
+                std::string s = "+";
+                for (auto& p : paths) s += p + "\n";
+                return s;
+            });
+            if (offered.empty()) continue;
+            if (!decided) {   // taken back from the build cache: its files, named as the check did
+                paths.clear();
+                for (size_t a = 1; a < offered.size();) {
+                    const size_t b = offered.find('\n', a);
+                    paths.push_back(offered.substr(a, b - a));
+                    a = b + 1;
+                }
+                name_textures();
             }
             const ModFileMaps twins = {&op.files};
             auto& files = out.files[oi];
@@ -5289,6 +5522,13 @@ static void add_slot_files(PakWriter& writer,
                 mesh_data = src ? src->files.at(spelled[lm]).read_data() : game_file(spelled[lm]);
                 if (!slotcheck::mesh_joint_names(mesh_data, jb)) why = "its mesh is not readable";
             }
+            // as many materials as the slot's own mesh there (fight_unsafe_mesh: never another number swapped in a fight)
+            if (const RtoOption* ow = own_of(pm); why.empty() && ow && ow != src) {
+                std::vector<std::string> a, b;
+                if (slotcheck::mesh_materials(mesh_data, a) && slotcheck::mesh_materials(ow->files.at(pm).read_data(), b)
+                    && a.size() != b.size())
+                    why = "its mesh has " + std::to_string(a.size()) + " materials over the slot's " + std::to_string(b.size());
+            }
             // its material files fit its mesh (materials defined, textures present)
             for (auto& q : part) {
                 if (!why.empty() || !str_ends_with(q, ".mdf2.31")) continue;
@@ -5391,9 +5631,13 @@ static void add_slot_files(PakWriter& writer,
                 else if (!slotcheck::mesh_joint_names(data, have) || !slotcheck::mesh_materials(data, mm))
                     why = "it is not readable";
                 else {
-                    std::vector<std::string> miss;
+                    std::vector<std::string> miss, om;
                     for (auto& n : need) if (!have.count(n)) miss.push_back(n);
                     if (!miss.empty()) why = std::to_string(miss.size()) + " joints of the slot's mesh missing, " + miss[0] + "...";
+                    // nor another number of materials than the slot's mesh (fight_safe_options: the fight's lights)
+                    else if (slotcheck::mesh_materials(own->files.at(p).read_data(), om) && om.size() != mm.size())
+                        why = std::to_string(mm.size()) + " materials over the slot's " + std::to_string(om.size())
+                              + ": never swapped in a fight";
                 }
                 // It is drawn with the part's material files: each one an option ships must define its materials.
                 // The game's mesh only where the mod keeps the game's material file: the mod's materials name the
@@ -5586,54 +5830,91 @@ static void add_game_options(PakWriter& writer, std::unordered_set<std::string>&
             for (auto& [p, mf] : op.files) if (belongs(p)) paths.push_back(p);
             if (paths.empty()) continue;
             std::sort(paths.begin(), paths.end());
-            if (op.retouch) {   // a file this outfit does not load (a texture no material file of it names): left out
-                const size_t before = paths.size();
-                paths.erase(std::remove_if(paths.begin(), paths.end(), [&](const std::string& p) { return worn(p).empty(); }),
-                            paths.end());
-                if (paths.size() != before)
-                    printf("      runtime options: %s: %zu of its files are not loaded by this outfit: left out\n",
-                           op.name.c_str(), before - paths.size());
-                if (paths.empty()) continue;
-            }
             // The textures the option ships, as its materials name them -> the option's copies
             std::unordered_map<std::string, std::string> rebind;
             std::set<std::string> own_tex;
-            for (auto& p : paths) {
-                if (str_lower(p).find(".tex.") == std::string::npos) continue;
-                const std::string stored = resource_name(stored_of(op.id, p));
-                rebind[resource_name(p)] = stored;
-                own_tex.insert(stored);
-            }
-            for (auto& [np, orig] : op.origin) {   // named by their path in the mod (moved from another folder)
-                if (str_lower(np).find(".tex.") == std::string::npos) continue;
-                const bool own = std::find(paths.begin(), paths.end(), np) != paths.end();
-                rebind[resource_name(orig)] = resource_name(own ? stored_of(op.id, np) : np);
-            }
+            auto name_textures = [&] {
+                for (auto& p : paths) {
+                    if (str_lower(p).find(".tex.") == std::string::npos) continue;
+                    const std::string stored = resource_name(stored_of(op.id, p));
+                    rebind[resource_name(p)] = stored;
+                    own_tex.insert(stored);
+                }
+                for (auto& [np, orig] : op.origin) {   // named by their path in the mod (moved from another folder)
+                    if (str_lower(np).find(".tex.") == std::string::npos) continue;
+                    const bool own = std::find(paths.begin(), paths.end(), np) != paths.end();
+                    rebind[resource_name(orig)] = resource_name(own ? stored_of(op.id, np) : np);
+                }
+            };
             // The option's files as they are stored: a material file rebuilt on the game's layout and pointed at the
             // option's textures, the others the mod's bytes
             std::map<std::string, std::vector<uint8_t>> data;
-            std::string why, which;
-            for (auto& p : paths) {
-                const std::string low = str_lower(p);
-                if (str_ends_with(low, ".mdf2.31")) {
-                    std::vector<uint8_t> d = op.files.at(p).read_data();
-                    if (const PakEntry* ve = base_pak.find(pak_path_hash(std::string_view(p)))) {
-                        std::vector<uint8_t> rebuilt; int rb = 0;
-                        if (modernize_mdf2(d, base_pak.read(*ve), rebuilt, &rb)) d = std::move(rebuilt);
-                    }
-                    if (!rebind.empty()) mdf2_rebind_textures(d, rebind);
-                    data[p] = std::move(d);
+            auto material_data = [&](const std::string& p) {
+                std::vector<uint8_t> d = op.files.at(p).read_data();
+                if (const PakEntry* ve = base_pak.find(pak_path_hash(std::string_view(p)))) {
+                    std::vector<uint8_t> rebuilt; int rb = 0;
+                    if (modernize_mdf2(d, base_pak.read(*ve), rebuilt, &rb)) d = std::move(rebuilt);
                 }
-                const std::string kd = rto_kind(low);
-                if (!why.empty() || (kd != "mesh" && kd != "material" && kd != "texture" && kd != "chain")) continue;
-                why = slotcheck::addon_fit(writer, base_pak, inv.suffixes, op.files, p,
-                                           data.count(p) ? data[p] : op.files.at(p).read_data(), p, worn, own_tex, &op.origin);
-                if (!why.empty()) which = p;
+                if (!rebind.empty()) mdf2_rebind_textures(d, rebind);
+                return d;
+            };
+            // Whether the option is offered here and with which files ("" not offered, else "+" and its paths): kept by the
+            // build cache, named by the outfit and the option's files (what addon_fit asks of our pak: recorded)
+            std::string okey;
+            if (const std::string fk = bcache::files_key(op.files); !fk.empty()) {
+                okey = "game_option\n" + g.fighter_dir + "|" + std::to_string(g.fighter) + "|" + std::to_string(g.costume_no) + "|"
+                     + g.folder + "\n" + op.id + "|" + op.mode + "|" + (op.retouch ? "retouch" : "") + "|" + op.name + "\n" + fk;
+                std::vector<std::pair<std::string, std::string>> org(op.origin.begin(), op.origin.end());
+                std::sort(org.begin(), org.end());
+                for (auto& [np, orig] : org) okey += "origin " + np + "=" + orig + "\n";
             }
-            if (!why.empty()) {
-                printf("      runtime options: %s does not fit this outfit (%s: %s): not offered here\n", op.name.c_str(),
-                       rel_tail(which).c_str(), why.c_str());
-                continue;
+            bool decided = false;
+            const std::string offered = bcache::memo(okey, [&]() -> std::string {
+                decided = true;
+                // (as for a slot: never a mesh of another number of materials than the game's there)
+                if (const std::string why = fight_unsafe_mesh(op.files, paths, worn); !why.empty()) {
+                    printf("      WARN: runtime options: %s: %s: not offered here\n", op.name.c_str(), why.c_str());
+                    return {};
+                }
+                if (op.retouch) {   // a file this outfit does not load (a texture no material file of it names): left out
+                    const size_t before = paths.size();
+                    paths.erase(std::remove_if(paths.begin(), paths.end(), [&](const std::string& p) { return worn(p).empty(); }),
+                                paths.end());
+                    if (paths.size() != before)
+                        printf("      runtime options: %s: %zu of its files are not loaded by this outfit: left out\n",
+                               op.name.c_str(), before - paths.size());
+                    if (paths.empty()) return {};
+                }
+                name_textures();
+                std::string why, which;
+                for (auto& p : paths) {
+                    const std::string low = str_lower(p);
+                    if (str_ends_with(low, ".mdf2.31")) data[p] = material_data(p);
+                    const std::string kd = rto_kind(low);
+                    if (!why.empty() || (kd != "mesh" && kd != "material" && kd != "texture" && kd != "chain")) continue;
+                    why = slotcheck::addon_fit(writer, base_pak, inv.suffixes, op.files, p,
+                                               data.count(p) ? data[p] : op.files.at(p).read_data(), p, worn, own_tex, &op.origin);
+                    if (!why.empty()) which = p;
+                }
+                if (!why.empty()) {
+                    printf("      runtime options: %s does not fit this outfit (%s: %s): not offered here\n", op.name.c_str(),
+                           rel_tail(which).c_str(), why.c_str());
+                    return {};
+                }
+                std::string s = "+";
+                for (auto& p : paths) s += p + "\n";
+                return s;
+            });
+            if (offered.empty()) continue;
+            if (!decided) {   // taken back from the build cache: its files, named and rebuilt as the check did
+                paths.clear();
+                for (size_t a = 1; a < offered.size();) {
+                    const size_t b = offered.find('\n', a);
+                    paths.push_back(offered.substr(a, b - a));
+                    a = b + 1;
+                }
+                name_textures();
+                for (auto& p : paths) if (str_ends_with(str_lower(p), ".mdf2.31")) data[p] = material_data(p);
             }
             const ModFileMaps twins = {&op.files};
             auto& files = g.out.files[oi];
@@ -5769,6 +6050,15 @@ static void add_restorations(PakWriter& writer,
     if (kept_out) printf(" (Manager mode: %d original paths left to the game)", kept_out);
     printf("\n");
 }
+
+// Textures a folder mod ships outside the fighters' model folders, at their own path ("natives/stm/product/model/SIM/
+// ClothC_alb.tex.*": BLACK STIGMA Sim Elena, Nexus 4447, ships them in its "Pants Base" option, and its "Pants" option's
+// material file names them). They belong to no outfit: before 1.38.1 they were ignored, the slot check found the texture
+// missing and rebuilt the part from the original outfit. The slot check now takes one from here when a slot's material
+// file names it and the game has nothing at that path (restore_missing_textures); a path the game has stays the game's
+// (folder mods cannot provide global files). Filled by scan_folder_mod for the mods' folders and archives, never from the
+// game's own natives tree; emptied before each scan.
+static std::unordered_map<std::string, ModFileRef> g_free_tex;
 
 // ============================================================================
 // Slot check
@@ -6045,6 +6335,7 @@ static std::string material_fit(PakWriter& writer, PakReader& base_pak,
 // Missing textures of a material file: taken from the mod when it ships them (a file of the mod the
 // relocation left out), else, for a texture of the slot, from the original costume. Returns how many.
 static int restore_missing_textures(Ctx& c, const std::vector<uint8_t>& mdf, const SlotInfo& slot) {
+    bcache::spoil();   // (what it looks for among the mods' files is no read the build cache sees: the check is made each time)
     int n = 0;
     const std::string sd = "/" + slot.fighter_dir + "/" + slot.new_folder + "/";
     const std::string od = "/" + slot.fighter_dir + "/" + slot.original_folder + "/";
@@ -6057,7 +6348,19 @@ static int restore_missing_textures(Ctx& c, const std::vector<uint8_t>& mdf, con
         std::vector<uint8_t> data;
         auto it = c.all_mod->find(p);
         if (it != c.all_mod->end()) data = it->second.read_data();
-        else if (p.find(sd) != std::string::npos) {
+        else if (auto ft = g_free_tex.find(p); ft != g_free_tex.end()) {
+            // a texture a mod ships outside the fighters' model folders (g_free_tex), with its high-resolution twin
+            put_mod_data(*c.gf.writer, pak_path_hash(std::string_view(p)), ft->second);
+            printf("      check: %s taken from %s (a texture the mod ships outside the fighter's folders)\n", p.c_str(),
+                   ft->second.source().c_str());
+            if (p.compare(0, strlen(BASE_PFX), BASE_PFX) == 0) {
+                const std::string sp = std::string(STREAM_PFX) + p.substr(strlen(BASE_PFX));
+                if (auto tw = g_free_tex.find(sp); tw != g_free_tex.end() && !c.gf.exists(sp))
+                    put_mod_data(*c.gf.writer, pak_path_hash(std::string_view(sp)), tw->second);
+            }
+            n++;
+            continue;
+        } else if (p.find(sd) != std::string::npos) {
             std::string v = p;
             v.replace(v.find(sd), sd.size(), od);
             auto k = v.find(ss);
@@ -6184,6 +6487,9 @@ static std::string addon_fit(PakWriter& writer, PakReader& base_pak, const std::
 // pak turned off). The slot then takes the game's own file from the turned-off row, in its own folder under the file's own
 // name (only the folder changes, so it never meets the slot's renamed files), and the references follow, same length, in
 // place. A file of the game that names such a file (a material naming a replaced texture) comes into the slot with it.
+// The weapon list (battle_ud/<fd>vNN_model_parts.user) is followed too: the scene names the weapons and props only through
+// it, and a slot whose mod ships no weapon keeps the game's list. When a file it names comes into the slot, the slot gets
+// its own copy of the list in battle<NNN>/ (same length, where Phase 3b puts one) and the scene names that copy.
 // Every path the slot keeps at the game's path is asked "strict": a replacement installed over it later, or removed, builds
 // again. Not followed: the first reference of a user file whose copy the slot has (report_outside), files of other fighters
 // and outside the model folders, and a replacement installed as loose files only (its row stays on).
@@ -6237,6 +6543,16 @@ static int detach_from_replacements(Ctx& c, const SlotInfo& slot) {
     };
     auto row_off = [&](const std::string& p) { AskQuiet quiet; return base.find(hash_of(p)) == nullptr; };
     auto can_come = [&](const std::string& p) { return movable(p) || named(p); };
+    // the game's weapon list the scene names, and the slot's copy of it (only the folder changes, same length)
+    const std::string shared_ud = "/" + fd + "/battle_ud/";
+    auto parts_list = [&](const std::string& p) {
+        return p.find(shared_ud) != std::string::npos && p.find("_model_parts.user.") != std::string::npos;
+    };
+    auto list_in_slot = [&](const std::string& p) {
+        std::string t = p;
+        t.replace(t.find(shared_ud), shared_ud.size(), "/" + fd + "/battle" + new_f + "/");
+        return t;
+    };
     // the game's own file of a path the slot names (own_find: only under a replacement's file at that very path), or nullptr
     auto own_of = [&](const std::string& p) -> const PakEntry* { return own_find(base, hash_of(p)); };
     // the game would read a replacement's file there (own_of() says whether the game's own is under it)
@@ -6256,13 +6572,14 @@ static int detach_from_replacements(Ctx& c, const SlotInfo& slot) {
     std::set<std::string> taken_paths;
     std::set<std::string> leaks;    // a file of the game a replacement is installed over, its own not found
     std::set<std::string> unread;   // a row that was found and could not be read: left where it is
+    std::set<std::string> lists;    // the slot's copies of the game's weapon list
     for (int round = 0; round < 8; round++) {
         std::vector<std::string> todo{scene_p};
         std::set<std::string> seen{scene_p};
         std::vector<std::pair<std::string, std::string>> edges;   // a followed file -> a file it names
         for (size_t i = 0; i < todo.size() && i < 8000; i++) {
             const std::string p = todo[i];
-            const bool follow = i == 0 || p.find(".mdf2.") != std::string::npos
+            const bool follow = i == 0 || p.find(".mdf2.") != std::string::npos || parts_list(p)
                              || (p.find(".user.") != std::string::npos && (is_slot(p) || (movable(p) && !has_twin(p))));
             if (!follow) continue;
             for (auto& s : utf16_strings(content(p))) {
@@ -6328,6 +6645,43 @@ static int detach_from_replacements(Ctx& c, const SlotInfo& slot) {
         if (!done) break;   // nothing more can follow
         touched.insert(scene_p);
         for (auto& [from, to] : edges) if (is_slot(from) && need.count(to)) touched.insert(from);
+        // the game's weapon list naming a file that came into the slot: the slot's own copy, which the scene names
+        for (auto& [from, to] : edges) {
+            if (!parts_list(from) || !need.count(to) || unread.count(to)) continue;
+            const std::string copy = list_in_slot(from);
+            if (!c.gf.writer->find(hash_of(copy))) {
+                auto d = content(from);
+                if (d.empty()) continue;
+                // every reference of the scene to the game's list: "battle_ud" -> "battle<NNN>", in place
+                auto sd = c.gf.writer->get(hash_of(scene_p));
+                const std::string key = str_lower(from.substr(strlen("natives/stm/"), from.rfind('.') - strlen("natives/stm/")));
+                size_t n = 0;
+                for (size_t i = 0; i + 1 < sd.size(); i += 2) {
+                    size_t j = i;
+                    std::string s;
+                    while (j + 1 < sd.size() && sd[j + 1] == 0 && sd[j] >= 0x20 && sd[j] < 0x7f) { s += (char)sd[j]; j += 2; }
+                    const size_t lead = s.find_first_not_of("@ ");
+                    if (lead != std::string::npos && str_lower(s.substr(lead)) == key) {
+                        const size_t at = str_lower(s).find(shared_ud) + shared_ud.size() - 4;   // the "_ud" of "battle_ud/"
+                        for (size_t k = 0; k < 3; k++) sd[i + 2 * (at + k)] = (uint8_t)new_f[k];
+                        n++;
+                    }
+                    i = j;
+                }
+                // the copy goes into the slot only with a scene that names it: a scene naming the list in another form keeps the
+                // game's list (and says so), never a copy nothing reads under a line saying the scene names it
+                if (!n) {
+                    printf("      WARN: slot %s/%s (%s): the scene does not name the weapon list %s in the form followed: the "
+                           "list stays the game's, the slot reads its weapon where the game reads it\n",
+                           fd.c_str(), new_f.c_str(), mod_label(slot.mod_id).c_str(), from.c_str());
+                    continue;
+                }
+                put_file(*c.gf.writer, copy, std::move(d));
+                lists.insert(copy);
+                put_file(*c.gf.writer, scene_p, std::move(sd));
+            }
+            touched.insert(copy);
+        }
         // a reference to a renamed file: the three digits of the folder in its name, in place
         auto repoint_renamed = [&](std::vector<uint8_t>& d) {
             size_t n = 0;
@@ -6365,6 +6719,9 @@ static int detach_from_replacements(Ctx& c, const SlotInfo& slot) {
                "game, the slot shows the game's own (%s)\n", fd.c_str(), new_f.c_str(), mod_label(slot.mod_id).c_str(), taken,
                names.c_str());
     }
+    for (auto& l : lists)
+        printf("      slot %s/%s (%s): the weapon list comes into the slot with them (%s), the scene names it\n", fd.c_str(),
+               new_f.c_str(), mod_label(slot.mod_id).c_str(), l.substr(strlen(BASE_PFX)).c_str());
     int shown = 0;
     for (auto& p : leaks)
         if (!c.gf.writer->find(hash_of(in_slot(p))) && shown++ < 6)
@@ -6373,7 +6730,7 @@ static int detach_from_replacements(Ctx& c, const SlotInfo& slot) {
     return taken;
 }
 
-static std::string check_slot(Ctx& c, const SlotInfo& slot) {
+static std::string check_slot_run(Ctx& c, const SlotInfo& slot) {
     const std::string& fd = slot.fighter_dir;
     const std::string& old_f = slot.original_folder;
     const std::string& new_f = slot.new_folder;
@@ -6398,30 +6755,73 @@ static std::string check_slot(Ctx& c, const SlotInfo& slot) {
              + fd + "_" + folder + "_" + part + tail;
     };
 
-    // References of the scene, in order
-    std::vector<std::string> refs;
-    for (auto& s : utf16_strings(scene)) {
-        std::string p = resource_path(s, *c.suffixes);
-        if (!p.empty()) refs.push_back(p);
-    }
+    // References of a file, in order
+    auto refs_of = [&](const std::vector<uint8_t>& d) {
+        std::vector<std::string> out;
+        for (auto& s : utf16_strings(d)) {
+            std::string p = resource_path(s, *c.suffixes);
+            if (!p.empty()) out.push_back(p);
+        }
+        return out;
+    };
+    std::vector<std::string> refs = refs_of(scene);
 
     // 1. Files of the slot that the scene references: they must exist
-    for (auto& p : refs) {
-        if (!is_slot(p) || c.gf.exists(p)) continue;
-        std::string v = p;
-        auto k = v.find(slot_dir);
-        if (k != std::string::npos) v.replace(k, slot_dir.size(), "/" + fd + "/" + old_f + "/");
-        k = v.find(slot_stem);
-        if (k != std::string::npos) v.replace(k, slot_stem.size(), fd + "_" + old_f + "_");
-        auto data = (v != p) ? c.gf.load(v) : std::vector<uint8_t>();
-        if (data.empty()) return "file missing: " + p;
-        put_file(*c.gf.writer, p, std::move(data));
-        printf("      check: missing %s taken from the original costume\n", p.c_str());
+    auto take_missing = [&](const std::vector<std::string>& rs) -> std::string {
+        for (auto& p : rs) {
+            if (!is_slot(p) || c.gf.exists(p)) continue;
+            std::string v = p;
+            auto k = v.find(slot_dir);
+            if (k != std::string::npos) v.replace(k, slot_dir.size(), "/" + fd + "/" + old_f + "/");
+            k = v.find(slot_stem);
+            if (k != std::string::npos) v.replace(k, slot_stem.size(), fd + "_" + old_f + "_");
+            auto data = (v != p) ? c.gf.load(v) : std::vector<uint8_t>();
+            if (data.empty()) return "file missing: " + p;
+            put_file(*c.gf.writer, p, std::move(data));
+            printf("      check: missing %s taken from the original costume\n", p.c_str());
+        }
+        return {};
+    };
+    if (auto why = take_missing(refs); !why.empty()) return why;
+
+    // The slot's own .user files the scene names (its model parts, its physics) and the slot's .user files those name: the
+    // game reads them with the scene and loads what they name, so their files are checked as the scene's are (1 above, 2
+    // and 3 below). Yasmine Josie Rider (11/12): the material files of the slot's parts 31 and 32, named by its model parts
+    // file only, named three textures of the mod's "(REQUIRED) Textures" add-on, which was not worn: this check read the
+    // scene only, never saw them, and the character select waited for that model forever.
+    struct Named { std::string path; std::vector<std::string> refs; };
+    std::vector<Named> users;
+    {
+        std::set<std::string> seen;
+        std::vector<std::string> todo;
+        auto queue = [&](const std::vector<std::string>& rs) {
+            for (auto& p : rs)
+                if (p.find(".user.") != std::string::npos && is_slot(p) && seen.insert(p).second) todo.push_back(p);
+        };
+        queue(refs);
+        for (size_t k = 0; k < todo.size(); ++k) {
+            const std::string p = todo[k];
+            const auto d = c.gf.writer->get(pak_path_hash(std::string_view(p)));
+            if (d.empty()) continue;   // not in our pak: the game's own (1 took it from the original costume)
+            Named u{p, refs_of(d)};
+            if (auto why = take_missing(u.refs); !why.empty()) return why;
+            queue(u.refs);
+            users.push_back(std::move(u));
+        }
     }
 
-    // 2. Each mesh with the material file that follows it
-    std::unordered_map<std::string, std::string> moved_mdf;   // material references moved below
+    // 2. Each mesh with the material file that follows it, in the scene, then in each of the slot's .user files (a
+    //    reference moved below is moved in the file that names it). refs_only (the .user files): only what the game cannot
+    //    load (a mesh or material file missing, a texture missing or broken); a material of the mesh its material file does
+    //    not define stays as the mod made it there, as everywhere before 11/12 (Josie Rider C2's parts 32 and 33 work so)
     std::unordered_set<std::string> extra_reported;
+    auto check_pairs = [&](const std::vector<std::string>& refs, std::vector<uint8_t>& scene, const std::string& scene_p,
+                           bool refs_only) -> std::string {
+    auto problem = [&](const std::vector<uint8_t>& mesh, const std::vector<uint8_t>& mdf) -> std::string {
+        if (!refs_only) return pair_problem(c, mesh, mdf);
+        return mesh.empty() ? "mesh missing" : mdf.empty() ? "material file missing" : texture_problem(c, mdf);
+    };
+    std::unordered_map<std::string, std::string> moved_mdf;   // material references moved below
     for (size_t i = 0; i < refs.size(); i++) {
         const std::string& mesh_p = refs[i];
         if (!str_ends_with(mesh_p, (".mesh." + mesh_suf).c_str())) continue;
@@ -6432,7 +6832,8 @@ static std::string check_slot(Ctx& c, const SlotInfo& slot) {
         if (auto mv = moved_mdf.find(mdf_p); mv != moved_mdf.end()) mdf_p = mv->second;
         if (mdf_p.empty() || (!is_slot(mesh_p) && !is_slot(mdf_p))) continue;
         if (g_donated_meshes.count(mesh_p)) continue;
-        std::string why = pair_problem(c, c.gf.load(mesh_p), c.gf.load(mdf_p));
+        std::string why = problem(c.gf.load(mesh_p), c.gf.load(mdf_p));
+        if (why.empty() && refs_only) continue;
         if (why.empty()) {
             // The other way round: materials of the file the mesh does not have. A mesh exported
             // again without one of its submeshes came out all black in the game (03/10). Reported.
@@ -6448,7 +6849,7 @@ static std::string check_slot(Ctx& c, const SlotInfo& slot) {
         }
         if (why.compare(0, 16, "texture missing:") == 0) {
             int n = restore_missing_textures(c, c.gf.load(mdf_p), slot);
-            std::string again = pair_problem(c, c.gf.load(mesh_p), c.gf.load(mdf_p));
+            std::string again = problem(c.gf.load(mesh_p), c.gf.load(mdf_p));
             if (again.empty()) {
                 printf("      check: %d missing textures of %s restored\n", n, mdf_p.c_str());
                 continue;
@@ -6645,6 +7046,119 @@ static std::string check_slot(Ctx& c, const SlotInfo& slot) {
         if (!fixed) return "part " + part + ": " + why;
     }
     return {};
+    };
+    if (auto why = check_pairs(refs, scene, scene_p, false); !why.empty()) return why;
+    for (auto& u : users) {
+        auto d = c.gf.writer->get(pak_path_hash(std::string_view(u.path)));
+        if (auto why = check_pairs(u.refs, d, u.path, true); !why.empty()) return why;
+    }
+
+    // 3. What the game will ask for, after the repairs: every mesh, material file, texture, chain and .user file that the
+    //    scene and the slot's .user files name is in our pak or the game's, and every material file of the slot they name
+    //    names textures that are there. A file the game's own outfit names too (its scene and the .user files it names) and
+    //    the game does not have is the game's, not the slot's. Anything else leaves the slot out: the game would wait for
+    //    that model forever (the character select of Yasmine Josie Rider without its textures, 11/12). Not seen here: files
+    //    the game finds by a name it builds (a wind chain from the folder number), the runtime options (check_options).
+    std::set<std::string> games_own;
+    bool games_read = false;
+    auto game_names = [&](const std::string& p) {
+        if (!games_read) {
+            games_read = true;
+            char sn[32];
+            const int no = slot.original_costume_no;
+            snprintf(sn, sizeof sn, "%s%c%02d", fd.c_str(), no < 100 ? 'v' : 'a', no % 100);
+            std::vector<std::string> todo{"natives/stm/product/charparam/esf/" + fd + "/" + sn + ".scn.20"};
+            std::set<std::string> seen(todo.begin(), todo.end());
+            for (size_t k = 0; k < todo.size(); ++k) {
+                std::vector<uint8_t> d;
+                const uint64_t h = pak_path_hash(std::string_view(todo[k]));
+                for (auto* pk : c.gf.paks)
+                    if (auto* e = pk->find(h)) {
+                        try { auto v = pk->read(*e); d.assign(v.begin(), v.end()); } catch (const std::exception&) {}
+                        break;
+                    }
+                for (auto& r : refs_of(d)) {
+                    games_own.insert(r);
+                    if (r.find(".user.") != std::string::npos && seen.insert(r).second) todo.push_back(r);
+                }
+            }
+        }
+        return games_own.count(p) > 0;
+    };
+    auto asked = [](const std::string& p) {
+        for (const char* k : {".mesh.", ".mdf2.", ".tex.", ".chain.", ".user."}) if (p.find(k) != std::string::npos) return true;
+        return false;
+    };
+    std::vector<std::pair<std::string, std::vector<std::string>>> named{{scene_p, refs_of(c.gf.load(scene_p))}};
+    for (auto& u : users) named.push_back({u.path, refs_of(c.gf.load(u.path))});
+    std::set<std::string> done;
+    for (auto& [file, rs] : named)
+        for (auto& p : rs) {
+            if (!asked(p) || !done.insert(p).second) continue;
+            if (!c.gf.exists(p)) {
+                if (!is_slot(p) && game_names(p)) continue;
+                return file.substr(file.rfind('/') + 1) + " names " + p + ", which neither the game nor the pak has";
+            }
+            if (p.find(".mdf2.") != std::string::npos && is_slot(p))
+                if (auto why = texture_problem(c, c.gf.load(p)); !why.empty()) return p + ": " + why;
+        }
+    return {};
+}
+// check_slot_run, kept by the build cache when it repaired nothing (a repair changes our pak: made each time). Named by the slot,
+// the meshes donate_parts gave this fighter's slots and its mod's own files (the candidates of a repair); what it reads of our pak
+// and of the disk is recorded. Manager mode's detach and lists: never kept (the cache is off there).
+static std::string check_slot(Ctx& c, const SlotInfo& slot) {
+    std::string k;
+    if (!g_ignore_replacements && !c.originals && !c.later_tex) {
+        k = "check_slot\n" + slot.fighter_dir + "|" + slot.new_folder + "|" + slot.original_folder + "|" + slot.scene_name + "\n";
+        std::vector<std::string> donated;
+        for (auto& m : g_donated_meshes) if (m.find("/" + slot.fighter_dir + "/") != std::string::npos) donated.push_back(m);
+        std::sort(donated.begin(), donated.end());
+        for (auto& m : donated) k += "donated " + m + "\n";
+        if (const ModCostume* mc = slot.mod_costume) {
+            const std::string a = bcache::files_key(mc->files_shared), b = bcache::files_key(mc->files_in_folder);
+            if ((a.empty() && !mc->files_shared.empty()) || (b.empty() && !mc->files_in_folder.empty())) k.clear();
+            else k += "shared\n" + a + "own\n" + b;
+        }
+    }
+    return bcache::memo(k, [&] { return check_slot_run(c, slot); });
+}
+
+// The runtime options of an outfit (what the in-game menu swaps on its model, each option alone over what the outfit
+// wears, and the base copies a group's "None" puts back), as the runtime asks for them: every file is in the pak, and every
+// texture a material file names is there (texture_problem). The runtime waits for a file that never comes: an option that
+// fails is not offered on this outfit (its files stay unused in the pak); a base copy that fails is dropped, with the other
+// files of its part unit (the outfit's own file stays at that target). Returns how many options and base copies went.
+static int check_options(Ctx& c, const std::string& where, RtoSlotOut& so) {
+    auto problem = [&](const RtoFile& rf) -> std::string {
+        const std::string p = resource_path(rf.path, *c.suffixes);
+        if (p.empty()) return {};
+        if (!c.gf.exists(p)) return "file missing: " + rf.path;
+        return rf.kind == "material" ? texture_problem(c, c.gf.load(p)) : std::string();
+    };
+    int n = 0;
+    for (auto it = so.files.begin(); it != so.files.end();) {
+        std::string why;
+        for (auto& rf : it->second) if (why.empty()) why = problem(rf);
+        if (why.empty()) { ++it; continue; }
+        printf("      check: runtime option %s not offered on %s (%s)\n", so.mod->options[it->first].name.c_str(), where.c_str(),
+               why.c_str());
+        it = so.files.erase(it);
+        ++n;
+    }
+    std::set<std::string> units;   // part units with a base copy that fails: all their base copies go
+    std::vector<std::string> whys(so.base.size());
+    for (size_t k = 0; k < so.base.size(); ++k)
+        if (!(whys[k] = problem(so.base[k])).empty() && !so.base[k].unit.empty()) units.insert(so.base[k].unit);
+    std::vector<RtoFile> kept;
+    for (size_t k = 0; k < so.base.size(); ++k) {
+        if (whys[k].empty() && !units.count(so.base[k].unit)) { kept.push_back(std::move(so.base[k])); continue; }
+        printf("      check: base copy of %s dropped on %s (%s): the outfit's own file stays\n", so.base[k].target.c_str(),
+               where.c_str(), whys[k].empty() ? "its part unit lost a file" : whys[k].c_str());
+        ++n;
+    }
+    so.base = std::move(kept);
+    return n;
 }
 
 // Files of the slot's own mod that the slot does not show: it loads them outside its folder, where the
@@ -7183,9 +7697,11 @@ static void walk_dir_w(const std::wstring& dir,
 }
 
 // Scan a natives-based folder mod. Returns {pak_path: ModFileRef}.
-// Non-costume files (outside model/esf) are ignored. Old tex suffixes upgraded.
+// Non-costume files (outside model/esf) are ignored, except the textures of product/ outside it: those go to free_tex
+// when given (g_free_tex: a slot's material file may name one). Old tex suffixes upgraded.
 static std::unordered_map<std::string, ModFileRef> scan_folder_mod(
-    const std::string& mod_dir, const VanillaIndex& inv, int& ignored_count, int& upgraded_count) {
+    const std::string& mod_dir, const VanillaIndex& inv, int& ignored_count, int& upgraded_count,
+    std::unordered_map<std::string, ModFileRef>* free_tex = nullptr) {
     ignored_count = 0; upgraded_count = 0;
     std::unordered_map<std::string, ModFileRef> result;
 
@@ -7277,7 +7793,7 @@ static std::unordered_map<std::string, ModFileRef> scan_folder_mod(
     }
 
     // Second pass: classify
-    int extra_count = 0;
+    int extra_count = 0, free_count = 0;
     for (auto& item : pak_items) {
         if (item.pak_path.find("/product/model/esf/") != std::string::npos
             || item.pak_path.find("/streaming/product/model/esf/") != std::string::npos) {
@@ -7297,6 +7813,20 @@ static std::unordered_map<std::string, ModFileRef> scan_folder_mod(
                 ModFileRef mf; mf.disk_path = item.full_path; mf.pak_path = item.pak_path;
                 result[item.pak_path] = mf;
                 extra_count++;
+            } else if (free_tex && item.pak_path.find(".tex.") != std::string::npos
+                       && (item.pak_path.compare(0, strlen(BASE_PFX), BASE_PFX) == 0
+                           || item.pak_path.compare(0, strlen(STREAM_PFX), STREAM_PFX) == 0)) {
+                ModFileRef mf; mf.disk_path = item.full_path; mf.pak_path = item.pak_path;
+                auto [ft, fresh] = free_tex->emplace(item.pak_path, mf);
+                if (!fresh && ft->second.disk_path != mf.disk_path) {
+                    uint64_t a = 0, b = 0, mt = 0;
+                    file_stat_long(ft->second.disk_path, a, mt);
+                    file_stat_long(mf.disk_path, b, mt);
+                    if (a != b)
+                        printf("    WARN: %s: another mod ships a different texture at this path, the first one is used (%s)\n",
+                               item.pak_path.c_str(), ft->second.disk_path.c_str());
+                }
+                free_count++;
             } else {
                 ignored_count++;
             }
@@ -7304,6 +7834,8 @@ static std::unordered_map<std::string, ModFileRef> scan_folder_mod(
     }
     if (extra_count)
         printf("    %d extra-model files attached by name\n", extra_count);
+    if (free_count)
+        printf("    %d textures outside the fighters' model folders kept for the material files that name them\n", free_count);
     return result;
 }
 
@@ -7343,12 +7875,16 @@ static std::string identify_folder_mod(
 static std::string g_archive_cache_root;
 static std::set<std::string> g_archive_cache_used;
 static std::map<std::string, std::string> g_cache_archive;   // cache folder (lower case) -> the archive it was unpacked from
-struct ReinstallItem { std::string rel, why; };
+// gone: a hollow archive whose bytes are nowhere this build can find them (its list and the pak's table do not hold them, or its cache
+// folder is gone): left out, listed for the player (the game's box at the main menu, the Manager's red line). unmapped: gone only
+// because no list maps the pak in place: its bytes may still be in that pak (hollow_build_blocked).
+struct ReinstallItem { std::string rel, why; bool gone = false, unmapped = false; };
 static std::vector<ReinstallItem> g_reinstall;               // installed archives left out of this build (overdrive_needs_reinstall.json)
 static bool archive_is_hollow(const std::string& archive_path);
 static bool archive_is_managed(const std::string& archive_path);
 static bool hollow_archive_buildable(const std::string& folder);
-static std::set<std::string> g_excluded_archives;            // archives (lower case) this run leaves out: their files could not be read
+static bool prev_list_ok();                                  // g_prev_ok: a list maps the pak in place (load_previous_for_hollow)
+static std::set<std::string> g_excluded_archives;           // archives (lower case) this run leaves out: their files could not be read
 static std::string rel_under_reframework(const std::string& full);
 static std::string rel_original(const std::string& full);   // the same in the case the file has, "costume_mods/Ryu/x.zip"
 
@@ -7435,7 +7971,7 @@ static std::string ensure_archive_extracted(const std::string& archive_path) {
     if (g_excluded_archives.count(str_lower(archive_path))) {   // its files could not be read in the first pass of this run
         printf("  WARN: %s: left out of this build (its files could not be read; its folder and its bytes in the pak stay)\n", fname.c_str());
         if (archive_is_managed(archive_path) || archive_is_hollow(archive_path))
-            g_reinstall.push_back({ rel_original(archive_path), "its files could not be read" });
+            g_reinstall.push_back({ rel_original(archive_path), "its files could not be read" });   // (its bytes in the pak: add_kept_entries)
         return {};
     }
     const bool hollow_archive = archive_is_hollow(archive_path);
@@ -7443,7 +7979,7 @@ static std::string ensure_archive_extracted(const std::string& archive_path) {
         if (hollow_archive && !hollow_archive_buildable(final_dir)) {
             printf("  WARN: %s: an installed archive whose files are no longer on this PC (the pak that held them is gone or "
                    "another one): left out, install it again with the Manager\n", fname.c_str());
-            g_reinstall.push_back({ rel_original(archive_path), "hollow files not in the previous pak" });
+            g_reinstall.push_back({ rel_original(archive_path), "hollow files not in the previous pak", true, !prev_list_ok() });
             return {};
         }
         printf("    archive: %s (already extracted)\n", fname.c_str());
@@ -7451,7 +7987,7 @@ static std::string ensure_archive_extracted(const std::string& archive_path) {
     }
     if (hollow_archive) {   // its bytes are no longer in the archive: nothing to unpack again
         printf("  WARN: %s: an installed archive whose cache folder is gone: left out, install it again with the Manager\n", fname.c_str());
-        g_reinstall.push_back({ rel_original(archive_path), "cache folder gone" });
+        g_reinstall.push_back({ rel_original(archive_path), "cache folder gone", true });   // (what the pak holds of it cannot be put back in a folder)
         return {};
     }
     if (GetFileAttributesA(g_archive_cache_root.c_str()) == INVALID_FILE_ATTRIBUTES) {
@@ -7584,6 +8120,7 @@ static bool cache_split(const std::string& path, std::string& folder, std::strin
 static bool cache_read_failed(const std::string& path) {
     std::string folder, rel;
     if (!cache_split(path, folder, rel)) return false;
+    bcache::spoil();
     if (g_read_failed_folders.insert(str_lower(folder)).second)
         printf("  WARN: archive cache: %s could not be read (its archive or the previous pak cannot give it): its mod is left out of this build\n", path.c_str());
     return true;
@@ -7682,7 +8219,7 @@ static bool cache_guard(const std::string& path) {
     if (!cache_split(path, folder, rel)) return true;
     // A file the scan reads (a mesh's joints, a texture a material needs that the game lacks) is not worth emptying: it would be
     // filled again at every build. It stays whole from this build on.
-    if (!g_put_reading) g_cache_read.insert(str_lower(path));
+    if (!g_put_reading) { g_cache_read.insert(str_lower(path)); bcache::effect('R', str_lower(path)); }
     const std::string fl = str_lower(folder);
     HollowFolder& hf = hollow_folder(fl, folder);
     uint64_t sz = 0;
@@ -7708,9 +8245,9 @@ static bool cache_guard(const std::string& path) {
 //  - a hollow file of such a folder is read from the previous pak (cache_virtual), never from the archive;
 //  - a file of such a folder that the previous pak held and no game path uses in this build (a variant turned off, a slot
 //    moved) is written again under a private hash (add_kept_entries), so that the next build finds it;
-//  - an archive whose hollow files the previous pak cannot give back (no previous pak: the game was updated, the pak was
-//    deleted) is left out of the build like an absent one, its cache folder is kept, and it is listed in
-//    overdrive_needs_reinstall.json for the Manager.
+//  - an archive whose hollow files the previous pak cannot give back (its list and the pak's own table checked) is left out like an
+//    absent one, its cache folder kept, and listed in overdrive_needs_reinstall.json ("gone": the game's box at the main menu and the
+//    Manager tell the player). Only when no list maps a pak of ours in place does the build stop instead (hollow_build_blocked).
 // hollow_archives.txt (beside the registry) lists what was hollowed: "<path under reframework>|<size>|<date>".
 
 struct ManagedArchive { std::string rel_lower, full; uint64_t size = 0, mtime = 0; };
@@ -7720,7 +8257,201 @@ static std::unordered_map<std::string, PakWriter::SourceData> g_prev_map;      /
 static std::unordered_map<std::string, PakWriter::SourceData> g_prev_file;     // the same by file ("<path lower>|<size>|<date>")
 static std::unique_ptr<PakReader> g_prev_pak;                  // the previous pak, for hollow files of hollow archives
 static bool g_prev_ok = false;
+static bool g_prev_exact = false;                              // g_prev_ok from the list whose header names the pak in place
+static bool prev_list_ok() { return g_prev_ok; }
 static size_t g_kept_entries = 0; static uint64_t g_kept_bytes = 0;
+
+// Build cache (bcache above): build_cache.bin beside the registry. Its header names what every kept check depends on (this
+// loader's build, the game's paks, the other mods' paks, the vanilla index, the settings that change a check): another header,
+// nothing of it is taken. Each check is kept with what it read (our pak's entries by content_token, files of the disk by size
+// and date, loose game files by their probe state), what it wrote in the log and what it changed. Only the checks a build used
+// are written back. Off in Manager mode, with BuildCache=off in settings.ini, and while a test changes what the game holds.
+namespace bcache {
+static const char* const FILE_NAME = "build_cache.bin";
+static const char* const FORMAT = "sf6-build-cache-1";
+struct Kept {
+    std::string what;     // its kind (the key's first line)
+    std::string value, log, effects;
+    std::vector<std::pair<std::string, uint64_t>> deps;   // ("w<hash hex>" | "f<path>" | "l<game path>", digest of its token)
+    bool used = false, valid = false;
+};
+static std::unordered_map<std::string, Kept> g_kept;
+static std::string g_path, g_context;
+static size_t g_hits = 0, g_made = 0, g_stale = 0;
+static std::unordered_map<std::string, std::string> g_file_tok;   // path lower -> "<size>|<date>", looked at once per build
+
+static uint64_t h64(const std::string& s, uint64_t seed) {
+    uint64_t h = 1469598103934665603ULL ^ seed;
+    for (unsigned char c : s) { h ^= c; h *= 1099511628211ULL; }
+    h ^= h >> 33; h *= 0xFF51AFD7ED558CCDULL; h ^= h >> 33; h *= 0xC4CEB9FE1A85EC53ULL; h ^= h >> 33;
+    return h;
+}
+static std::string digest(const std::string& key) {
+    char b[40];
+    snprintf(b, sizeof b, "%016llx%016llx", (unsigned long long)h64(key, 0), (unsigned long long)h64(key, 0x5bd1e9955bd1e995ULL));
+    return b;
+}
+static std::string file_token(const std::string& path) {
+    const std::string low = str_lower(path);
+    auto it = g_file_tok.find(low);
+    if (it != g_file_tok.end()) return it->second;
+    uint64_t sz = 0, mt = 0;
+    const std::string t = file_stat_long(path, sz, mt) ? std::to_string(sz) + "|" + std::to_string(mt) : std::string("-");
+    return g_file_tok[low] = t;
+}
+static std::string dep_token(const std::string& dep) {
+    if (dep.empty()) return "?";
+    if (dep[0] == 'w') return g_writer ? g_writer->content_token(_strtoui64(dep.c_str() + 1, nullptr, 16)) : std::string("?");
+    if (dep[0] == 'f') return file_token(dep.substr(1));
+    if (dep[0] == 'l') return loose_probe_state(str_lower(dep.substr(1)));
+    return "?";
+}
+static const Kept* find(const std::string& d) {
+    auto it = g_kept.find(d);
+    if (it == g_kept.end()) return nullptr;
+    Kept& k = it->second;
+    {   // (looked at each time it is asked: what it read may have changed in between, our pak growing)
+        k.valid = true;
+        for (auto& dp : k.deps)
+            if (h64(dep_token(dp.first), 1) != dp.second) {
+                k.valid = false;
+                static const bool tell = GetEnvironmentVariableA("SF6_COSTUME_TEST_BUILD_CACHE_LOG", nullptr, 0) > 0;
+                if (tell) printf("  build cache: %s made again: %s changed\n", k.what.c_str(), dp.first.c_str());
+                break;
+            }
+        if (!k.valid) g_stale++;
+    }
+    if (!k.valid) return nullptr;
+    k.used = true;
+    g_hits++;
+    return &k;
+}
+static const std::string& replay(const Kept& k) {
+    for (size_t a = 0; a < k.log.size();) {
+        const size_t b = k.log.find('\x1e', a);
+        if (b == std::string::npos) break;
+        logf("%s", k.log.substr(a, b - a).c_str());
+        a = b + 1;
+    }
+    for (size_t a = 0; a < k.effects.size();) {
+        const size_t b = k.effects.find('\x1f', a);
+        if (b == std::string::npos || b == a) break;
+        const char kind = k.effects[a];
+        const std::string t = k.effects.substr(a + 1, b - a - 1);
+        switch (kind) {
+            case 'P': probe_loose(t); break;
+            case 'T': g_tex_repaired_files.insert(t); break;
+            case 'B': g_tex_bad_files.insert(t); break;
+            case 'L': g_layout_upgraded_files.insert(t); break;
+            case 'U': g_crc_upgraded_files.insert(t); break;
+            case 'S': { const size_t bar = t.find('|'); g_crc_stale_files[uint32_t(strtoul(t.c_str(), nullptr, 10))].insert(t.substr(bar + 1)); break; }
+            case 'R': g_cache_read.insert(t); break;
+            case 'F': g_fight_checked++; break;
+            case 'X': g_fight_refused++; break;
+        }
+        a = b + 1;
+    }
+    return k.value;
+}
+static void keep(const std::string& d, const std::string& what, const std::string& value, Rec& rec) {
+    Kept k;
+    k.what = what;
+    k.value = value;
+    k.log = std::move(rec.log);
+    k.effects = std::move(rec.effects);
+    std::set<std::string> deps;
+    char hx[24];
+    for (uint64_t h : rec.wreads) { snprintf(hx, sizeof hx, "w%016llx", (unsigned long long)h); deps.insert(hx); }
+    for (auto& f : rec.files) deps.insert("f" + f);
+    for (auto& l : rec.loose) deps.insert("l" + l);
+    for (auto& dp : deps) k.deps.push_back({dp, h64(dep_token(dp), 1)});
+    k.used = k.valid = true;
+    g_made++;
+    g_kept[d] = std::move(k);
+}
+
+static void put_str(std::string& o, const std::string& s) {
+    const uint32_t n = uint32_t(s.size());
+    o.append(reinterpret_cast<const char*>(&n), 4);
+    o += s;
+}
+static bool get_str(const std::string& in, size_t& at, std::string& s) {
+    uint32_t n = 0;
+    if (at + 4 > in.size()) return false;
+    memcpy(&n, in.data() + at, 4);
+    at += 4;
+    if (n > in.size() - at) return false;
+    s.assign(in, at, n);
+    at += n;
+    return true;
+}
+// The build keeps its checks from here (after the previous pak is open: hollow files are read from it)
+static void open(const std::string& registry_dir, const std::string& context) {
+    g_kept.clear();
+    g_file_tok.clear();
+    g_hits = g_made = g_stale = 0;
+    g_writer = nullptr;
+    g_rec = nullptr;
+    g_on = true;
+    g_path = registry_dir + "\\" + FILE_NAME;
+    g_context = std::string(FORMAT) + "\n" + context;
+    const std::string in = read_text_file(g_path);
+    size_t at = 0;
+    std::string ctx, n;
+    if (!get_str(in, at, ctx) || ctx != g_context || !get_str(in, at, n)) {
+        if (!in.empty()) printf("  build cache: made for another loader, game or settings: every check is made again\n");
+        return;
+    }
+    const uint32_t count = uint32_t(strtoul(n.c_str(), nullptr, 10));
+    for (uint32_t i = 0; i < count; ++i) {
+        std::string d, nd;
+        Kept k;
+        if (!get_str(in, at, d) || !get_str(in, at, k.what) || !get_str(in, at, k.value) || !get_str(in, at, k.log)
+            || !get_str(in, at, k.effects) || !get_str(in, at, nd)) { g_kept.clear(); return; }
+        const uint32_t ndeps = uint32_t(strtoul(nd.c_str(), nullptr, 10));
+        for (uint32_t j = 0; j < ndeps; ++j) {
+            std::string name, dig;
+            if (!get_str(in, at, name) || !get_str(in, at, dig)) { g_kept.clear(); return; }
+            k.deps.push_back({name, _strtoui64(dig.c_str(), nullptr, 16)});
+        }
+        g_kept[d] = std::move(k);
+    }
+}
+// A build that completed: the checks it used, written for the next one
+static void save() {
+    if (!g_on) return;
+    g_on = false;
+    g_writer = nullptr;
+    std::string out, body;
+    size_t n = 0;
+    for (auto& [d, k] : g_kept) {
+        if (!k.used) continue;
+        put_str(body, d); put_str(body, k.what); put_str(body, k.value); put_str(body, k.log); put_str(body, k.effects);
+        put_str(body, std::to_string(k.deps.size()));
+        char hx[24];
+        for (auto& [name, dig] : k.deps) {
+            put_str(body, name);
+            snprintf(hx, sizeof hx, "%016llx", (unsigned long long)dig);
+            put_str(body, hx);
+        }
+        n++;
+    }
+    put_str(out, g_context);
+    put_str(out, std::to_string(n));
+    out += body;
+    const std::string tmp = g_path + ".tmp";
+    FILE* f = fopen(tmp.c_str(), "wb");
+    bool ok = f && fwrite(out.data(), 1, out.size(), f) == out.size();
+    if (f) ok = (fclose(f) == 0) && ok;
+    if (ok) ok = MoveFileExA(tmp.c_str(), g_path.c_str(), MOVEFILE_REPLACE_EXISTING) != 0;
+    if (!ok) DeleteFileA(tmp.c_str());
+    printf("  build cache: %zu checks taken from it, %zu made (%zu of them made again: something they read changed), %zu kept%s\n",
+           g_hits, g_made, g_stale, n, ok ? "" : " (WARN: build_cache.bin could not be written)");
+    g_kept.clear();
+}
+// Nothing kept by this build (it stopped early): the file stays as it is
+static void close() { g_on = false; g_writer = nullptr; g_kept.clear(); }
+}
 
 // The folder of a Manager record whose archive is emptied (listed, or its folder carries emptied files): kept whatever the scan saw
 static bool record_folder_hollow(const ManagedArchive& m, const std::string& folder) {
@@ -7786,7 +8517,7 @@ static const ManagedArchive* managed_of(const std::string& archive_path) {
 static void load_managed_archives(const std::string& game_dir, const std::string& registry_dir) {
     g_managed.clear(); g_hollow_archives.clear(); g_noted_ids.clear(); g_reinstall.clear(); g_hollow_verdict.clear(); g_hollow_dirty = false;
     g_read_failed_folders.clear();
-    g_prev_map.clear(); g_prev_file.clear(); g_prev_pak.reset(); g_prev_ok = false; g_kept_entries = 0; g_kept_bytes = 0;
+    g_prev_map.clear(); g_prev_file.clear(); g_prev_pak.reset(); g_prev_ok = false; g_prev_exact = false; g_kept_entries = 0; g_kept_bytes = 0;
     std::string txt = read_text_file(registry_dir + "\\overdrive_installed.json");
     JsonValue j;
     if (!txt.empty() && json_parse_text(txt, j) && j.kind == JsonValue::Obj) {
@@ -7851,6 +8582,7 @@ static bool cache_virtual(const std::string& path, std::vector<uint8_t>& out) {
     e.decompressed_size = it->second.decompressed_size; e.attributes = it->second.attributes;
     try { out = g_prev_pak->read(e); } catch (const std::exception&) { out.clear(); }
     g_cache_read.insert(str_lower(path));
+    bcache::effect('R', str_lower(path));
     return true;
 }
 
@@ -7868,16 +8600,76 @@ static bool hollow_archive_buildable(const std::string& folder) {
     return true;
 }
 
+// The name the player knows a mod by, from its file name: as the Manager shows it (tools/sorter/mod_remove.cpp mod_clean_name, the
+// same rules): no archive extension, no download tail ("<name> <mod id> <version> <date>T<time>Z <code>", Nexus Mods' "-<id>-<ver>-<time>")
+static std::string mod_display_name(const std::string& file_name) {
+    std::string s = file_name;
+    for (const char* e : { ".user.2", ".zip", ".7z", ".rar", ".pak" }) {
+        const size_t k = strlen(e);
+        if (s.size() > k && _stricmp(s.c_str() + s.size() - k, e) == 0) { s.resize(s.size() - k); break; }
+    }
+    {
+        std::vector<std::string> w;
+        for (size_t k = 0; k <= s.size();) {
+            const size_t e = s.find(' ', k);
+            w.push_back(s.substr(k, e == std::string::npos ? std::string::npos : e - k));
+            if (e == std::string::npos) break;
+            k = e + 1;
+        }
+        auto digits = [](const std::string& x) { if (x.empty()) return false; for (char ch : x) if (ch < '0' || ch > '9') return false; return true; };
+        auto dig = [](char ch) { return ch >= '0' && ch <= '9'; };
+        for (size_t t = 3; t < w.size(); ++t) {
+            const std::string& d = w[t];
+            const bool iso = d.size() >= 12 && dig(d[0]) && dig(d[3]) && d[4] == '-' && d.find('T') != std::string::npos && d.back() == 'Z';
+            if (iso && digits(w[t - 1]) && digits(w[t - 2])) {
+                std::string r;
+                for (size_t k = 0; k + 2 < t; ++k) r += (k ? " " : "") + w[k];
+                if (!r.empty()) s = r;
+                break;
+            }
+        }
+    }
+    size_t end = s.size(), groups = 0, last_len = 0;
+    for (;;) {
+        size_t d = end;
+        while (d > 0 && s[d - 1] >= '0' && s[d - 1] <= '9') --d;
+        if (d == end || d == 0 || s[d - 1] != '-') break;
+        if (!groups) last_len = end - d;
+        ++groups;
+        end = d - 1;
+    }
+    if (groups >= 2 && (last_len >= 9 || groups >= 3) && end > 0) s.resize(end);
+    while (!s.empty() && (s.back() == ' ' || s.back() == '-' || s.back() == '_')) s.pop_back();
+    return s.empty() ? file_name : s;
+}
+
+// overdrive_needs_reinstall.json (UTF-8), read by the Manager (tools/sorter/keep_pak.cpp) and the plugin's box at the main menu
+// (plugin/src/lost_mods.cpp): per mod its archive (under reframework), file name, display name (mod_display_name), the reason, and
+// "gone": its bytes are found nowhere (the player is told; the others are left out of this build only)
 static void write_reinstall_list(const std::string& registry_dir) {
     const std::string f = registry_dir + "\\overdrive_needs_reinstall.json";
     if (g_reinstall.empty()) { DeleteFileA(f.c_str()); return; }
-    auto esc = [](const std::string& s) { std::string o; for (char c : s) { if (c == '"' || c == '\\') o += '\\'; if ((unsigned char)c >= 32) o += c; } return o; };
+    auto esc = [](const std::string& ansi) {
+        std::string s = ansi;   // the scan's names are ANSI: the file is UTF-8
+        const int n = MultiByteToWideChar(CP_ACP, 0, ansi.c_str(), -1, nullptr, 0);
+        if (n > 1) {
+            std::wstring w(size_t(n - 1), L'\0');
+            MultiByteToWideChar(CP_ACP, 0, ansi.c_str(), -1, &w[0], n);
+            const int m = WideCharToMultiByte(CP_UTF8, 0, w.c_str(), -1, nullptr, 0, nullptr, nullptr);
+            if (m > 1) { s.assign(size_t(m - 1), '\0'); WideCharToMultiByte(CP_UTF8, 0, w.c_str(), -1, &s[0], m, nullptr, nullptr); }
+        }
+        std::string o;
+        for (char c : s) { if (c == '"' || c == '\\') o += '\\'; if ((unsigned char)c >= 32) o += c; }
+        return o;
+    };
     std::string txt = "{\"version\":1,\"mods\":[";
     for (size_t i = 0; i < g_reinstall.size(); i++) {
         const std::string& r = g_reinstall[i].rel;
         const size_t sl = r.find_last_of('/');
-        txt += std::string(i ? "," : "") + "{\"archive\":\"" + esc(r) + "\",\"mod\":\"" + esc(sl == std::string::npos ? r : r.substr(sl + 1))
-             + "\",\"why\":\"" + esc(g_reinstall[i].why) + "\"}";
+        const std::string file = sl == std::string::npos ? r : r.substr(sl + 1);
+        txt += std::string(i ? "," : "") + "{\"archive\":\"" + esc(r) + "\",\"mod\":\"" + esc(file) + "\",\"name\":\""
+             + esc(mod_display_name(file)) + "\",\"why\":\"" + esc(g_reinstall[i].why) + "\",\"gone\":"
+             + (g_reinstall[i].gone ? "true" : "false") + "}";
     }
     txt += "]}\n";
     if (FILE* fp = fopen((f + ".tmp").c_str(), "wb")) {
@@ -7887,9 +8679,50 @@ static void write_reinstall_list(const std::string& registry_dir) {
     }
 }
 
-// The previous pak's files of the managed archives that no game path uses in this build: kept under a private hash
-static void add_kept_entries(PakWriter& w) {
-    if (!g_prev_ok || g_managed.empty()) return;
+// The Manager's records the scan did not reach (the Undo window, costume_mods_nsfw in Manager mode, a renamed file) whose cache
+// folder holds emptied files the previous pak's list does not all give back: add_kept_entries cannot carry them into a new pak.
+// Listed in g_reinstall as gone (before write_reinstall_list).
+static void note_unreached_hollow_records() {
+    if (g_managed.empty() || g_archive_cache_root.empty()) return;
+    for (auto& m : g_managed) {
+        const size_t sl = m.full.find_last_of('\\');
+        const std::string folder = g_archive_cache_root + "\\" + cache_key_for(m.full.substr(sl + 1), m.size, m.mtime);
+        if (g_cache_archive.count(str_lower(folder)) || !record_folder_hollow(m, folder)
+            || GetFileAttributesW(hollow_w(folder).c_str()) == INVALID_FILE_ATTRIBUTES || hollow_archive_buildable(folder)) continue;
+        printf("  WARN: %s: an installed archive out of the scan whose emptied files the pak's list does not give back\n", m.rel_lower.c_str());
+        g_reinstall.push_back({ m.rel_lower, "hollow files not in the previous pak", true, !g_prev_ok });
+    }
+}
+
+// A hollow archive whose bytes are found nowhere (its list and the pak's table checked) is left out and the build goes on for every
+// other mod; the player is told (overdrive_needs_reinstall.json: the game's box at the main menu, the Manager). One case still
+// stops the build: no list maps the pak in place at all (pak_sources.tsv missing or of another format) while a pak of ours is there.
+// Their bytes may then still be in that pak, and a new pak would destroy them: the pak, its list and the registry stay as they are
+// (the game starts with that pak), and they are listed all the same. With no pak of ours in place there is nothing left to keep.
+// True (said in the log) when this build must stop.
+static bool hollow_build_blocked(const std::vector<PakInfo>& our_paks) {
+    bool any = false;
+    for (auto& r : g_reinstall)
+        if (r.gone) {
+            if (!any) logf("  installed archives emptied on this PC whose files are found nowhere (not in the pak in place, not in the "
+                           "archive): left out, the player is told (overdrive_needs_reinstall.json):\n");
+            any = true;
+            logf("    %s (%s)\n", r.rel.c_str(), r.why.c_str());
+        }
+    if (our_paks.empty() || std::none_of(g_reinstall.begin(), g_reinstall.end(), [](const ReinstallItem& r) { return r.unmapped; })) return false;
+    std::string paks;
+    for (auto& op : our_paks) paks += (paks.empty() ? "" : ", ") + op.path.substr(op.path.find_last_of("\\/") + 1);
+    logf("No build: no list of %s (pak_sources.tsv missing or of another format) says where the files of the archives above are in "
+         "it, and a new pak would destroy them. The pak, pak_sources.tsv and the registry stay as they are and the game starts with "
+         "that pak; once these archives are installed again or removed, the next start builds.\n", paks.c_str());
+    return true;
+}
+
+// The previous pak's files of the managed archives that no game path uses in this build: kept under a private hash. Returns how
+// many emptied files (their only copy is the previous pak) could not be kept: the build must not go on then.
+static size_t add_kept_entries(PakWriter& w) {
+    size_t lost = 0;
+    if (!g_prev_ok || g_managed.empty()) return lost;
     std::set<std::string> managed_folders;
     for (auto& [folder_l, archive] : g_cache_archive) if (managed_of(archive)) managed_folders.insert(folder_l);
     // The Manager's records this scan did not reach (the Undo window, costume_mods_nsfw in Manager mode, a renamed file): their
@@ -7900,7 +8733,7 @@ static void add_kept_entries(PakWriter& w) {
         if (!g_archive_cache_root.empty() && record_folder_hollow(m, folder)
             && GetFileAttributesW(hollow_w(folder).c_str()) != INVALID_FILE_ATTRIBUTES) managed_folders.insert(str_lower(folder));
     }
-    if (managed_folders.empty()) return;
+    if (managed_folders.empty()) return lost;
     for (auto& [key, sd] : g_prev_map) {
         std::string path;
         const std::string id = key_file_id(key, &path);
@@ -7921,7 +8754,13 @@ static void add_kept_entries(PakWriter& w) {
                 if (blob.size() == sd.size) { w.add_raw(h, std::move(blob), sd.attributes, sd.decompressed_size); added = true; }
             } catch (const std::exception&) {}
         }
-        if (!added) continue;
+        if (!added) {   // an emptied file has no other copy (as cache_virtual tells one)
+            if (hollow_folder(str_lower(folder), folder).rel.count(rel) || (hollow::is_sparse(hollow_w(path)) && sz > hollow::kKeepHead)) {
+                printf("  ERROR: archive cache: %s is emptied and could not be copied from the previous pak\n", path.c_str());
+                lost++;
+            }
+            continue;
+        }
         w.note_source("keep|" + key, key);
         g_noted_ids.insert(id);
         g_kept_entries++; g_kept_bytes += sd.size;
@@ -7929,6 +8768,7 @@ static void add_kept_entries(PakWriter& w) {
     if (g_kept_entries)
         printf("  archive cache: %zu files of installed archives no game path uses now are kept in the pak (%.1f MB)\n",
                g_kept_entries, g_kept_bytes / 1048576.0);
+    return lost;
 }
 
 // What may be emptied: a natives file of a size worth it that this build did not read apart from putting it in the pak
@@ -8285,7 +9125,7 @@ static const std::map<std::string, std::string>& manager_claimed(const VanillaIn
 // never finishes loading (an invisible fighter, "preview stuck"). The colour files' upgrade (read_data) has run first; a
 // type whose signature still differs from the game's file at the same path: the mod's file is dropped, the slot keeps the
 // game's. Files the game does not have at that path, or with no type in common, are kept as they are.
-static void drop_stale_user_files(std::unordered_map<std::string, ModFileRef>& files) {
+static void drop_stale_user_files_run(std::unordered_map<std::string, ModFileRef>& files) {
     for (auto it = files.begin(); it != files.end();) {
         const std::string low = str_lower(it->first);
         if (!str_ends_with(low, ".user.2")) { ++it; continue; }
@@ -8301,6 +9141,60 @@ static void drop_stale_user_files(std::unordered_map<std::string, ModFileRef>& f
         printf("    %s: made before a game update (type %08X: %08X, the game's %08X): the game's file is used\n",
                it->first.c_str(), type, mod[type], game[type]);
         it = files.erase(it);
+    }
+}
+
+namespace bcache {
+static std::string mf_id(const ModFileRef& mf) {
+    if (mf.is_disk()) return "d|" + str_lower(mf.disk_path) + "|" + file_token(mf.disk_path) + "|" + mf.content_tag;
+    auto it = g_pak_ident.find(mf.pak);
+    if (it == g_pak_ident.end()) return {};
+    char hx[24];
+    snprintf(hx, sizeof hx, "|%016llx", (unsigned long long)mf.hash);
+    return "p|" + it->second + hx;
+}
+// Files by path, each named by what it is now ("" when one cannot be named: no key, the check runs as before)
+static std::string files_key(const std::unordered_map<std::string, ModFileRef>& files) {
+    std::vector<std::pair<std::string, const ModFileRef*>> v;
+    v.reserve(files.size());
+    for (auto& [p, mf] : files) v.push_back({p, &mf});
+    std::sort(v.begin(), v.end(), [](auto& a, auto& b) { return a.first < b.first; });
+    std::string k;
+    for (auto& [p, mf] : v) {
+        const std::string id = mf_id(*mf);
+        if (id.empty()) return {};
+        k += p + "=" + id + "\n";
+    }
+    return k;
+}
+static std::string costume_key(const ModCostume& mc) {
+    return mc.fighter_dir + "/" + std::to_string(mc.original_costume_no) + "/" + mc.original_folder;
+}
+// A unit's files and the outfits the scan found in them
+static std::string unit_key(const UnitFiles& u) {
+    std::string k = files_key(u.files);
+    if (k.empty() && !u.files.empty()) return {};
+    for (auto& mc : u.costumes) k += "costume " + costume_key(mc) + "\n";
+    return k;
+}
+}
+
+// The mod's .user.2 files dropped (drop_stale_user_files_run), kept by the build cache
+static void drop_stale_user_files(std::unordered_map<std::string, ModFileRef>& files) {
+    std::unordered_map<std::string, ModFileRef> users;
+    for (auto& [p, mf] : files) if (str_ends_with(str_lower(p), ".user.2")) users.emplace(p, mf);
+    if (users.empty()) return;
+    const std::string k = bcache::files_key(users);
+    const std::string gone = bcache::memo(k.empty() ? k : "stale_user\n" + k, [&] {
+        drop_stale_user_files_run(files);
+        std::string g;
+        for (auto& [p, mf] : users) if (!files.count(p)) g += p + "\n";
+        return g;
+    });
+    for (size_t a = 0; a < gone.size();) {   // (taken back: the same files go)
+        const size_t b = gone.find('\n', a);
+        files.erase(gone.substr(a, b - a));
+        a = b + 1;
     }
 }
 
@@ -8331,7 +9225,7 @@ static bool load_unit(const ModUnit& u, int source, ScanOutputs& o) {
         uf.info_path = pak_path;
     } else {
         int ignored = 0, upgraded = 0;
-        uf.files = scan_folder_mod(u.dir, inv, ignored, upgraded);
+        uf.files = scan_folder_mod(u.dir, inv, ignored, upgraded, u.game_install ? nullptr : &g_free_tex);
         if (u.game_install) {
             // Mods the Slotsloader Manager installed over the game's outfits (Replace original): no outfit
             const auto& claimed = manager_claimed(inv);
@@ -8726,7 +9620,7 @@ static bool costume_touches(const VanillaIndex& inv, int fighter, int cno, const
 // is not known), or empty: each file it ships that the outfit loads passes addon_fit against the game's files (a file
 // the outfit does not load is left out, as in the stored option; at least one must be left). Read while the mods are
 // read: the game's paks only.
-static std::string retouch_game_fit(const VanillaIndex& inv, const UnitFiles& u) {
+static std::string retouch_game_fit_run(const VanillaIndex& inv, const UnitFiles& u) {
     if (!g_scan_base_pak) return "the game's files are not read";
     PakReader& base = *g_scan_base_pak;
     PakWriter none;   // addon_fit also looks in our pak: nothing there yet
@@ -8759,6 +9653,11 @@ static std::string retouch_game_fit(const VanillaIndex& inv, const UnitFiles& u)
         if (n) why = game_outfit_name(c->costume_no) + ", " + w;
     }
     return why;
+}
+// (kept by the build cache: the unit's files and outfits name it)
+static std::string retouch_game_fit(const VanillaIndex& inv, const UnitFiles& u) {
+    const std::string k = g_scan_base_pak ? bcache::unit_key(u) : std::string();
+    return bcache::memo(k.empty() ? k : "retouch_fit\n" + k, [&] { return retouch_game_fit_run(inv, u); });
 }
 
 // An option id: stable across mod updates (archive names carry versions), from the group's key and the
@@ -9075,6 +9974,49 @@ static std::string name_step(const std::string& name, bool* bang = nullptr, std:
 // Combinations one modular mod may make: a character has 100 extra slots, one mod takes half at most
 static const size_t MODULAR_MAX_COMBINATIONS = 50;
 
+static std::string model_path(const std::string& low);
+static std::string part_number(const std::string& low_in);
+static const PakEntry* scan_game_entry(const std::string& low);
+static const std::set<std::string>& game_mdf_materials(const std::string& low);
+
+// One outfit of a merge (docs/RUNTIME_OPTIONS.md, Versions): a costume of a unit, its files moved onto the base
+// outfit's folder
+struct Version {
+    size_t unit = 0, costume = 0;
+    std::string mod_id, name, row, source, folder, rel, label;
+    int cno = 0;
+    std::unordered_map<std::string, ModFileRef> files;     // remapped onto the base's folder (model files)
+    std::unordered_map<std::string, std::string> origin;
+    std::string why;      // not merged: why
+    bool alias = false;   // the same files as the base once on its outfit: merged, no option of its own
+    bool look = false;    // an alias by its look (look_differs): its files differ, what they draw does not
+    bool unsafe = false;  // not merged: a part of another number of materials than the base's (materials_differ)
+};
+// A modular mod's outfits made for several game outfits, merged (build_modular, merge_versions): the outfit's name (the
+// mod's), and per version (its unit) the combinations of the mod's options that move to it (rows and former slots): their
+// ids, labels, game outfit and the add-ons of that version they wore
+struct FormerCombo { std::string mod_id, label; int cno = -1; std::vector<size_t> addons; };
+struct ModularVersions { std::string name; std::map<size_t, std::vector<FormerCombo>> former; };
+static bool merge_versions(ScanOutputs& o, std::vector<Version>& vs, const char* rule,
+                           std::map<size_t, std::vector<size_t>>& addons_of, std::set<size_t>& handled,
+                           const ModularVersions* mv = nullptr);
+
+// The files of an outfit made one with another (merge_versions: handled, its units) are not written as they are (its
+// options carry what it needs), unless an outfit that stays ships them too
+static void drop_merged_files(ScanOutputs& o, const std::set<size_t>& handled) {
+    std::unordered_set<std::string> kept_ids, used;
+    for (auto& [mid, cs] : o.mods_out) {
+        kept_ids.insert(mid);
+        if (auto it = g_mod_paths.find(mid); it != g_mod_paths.end()) used.insert(it->second.begin(), it->second.end());
+    }
+    for (auto i : handled) {
+        const std::string& mid = g_units[i].mod_id;
+        if (kept_ids.count(mid)) continue;
+        if (auto it = g_mod_paths.find(mid); it != g_mod_paths.end())
+            for (auto& p : it->second) if (!used.count(p)) o.all_mod_out.erase(p);
+    }
+}
+
 static void build_modular(const std::vector<size_t>& tree, ScanOutputs& o,
                           const std::map<size_t, size_t>& kids = {}, std::vector<size_t>* made = nullptr) {
     std::vector<int> menus;
@@ -9097,6 +10039,7 @@ static void build_modular(const std::vector<size_t>& tree, ScanOutputs& o,
         std::string step;         // a step of a flat menu taken out of the root group ("2"), its name made below
         std::string label;        // its name when not the usual one
         bool told = false;        // that step is numbered with "!": its author asks for one
+        bool shared = false;      // files the outfit options of its group need (below): always worn, the outfit's main files
     };
     std::vector<Group> groups;
     for (auto i : tree) {
@@ -9271,6 +10214,95 @@ static void build_modular(const std::vector<size_t>& tree, ScanOutputs& o,
         g.label = shared_word(names);
         if (g.label.empty()) g.label = "Step " + g.step;
     }
+    // Files the outfit options of a group need, shipped as one more option beside them (report 11/12: "Yasmine C1 Ibuki",
+    // whose 6 outfit options ship the body mesh alone, its "!!Ibuki Shared Files(required)" the material file, textures,
+    // colour and chain files; "Yasmine Josie Rider Outfit", whose options' material files name textures only its
+    // "(REQUIRED) Textures" ships). Read as one more choice of the group, the outfit wore an option's mesh without them:
+    // the game's material file under the mod's mesh (materials it does not define: the dark checkerboard), or textures
+    // missing (the part rebuilt from the game's). Such an option: no mesh, no path another option of the group ships, not
+    // optional, and an option with a mesh needs it: its material file defines every material of that option's mesh, which
+    // ships none for that part and which the game's material file there does not define all of; or it ships a texture that
+    // option's material file names and the game does not have. It becomes a group of its own: always worn, in every
+    // combination, the outfit's main files ("base"), kept out of the outfits' ids (each keeps its slot).
+    std::set<size_t> shared_units;
+    {
+        // why option i is needed by an option with a mesh of its group (empty: it is not)
+        auto needed_by = [&](size_t i, const std::vector<size_t>& meshed) -> std::string {
+            std::map<std::string, std::string> tex;   // resource name of a texture it ships -> its pak path
+            std::map<std::string, std::pair<std::string, const ModFileRef*>> mdf;   // "<fd>/<folder>/<part>" -> its material file
+            auto part_key = [](const std::string& low, const char* ext) -> std::string {
+                std::string fd, folder;
+                if (low.find(ext) == std::string::npos || !parse_model_folder(low, fd, folder)) return {};
+                const std::string part = part_number(low);
+                return part.empty() ? std::string() : fd + "/" + folder + "/" + part;
+            };
+            for (auto& [p, mf] : g_units[i].files) {
+                const std::string low = str_lower(p);
+                if (low.find(".tex.") != std::string::npos) tex.emplace(resource_name(model_path(low)), low);
+                if (auto k = part_key(low, ".mdf2."); !k.empty()) mdf[k] = {low, &mf};
+            }
+            for (auto s : meshed) {
+                const auto& sf = g_units[s].files;
+                for (auto& [p, mf] : sf) {
+                    const std::string low = str_lower(p);
+                    if (auto k = part_key(low, ".mesh."); !k.empty()) {
+                        auto m = mdf.find(k);
+                        if (m == mdf.end() || std::any_of(sf.begin(), sf.end(), [&](const auto& e) {
+                                return part_key(str_lower(e.first), ".mdf2.") == k; }))
+                            continue;
+                        std::vector<std::string> mm, dm;
+                        if (!slotcheck::mesh_materials(mf.read_data(), mm) || mm.empty()
+                            || !slotcheck::mdf2_materials(m->second.second->read_data(), dm))
+                            continue;
+                        const std::set<std::string> has(dm.begin(), dm.end());
+                        const auto& game = game_mdf_materials(m->second.first);
+                        if (std::all_of(mm.begin(), mm.end(), [&](const std::string& x) { return has.count(x) > 0; })
+                            && !std::all_of(mm.begin(), mm.end(), [&](const std::string& x) { return game.count(x) > 0; }))
+                            return "the material file of part " + k.substr(k.rfind('/') + 1) + ", whose mesh " +
+                                   unit_label(g_units[s]) + " ships alone";
+                    } else if (low.find(".mdf2.") != std::string::npos && !tex.empty()) {
+                        for (auto& t : slotcheck::material_textures(mf.read_data())) {
+                            auto x = tex.find(str_lower(t));
+                            if (x != tex.end() && !scan_game_entry(x->second))
+                                return "textures the material files of " + unit_label(g_units[s]) + " name (" + rel_tail(t) + ")";
+                        }
+                    }
+                }
+            }
+            return {};
+        };
+        std::vector<Group> taken;
+        for (auto& g : groups) {
+            std::vector<size_t> meshed, out;
+            for (auto i : g.members)
+                if (!g_units[i].files.empty() && !optional_option(i, g) && unit_has_mesh(g_units[i])) meshed.push_back(i);
+            if (meshed.empty()) continue;
+            for (auto i : g.members) {
+                const auto& u = g_units[i];
+                if (u.files.empty() || unit_has_mesh(u) || optional_option(i, g)) continue;
+                if (std::any_of(g.members.begin(), g.members.end(), [&](size_t j) {
+                        return j != i && std::any_of(u.files.begin(), u.files.end(), [&](const auto& e) {
+                                   return g_units[j].files.count(e.first) > 0; }); }))
+                    continue;
+                const std::string why = needed_by(i, meshed);
+                if (why.empty()) continue;
+                out.push_back(i);
+                Group ng;
+                ng.key = g.key + "/shared:" + str_lower(rel_tail(u.u.rel));
+                ng.order = g.order;
+                ng.top = g.top;
+                ng.label = unit_label(u);
+                ng.shared = true;
+                ng.members = {i};
+                taken.push_back(std::move(ng));
+                shared_units.insert(i);
+                notes.push_back(unit_label(u) + " brings " + why + ": the outfit's main files, always worn (not a choice)");
+            }
+            g.members.erase(std::remove_if(g.members.begin(), g.members.end(), [&](size_t i) {
+                return std::find(out.begin(), out.end(), i) != out.end(); }), g.members.end());
+        }
+        groups.insert(groups.end(), taken.begin(), taken.end());
+    }
     // Id order: by "addonfor" ("(root)" < "2) " < "3) "), so a mod keeps its slots; nested: main files,
     // then the top-level groups in folder order. Merge order: the main files first, then the same order.
     std::sort(groups.begin(), groups.end(), [&](const Group& a, const Group& b) {
@@ -9343,7 +10375,8 @@ static void build_modular(const std::vector<size_t>& tree, ScanOutputs& o,
             RtoGroupIn r;
             r.key = g.key;
             r.name = group_name(g);
-            r.root = g.root;
+            r.root = g.root || g.shared;
+            r.outfit = g.shared;   // its one option: "base", whatever its name
             r.members = g.members;
             // A choice when the author says so, or when every option ships one same file (two of them on
             // would hide each other); required unless the group says "optional"
@@ -9435,8 +10468,9 @@ static void build_modular(const std::vector<size_t>& tree, ScanOutputs& o,
         }
         return s + unit_label(g_units[i]);
     };
-    // Every combination: its files (unit indices, in merge order), id order, label and options worn
-    struct Combo { std::vector<size_t> idx, id_order; std::string label; std::vector<size_t> selected; };
+    // Every combination: its files (unit indices, in merge order), id order, label and options worn; rto: its own copy
+    // of the options (an outfit of the mod for another game outfit, below), else the mod's
+    struct Combo { std::vector<size_t> idx, id_order; std::string label; std::vector<size_t> selected; std::shared_ptr<RtoMod> rto; };
     std::vector<Combo> combos;
     std::vector<size_t> pick(axes.size(), 0);
     for (size_t n = 0; n < total; ++n) {
@@ -9450,9 +10484,10 @@ static void build_modular(const std::vector<size_t>& tree, ScanOutputs& o,
         }
         std::stable_sort(parts.begin(), parts.end(), [](auto& x, auto& y) { return x.first < y.first; });
         // (the first combination's id leaves out the options of the mod's add-on archives: the outfit keeps the id, hence
-        // the slot, it had without them; the other combinations' ids name every option, so they stay apart)
+        // the slot, it had without them; the other combinations' ids name every option, so they stay apart). The files the
+        // options need (shared_units) are in every combination: no id names them, each outfit keeps the id it had.
         for (auto& p : parts)
-            if (n > 0 || g_units[p.second].joined_from == 0) c.id_order.push_back(p.second);
+            if ((n > 0 || g_units[p.second].joined_from == 0) && !shared_units.count(p.second)) c.id_order.push_back(p.second);
         std::stable_sort(parts.begin(), parts.end(), [&](auto& x, auto& y) { return merge_rank[x.first] < merge_rank[y.first]; });
         for (auto& p : parts) c.idx.push_back(p.second);
         for (auto i : c.idx) if (unit_option.count(i)) c.selected.push_back(unit_option[i]);
@@ -9518,12 +10553,158 @@ static void build_modular(const std::vector<size_t>& tree, ScanOutputs& o,
         combos.resize(1);
         combos[0].label = root;
     }
+    // Options complete for another game outfit (RuntimeOptions=on). The one outfit is made from the game outfit its first
+    // combination is for, and the runtime swaps files of that costume folder only: an option complete for another game
+    // outfit was stored nowhere. And when that first combination is no complete outfit (no body mesh), the mod was an
+    // add-on, its complete options with it: report 11/12, "Akuma Heihachi TK8", seven options hanging from its root, no
+    // main files, the first by folder order a head and hair; "C1 / C2 / C3 Outfit" bodies for Outfits 1 / 2 / 3, "C1 / C2 /
+    // C3 Face + Hair" their heads and hair, "C3 Mask" a texture over C3 Outfit's: the bodies fitted no outfit's joints,
+    // nothing of the mod but a head reached the game. Each game outfit an option is complete for (a body mesh, part 01)
+    // that the first combination does not cover gets an outfit: the first such option in merge order, with what completes
+    // it (options without a body mesh, of that costume folder only, replacing no file of the outfit, not named add-on; the
+    // always installed options made for it), worn by default. An option complete for a game outfit already covered stays
+    // an option chosen in game. The outfit's body option is a base (always worn; an option over it, "C3 Mask", is layered
+    // on it) unless another option of the mod is complete for that game outfit (then a choice, as before); what completes
+    // it is a base too (the game's head has not the joints of a mod's head: turned off, it had no way back). Without a
+    // complete first combination the first of these outfits is the mod's one outfit (its name, its options); every other
+    // is named after its body option and has its own copy of the options (choices of its own). Mods whose first
+    // combination is complete keep that outfit as it was. These outfits are then versions of one outfit (below).
+    // "<fd>\t<folder>" of the game outfits whose body mesh (part 01) some options ship
+    auto body_of = [&](const std::vector<size_t>& units) {
+        std::set<std::string> out;
+        for (auto i : units)
+            for (auto& [p, mf] : g_units[i].files) {
+                const std::string low = str_lower(p);
+                std::string pfd, folder;
+                if (!str_ends_with(low, ".mesh.230110883") || !parse_model_folder(low, pfd, folder) || folder == "000"
+                    || low.find("/" + folder + "/01/") == std::string::npos) continue;
+                if (o.inv.folder_to_costume.count(pfd + "\t" + folder)) out.insert(pfd + "\t" + folder);
+            }
+        return out;
+    };
+    auto folders_of = [&](size_t i) {   // the costume folders (not 000/) an option ships files of
+        std::set<std::string> out;
+        for (auto& [p, mf] : g_units[i].files) {
+            std::string pfd, folder;
+            if (parse_model_folder(p, pfd, folder) && folder != "000") out.insert(pfd + "\t" + folder);
+        }
+        return out;
+    };
+    auto within = [](const std::set<std::string>& a, const std::set<std::string>& b) {
+        return std::all_of(a.begin(), a.end(), [&](const std::string& x) { return b.count(x) > 0; });
+    };
+    std::vector<size_t> outfit_body;   // the outfits made for a game outfit each (combos): each one's body option
+    if (g_rto_layout == RtoLayout::One && rto && combos.size() == 1 && !axes.empty()) {
+        const std::set<std::string> first_body = body_of(combos[0].idx);
+        std::map<size_t, size_t> group_at;   // unit -> its group
+        for (size_t gi = 0; gi < groups.size(); ++gi) for (auto i : groups[gi].members) group_at[i] = gi;
+        auto merge_before = [&](size_t a, size_t b) {
+            if (merge_rank[group_at[a]] != merge_rank[group_at[b]]) return merge_rank[group_at[a]] < merge_rank[group_at[b]];
+            return folder_order(a, b);
+        };
+        std::vector<size_t> opts;   // the options of the groups that vary, in merge order
+        for (auto& a : axes) opts.insert(opts.end(), a.second.begin(), a.second.end());
+        std::stable_sort(opts.begin(), opts.end(), merge_before);
+        struct Made { std::set<std::string> body; std::vector<size_t> units; };   // units[0]: its body option
+        std::vector<Made> made_for;
+        std::set<std::string> covered = first_body;
+        for (auto u : opts) {
+            const std::set<std::string> b = body_of({u});
+            if (b.empty() || std::any_of(b.begin(), b.end(), [&](const std::string& f) { return covered.count(f) > 0; })) continue;
+            made_for.push_back({b, {u}});
+            covered.insert(b.begin(), b.end());
+        }
+        for (auto p : opts) {
+            if (made_for.empty()) break;
+            if (!body_of({p}).empty() || contains_ci(g_units[p].name, "addon") || contains_ci(g_units[p].name, "add-on")) continue;
+            if (!first_body.empty() && std::find(combos[0].idx.begin(), combos[0].idx.end(), p) != combos[0].idx.end()) continue;
+            const std::set<std::string> f = folders_of(p);
+            if (f.empty()) continue;
+            for (auto& m : made_for) {
+                if (!within(f, m.body)) continue;
+                if (std::none_of(m.units.begin(), m.units.end(), [&](size_t x) { return units_overlap(g_units[x], g_units[p]); }))
+                    m.units.push_back(p);
+                break;
+            }
+        }
+        if (!made_for.empty()) {
+            if (first_body.empty())
+                printf("    the first combination (%s) is no complete outfit (no body mesh): an outfit for each game outfit an "
+                       "option is complete for\n", combos[0].label.c_str());
+            else
+                printf("    options complete for another game outfit than the first combination's: an outfit for each\n");
+            const RtoMod pristine = *rto;   // the copies: the options as read
+            std::vector<Combo> made;
+            for (size_t n = 0; n < made_for.size(); ++n) {
+                const Made& m = made_for[n];
+                Combo c;
+                for (auto& [gi, i] : fixed) if (within(folders_of(i), m.body)) c.idx.push_back(i);
+                c.idx.insert(c.idx.end(), m.units.begin(), m.units.end());
+                std::stable_sort(c.idx.begin(), c.idx.end(), merge_before);
+                // (the files the options need, shared_units, are named by no id, as above)
+                for (auto i : c.idx) if (g_units[i].joined_from == 0 && !shared_units.count(i)) c.id_order.push_back(i);
+                const bool own = !(first_body.empty() && n == 0);   // the mod's one outfit, or one with options of its own
+                c.label = own ? root + " - " + option_label(m.units[0]) : root;
+                c.rto = own ? std::make_shared<RtoMod>(pristine) : rto;
+                if (own) c.rto->name = c.label;
+                // its body option: the base, unless another option of the mod is complete for that game outfit too
+                bool alone = true;
+                for (auto u : opts)
+                    if (u != m.units[0]) {
+                        const std::set<std::string> b = body_of({u});
+                        if (std::any_of(b.begin(), b.end(), [&](const std::string& f) { return m.body.count(f) > 0; })) alone = false;
+                    }
+                // what completes it: always worn too (the game's head has not the joints of a mod's head: no way back)
+                bool based = false;
+                for (size_t k = 0; k < m.units.size(); ++k)
+                    if (auto uo = unit_option.find(m.units[k]); (k > 0 || alone) && uo != unit_option.end()
+                        && c.rto->options[uo->second].mode == "toggle") {
+                        c.rto->options[uo->second].mode = "base";
+                        based = based || k == 0;
+                    }
+                // the former slots of its combinations that move to it: those made from its game outfit (the first outfit's
+                // likewise: each former slot moves to one outfit)
+                const auto& ci = o.inv.costumes[o.inv.folder_to_costume.at(*m.body.begin())];
+                for (auto& v : c.rto->variants) if (v.cno < 0) v.cno = ci.costume_no;
+                if (n == 0 && first_body.size() == 1) {
+                    const int first_cno = o.inv.costumes[o.inv.folder_to_costume.at(*first_body.begin())].costume_no;
+                    for (auto& v : rto->variants) if (v.cno < 0) v.cno = first_cno;
+                }
+                for (auto i : c.idx) if (unit_option.count(i)) c.selected.push_back(unit_option[i]);
+                {   // an option whose every file a later one replaces is not worn: not a default (as above)
+                    std::set<std::string> cov;
+                    std::vector<size_t> kept;
+                    for (auto it = c.selected.rbegin(); it != c.selected.rend(); ++it) {
+                        const RtoOption& op = c.rto->options[*it];
+                        bool shadowed = op.mode != "base" && !op.files.empty();
+                        for (auto& [p, mf] : op.files) if (!cov.count(p)) shadowed = false;
+                        for (auto& [p, mf] : op.files) cov.insert(p);
+                        if (!shadowed) kept.insert(kept.begin(), *it);
+                    }
+                    c.selected = std::move(kept);
+                }
+                std::string list, where = *m.body.begin();
+                for (auto i : m.units) list += (list.empty() ? "" : " + ") + unit_label(g_units[i]);
+                where[where.find('\t')] = '/';
+                printf("    outfit %s: %s (%s, %s)%s\n", c.label.c_str(), list.c_str(), game_outfit_name(ci.costume_no).c_str(),
+                       where.c_str(), based ? ", always worn" : ", its body option a choice");
+                made.push_back(std::move(c));
+            }
+            if (!first_body.empty())
+                for (auto i : combos[0].idx)
+                    if (!body_of({i}).empty()) { outfit_body.push_back(i); break; }
+            if (!first_body.empty() && outfit_body.empty()) outfit_body.push_back(SIZE_MAX);
+            for (auto& m : made_for) outfit_body.push_back(m.units[0]);
+            if (first_body.empty()) combos = std::move(made);
+            else combos.insert(combos.end(), std::make_move_iterator(made.begin()), std::make_move_iterator(made.end()));
+        }
+    }
     // An NSFW option (keywords) the one outfit would still wear (a group every combination takes it from): left out of
     // what it wears by default when its group can do without it, else replaced by the first other option of its group
     // (a group that asks for one); the main files, or a group of NSFW options only, make the outfit NSFW (push_combined).
-    // Kept as it was when the outfit would not be complete without it.
-    if (g_rto_layout == RtoLayout::One && rto && combos.size() == 1) {
-        Combo& c = combos[0];
+    // Kept as it was when the outfit would not be complete without it. (Each outfit of the mod, above.)
+    if (g_rto_layout == RtoLayout::One && rto) for (Combo& c : combos) {
+        const RtoMod& rm = c.rto ? *c.rto : *rto;
         const Combo before_kw = c;
         std::unordered_map<size_t, size_t> unit_of;   // option -> unit
         for (auto& [u, oi] : unit_option) unit_of[oi] = u;
@@ -9534,9 +10715,9 @@ static void build_modular(const std::vector<size_t>& tree, ScanOutputs& o,
             const std::vector<size_t> from(c.idx.begin() + std::ptrdiff_t(x), c.idx.end());
             if (g_units[i].kw.empty() || uo == unit_option.end() || worn_kw(from) != &g_units[i]) { ++x; continue; }   // not worn
             const size_t oi = uo->second;
-            const RtoOption& op = rto->options[oi];
+            const RtoOption& op = rm.options[oi];
             const RtoGroup* g = nullptr;
-            for (auto& rg : rto->groups) if (std::find(rg.options.begin(), rg.options.end(), oi) != rg.options.end()) g = &rg;
+            for (auto& rg : rm.groups) if (std::find(rg.options.begin(), rg.options.end(), oi) != rg.options.end()) g = &rg;
             if (op.mode == "base") {
                 printf("    nsfw: %s is the main files: the outfit is NSFW\n", op.name.c_str());
                 ++x;
@@ -9545,13 +10726,13 @@ static void build_modular(const std::vector<size_t>& tree, ScanOutputs& o,
             if (op.mode == "pick" && g && g->required) {
                 size_t alt = SIZE_MAX;
                 for (auto a : g->options)
-                    if (a != oi && rto->options[a].mode == "pick" && !rto->options[a].nsfw && unit_of.count(a)) { alt = a; break; }
+                    if (a != oi && rm.options[a].mode == "pick" && !rm.options[a].nsfw && unit_of.count(a)) { alt = a; break; }
                 if (alt == SIZE_MAX) {
                     printf("    nsfw: group %s has NSFW options only: the outfit is NSFW\n", g->name.c_str());
                     ++x;
                     continue;
                 }
-                printf("    nsfw: worn by default: %s instead of %s (NSFW)\n", rto->options[alt].name.c_str(), op.name.c_str());
+                printf("    nsfw: worn by default: %s instead of %s (NSFW)\n", rm.options[alt].name.c_str(), op.name.c_str());
                 c.idx[x] = unit_of[alt];
                 std::replace(c.selected.begin(), c.selected.end(), oi, alt);
                 changed = true;
@@ -9574,7 +10755,8 @@ static void build_modular(const std::vector<size_t>& tree, ScanOutputs& o,
     }
     const size_t before = o.mods_out.size();
     for (auto& c : combos)
-        push_combined(c.idx, c.label, o, g_units[tree[0]].u.rel, g_units[tree[0]].info_path, rto, c.selected, c.id_order);
+        push_combined(c.idx, c.label, o, g_units[tree[0]].u.rel, g_units[tree[0]].info_path, c.rto ? c.rto : rto, c.selected,
+                      c.id_order);
     // An add-on mod (no option has a body mesh: "Mai face accessories" replaces the shared head 000/00/ or
     // Outfit 2's head) makes nothing; with RuntimeOptions its groups become options of the outfits whose files they
     // replace (attach_addons)
@@ -9586,6 +10768,101 @@ static void build_modular(const std::vector<size_t>& tree, ScanOutputs& o,
         } else
             printf("    WARN: modular mod %s gave no costume (no combination of its options is a complete outfit: an add-on "
                    "mod, not used)\n", root.c_str());
+    }
+    // Its outfits for several game outfits (above) are versions of one outfit (docs/RUNTIME_OPTIONS.md, Versions):
+    // Heihachi's C1 / C2 / C3, Josie Rider's C1 / C2 are one body each made again for a game outfit. One outfit through
+    // the version merge (merge_versions), named after the mod, based on Outfit 1's (the lowest game outfit's): a version
+    // that looks like it has no option, another one is a choice of "Version". Its options no outfit wears are add-ons of
+    // the outfit made for their costume folder (of each, without one): "C3 Mask". Not when an option no outfit wears is a
+    // body of its own (an option chosen in game, as before), nor for the versions that do not fit (merge_versions' rules:
+    // Josie Rider C2, Outfit 2's head and a part whose material its material file lacks): an outfit each, as before.
+    if (outfit_body.size() >= 2 && outfit_body.size() == combos.size()) {
+        std::vector<size_t> worn;   // the options an outfit wears
+        for (auto& c : combos) worn.insert(worn.end(), c.idx.begin(), c.idx.end());
+        std::vector<std::set<std::string>> bodies;
+        for (auto& c : combos) bodies.push_back(body_of(c.idx));
+        std::map<size_t, std::vector<size_t>> addons;   // outfit (index in combos) -> its add-ons
+        std::string why;
+        for (auto& [u, oi] : unit_option) {
+            if (std::find(worn.begin(), worn.end(), u) != worn.end()) continue;
+            if (!body_of({u}).empty()) { why = unit_label(g_units[u]) + " is a body of its own, chosen in game"; break; }
+            const std::set<std::string> f = folders_of(u);
+            for (size_t n = 0; n < combos.size(); ++n) if (f.empty() || within(f, bodies[n])) addons[n].push_back(u);
+        }
+        // each outfit as pushed: one costume, of its game outfit
+        std::vector<std::string> ids;
+        std::vector<const std::vector<ModCostume>*> made_costumes;
+        for (auto& c : combos) {
+            ids.push_back(combined_mod_id(c.id_order.empty() ? c.idx : c.id_order));
+            auto e = std::find_if(o.mods_out.begin(), o.mods_out.end(), [&](const auto& x) { return x.first == ids.back(); });
+            made_costumes.push_back(e == o.mods_out.end() ? nullptr : &e->second);
+            if (why.empty() && (!made_costumes.back() || made_costumes.back()->size() != 1))
+                why = c.label + " makes " + (made_costumes.back() ? std::to_string(made_costumes.back()->size()) : "no") + " outfits";
+        }
+        if (!why.empty())
+            printf("    its outfits for each game outfit stay apart: %s\n", why.c_str());
+        else {
+            std::unordered_map<size_t, size_t> unit_of;   // option -> unit
+            for (auto& [u, oi] : unit_option) unit_of[oi] = u;
+            const auto src = g_mod_source.find(g_units[tree[0]].mod_id);
+            ModularVersions mv;
+            mv.name = root;
+            std::vector<Version> vs;
+            std::map<size_t, std::vector<size_t>> addons_of;
+            const size_t first_new = g_units.size();   // the units made here and by the merge: none an outfit or add-on of its own
+            for (size_t n = 0; n < combos.size(); ++n) {
+                const Combo& c = combos[n];
+                const ModCostume mc = (*made_costumes[n])[0];   // (a copy: the units below may move mods_out's entries)
+                UnitFiles s = g_units[outfit_body[n] == SIZE_MAX ? c.idx[0] : outfit_body[n]];
+                s.files.clear();
+                s.origin.clear();
+                for (auto i : c.idx) {
+                    for (auto& [p, mf] : g_units[i].files) s.files[p] = mf;
+                    for (auto& [np, op] : g_units[i].origin) s.origin[np] = op;
+                }
+                s.mod_id = ids[n];
+                s.costumes = {mc};
+                s.addonfor.clear();
+                s.joined_from = 0;
+                const UnitFiles* kw = worn_kw(c.idx);
+                s.kw = kw ? kw->kw : std::string();
+                if (outfit_body[n] != SIZE_MAX) s.name = option_label(outfit_body[n]);
+                g_units.push_back(std::move(s));
+                const size_t u = g_units.size() - 1;
+                Version v;
+                v.unit = u;
+                v.costume = 0;
+                v.mod_id = ids[n];
+                v.name = unit_label(g_units[u]);
+                v.row = c.label;
+                if (src != g_mod_source.end()) v.source = src->second.source;
+                v.folder = mc.original_folder;
+                v.rel = g_units[u].u.rel;
+                v.cno = mc.original_costume_no;
+                vs.push_back(std::move(v));
+                addons_of[u] = addons[n];
+                // its combinations (rows and former slots), with the add-ons they wore
+                const RtoMod& rm = c.rto ? *c.rto : *rto;
+                for (auto& var : rm.variants) {
+                    if (var.mod_id == ids[n]) continue;   // the outfit itself
+                    FormerCombo fc{var.mod_id, var.label, var.cno < 0 ? mc.original_costume_no : var.cno, {}};
+                    for (auto oi : var.selected)
+                        if (auto uo = unit_of.find(oi); uo != unit_of.end()
+                            && std::find(addons[n].begin(), addons[n].end(), uo->second) != addons[n].end()) fc.addons.push_back(uo->second);
+                    mv.former[u].push_back(std::move(fc));
+                }
+            }
+            // Outfit 1's first (the lowest game outfit's): the base
+            std::stable_sort(vs.begin(), vs.end(), [](const Version& a, const Version& b) { return a.cno < b.cno; });
+            std::set<size_t> handled;
+            if (!merge_versions(o, vs, "versions of one archive", addons_of, handled, &mv)) {
+                printf("    its outfits for each game outfit stay apart: none of them fits %s's (merge audit)\n", vs[0].name.c_str());
+                g_units.erase(g_units.begin() + first_new, g_units.end());   // nothing made: the outfits as pushed above
+            } else {
+                drop_merged_files(o, handled);
+                for (size_t u = first_new; made && u < g_units.size(); ++u) made->push_back(u);
+            }
+        }
     }
 }
 
@@ -10147,7 +11424,12 @@ static void attach_addons(ScanOutputs& o) {
         }
         return true;
     };
+    // The options of an add-on's group stored on some outfit, for the log's counts (name, folder, files -> NSFW): what is
+    // offered, not what was read (two copies of one retouch, the second "not twice", were counted 2, its NSFW one hidden)
+    std::map<std::string, bool> offered;
+    // (returns the names of the options stored there)
     auto add_to = [&](RtoMod& m, const std::vector<Group>& gs) {
+        std::string stored;
         for (auto& g : gs) {
             if (!done.insert({&m, g.key + "\t" + g.name + "\t" + (g.options.empty() ? "" : g.options[0].folder)}).second) continue;
             std::set<std::string> ids;
@@ -10159,6 +11441,8 @@ static void attach_addons(ScanOutputs& o) {
                     printf("    runtime options: %s already has %s (same files): not twice\n", m.name.c_str(), op.name.c_str());
                     continue;
                 }
+                offered[op.name + "\t" + op.folder + "\t" + std::to_string(op.files.size()) + (op.nsfw ? "\tnsfw" : "")] = op.nsfw;
+                stored += (stored.empty() ? "" : " / ") + op.name;
                 RtoOption x = op;
                 x.id = rto_option_id(g.key, x.folder, ids);
                 rg.options.push_back(m.options.size());
@@ -10166,6 +11450,7 @@ static void attach_addons(ScanOutputs& o) {
             }
             if (!rg.options.empty()) m.groups.push_back(std::move(rg));
         }
+        return stored;
     };
     auto folder_of = [](const CostumeInfo& c) { return costume_folder(c); };
     // A game outfit's options, made on first use (manifest key "<fighter folder>/game outfit 2")
@@ -10221,10 +11506,11 @@ static void attach_addons(ScanOutputs& o) {
         // An add-on of an NSFW mod (costume_mods_nsfw, a keyword in its name) goes where any add-on goes (the two roots
         // are one folder): its options are NSFW options (offered and worn only while the plugin's "Display NSFW
         // Outfits" is on; on an NSFW outfit, hidden with it anyway, the mark changes nothing)
-        bool pa_nsfw = false, pa_dir = false;
+        bool pa_dir = false;
         for (auto& gi : pa.groups)
-            for (auto i : gi.members) { pa_nsfw = pa_nsfw || g_units[i].u.nsfw; pa_dir = pa_dir || g_units[i].u.nsfw_dir; }
+            for (auto i : gi.members) pa_dir = pa_dir || g_units[i].u.nsfw_dir;
         for (auto& gi : pa.groups) {
+            offered.clear();
             std::vector<size_t> mem;
             for (auto i : gi.members) {
                 if (g_units[i].files.empty()) continue;
@@ -10459,26 +11745,26 @@ static void attach_addons(ScanOutputs& o) {
                 here.erase(std::remove_if(here.begin(), here.end(), [](const Group& g) { return g.options.empty(); }), here.end());
                 return here;
             };
-            auto listed = [](const std::vector<Group>& here) {
-                std::string l;
-                for (auto& g : here) for (auto& op : g.options) l += (l.empty() ? "" : " / ") + op.name;
-                return " (" + l + ")";
-            };
+            bool reached = false;   // some outfit it goes on (all of them may have it already)
             for (auto k : mods_hit) {
                 std::vector<Group> here = gs;
                 if (pa.retouch)
                     for (auto& mc : o.mods_out[k].second)
                         if (mc.fighter_dir == fd) { here = retouch_here(mc.original_costume_no, mc.original_folder, &o.mods_out[k]); break; }
                 if (here.empty()) continue;
-                add_to(mod_rto(o.mods_out[k]), here);
-                names += (names.empty() ? "" : ", ") + mod_label(o.mods_out[k].first) + (pa.retouch ? listed(here) : "");
+                reached = true;
+                const std::string stored = add_to(mod_rto(o.mods_out[k]), here);
+                if (stored.empty()) continue;   // (it had them all already)
+                names += (names.empty() ? "" : ", ") + mod_label(o.mods_out[k].first) + (pa.retouch ? " (" + stored + ")" : "");
             }
             for (auto* c : games_hit) {
                 const std::vector<Group> here = pa.retouch ? retouch_here(c->costume_no, folder_of(*c), nullptr) : gs;
                 if (here.empty()) continue;
+                reached = true;
                 RtoMod& m = game_mod(*c, pa.source);
-                add_to(m, here);
-                names += (names.empty() ? "" : ", ") + fd + " " + m.name + " (game)" + (pa.retouch ? listed(here) : "");
+                const std::string stored = add_to(m, here);
+                if (!stored.empty())
+                    names += (names.empty() ? "" : ", ") + fd + " " + m.name + " (game)" + (pa.retouch ? " (" + stored + ")" : "");
                 // A retouch's own outfit before (made from this game outfit): its slot moves here, the option chosen
                 for (size_t oi = 0; oi < m.options.size(); ++oi) {
                     const RtoOption& op = m.options[oi];
@@ -10488,17 +11774,18 @@ static void attach_addons(ScanOutputs& o) {
                     m.variants.push_back({op.from, op.name, {oi}, std::string()});
                 }
             }
-            size_t n = 0;
-            for (auto& g : gs) n += g.options.size();
+            // (what is offered: the options stored on some outfit, of which NSFW)
+            const size_t n = offered.size();
+            size_t nn = 0;
+            for (auto& [k, nsfw] : offered) nn += nsfw ? 1 : 0;
             printf("\n  add-on %s, %s: %zu option%s (%s%s), for %s\n", pa.name.c_str(), trim_ws(gi.name).c_str(), n,
-                   n > 1 ? "s" : "", pa.retouch ? "a retouch: the outfits that wear its files"
+                   n == 1 ? "" : "s", pa.retouch ? "a retouch: the outfits that wear its files"
                                     : all_shared ? "files every outfit of the fighter loads"
                                     : "the outfits that wear the files it replaces",
-                   pa_nsfw ? "; NSFW options" : "",
-                   names.empty() ? "no outfit: not used" : names.c_str());
-            if (pa_nsfw && !names.empty() && g_rto_layout == RtoLayout::One) {   // the merge audit: where NSFW options went
-                size_t nn = 0;
-                for (auto& g : gs) for (auto& op : g.options) nn += op.nsfw ? 1 : 0;
+                   nn ? "; NSFW options" : "",
+                   !names.empty() ? names.c_str() : reached ? "the outfits it goes on have it already (same files)"
+                                                            : "no outfit: not used");
+            if (nn && g_rto_layout == RtoLayout::One) {   // the merge audit: where NSFW options went
                 merge_note(fd, (pa.retouch && gi.key == "retouch" ? std::string("retouches")
                                                                   : "add-on " + pa.name + ", " + trim_ws(gi.name))
                                + ": " + std::to_string(nn) + " NSFW option" + (nn == 1 ? "" : "s")
@@ -10536,7 +11823,10 @@ static std::vector<uint8_t> scan_game_file(const std::string& low) {
 }
 // Same bytes: a mod's file and another one, or the game's file at a path
 static bool same_bytes(const ModFileRef& a, const ModFileRef& b) {
-    return mod_file_size(a) == mod_file_size(b) && a.read_data() == b.read_data();
+    const std::string ia = bcache::mf_id(a), ib = bcache::mf_id(b);   // (kept by the build cache, named by both files)
+    return bcache::memo(ia.empty() || ib.empty() ? std::string() : "same_bytes\n" + ia + "\n" + ib, [&] {
+        return std::string(mod_file_size(a) == mod_file_size(b) && a.read_data() == b.read_data() ? "1" : "0");
+    }) == "1";
 }
 static bool same_as_game(const ModFileRef& a, const std::string& low) {
     const PakEntry* e = scan_game_entry(low);
@@ -10752,6 +12042,86 @@ static bool mesh_uv_tris(const std::vector<uint8_t>& b, std::map<std::string, st
     return true;
 }
 
+// What a mesh draws in its first level of detail, as the look test compares it (look_differs): per submesh in mesh order
+// its material and triangles, each corner with its position, normal and tangent, UVs and vertex colour (the streams'
+// bytes; weights left out: a version refitted to another game outfit's skeleton has its own). Triangles folded to
+// nothing (two corners on one vertex, or no area) are left out. streams: the optional streams it has ("n" normals, "u"
+// second UV, "c" colour). False when the mesh cannot be read so (as mesh_uv_tris).
+// (SF6 mesh, as mesh_uv_tris: vertex element type 0 position (3 floats), 1 normal and tangent (8 bytes), 2 first UV,
+// 3 second UV (2 half floats each), 5 colour (4 bytes).)
+struct DrawCorner { float p[3]; uint8_t nt[8]; uint16_t uv[2], uv2[2]; uint8_t col[4]; };
+struct DrawSub { std::string mat; std::vector<std::array<DrawCorner, 3>> tris; };
+static bool mesh_draw(const std::vector<uint8_t>& b, std::vector<DrawSub>& out, std::string& streams) {
+    out.clear();
+    streams.clear();
+    std::vector<std::string> mats, names;
+    if (!slotcheck::mesh_materials(b, mats, &names)) return false;
+    auto r64 = [&](size_t o, int64_t& v) { if (o + 8 > b.size()) return false; memcpy(&v, b.data() + o, 8); return true; };
+    auto r32 = [&](size_t o, int32_t& v) { if (o + 4 > b.size()) return false; memcpy(&v, b.data() + o, 4); return true; };
+    int64_t mo = 0, veo = 0, vbo = 0, lods = 0, los = 0, l0 = 0, ho = 0;
+    int32_t vbs = 0;
+    if (!r64(72, mo) || mo <= 0 || !r64(size_t(mo), veo) || !r64(size_t(mo) + 8, vbo) || !r32(size_t(mo) + 28, vbs) || vbo <= 0 || vbs <= 0
+        || size_t(mo) + 36 > b.size() || uint64_t(vbo) + uint32_t(vbs) > b.size()) return false;
+    uint16_t ec = 0;
+    memcpy(&ec, b.data() + size_t(mo) + 34, 2);
+    static const uint16_t stride_of[6] = {12, 8, 4, 4, 0, 4};
+    int64_t at[6] = {-1, -1, -1, -1, -1, -1};
+    for (uint16_t k = 0; k < ec && veo > 0 && size_t(veo) + 8ull * (k + 1) <= b.size(); ++k) {
+        uint16_t type = 0, stride = 0; uint32_t start = 0;
+        memcpy(&type, b.data() + size_t(veo) + 8ull * k, 2); memcpy(&stride, b.data() + size_t(veo) + 8ull * k + 2, 2);
+        memcpy(&start, b.data() + size_t(veo) + 8ull * k + 4, 4);
+        if (type < 6 && type != 4 && stride == stride_of[type] && at[type] < 0) at[type] = vbo + start;
+    }
+    if (at[0] < 0 || at[2] < 0) return false;
+    streams = std::string(at[1] >= 0 ? "n" : "") + (at[3] >= 0 ? "u" : "") + (at[5] >= 0 ? "c" : "");
+    const uint64_t vend = uint64_t(vbo) + uint32_t(vbs), fbo = vend;
+    if (!r64(32, lods) || lods <= 0 || size_t(lods) + 64 > b.size()) return false;
+    const size_t isz = b[size_t(lods) + 6] ? 4 : 2;
+    if (!r64(size_t(lods) + 56, los) || los <= 0 || !r64(size_t(los), l0) || l0 <= 0 || size_t(l0) + 16 > b.size()) return false;
+    const uint8_t groups = b[size_t(l0)];
+    if (!r64(size_t(l0) + 8, ho) || ho <= 0) return false;
+    for (uint8_t g = 0; g < groups; ++g) {
+        int64_t go = 0;
+        if (!r64(size_t(ho) + 8ull * g, go) || go <= 0 || size_t(go) + 16 > b.size()) return false;
+        const uint8_t sc = b[size_t(go) + 1];
+        for (uint8_t n = 0; n < sc; ++n) {
+            const size_t so = size_t(go) + 16 + 24ull * n;
+            int32_t ic = 0, fio = 0, vsi = 0;
+            if (so + 24 > b.size() || !r32(so + 4, ic) || !r32(so + 8, fio) || !r32(so + 12, vsi) || ic < 0 || fio < 0 || vsi < 0) return false;
+            const uint8_t mi = b[so];
+            if (mi >= mats.size() || b[so + 2] != 0) return false;   // another vertex buffer: not read
+            const uint64_t fat = fbo + uint64_t(fio) * isz;
+            if (fat + uint64_t(ic) * isz > b.size()) return false;    // faces elsewhere (a streaming buffer)
+            out.push_back({mats[mi], {}});
+            auto& list = out.back().tris;
+            for (size_t t = 0; t + 2 < size_t(ic); t += 3) {
+                uint32_t ix[3] = {0, 0, 0};
+                for (int c = 0; c < 3; c++) memcpy(&ix[c], b.data() + fat + (t + c) * isz, isz);
+                if (ix[0] == ix[1] || ix[1] == ix[2] || ix[0] == ix[2]) continue;
+                std::array<DrawCorner, 3> tri{};
+                for (int c = 0; c < 3; c++) {
+                    const uint64_t v = uint64_t(vsi) + ix[c];
+                    auto take = [&](int type, size_t len, void* dst) {
+                        if (at[type] < 0) return true;
+                        const uint64_t o = uint64_t(at[type]) + len * v;
+                        if (o + len > vend) return false;
+                        memcpy(dst, b.data() + o, len);
+                        return true;
+                    };
+                    if (!take(0, 12, tri[c].p) || !take(1, 8, tri[c].nt) || !take(2, 4, tri[c].uv) || !take(3, 4, tri[c].uv2)
+                        || !take(5, 4, tri[c].col)) return false;
+                }
+                const float* p0 = tri[0].p; const float* p1 = tri[1].p; const float* p2 = tri[2].p;
+                const float ax = p1[0] - p0[0], ay = p1[1] - p0[1], az = p1[2] - p0[2];
+                const float bx = p2[0] - p0[0], by = p2[1] - p0[1], bz = p2[2] - p0[2];
+                if (ay * bz - az * by == 0 && az * bx - ax * bz == 0 && ax * by - ay * bx == 0) continue;
+                list.push_back(tri);
+            }
+        }
+    }
+    return true;
+}
+
 // A game mesh as the subset test compares it, read once per scan
 struct GameMesh { std::string md5; MeshShape shape; };
 static std::map<std::string, GameMesh> g_game_meshes;
@@ -10942,7 +12312,7 @@ struct Subset {
     std::unordered_map<std::string, ModFileRef> files;     // the option, at the game outfit's paths
     std::unordered_map<std::string, std::string> origin;
 };
-static Subset game_subset(const VanillaIndex& inv, const UnitFiles& u) {
+static Subset game_subset_run(const VanillaIndex& inv, const UnitFiles& u) {
     Subset r;
     if (u.costumes.size() != 1) { r.why = "not one outfit"; return r; }
     const ModCostume& mc = u.costumes[0];
@@ -11096,17 +12466,7 @@ static Subset game_subset(const VanillaIndex& inv, const UnitFiles& u) {
     return r;
 }
 
-// One outfit of a merge (docs/RUNTIME_OPTIONS.md, Versions): a costume of a unit, its files moved onto the base
-// outfit's folder
-struct Version {
-    size_t unit = 0, costume = 0;
-    std::string mod_id, name, row, source, folder, rel, label;
-    int cno = 0;
-    std::unordered_map<std::string, ModFileRef> files;     // remapped onto the base's folder (model files)
-    std::unordered_map<std::string, std::string> origin;
-    std::string why;      // not merged: why
-    bool alias = false;   // the same files as the base once on its outfit: merged, no option of its own
-};
+// (Version, merge_versions: with build_modular)
 
 // The model files of a costume of a unit: its folder and 000/ (and their streaming twins), lowercase paths
 static std::unordered_map<std::string, ModFileRef> costume_model_files(const UnitFiles& u, const ModCostume& mc) {
@@ -11120,10 +12480,268 @@ static std::unordered_map<std::string, ModFileRef> costume_model_files(const Uni
     return out;
 }
 
+// The materials of a material file by name, each as what it draws with: its shader fields, master material, parameter
+// block, GPU buffers, texture lists and textures, each texture as tex_id gives it (the bytes the outfit loads at that
+// path); the material's name aside. False when the file cannot be read so.
+// (.mdf2.31, as mdf2_masks reads it: per material a 100-byte header, name at +0, the parameter block's size at +12, the
+// texture count at +20, the GPU buffer name and data counts at +24 and +28, shader fields up to +52 (the texture list
+// count at +48), the textures at +60 (32 bytes each: type at +0, path at +16), the GPU buffers at +68 (16 bytes each:
+// name or path at +0, hashes at +8), the parameter block at +76, the master material at +84, the texture lists at +92
+// (two per count, each an offset to a uint32 count and as many uint32): Heihachi's face "esf_Head00".)
+static bool mdf2_looks(const std::vector<uint8_t>& b, const std::function<std::string(const std::string&)>& tex_id,
+                       std::map<std::string, std::string>& out) {
+    if (b.size() < 16 || memcmp(b.data(), "MDF\0", 4) != 0) return false;
+    int16_t count; memcpy(&count, b.data() + 6, 2);
+    const size_t H = 100;
+    if (count < 0 || 16 + H * size_t(count) > b.size()) return false;
+    auto u32 = [&](size_t o) { uint32_t v; memcpy(&v, b.data() + o, 4); return v; };
+    auto u64 = [&](size_t o) { uint64_t v; memcpy(&v, b.data() + o, 8); return v; };
+    for (size_t i = 0; i < size_t(count); ++i) {
+        const size_t h = 16 + H * i;
+        const uint32_t psize = u32(h + 12), tcount = u32(h + 20), gcount = u32(h + 24) + u32(h + 28), lcount = u32(h + 48);
+        const uint64_t po = u64(h + 76), to = u64(h + 60), go = u64(h + 68), lo = u64(h + 92);
+        if (tcount > 4096 || gcount > 4096 || lcount > 4096 || po + psize > b.size() || to + 32ull * tcount > b.size()
+            || (gcount && go + 16ull * gcount > b.size()) || (lcount && lo + 16ull * lcount > b.size())) return false;
+        std::string look(reinterpret_cast<const char*>(b.data() + h + 12), 40);
+        look += "|" + str_lower(swatch::u16_at(b, u64(h + 84))) + "|";
+        look.append(reinterpret_cast<const char*>(b.data() + po), psize);
+        for (uint32_t t = 0; t < tcount; ++t)
+            look += "|" + swatch::u16_at(b, u64(size_t(to) + 32ull * t)) + "=" + tex_id(swatch::u16_at(b, u64(size_t(to) + 32ull * t + 16)));
+        for (uint32_t g = 0; g < gcount; ++g) {
+            look += "|gpu " + str_lower(swatch::u16_at(b, u64(size_t(go) + 16ull * g))) + " ";
+            look.append(reinterpret_cast<const char*>(b.data() + go + 16ull * g + 8), 8);
+        }
+        for (uint32_t l = 0; lcount && lo && l < 2 * lcount; ++l) {
+            const uint64_t at = u64(size_t(lo) + 8ull * l);
+            if (at + 4 > b.size() || at + 4 + 4ull * u32(size_t(at)) > b.size()) return false;
+            look += "|list ";
+            look.append(reinterpret_cast<const char*>(b.data() + at), 4 + 4ull * u32(size_t(at)));
+        }
+        out[swatch::u16_at(b, u64(h))] = md5_hex(look.data(), look.size());
+    }
+    return true;
+}
+
+// The alpha map of each material of a material file (the texture of its first parameter named "Alpha...":
+// "AlphaTranslucentOcclusionSSSMap"), by material name; a material without one is not listed (as mdf2_looks reads it)
+static std::map<std::string, std::string> mdf2_alpha_maps(const std::vector<uint8_t>& b) {
+    std::map<std::string, std::string> out;
+    if (b.size() < 16 || memcmp(b.data(), "MDF\0", 4) != 0) return out;
+    int16_t count; memcpy(&count, b.data() + 6, 2);
+    const size_t H = 100;
+    if (count < 0 || 16 + H * size_t(count) > b.size()) return out;
+    auto u32 = [&](size_t o) { uint32_t v; memcpy(&v, b.data() + o, 4); return v; };
+    auto u64 = [&](size_t o) { uint64_t v; memcpy(&v, b.data() + o, 8); return v; };
+    for (size_t i = 0; i < size_t(count); ++i) {
+        const size_t h = 16 + H * i;
+        const uint32_t tcount = u32(h + 20);
+        const uint64_t to = u64(h + 60);
+        if (tcount > 4096 || to + 32ull * tcount > b.size()) return {};
+        for (uint32_t t = 0; t < tcount; ++t)
+            if (swatch::u16_at(b, u64(size_t(to) + 32ull * t)).compare(0, 5, "Alpha") == 0) {
+                out[swatch::u16_at(b, u64(h))] = swatch::u16_at(b, u64(size_t(to) + 32ull * t + 16));
+                break;
+            }
+    }
+    return out;
+}
+
+// A texture zero everywhere: its first level one block repeated and its small level's pixels all 0 (BC1 / 3 / 4 / 5 / 7, as
+// texture_small_pixels reads them). Heihachi C3's mask.tex: 128 x 128 BC7, every block "40 00 .. 00" (mode 6, both ends 0):
+// RGBA 0 0 0 0 at every pixel, a placeholder the "C3 Mask" option replaces.
+static bool texture_blank(const std::vector<uint8_t>& t) {
+    uint32_t w = 0, h = 0;
+    std::vector<uint8_t> px;
+    if (!texture_small_pixels(t, w, h, px) || px.empty() || std::any_of(px.begin(), px.end(), [](uint8_t c) { return c != 0; }))
+        return false;
+    int32_t fmt; memcpy(&fmt, t.data() + 16, 4);   // (texture_small_pixels read the header and a level's place in it)
+    const size_t bs = (fmt == 71 || fmt == 72 || fmt == 80) ? 8 : 16;
+    uint64_t off; uint32_t size;
+    memcpy(&off, t.data() + 40, 8);
+    memcpy(&size, t.data() + 52, 4);
+    if (!size || size % bs || off + size > t.size()) return false;
+    for (uint64_t k = off + bs; k < off + size; k += bs)
+        if (memcmp(t.data() + k, t.data() + off, bs) != 0) return false;
+    return true;
+}
+
+// Why an outfit made for another game outfit does not look like the base, or empty (merge_versions): each model part,
+// as each outfit wears it on its own game outfit (the mod's mesh and material file at the paths that game outfit loads,
+// else the game's), draws the same triangles with the same looks. Read from the files only (mesh_draw, mdf2_looks): a
+// triangle's corners within 10 micrometres and their normals within one step of their bytes (a refit to another skeleton
+// writes them again: Heihachi C2's fur moved by 0.36 micrometre), its UVs and colours the same; each material by its look,
+// its name aside (a version names its materials after its game outfit's: Josie Rider C2's "esf_ClothB_Vest" is C1's
+// "esf_ClothA_DougiMain"). A material the export tool gave a placeholder (a submesh of at most two triangles, all of them
+// another submesh's of the mesh: Heihachi's hair, a 13 mm square drawn by each material it had nothing for) is left out, and
+// so is a material whose alpha map is zero everywhere (texture_blank: it draws nothing; Heihachi C3's mask, three materials
+// and 5 008 triangles under a placeholder texture that its "C3 Mask" option replaces: C3 looks like C1, seen in game 11/12).
+// game_subset_run, kept by the build cache (the unit's files and outfits name it): the option's files are the unit's own
+static Subset game_subset(const VanillaIndex& inv, const UnitFiles& u) {
+    const std::string k = g_scan_base_pak ? bcache::unit_key(u) : std::string();
+    Subset r;
+    bool ran = false;
+    const char FS = '\x1d', IS = '\x1c', PS = '\x1b';   // fields, items, pairs
+    const std::string v = bcache::memo(k.empty() ? k : "game_subset\n" + k, [&] {
+        r = game_subset_run(inv, u);
+        ran = true;
+        std::string s = std::to_string(r.cno) + FS + (r.physics ? "1" : "0") + FS + r.hidden + FS + r.why + FS + r.kin + FS;
+        for (auto& [np, mf] : r.files) {
+            auto own = std::find_if(u.files.begin(), u.files.end(), [&](auto& kv) {
+                return kv.second.disk_path == mf.disk_path && kv.second.pak == mf.pak && kv.second.hash == mf.hash
+                    && kv.second.pak_path == mf.pak_path && kv.second.content_tag == mf.content_tag; });
+            if (own == u.files.end()) { bcache::spoil(); break; }   // (not one of the unit's files: not kept)
+            s += np + PS + own->first + IS;
+        }
+        s += FS;
+        for (auto& [np, low] : r.origin) s += np + PS + low + IS;
+        return s;
+    });
+    if (ran) return r;
+    std::vector<std::string> f;
+    for (size_t a = 0; a <= v.size();) {
+        size_t b = v.find(FS, a);
+        if (b == std::string::npos) b = v.size();
+        f.push_back(v.substr(a, b - a));
+        a = b + 1;
+    }
+    f.resize(7);
+    r.cno = atoi(f[0].c_str());
+    r.physics = f[1] == "1";
+    r.hidden = f[2]; r.why = f[3]; r.kin = f[4];
+    auto pairs = [&](const std::string& list, const std::function<void(const std::string&, const std::string&)>& put) {
+        for (size_t a = 0; a < list.size();) {
+            const size_t b = list.find(IS, a), m = list.find(PS, a);
+            put(list.substr(a, m - a), list.substr(m + 1, b - m - 1));
+            a = b + 1;
+        }
+    };
+    pairs(f[5], [&](const std::string& np, const std::string& p) { r.files[np] = u.files.at(p); });
+    pairs(f[6], [&](const std::string& np, const std::string& low) { r.origin[np] = low; });
+    return r;
+}
+
+static std::string look_differs_run(const VanillaIndex& inv, int fighter, const UnitFiles& bu, const ModCostume& bmc, int bcno,
+                                    const UnitFiles& vu, const ModCostume& vmc, int vcno) {
+    static std::map<std::string, std::string> md5s;   // a texture's bytes, by its source
+    const auto bfiles = costume_model_files(bu, bmc), vfiles = costume_model_files(vu, vmc);
+    using Files = std::unordered_map<std::string, ModFileRef>;
+    auto load = [&](const Files& files, const std::string& low) {
+        if (const ModFileRef* mf = slotcheck::mod_file(files, low)) return mf->read_data();
+        return scan_game_file(low);
+    };
+    auto tex_id = [&](const Files& files) {
+        return [&](const std::string& ref) -> std::string {
+            const std::string p = slotcheck::resource_path(ref, inv.suffixes);
+            if (p.empty()) return "?" + str_lower(ref);
+            std::string id;
+            for (const std::string& q : {p, std::string(STREAM_PFX) + p.substr(strlen(BASE_PFX))}) {
+                const ModFileRef* mf = slotcheck::mod_file(files, q);
+                if (!mf && q != p) break;   // a streaming twin: the mod's own only
+                // (kept by file on disk or game path; a mod pak's entry is read each time: its hash names no pak)
+                const std::string key = !mf ? "game:" + q : mf->is_disk() ? "mod:" + mf->source() : std::string();
+                auto it = key.empty() ? md5s.end() : md5s.find(key);
+                std::string h;
+                if (it != md5s.end()) h = it->second;
+                else {
+                    const std::vector<uint8_t> d = mf ? mf->read_data() : scan_game_file(q);
+                    h = d.empty() ? std::string("none") : md5_hex(d.data(), d.size());
+                    if (!key.empty()) md5s.emplace(key, h);
+                }
+                id += (id.empty() ? "" : "+") + h;
+            }
+            return id;
+        };
+    };
+    // A part as drawn: per look, its triangles in mesh order
+    struct Drawn { std::string streams; std::map<std::string, std::vector<std::array<DrawCorner, 3>>> by_look; };
+    auto drawn = [&](const Files& files, const GamePart& gp, Drawn& d) -> std::string {
+        std::vector<DrawSub> subs;
+        if (!mesh_draw(load(files, gp.mesh), subs, d.streams)) return "its mesh cannot be read";
+        std::map<std::string, std::string> looks;
+        if (gp.mdf.empty() || !mdf2_looks(load(files, gp.mdf), tex_id(files), looks)) return "its material file cannot be read";
+        std::set<std::string> unseen;   // its materials drawn under an alpha map zero everywhere (its streaming twin too, if any)
+        for (auto& [m, ref] : mdf2_alpha_maps(load(files, gp.mdf))) {
+            const std::string p = slotcheck::resource_path(ref, inv.suffixes);
+            if (p.empty() || !texture_blank(load(files, p))) continue;
+            const std::string sp = std::string(STREAM_PFX) + p.substr(strlen(BASE_PFX));
+            if (const ModFileRef* st = slotcheck::mod_file(files, sp); st && !texture_blank(st->read_data())) continue;
+            unseen.insert(m);
+            static std::set<std::string> told;
+            if (told.insert(gp.mdf + "|" + m).second)
+                printf("    %s: material %s draws nothing (its alpha map %s is zero everywhere): not part of its look\n",
+                       rel_tail(gp.mdf).c_str(), m.c_str(), rel_tail(p).c_str());
+        }
+        auto same_place = [](const std::array<DrawCorner, 3>& x, const std::array<DrawCorner, 3>& y) {
+            for (int c = 0; c < 3; ++c) if (memcmp(x[c].p, y[c].p, sizeof x[c].p) != 0) return false;
+            return true;
+        };
+        for (size_t s = 0; s < subs.size(); ++s) {
+            const bool filler = !subs[s].tris.empty() && subs[s].tris.size() <= 2
+                && std::all_of(subs[s].tris.begin(), subs[s].tris.end(), [&](const std::array<DrawCorner, 3>& t) {
+                       for (size_t o = 0; o < subs.size(); ++o)
+                           if (o != s && std::any_of(subs[o].tris.begin(), subs[o].tris.end(),
+                                                     [&](const std::array<DrawCorner, 3>& u) { return same_place(t, u); })) return true;
+                       return false;
+                   });
+            if (filler || unseen.count(subs[s].mat)) continue;
+            auto lk = looks.find(subs[s].mat);
+            auto& list = d.by_look[lk == looks.end() ? "no material " + subs[s].mat : lk->second];
+            list.insert(list.end(), subs[s].tris.begin(), subs[s].tris.end());
+        }
+        return {};
+    };
+    auto close = [](const DrawCorner& x, const DrawCorner& y) {
+        for (int k = 0; k < 3; ++k) if (!(std::fabs(x.p[k] - y.p[k]) <= 1e-5f)) return false;
+        for (int k = 0; k < 8; ++k) if (std::abs(int(int8_t(x.nt[k])) - int(int8_t(y.nt[k]))) > 1) return false;
+        return memcmp(x.uv, y.uv, sizeof x.uv) == 0 && memcmp(x.uv2, y.uv2, sizeof x.uv2) == 0 && memcmp(x.col, y.col, sizeof x.col) == 0;
+    };
+    const auto& bp = game_parts(inv, fighter, bcno);
+    const auto& vp = game_parts(inv, fighter, vcno);
+    std::set<std::string> parts;
+    for (auto& [nn, gp] : bp) if (!gp.mesh.empty()) parts.insert(nn);
+    for (auto& [nn, gp] : vp) if (!gp.mesh.empty()) parts.insert(nn);
+    for (auto& nn : parts) {
+        auto a = bp.find(nn), c = vp.find(nn);
+        if (a == bp.end() || a->second.mesh.empty()) return game_outfit_name(vcno) + " has a part " + nn + " " + game_outfit_name(bcno) + " has not";
+        if (c == vp.end() || c->second.mesh.empty()) return game_outfit_name(bcno) + " has a part " + nn + " " + game_outfit_name(vcno) + " has not";
+        const bool own_b = slotcheck::mod_file(bfiles, a->second.mesh) || slotcheck::mod_file(bfiles, a->second.mdf);
+        const bool own_v = slotcheck::mod_file(vfiles, c->second.mesh) || slotcheck::mod_file(vfiles, c->second.mdf);
+        if (!own_b && !own_v && a->second.mesh == c->second.mesh && a->second.mdf == c->second.mdf) continue;   // the game's own part
+        Drawn db, dv;
+        if (std::string w = drawn(bfiles, a->second, db); !w.empty()) return "part " + nn + " of the base: " + w;
+        if (std::string w = drawn(vfiles, c->second, dv); !w.empty()) return "part " + nn + ": " + w;
+        if (db.streams != dv.streams) return "part " + nn + ": other vertex streams";
+        size_t nb = 0, nv = 0;
+        for (auto& [lk, t] : db.by_look) nb += t.size();
+        for (auto& [lk, t] : dv.by_look) nv += t.size();
+        if (nb != nv) return "part " + nn + ": " + std::to_string(nv) + " triangles drawn, the base " + std::to_string(nb);
+        for (auto& [lk, t] : dv.by_look) {
+            auto o = db.by_look.find(lk);
+            if (o == db.by_look.end() || o->second.size() != t.size())
+                return "part " + nn + ": " + std::to_string(t.size()) + " triangles drawn with a material the base draws "
+                       + std::to_string(o == db.by_look.end() ? 0 : o->second.size()) + " with";
+            for (size_t k = 0; k < t.size(); ++k)
+                for (int q = 0; q < 3; ++q)
+                    if (!close(t[k][q], o->second[k][q])) return "part " + nn + ": its triangles are not the base's";
+        }
+    }
+    return {};
+}
+
+// (kept by the build cache: both units' files and outfits name it)
+static std::string look_differs(const VanillaIndex& inv, int fighter, const UnitFiles& bu, const ModCostume& bmc, int bcno,
+                                const UnitFiles& vu, const ModCostume& vmc, int vcno) {
+    const std::string kb = bcache::unit_key(bu), kv = bcache::unit_key(vu);
+    const std::string k = kb.empty() || kv.empty() ? std::string()
+        : "look_differs\n" + std::to_string(fighter) + "\n" + kb + bcache::costume_key(bmc) + "|" + std::to_string(bcno) + "\n" + kv
+          + bcache::costume_key(vmc) + "|" + std::to_string(vcno);
+    return bcache::memo(k, [&] { return look_differs_run(inv, fighter, bu, bmc, bcno, vu, vmc, vcno); });
+}
+
 // Why a version's files do not fit the base outfit, or empty (as addon_fit at the slot, against the base's files
 // and the game's files of the base's game outfit; read while the mods are scanned)
-static std::string version_fit(const VanillaIndex& inv, int fighter, int base_cno,
-                               const std::unordered_map<std::string, ModFileRef>& base_files, const Version& v) {
+static std::string version_fit_run(const VanillaIndex& inv, int fighter, int base_cno,
+                                   const std::unordered_map<std::string, ModFileRef>& base_files, const Version& v) {
     if (!g_scan_base_pak) return "the game's files are not read";
     PakWriter none;
     auto worn = [&](const std::string& path) -> std::vector<uint8_t> {
@@ -11146,6 +12764,20 @@ static std::string version_fit(const VanillaIndex& inv, int fighter, int base_cn
         if (!why.empty()) return rel_tail(p) + ": " + why;
     }
     return {};
+}
+
+// (kept by the build cache: the base's files, the version's and where they were moved from name it)
+static std::string version_fit(const VanillaIndex& inv, int fighter, int base_cno,
+                               const std::unordered_map<std::string, ModFileRef>& base_files, const Version& v) {
+    std::string k;
+    const std::string kb = bcache::files_key(base_files), kv = bcache::files_key(v.files);
+    if (g_scan_base_pak && (!kb.empty() || base_files.empty()) && (!kv.empty() || v.files.empty())) {
+        k = "version_fit\n" + std::to_string(fighter) + "|" + std::to_string(base_cno) + "\n" + kb + "version\n" + kv;
+        std::vector<std::pair<std::string, std::string>> org(v.origin.begin(), v.origin.end());
+        std::sort(org.begin(), org.end());
+        for (auto& [np, orig] : org) k += "origin " + np + "=" + orig + "\n";
+    }
+    return bcache::memo(k, [&] { return version_fit_run(inv, fighter, base_cno, base_files, v); });
 }
 
 // The add-on sets RuntimeOptions=off makes with an outfit (finalize_units): each add-on alone and, with two or three
@@ -11172,8 +12804,18 @@ static std::vector<std::vector<size_t>> addon_sets(const std::vector<size_t>& ad
 // wears the base's); else it stays an outfit of its own. A chain nothing of its own outfit names is left out (unused
 // there: Aloha C3's 003/esf001_003_02_chain.chain). Their add-ons go with them, the same add-on once.
 // handled: the units whose outfits and add-ons were made here.
+// A version made for another game outfit that looks like the base (look_differs) is merged without an option, as one of
+// the same files. An add-on that replaces a file only its version ships ("C3 Mask") is a choice of the versions (below).
+// A choice is never a part with another number of materials than the base's there (materials_differ): in a fight the
+// game's lights (app.battle.CharacterShaderLight) keep what they read of the parts the fight loaded, and Heihachi's C3 /
+// Mask (hair 5 materials -> 1, body 11 -> 14) crashed every fight just after the swap (run 8, 11/12) where Aloha Ryu's C2
+// (its head: 9 materials over 9, other names) loads. Such a version stays an outfit of its own, and an add-on of it that
+// would be that choice is one too: the version's outfit wearing it, named after it ("Akuma Heihachi TK8 - Mask"), no option.
+// mv: the outfits of a modular mod, one per game outfit (build_modular): its name, and the former combinations of its
+// options per version.
 static bool merge_versions(ScanOutputs& o, std::vector<Version>& vs, const char* rule,
-                           std::map<size_t, std::vector<size_t>>& addons_of, std::set<size_t>& handled) {
+                           std::map<size_t, std::vector<size_t>>& addons_of, std::set<size_t>& handled,
+                           const ModularVersions* mv) {
     const VanillaIndex& inv = o.inv;
     size_t bi = 0;
     while (bi < vs.size() && variant_chosen_off(vs[bi].source, vs[bi].row)) ++bi;
@@ -11201,6 +12843,25 @@ static bool merge_versions(ScanOutputs& o, std::vector<Version>& vs, const char*
         if (p.find(".mesh.") != std::string::npos && p.compare(0, strlen(STREAM_PFX), STREAM_PFX) != 0)
             if (const std::string nn = part_number(p); !nn.empty()) base_part[nn] = p;
     auto base_has = [&](const std::string& low) -> const ModFileRef* { return slotcheck::mod_file(b.files, low); };
+    // Why files swapped live on the base are not fight-safe, or empty: a mesh among them with another number of materials
+    // than the mesh the base wears at that part (see above; Aloha Ryu C2's head, 9 materials of other names over the base's
+    // 9, is swapped in a fight: run 8)
+    auto materials_differ = [&](const std::unordered_map<std::string, ModFileRef>& files) -> std::string {
+        for (auto& [p, mf] : files) {
+            if (p.find(".mesh.") == std::string::npos || p.compare(0, strlen(STREAM_PFX), STREAM_PFX) == 0) continue;
+            const std::string nn = part_number(p);
+            auto bp = base_part.find(nn);
+            if (nn.empty() || bp == base_part.end()) continue;
+            const ModFileRef* bf = base_has(bp->second);
+            std::vector<std::string> vm, bm;
+            if (!slotcheck::mesh_materials(mf.read_data(), vm) || !slotcheck::mesh_materials(bf ? bf->read_data() : scan_game_file(bp->second), bm))
+                return "part " + nn + ": its materials cannot be read";
+            if (vm.size() != bm.size())
+                return "part " + nn + " has " + std::to_string(vm.size()) + " materials, not the base's " + std::to_string(bm.size())
+                       + ": never swapped in a fight";
+        }
+        return {};
+    };
     // The physics files the base loads (md5s): its own and its game outfit's
     std::set<std::string> base_physics = game_physics_md5(inv, fighter, b.cno);
     for (auto& [p, mf] : costume_physics(g_units[b.unit], bmc)) {
@@ -11232,7 +12893,14 @@ static bool merge_versions(ScanOutputs& o, std::vector<Version>& vs, const char*
             if (kd == "other") { other++; continue; }
             std::string pfd, folder;
             parse_model_folder(base, pfd, folder);
-            const std::string np = folder == vmc.original_folder ? relocate_path(low, fd, vmc.original_folder, Fb) : low;
+            std::string np = folder == vmc.original_folder ? relocate_path(low, fd, vmc.original_folder, Fb) : low;
+            // a part the base wears from another folder, not its own (the shared 000/: Akuma's Outfit 1 head, Outfits 2
+            // and 3 wear their own 002/00/, 003/00/): there
+            if ((kd == "mesh" || kd == "material") && folder == vmc.original_folder && !outfit_loads(inv, fighter, b.cno, model_path(np)))
+                if (auto bp = base_part.find(part_number(base)); bp != base_part.end()) {
+                    std::string bfd, bfolder;
+                    if (parse_model_folder(bp->second, bfd, bfolder) && bfolder != Fb) np = relocate_path(low, fd, vmc.original_folder, bfolder);
+                }
             if (np != low) v.origin[np] = low;
             v.files[np] = mf;
             if (kd == "mesh" && low == base) if (const std::string nn = part_number(base); !nn.empty()) shipped.insert(nn);
@@ -11273,6 +12941,26 @@ static bool merge_versions(ScanOutputs& o, std::vector<Version>& vs, const char*
         if (v.why.empty())
             if (const std::string f = physics_differ(vphys, base_physics); !f.empty()) v.why = "its physics differ (" + f + ")";
         if (!v.why.empty()) continue;
+        // Made for another game outfit and the look of the base (look_differs; its chains the base's bytes): merged without
+        // an option, the base is worn (Heihachi C2 on Outfit 2 is C1 on Outfit 1, its bones refitted). Its colour files
+        // are not used: made for its game outfit's colours (the outfit wears the base's, as every version).
+        if (v.cno != b.cno && !v.files.empty()) {
+            std::map<std::string, ModFileRef> chains;
+            for (auto& [p, mf] : costume_physics(g_units[v.unit], vmc)) if (rto_kind(p) == std::string("chain")) chains[p] = mf;
+            std::string d = physics_differ(chains, base_physics);
+            d = !d.empty() ? "its chain " + d + " is not the base's"
+                           : look_differs(inv, fighter, g_units[b.unit], bmc, b.cno, g_units[v.unit], vmc, v.cno);
+            if (d.empty()) {
+                size_t colours = 0;
+                for (auto& [p, mf] : v.files) colours += rto_kind(p) == std::string("colour");
+                printf("    %s (%s): the look of %s (%s): no option of its own%s\n", v.name.c_str(), game_outfit_name(v.cno).c_str(),
+                       b.name.c_str(), game_outfit_name(b.cno).c_str(),
+                       colours ? (", its " + std::to_string(colours) + " colour files not used").c_str() : "");
+                v.alias = v.look = true;
+                continue;
+            }
+            printf("    %s (%s): not the look of %s: %s\n", v.name.c_str(), game_outfit_name(v.cno).c_str(), b.name.c_str(), d.c_str());
+        }
         bool live = false;
         for (auto& [p, mf] : v.files) {
             const std::string kd = rto_kind(p);
@@ -11286,9 +12974,37 @@ static bool merge_versions(ScanOutputs& o, std::vector<Version>& vs, const char*
             continue;
         }
         v.why = version_fit(inv, fighter, b.cno, b.files, v);
+        if (v.why.empty()) v.unsafe = !(v.why = materials_differ(v.files)).empty();
         if (other && v.why.empty())
             printf("    %s: %zu physics / colour file%s of its own left out (its physics: the base's bytes)\n", v.name.c_str(),
                    other, other == 1 ? "" : "s");
+    }
+    // An add-on of a version that replaces a file only that version ships (a choice of the versions, below: the version's
+    // files with its own) under the same rule; refused, it is an outfit of its own: the version's outfit wearing it (Heihachi
+    // "C3 Mask": C3's hair and body under the mask). The version stays as decided above (merged by its look, or apart).
+    std::map<size_t, std::vector<std::pair<size_t, std::string>>> own;   // index in vs -> those add-ons, why
+    auto owned = [&](size_t k, size_t a) {
+        auto ow = own.find(k);
+        return ow != own.end() && std::any_of(ow->second.begin(), ow->second.end(), [&](const auto& x) { return x.first == a; });
+    };
+    for (size_t k = 1; k < vs.size(); ++k) {
+        auto ad = addons_of.find(vs[k].unit);
+        if ((!vs[k].why.empty() && !vs[k].unsafe) || ad == addons_of.end()) continue;
+        const std::string vfolder = g_units[vs[k].unit].costumes[vs[k].costume].original_folder;
+        for (auto a : ad->second) {
+            auto with = vs[k].files;
+            bool only = false;
+            for (auto& [p, mf] : g_units[a].files) {
+                const std::string low = str_lower(p);
+                std::string pfd, folder;
+                if (!parse_model_folder(model_path(low), pfd, folder) || pfd != fd || (folder != vfolder && folder != "000")) continue;
+                const std::string np = folder == vfolder ? relocate_path(low, fd, vfolder, Fb) : low;
+                only = only || (vs[k].files.count(np) && !base_has(np) && !outfit_loads(inv, fighter, b.cno, model_path(np)));
+                with[np] = mf;
+            }
+            if (!only) continue;
+            if (std::string d = vs[k].unsafe ? vs[k].why : materials_differ(with); !d.empty()) own[k].push_back({a, d});
+        }
     }
     std::vector<size_t> in_merge;   // indices in vs merged with the base (the base first)
     for (size_t k = 0; k < vs.size(); ++k) if (k == 0 || vs[k].why.empty()) in_merge.push_back(k);
@@ -11297,9 +13013,9 @@ static bool merge_versions(ScanOutputs& o, std::vector<Version>& vs, const char*
             merge_note(fd, std::string(rule) + ": " + vs[k].name + " (" + game_outfit_name(vs[k].cno) + ") not with " + b.name
                                + " (" + game_outfit_name(b.cno) + "): " + vs[k].why);
     if (in_merge.size() < 2) return false;
-    // A version's add-ons (user put with it in one sub-folder: as before)
+    // A version's add-ons (user put with it in one sub-folder: as before; a modular mod's options are its own)
     for (auto k : in_merge)
-        if (auto ad = addons_of.find(vs[k].unit); ad != addons_of.end())
+        if (auto ad = addons_of.find(vs[k].unit); !mv && ad != addons_of.end())
             for (auto a : ad->second)
                 if (user_grouped(g_units[a], g_units[vs[k].unit])) {
                     merge_note(fd, std::string(rule) + ": " + vs[k].name + " is put with its add-ons in a sub-folder: not merged");
@@ -11345,6 +13061,7 @@ static bool merge_versions(ScanOutputs& o, std::vector<Version>& vs, const char*
             }
             merged = common.size() >= 3 ? common : an.size() >= 3 ? an : b.name;
         }
+        if (mv && !mv->name.empty()) merged = mv->name;   // a modular mod's outfits: the mod's name
         // Units made here (indices stay valid: no reference into g_units is held from now on)
         auto synth = [&](size_t from, const std::string& rel, const std::string& name,
                          const std::unordered_map<std::string, ModFileRef>& files,
@@ -11364,12 +13081,55 @@ static bool merge_versions(ScanOutputs& o, std::vector<Version>& vs, const char*
         const bool several = std::any_of(in_merge.begin(), in_merge.end(), [&](size_t k) { return vs[k].unit == b.unit && k != 0; });
         auto rel_of = [&](const Version& v) { return several ? v.rel + "/" + v.folder : v.rel; };
         const size_t root = synth(b.unit, b.rel, merged, b.files, {});
-        // the base's pick: its own files where a version ships another one (going back to it)
+        // The add-ons, moved onto the base's folder (in their order: the same add-on once, below)
+        struct AddonIn { size_t k, a; std::unordered_map<std::string, ModFileRef> files; std::unordered_map<std::string, std::string> origin; };
+        std::vector<AddonIn> addons_in;
+        const std::string froot = std::string(BASE_PFX) + "model/esf/" + fd + "/";
+        for (auto k : in_merge) {
+            auto ad = addons_of.find(vs[k].unit);
+            if (ad == addons_of.end()) continue;
+            const ModCostume vmc = g_units[vs[k].unit].costumes[vs[k].costume];
+            for (auto a : ad->second) {
+                if (owned(k, a)) continue;   // an outfit of its own (below)
+                AddonIn ai{k, a, {}, {}};
+                for (auto& [p, mf] : g_units[a].files) {
+                    const std::string low = str_lower(p), base = model_path(low);
+                    std::string pfd, folder;
+                    if (!parse_model_folder(base, pfd, folder)) {
+                        // a named folder of the fighter ("esf028/cow/01/": the textures its material files name), at its
+                        // path: the slot stores it as any option's file there (rto/<id>/_/)
+                        if (base.compare(0, froot.size(), froot) == 0) ai.files[low] = mf;
+                        continue;
+                    }
+                    if (pfd != fd) continue;
+                    if (folder != vmc.original_folder && folder != "000") continue;
+                    const std::string np = folder == vmc.original_folder ? relocate_path(low, fd, vmc.original_folder, Fb) : low;
+                    if (np != low) ai.origin[np] = low;
+                    ai.files[np] = mf;
+                }
+                if (!ai.files.empty()) addons_in.push_back(std::move(ai));
+            }
+        }
+        // An add-on of another version that replaces a file only that version ships, one the base neither has nor loads
+        // (Heihachi "C3 Mask": the mask's texture, C3 Outfit's a placeholder of): nothing without that version's files. A
+        // choice of the versions, that version's files with its own, named without the version's label ("Mask").
+        std::set<size_t> extra;   // index in addons_in
+        for (size_t x = 0; x < addons_in.size(); ++x) {
+            const AddonIn& ai = addons_in[x];
+            if (ai.k && std::any_of(ai.files.begin(), ai.files.end(), [&](const auto& f) {
+                    return vs[ai.k].files.count(f.first) && !base_has(f.first) && !outfit_loads(inv, fighter, b.cno, model_path(f.first));
+                })) extra.insert(x);
+        }
+        // the base's pick: its own files where a version ships another one (going back to it); a version merged by its
+        // look ships nothing, unless an add-on of it is a choice
         std::unordered_map<std::string, ModFileRef> bpick;
         for (auto k : in_merge)
-            if (k)
+            if (k && (!vs[k].look || std::any_of(extra.begin(), extra.end(), [&](size_t x) { return addons_in[x].k == k; })))
                 for (auto& [p, mf] : vs[k].files)
                     if (const ModFileRef* bf = base_has(p)) bpick.emplace(p, *bf);
+        for (auto x : extra)
+            for (auto& [p, mf] : addons_in[x].files)
+                if (const ModFileRef* bf = base_has(p)) bpick.emplace(p, *bf);
         bool bpick_live = false;
         for (auto& [p, mf] : bpick) { const std::string kd = rto_kind(p); bpick_live = bpick_live || (kd != "colour" && kd != "other"); }
         std::vector<RtoGroupIn> in(3);
@@ -11381,54 +13141,50 @@ static bool merge_versions(ScanOutputs& o, std::vector<Version>& vs, const char*
         for (auto k : in_merge)
             if (k && !vs[k].alias) pick_of[k] = synth(vs[k].unit, rel_of(vs[k]), vs[k].label, vs[k].files, vs[k].origin);
         for (auto& [k, u] : pick_of) in[1].members.push_back(u);
-        // add-ons, moved onto the base's folder; the same add-on (same files, same bytes) once
-        const std::string froot = std::string(BASE_PFX) + "model/esf/" + fd + "/";
+        // add-ons: the same add-on (same files, same bytes) once; a choice of the versions (above) after the versions
         std::map<std::pair<size_t, size_t>, size_t> addon_unit;   // (index in vs, add-on unit) -> its unit here
+        std::map<std::pair<size_t, size_t>, size_t> extra_unit;   // the same, for a choice of the versions
         std::vector<size_t> made;
-        for (auto k : in_merge) {
-            auto ad = addons_of.find(vs[k].unit);
-            if (ad == addons_of.end()) continue;
-            const ModCostume vmc = g_units[vs[k].unit].costumes[vs[k].costume];
-            for (auto a : ad->second) {
-                std::unordered_map<std::string, ModFileRef> files;
-                std::unordered_map<std::string, std::string> origin;
-                for (auto& [p, mf] : g_units[a].files) {
-                    const std::string low = str_lower(p), base = model_path(low);
-                    std::string pfd, folder;
-                    if (!parse_model_folder(base, pfd, folder)) {
-                        // a named folder of the fighter ("esf028/cow/01/": the textures its material files name), at its
-                        // path: the slot stores it as any option's file there (rto/<id>/_/)
-                        if (base.compare(0, froot.size(), froot) == 0) files[low] = mf;
-                        continue;
-                    }
-                    if (pfd != fd) continue;
-                    if (folder != vmc.original_folder && folder != "000") continue;
-                    const std::string np = folder == vmc.original_folder ? relocate_path(low, fd, vmc.original_folder, Fb) : low;
-                    if (np != low) origin[np] = low;
-                    files[np] = mf;
+        for (size_t x = 0; x < addons_in.size(); ++x) {
+            const auto& [k, a, files, origin] = addons_in[x];
+            if (extra.count(x)) {
+                auto vf = vs[k].files;
+                auto vo = vs[k].origin;
+                for (auto& [p, mf] : files) vf[p] = mf;
+                for (auto& [np, op] : origin) vo[np] = op;
+                std::string label = unit_label(g_units[a]);
+                if (label.size() > vs[k].label.size() && eq_ci(label.substr(0, vs[k].label.size()), vs[k].label)) {
+                    const std::string rest = trim_ws(label.substr(vs[k].label.size()));
+                    const size_t w = rest.find_first_not_of("-_:");
+                    if (w != std::string::npos && !trim_ws(rest.substr(w)).empty()) label = trim_ws(rest.substr(w));
                 }
-                if (files.empty()) continue;
-                size_t same = SIZE_MAX;
-                for (auto m : made) {
-                    if (g_units[m].files.size() != files.size()) continue;
-                    bool eq = true;
-                    for (auto& [p, mf] : files) {
-                        auto it = g_units[m].files.find(p);
-                        if (it == g_units[m].files.end() || !same_bytes(it->second, mf)) { eq = false; break; }
-                    }
-                    if (eq) { same = m; break; }
-                }
-                if (same == SIZE_MAX) {
-                    same = synth(a, g_units[a].u.rel, unit_label(g_units[a]), files, origin);
-                    made.push_back(same);
-                    in[2].members.push_back(same);
-                }
-                addon_unit[{k, a}] = same;
+                const size_t u = synth(a, g_units[a].u.rel, label, vf, vo);
+                in[1].members.push_back(u);
+                extra_unit[{k, a}] = u;
+                printf("    %s: a file only %s ships: a choice of the versions, \"%s\" (%s's files and its own)\n",
+                       unit_label(g_units[a]).c_str(), vs[k].name.c_str(), label.c_str(), vs[k].label.c_str());
+                continue;
             }
+            size_t same = SIZE_MAX;
+            for (auto m : made) {
+                if (g_units[m].files.size() != files.size()) continue;
+                bool eq = true;
+                for (auto& [p, mf] : files) {
+                    auto it = g_units[m].files.find(p);
+                    if (it == g_units[m].files.end() || !same_bytes(it->second, mf)) { eq = false; break; }
+                }
+                if (eq) { same = m; break; }
+            }
+            if (same == SIZE_MAX) {
+                same = synth(a, g_units[a].u.rel, unit_label(g_units[a]), files, origin);
+                made.push_back(same);
+                in[2].members.push_back(same);
+            }
+            addon_unit[{k, a}] = same;
         }
         std::string list;
         for (auto k : in_merge)
-            list += (list.empty() ? "" : ", ") + vs[k].name + (vs[k].alias ? " (the same files)" : "")
+            list += (list.empty() ? "" : ", ") + vs[k].name + (vs[k].look ? " (the same look)" : vs[k].alias ? " (the same files)" : "")
                   + (k && g_units[vs[k].unit].u.nsfw && !g_units[b.unit].u.nsfw ? " (NSFW)" : "");
         printf("\n  %s: one outfit %s, %s \"%s\": %s (base %s, %s)\n", rule, merged.c_str(),
                bpick_live ? "choice" : "choice with None for the base,", group.c_str(), list.c_str(), b.name.c_str(),
@@ -11476,28 +13232,54 @@ static bool merge_versions(ScanOutputs& o, std::vector<Version>& vs, const char*
         std::shared_ptr<RtoMod> rto = rto_from_groups(in, merged, {}, unit_option, g_units[b.unit].u.nsfw);
         rto->defaults_from = "loader";
         rto->source = b.source;
-        // The outfits RuntimeOptions=off makes: its rows (the base's first) and the slots that move here
+        // The outfits RuntimeOptions=off makes: its rows (the base's first) and the slots that move here. (A modular mod's:
+        // its combinations, mv below; its outfits per game outfit are slots that move here only.)
         for (auto k : in_merge) {
             const Version& v = vs[k];
             const size_t pick = pick_of.count(k) ? pick_of[k] : pick_of.count(0) ? pick_of[0] : SIZE_MAX;
             std::vector<size_t> sel{unit_option[root]};
             if (pick != SIZE_MAX) sel.push_back(unit_option[pick]);
             const std::string src = v.source == b.source ? std::string() : v.source;
-            rto->variants.push_back({v.mod_id, v.name, sel, v.row, src, v.cno});
+            rto->variants.push_back({v.mod_id, v.name, sel, mv ? std::string() : v.row, src, v.cno});
             auto ad = addons_of.find(v.unit);
-            if (ad == addons_of.end()) continue;
+            if (ad == addons_of.end() || mv) continue;
             for (auto& set : addon_sets(ad->second)) {
+                if (std::any_of(set.begin(), set.end(), [&](size_t a) { return owned(k, a); })) continue;   // (its own outfit)
                 std::vector<size_t> parts{v.unit}, s = sel;
                 std::string label = v.name;
                 for (auto a : set) {
                     parts.push_back(a);
                     label += " + " + unit_label(g_units[a]);
-                    if (auto au = addon_unit.find({k, a}); au != addon_unit.end() && unit_option.count(au->second))
+                    if (auto eu = extra_unit.find({k, a}); eu != extra_unit.end() && unit_option.count(eu->second)) {
+                        if (s.size() > 1) s[1] = unit_option[eu->second];   // the choice of the versions instead of its version
+                        else s.push_back(unit_option[eu->second]);
+                    } else if (auto au = addon_unit.find({k, a}); au != addon_unit.end() && unit_option.count(au->second))
                         s.push_back(unit_option[au->second]);   // (main files: in the base)
                 }
                 rto->variants.push_back({combined_mod_id(parts), label, s, label, src});
             }
         }
+        // A modular mod's combinations (each the row and former slot it was): the version they were made for, and the
+        // add-ons they wore (a choice of the versions in place of the version). Rows once: those of the base's.
+        if (mv)
+            for (auto k : in_merge) {
+                auto fm = mv->former.find(vs[k].unit);
+                if (fm == mv->former.end()) continue;
+                for (auto& fc : fm->second) {
+                    if (std::any_of(fc.addons.begin(), fc.addons.end(), [&](size_t a) { return owned(k, a); })) continue;   // (its own outfit)
+                    size_t pick = pick_of.count(k) ? pick_of[k] : pick_of.count(0) ? pick_of[0] : SIZE_MAX;
+                    std::vector<size_t> toggles;
+                    for (auto a : fc.addons) {
+                        if (auto eu = extra_unit.find({k, a}); eu != extra_unit.end()) pick = eu->second;
+                        else if (auto au = addon_unit.find({k, a}); au != addon_unit.end() && unit_option.count(au->second))
+                            toggles.push_back(unit_option[au->second]);
+                    }
+                    std::vector<size_t> sel{unit_option[root]};
+                    if (pick != SIZE_MAX) sel.push_back(unit_option[pick]);
+                    sel.insert(sel.end(), toggles.begin(), toggles.end());
+                    rto->variants.push_back({fc.mod_id, fc.label, sel, k == 0 ? fc.label : std::string(), std::string(), fc.cno});
+                }
+            }
         std::vector<size_t> base_sel{unit_option[root]};
         if (pick_of.count(0)) base_sel.push_back(unit_option[pick_of[0]]);
         // The base keeps its outfit (its slot), with these options; the others' outfits go
@@ -11520,6 +13302,75 @@ static bool merge_versions(ScanOutputs& o, std::vector<Version>& vs, const char*
         for (auto m : needed) {
             o.all_mod_out.insert(g_units[m].files.begin(), g_units[m].files.end());
             note_mod_paths(b.mod_id, g_units[m].files);
+        }
+        // An add-on that is an outfit of its own (own, above): the version's outfit as made wearing it, no option, named
+        // after the add-on without the words it shares with the version ("C3 Mask" of "C3 Outfit": "Akuma Heihachi TK8 -
+        // Mask"), its id the one RuntimeOptions=off gives that combination (its former slot). A version apart keeps its
+        // outfit without its options: the add-on is that outfit now, the others are the versions refused here.
+        for (auto& [k, list] : own) {
+            const Version& v = vs[k];
+            auto mine = [&](const ModCostume& mc) { return mc.fighter_dir == fd && mc.original_costume_no == v.cno; };
+            std::optional<ModCostume> from;
+            for (auto& e : o.mods_out)
+                if (e.first == v.mod_id)
+                    for (auto& mc : e.second) if (mine(mc)) from = mc;
+            if (!from) {
+                printf("    WARN: %s: its outfit was not found: its add-ons are no outfits\n", v.name.c_str());
+                continue;
+            }
+            if (!v.why.empty())   // apart: no option
+                for (auto& e : o.mods_out)
+                    if (e.first == v.mod_id)
+                        for (auto& m : e.second) if (mine(m)) { m.rto = nullptr; m.rto_selected.clear(); }
+            for (auto& ow : list) {
+                const size_t a = ow.first;
+                ModCostume mc = *from;
+                mc.rto = nullptr;
+                mc.rto_selected.clear();
+                for (auto& [p, mf] : g_units[a].files) {   // as detect_mod_costumes sorts them, in place of the version's
+                    const std::string low = str_lower(p);
+                    std::string pfd, folder;
+                    auto* to = parse_model_folder(p, pfd, folder) ? (folder == "000" ? &mc.files_shared : &mc.files_in_folder)
+                             : parse_model_folder(model_path(p), pfd, folder) && folder == "000" ? &mc.files_shared : nullptr;
+                    if (!to) continue;
+                    for (auto it = to->begin(); it != to->end();) it = str_lower(it->first) == low ? to->erase(it) : std::next(it);
+                    (*to)[p] = mf;
+                }
+                std::vector<std::string> aw, vw;
+                for (auto [s, w] : {std::pair{unit_label(g_units[a]), &aw}, std::pair{v.name, &vw}}) {
+                    std::string cur;
+                    for (char c : s + " ") {
+                        if (c != ' ') { cur += c; continue; }
+                        if (!cur.empty()) w->push_back(cur);
+                        cur.clear();
+                    }
+                }
+                size_t shared = 0;
+                while (shared < aw.size() && shared < vw.size() && eq_ci(aw[shared], vw[shared])) ++shared;
+                if (shared == aw.size()) shared = 0;
+                std::string label;
+                for (size_t x = shared; x < aw.size(); ++x) label += (label.empty() ? "" : " ") + aw[x];
+                std::string id;
+                if (mv)
+                    if (auto fm = mv->former.find(v.unit); fm != mv->former.end())
+                        for (auto& fc : fm->second) if (fc.addons == std::vector<size_t>{a}) id = fc.mod_id;
+                auto taken = [&](const std::string& x) {
+                    return std::any_of(o.mods_out.begin(), o.mods_out.end(), [&](const auto& e) { return e.first == x; });
+                };
+                if (id.empty() || taken(id)) id = combined_mod_id({v.unit, a});
+                if (taken(id)) { printf("    WARN: %s: its id %s is taken: %s is no outfit\n", v.name.c_str(), id.c_str(), label.c_str()); continue; }
+                o.mods_out.push_back({id, {std::move(mc)}});
+                g_mod_names[id] = merged + " - " + label;
+                if (auto s = g_mod_source.find(v.mod_id); s != g_mod_source.end()) g_mod_source[id] = s->second;
+                if (g_nsfw_ids.count(v.mod_id) || !g_units[a].kw.empty() || g_units[a].u.nsfw) g_nsfw_ids.insert(id);
+                g_mod_paths[id] = g_mod_paths[v.mod_id];
+                note_mod_paths(id, g_units[a].files);
+                o.all_mod_out.insert(g_units[a].files.begin(), g_units[a].files.end());
+                printf("    %s + %s: an outfit of its own, \"%s\" (%s), no option: %s\n", v.name.c_str(), unit_label(g_units[a]).c_str(),
+                       g_mod_names[id].c_str(), id.c_str(), ow.second.c_str());
+                merge_note(fd, std::string(rule) + ": " + v.name + " + " + unit_label(g_units[a]) + " -> an outfit of its own \""
+                                   + g_mod_names[id] + "\": " + ow.second);
+            }
         }
         for (size_t x = 1; x < in_merge.size(); ++x) {
             const Version& v = vs[in_merge[x]];
@@ -11586,8 +13437,12 @@ static void merge_outfits(ScanOutputs& o, std::map<size_t, std::vector<size_t>>&
     for (auto& [k, v] : by_size)
         if (v.size() >= 2)
             for (auto& [i, p] : v) {
-                const std::vector<uint8_t> d = g_units[i].files.at(p).read_data();
-                md5_of[i][p] = md5_hex(d.data(), d.size());
+                const ModFileRef& mf = g_units[i].files.at(p);
+                const std::string id = bcache::mf_id(mf);   // (kept by the build cache, named by the file)
+                md5_of[i][p] = bcache::memo(id.empty() ? id : "mesh_md5\n" + id, [&] {
+                    const std::vector<uint8_t> d = mf.read_data();
+                    return md5_hex(d.data(), d.size());
+                });
             }
     std::map<std::string, std::vector<size_t>> by_sig;   // fighter \t folder \t every mesh and its md5
     for (auto i : cand) {
@@ -11613,21 +13468,7 @@ static void merge_outfits(ScanOutputs& o, std::map<size_t, std::vector<size_t>>&
         for (auto i : units) vs.push_back(version_of(i, 0));
         merge_versions(o, vs, "identical meshes", addons_of, handled);
     }
-    // The files of an outfit made one with another are not written as they are (its options carry what it needs),
-    // unless an outfit that stays ships them too
-    {
-        std::unordered_set<std::string> kept_ids, used;
-        for (auto& [mid, cs] : o.mods_out) {
-            kept_ids.insert(mid);
-            if (auto it = g_mod_paths.find(mid); it != g_mod_paths.end()) used.insert(it->second.begin(), it->second.end());
-        }
-        for (auto i : handled) {
-            const std::string& mid = g_units[i].mod_id;
-            if (kept_ids.count(mid)) continue;
-            if (auto it = g_mod_paths.find(mid); it != g_mod_paths.end())
-                for (auto& p : it->second) if (!used.count(p)) o.all_mod_out.erase(p);
-        }
-    }
+    drop_merged_files(o, handled);
     // The audit: outfits of a fighter sharing a mesh (same bytes) that were not made one
     std::map<std::string, std::vector<std::pair<size_t, std::string>>> by_md5;   // fighter \t md5 -> (unit, mesh)
     for (auto& [i, ms] : md5_of)
@@ -11842,7 +13683,7 @@ static void added_parts_units(ScanOutputs& o, std::map<size_t, AddedParts>& out)
             if ((at & FILE_ATTRIBUTE_REPARSE_POINT) || holds_reparse_point(a2w_path(abs)))
                 return "folder \"" + rel + "\" is or holds a junction or a link, not followed";
             int ignored = 0, upgraded = 0;
-            files = scan_folder_mod(abs, o.inv, ignored, upgraded);
+            files = scan_folder_mod(abs, o.inv, ignored, upgraded, &g_free_tex);
             drop_stale_user_files(files);   // as the outfit's own folder was read (load_unit)
             if (files.empty()) return "folder \"" + rel + "\" holds no costume file";
             return {};
@@ -11941,6 +13782,146 @@ static void added_parts_units(ScanOutputs& o, std::map<size_t, AddedParts>& out)
     }
 }
 
+// Runtime options that would swap a part live with another number of materials than the outfit wears there
+// (fight_unsafe_mesh: the fight's lights crash the game, run 8 / run 9) are never offered on that outfit
+// (ModCostume::rto_refused): each is an outfit of its own instead, the outfit's options and that one (the other option of
+// its choice taken out), built whole from their files as RuntimeOptions=off builds an outfit, no option, named
+// "<outfit> - <option>" ("Leon as Luke - Optional - Leon Hair"), its id the off combination's when the mod lists it (its
+// former slot and its Manager row move to it). Two such options are not put together: one outfit each, as off makes one
+// per add-on. What the outfit wears at a part: the mod's mesh at the path its game outfit loads for that part, else (its
+// own scene, or a part the game outfit has not) the mod's mesh in its folder, else the game's. The slot's store checks
+// again on what the slot really loads (fight_unsafe_mesh), so nothing of the kind is ever offered live.
+static void fight_safe_options(ScanOutputs& o) {
+    if (g_rto_layout == RtoLayout::Off) return;
+    const VanillaIndex& inv = o.inv;
+    struct Refused { std::string mid; size_t ci, oi; std::string why; };
+    std::vector<Refused> todo;
+    for (auto& [mid, cs] : o.mods_out)
+        for (size_t ci = 0; ci < cs.size(); ++ci) {
+            const ModCostume& mc = cs[ci];
+            if (!mc.rto) continue;
+            const RtoMod& rm = *mc.rto;
+            const std::string fd = mc.fighter_dir, F = mc.original_folder;
+            const auto& gparts = game_parts(inv, mc.fighter, mc.original_costume_no);
+            auto wears = [&](const std::string& nn) -> std::vector<uint8_t> {
+                auto gp = gparts.find(nn);
+                const bool game = gp != gparts.end() && !gp->second.mesh.empty();
+                if (game)
+                    for (auto* m : {&mc.files_shared, &mc.files_in_folder})
+                        if (const ModFileRef* f = slotcheck::mod_file(*m, gp->second.mesh)) return f->read_data();
+                if (!game || !mc.files_scene.empty()) {
+                    const std::string own = std::string(BASE_PFX) + "model/esf/" + fd + "/" + F + "/" + nn + "/" + fd + "_" + F + "_" + nn + ".mesh.";
+                    for (auto& [p, mf] : mc.files_in_folder)
+                        if (str_lower(p).compare(0, own.size(), own) == 0) return mf.read_data();
+                }
+                return game ? scan_game_file(gp->second.mesh) : std::vector<uint8_t>{};
+            };
+            const std::set<size_t> sel(mc.rto_selected.begin(), mc.rto_selected.end());
+            // (the check of each option kept by the build cache: the outfit's files and the option's name it)
+            std::string mc_key;
+            {
+                const std::string a = bcache::files_key(mc.files_shared), b = bcache::files_key(mc.files_in_folder);
+                if ((!a.empty() || mc.files_shared.empty()) && (!b.empty() || mc.files_in_folder.empty()))
+                    mc_key = "fight_safe\n" + fd + "|" + F + "|" + std::to_string(mc.fighter) + "|" + std::to_string(mc.original_costume_no)
+                           + "|" + (mc.files_scene.empty() ? "" : "scene") + "\nshared\n" + a + "own\n" + b;
+            }
+            for (size_t oi = 0; oi < rm.options.size(); ++oi) {
+                const RtoOption& op = rm.options[oi];
+                if (op.mode == "base" || sel.count(oi)) continue;
+                std::vector<std::string> paths;
+                for (auto& [p, mf] : op.files) {
+                    std::string pfd, folder;
+                    if (parse_model_folder(str_lower(p), pfd, folder) && pfd == fd && (folder == F || folder == "000")) paths.push_back(p);
+                }
+                std::sort(paths.begin(), paths.end());
+                const size_t c0 = g_fight_checked, r0 = g_fight_refused;   // (counted at the slot's store)
+                const std::string ok = mc_key.empty() ? std::string() : bcache::files_key(op.files);
+                std::string k;
+                if (!ok.empty() || op.files.empty()) {
+                    k = mc_key.empty() ? std::string() : mc_key + "option\n" + ok;
+                    for (auto& p : paths) if (!k.empty()) k += "path " + p + "\n";
+                }
+                const std::string why = bcache::memo(k, [&] {
+                    return fight_unsafe_mesh(op.files, paths, [&](const std::string& p) { return wears(part_number(str_lower(p))); }); });
+                g_fight_checked = c0;
+                g_fight_refused = r0;
+                if (!why.empty()) todo.push_back({mid, ci, oi, why});
+            }
+        }
+    for (auto& r : todo) {
+        auto e = std::find_if(o.mods_out.begin(), o.mods_out.end(), [&](const auto& x) { return x.first == r.mid; });
+        if (e == o.mods_out.end() || r.ci >= e->second.size()) continue;
+        e->second[r.ci].rto_refused.insert(r.oi);
+        const ModCostume mc = e->second[r.ci];   // (a copy: mods_out grows below)
+        const RtoMod& rm = *mc.rto;
+        const RtoOption& op = rm.options[r.oi];
+        // its options: the outfit's, that one in place of another of its choice
+        std::set<size_t> sel(mc.rto_selected.begin(), mc.rto_selected.end());
+        if (op.mode == "pick")
+            for (auto& g : rm.groups)
+                if (std::find(g.options.begin(), g.options.end(), r.oi) != g.options.end())
+                    for (auto x : g.options) sel.erase(x);
+        sel.insert(r.oi);
+        std::unordered_map<std::string, ModFileRef> merged;   // laid in the groups' order, later wins
+        std::set<size_t> laid;
+        bool moved = false;   // files moved from another folder (their material files name the mod's paths): not built here
+        for (auto& g : rm.groups)
+            for (auto x : g.options)
+                if ((rm.options[x].mode == "base" || sel.count(x)) && laid.insert(x).second) {
+                    for (auto& [p, mf] : rm.options[x].files) merged[p] = mf;
+                    moved |= !rm.options[x].origin.empty();
+                }
+        std::string why = r.why;
+        if (moved) {
+            printf("\n  fight-safe: %s: option \"%s\": %s; not offered (files moved from another folder: no outfit made with it)\n",
+                   mod_label(r.mid).c_str(), op.name.c_str(), why.c_str());
+            continue;
+        }
+        std::vector<ModCostume> made = detect_mod_costumes(merged, inv, false, true);
+        auto mine = std::find_if(made.begin(), made.end(), [&](const ModCostume& m) {
+            return m.fighter_dir == mc.fighter_dir && m.original_costume_no == mc.original_costume_no;
+        });
+        const std::string label = mod_label(r.mid) + " - " + trim_ws(op.name);
+        if (mine == made.end()) {
+            printf("\n  fight-safe: %s: option \"%s\": %s; not offered (no outfit made with it)\n", mod_label(r.mid).c_str(),
+                   op.name.c_str(), why.c_str());
+            continue;
+        }
+        ModCostume nm = *mine;
+        nm.rto = nullptr;
+        nm.rto_selected.clear();
+        // its id: the combination RuntimeOptions=off makes with it, when the mod lists it (taken out of the mod's list: an
+        // outfit now), else one of its own
+        auto taken = [&](const std::string& x) {
+            return std::any_of(o.mods_out.begin(), o.mods_out.end(), [&](const auto& m) { return m.first == x; });
+        };
+        std::string id;
+        auto& vars = const_cast<RtoMod&>(rm).variants;
+        for (auto v = vars.begin(); v != vars.end(); ++v)
+            if (std::set<size_t>(v->selected.begin(), v->selected.end()) == sel && !taken(v->mod_id)
+                && (v->cno < 0 || v->cno == mc.original_costume_no)) {
+                id = v->mod_id;
+                vars.erase(v);
+                break;
+            }
+        if (id.empty()) {
+            char idb[24];
+            snprintf(idb, sizeof(idb), "%016llx",
+                     (unsigned long long)fnv1a64("fight-safe:" + r.mid + "+" + op.id + "@" + mc.fighter_dir + "/" + mc.original_folder));
+            id = idb;
+        }
+        if (taken(id)) { printf("\n  fight-safe: %s: option \"%s\": its id %s is taken: not offered\n", mod_label(r.mid).c_str(), op.name.c_str(), id.c_str()); continue; }
+        o.mods_out.push_back({id, {std::move(nm)}});
+        g_mod_names[id] = label;
+        if (auto s = g_mod_source.find(r.mid); s != g_mod_source.end()) g_mod_source[id] = s->second;
+        if (g_nsfw_ids.count(r.mid) || op.nsfw) g_nsfw_ids.insert(id);
+        note_mod_paths(id, merged);
+        o.all_mod_out.insert(merged.begin(), merged.end());
+        printf("\n  fight-safe: %s: option \"%s\": %s; an outfit of its own, \"%s\" (%s), not offered on %s\n",
+               mod_label(r.mid).c_str(), op.name.c_str(), why.c_str(), label.c_str(), id.c_str(), mod_label(r.mid).c_str());
+    }
+}
+
 // Turns the loaded units into costumes. Complete options are used as they are. A partial option
 // is matched to the option it completes, most explicit rule first: its Fluffy "addonfor" name,
 // then the same Fluffy bundle, then the same folder or archive; in every case it must touch the
@@ -11960,6 +13941,14 @@ static void finalize_units(ScanOutputs& o) {
             std::sort(v.begin(), v.end(), [](size_t a, size_t b) {
                 const auto& ua = g_units[a].u; const auto& ub = g_units[b].u;
                 return ua.nsfw != ub.nsfw ? !ua.nsfw : ua.rel < ub.rel; });
+            // The scan named the id after the last of these mods it read (g_mod_names), so the one that keeps the id gets its
+            // own name back, else its outfit wears its own files under another's name (Mai WT Swimwear 6 and 7: same names
+            // and sizes, other colours; both outfits were named "Mai WT Swimwear 7" in the game and in the log). In both
+            // modes: two such folders are two outfits in the normal mode too, and the name is also the outfit's options key
+            {
+                const auto& keep = g_units[v[0]];
+                g_mod_names[id] = keep.name.empty() ? rel_tail(keep.u.rel) : keep.name;
+            }
             for (size_t k = 1; k < v.size(); ++k) {
                 auto& u = g_units[v[k]];
                 char idb[24];
@@ -12338,6 +14327,41 @@ static void finalize_units(ScanOutputs& o) {
             // original outfit it modifies, in a slot of its own; that outfit stays as it is.
             // (handled with its sub-folder: its outfit is there, not one of its own; attach_addons keeps it in the sub-folder)
             auto costumes = detect_mod_costumes(a.files, o.inv, true);
+            // Colour files only, of one game outfit ("(C3) Akuma Devil Jin Color 01": esf022_003_cmd_001.user.2 alone,
+            // report 11/12): the runtime swaps no colour file, the option it was made was "not an option" and the mod
+            // reached the game nowhere. It recolours that game outfit, in a slot of its own like any add-on with nothing
+            // to complete: the outfit's files, its colour files in place of the game's same-numbered ones, the other
+            // colours the game's (the slot's colour files). Not an option of other outfits.
+            if (costumes.empty() && !is_group_unit(a) && !a.files.empty()) {
+                std::string where;
+                bool colours = true;
+                for (auto& [p, mf] : a.files) {
+                    const std::string low = str_lower(p);
+                    std::string pfd, folder;
+                    if (std::string(rto_kind(low)) != "colour" || !parse_model_folder(low, pfd, folder)
+                        || (!where.empty() && where != pfd + "\t" + folder)) { colours = false; break; }
+                    where = pfd + "\t" + folder;
+                }
+                auto it = colours ? o.inv.folder_to_costume.find(where) : o.inv.folder_to_costume.end();
+                if (colours && (where.substr(where.find('\t') + 1) == "000" || it == o.inv.folder_to_costume.end())) {
+                    where[where.find('\t')] = '/';
+                    printf("\n  add-on %s: colour files of %s, a folder no game outfit has: no outfit to recolour, ignored\n",
+                           a.u.rel.c_str(), where.c_str());
+                    continue;
+                }
+                if (colours) {
+                    const auto& ci = o.inv.costumes[it->second];
+                    ModCostume mc;
+                    mc.fighter = ci.fighter;
+                    mc.fighter_dir = ci.fighter_dir;
+                    mc.original_costume_no = ci.costume_no;
+                    mc.original_folder = where.substr(where.find('\t') + 1);
+                    mc.files_in_folder = a.files;
+                    costumes.push_back(std::move(mc));
+                    printf("\n  add-on %s: colour files only, of %s: a slot of its own recolouring that game outfit\n",
+                           a.u.rel.c_str(), game_outfit_name(ci.costume_no).c_str());
+                }
+            }
             if ((costumes.empty() || is_group_unit(a)) && g_rto_layout != RtoLayout::Off && !g_manager_mode) {
                 // With RuntimeOptions: an option of the outfits whose files it replaces (attach_addons)
                 printf("\n  add-on %s: no costume it can complete was found: an option of the outfits whose files it "
@@ -12575,6 +14599,8 @@ static void finalize_units(ScanOutputs& o) {
                 if (mc.rto && seen.insert(mc.rto.get()).second) rto_one_of_shared(const_cast<RtoMod&>(*mc.rto));
         for (auto& g : g_rto_game) rto_one_of_shared(*g.mod);
     }
+    // Options never swapped in a fight (another number of materials than the outfit's part): outfits of their own
+    fight_safe_options(o);
     // The merge audit (RuntimeOptions=on): what was made one, and outfits that look related but were not
     if (!g_merge_audit.empty()) {
         std::stable_sort(g_merge_audit.begin(), g_merge_audit.end(), [](const MergeNote& a, const MergeNote& b) { return a.fd < b.fd; });
@@ -13408,7 +15434,25 @@ static void scan_mods_root(const std::string& base_dir, bool nsfw, ScanOutputs& 
     FindClose(hc);
     std::sort(char_dirs.begin(), char_dirs.end());
     std::sort(root_archives.begin(), root_archives.end());
-    const uint64_t scan_total = root_archives.size() + char_dirs.size();   // build_progress.hpp: an archive or a folder each
+    // build_progress.hpp: a root archive, or a costume folder / an archive / the mod left in the character's folder, each. The
+    // Manager's window says "37 / 125": counted beforehand, one listing per character folder (cheap, nothing is opened).
+    uint64_t scan_total = root_archives.size();
+    for (auto& cd : char_dirs) {
+        WIN32_FIND_DATAA f;
+        HANDLE h = FindFirstFileA((cd.second + "\\*").c_str(), &f);
+        if (h == INVALID_HANDLE_VALUE) continue;
+        bool direct = false;
+        do {
+            if (f.cFileName[0] == '.') continue;
+            const std::string n = f.cFileName;
+            if (f.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
+                if (str_lower(n) == "natives") direct = true; else ++scan_total;
+            } else if (str_ends_with(str_lower(n), ".pak")) direct = true;
+            else if (is_archive_name(n)) ++scan_total;
+        } while (FindNextFileA(h, &f));
+        FindClose(h);
+        if (direct) ++scan_total;
+    }
     uint64_t scan_done = 0;
 
     for (auto& a : root_archives) {
@@ -13422,7 +15466,6 @@ static void scan_mods_root(const std::string& base_dir, bool nsfw, ScanOutputs& 
     }
 
     for (auto& [char_name, char_dir] : char_dirs) {
-        build_progress::report("outfits.scan", scan_done++, scan_total);
         WIN32_FIND_DATAA fd_cos;
         HANDLE hco = FindFirstFileA((char_dir + "\\*").c_str(), &fd_cos);
         if (hco == INVALID_HANDLE_VALUE) continue;
@@ -13452,6 +15495,7 @@ static void scan_mods_root(const std::string& base_dir, bool nsfw, ScanOutputs& 
         // Costume folders (unpacked by the user, or Fluffy-style folders)
         for (auto& [cos_name, cos_dir] : sub_dirs) {
             std::string rel = char_name + "/" + cos_name;
+            build_progress::report("outfits.scan", scan_done++, scan_total);
             printf("\n  folder: %s\n", rel.c_str());
             scan_one_mod_folder(cos_dir, rel, o, nsfw);
         }
@@ -13459,6 +15503,7 @@ static void scan_mods_root(const std::string& base_dir, bool nsfw, ScanOutputs& 
         // Archives left as downloaded (.zip / .7z / .rar)
         for (auto& a : archives) {
             std::string rel = char_name + "/" + a;
+            build_progress::report("outfits.scan", scan_done++, scan_total);
             printf("\n  archive: %s\n", rel.c_str());
             std::vector<ModUnit> units;
             std::string ex = ensure_archive_extracted(char_dir + "\\" + a);
@@ -13469,6 +15514,7 @@ static void scan_mods_root(const std::string& base_dir, bool nsfw, ScanOutputs& 
 
         // A mod unpacked straight into the character folder (no costume sub-folder)
         if (has_direct_natives || !direct_paks.empty()) {
+            build_progress::report("outfits.scan", scan_done++, scan_total);
             printf("\n  folder: %s (mod directly in character dir)\n", char_name.c_str());
             std::vector<ModUnit> units;
             if (has_direct_natives) units.push_back({char_dir, "", char_name});
@@ -13567,6 +15613,13 @@ static void scan_costume_mods(
 static void apply_variant_choices(std::vector<std::pair<std::string, std::vector<ModCostume>>>& mods,
                                   std::unordered_map<std::string, ModFileRef>& all_mod_files) {
     g_variant_archives.clear();
+    g_rto_made.clear();
+    {
+        std::set<const RtoMod*> seen;
+        for (auto& [mid, cs] : mods)
+            for (auto& c : cs)
+                if (c.rto && seen.insert(c.rto.get()).second) g_rto_made.push_back({c.fighter_dir, c.rto, mod_in_nsfw_dir(mid)});
+    }
     std::unordered_set<std::string> off_ids, on_ids;
     auto row_of = [&](const std::string& source, const std::string& fighter_dir, const std::string& label) -> VariantRow& {
         auto ar = std::find_if(g_variant_archives.begin(), g_variant_archives.end(),
@@ -13775,6 +15828,9 @@ static std::vector<std::string> dlc_pak_paths(const std::string& game_dir) {
     std::vector<std::string> out;
     WIN32_FIND_DATAA fd;
     std::string dir = game_dir + "\\dlc\\";
+    char test_dir[MAX_PATH];   // tests only: a lab beside the game reads the game's own DLC paks, nothing copied or linked
+    const DWORD tn = GetEnvironmentVariableA("SF6_COSTUME_TEST_DLC_DIR", test_dir, MAX_PATH);
+    if (tn > 0 && tn < MAX_PATH) dir = std::string(test_dir) + "\\";
     HANDLE fh = FindFirstFileA((dir + "*.pak").c_str(), &fd);
     if (fh == INVALID_HANDLE_VALUE) return out;
     do out.push_back(dir + fd.cFileName); while (FindNextFileA(fh, &fd));
@@ -14147,11 +16203,13 @@ static void log_asked_kept(const AskedJournal& then, const AskedJournal& now) {
 static const char* PAK_SOURCES_FORMAT = "sf6-pak-sources-2";   // change it when what a key means changes
 static const char* PAK_SOURCES_FILE = "pak_sources.tsv";
 
-static std::string pak_sources_header(const std::string& game_fp, const std::string& pak_path) {
+// as_name: the name the pak will have (a pak written as <pak>.tmp, renamed in place after its list is saved: same size and date)
+static std::string pak_sources_header(const std::string& game_fp, const std::string& pak_path, const std::string& as_name = {}) {
     uint64_t sz = 0, mt = 0;
     if (!file_stat_long(pak_path, sz, mt)) return {};
     return std::string(PAK_SOURCES_FORMAT) + "\t" + game_fp + "\t"
-         + str_lower(pak_path.substr(pak_path.find_last_of("\\/") + 1)) + "\t" + std::to_string(sz) + "\t" + std::to_string(mt);
+         + str_lower(as_name.empty() ? pak_path.substr(pak_path.find_last_of("\\/") + 1) : as_name) + "\t" + std::to_string(sz)
+         + "\t" + std::to_string(mt);
 }
 
 static bool load_pak_sources(const std::string& file, const std::string& header,
@@ -14177,9 +16235,63 @@ static bool load_pak_sources(const std::string& file, const std::string& header,
     return true;
 }
 
-static void save_pak_sources(const std::string& file, const std::string& header,
+// pak_sources.prev.tsv: the list the last save replaced, kept until the pak the new list names is in place (a build saves the
+// list of its new pak before that pak goes live: a run cut short in between leaves the list of the pak still in place there)
+static std::string prev_sources_path(const std::string& sources_path) {
+    return sources_path.substr(0, sources_path.size() - 4) + ".prev.tsv";
+}
+
+// Tests only: SF6_COSTUME_TEST_STOP=list|live ends the process there, as a crash or a power cut would (list: the new pak's list
+// saved, the pak not live yet; live: the new pak renamed in place, the old ones and the registry not done yet)
+static void costume_test_stop(const char* where) {
+    char v[16];
+    const DWORD n = GetEnvironmentVariableA("SF6_COSTUME_TEST_STOP", v, sizeof v);
+    if (n == 0 || n >= sizeof v || strcmp(v, where) != 0) return;
+    if (g_log) fflush(g_log);
+    TerminateProcess(GetCurrentProcess(), 77);
+}
+
+// The header's fields: format, game, pak name, pak size, pak date (empty when the file has no line)
+static std::vector<std::string> pak_sources_fields(const std::string& file, std::string* header = nullptr) {
+    std::vector<std::string> f;
+    FILE* fp = fopen(file.c_str(), "rb");
+    if (!fp) return f;
+    std::string h;
+    for (int c; (c = fgetc(fp)) != EOF && c != '\n';) h += char(c);
+    fclose(fp);
+    if (h.empty()) return f;
+    for (size_t a = 0;;) { const size_t b = h.find('\t', a); f.push_back(h.substr(a, b == std::string::npos ? b : b - a)); if (b == std::string::npos) break; a = b + 1; }
+    if (header) *header = h;
+    return f;
+}
+// One of our paks has the size and date the header names
+static bool pak_sources_name_one(const std::vector<std::string>& f, const std::vector<PakInfo>& our_paks) {
+    if (f.size() != 5 || f[0] != PAK_SOURCES_FORMAT) return false;
+    for (auto& op : our_paks) {
+        uint64_t sz = 0, mt = 0;
+        if (file_stat_long(op.path, sz, mt) && std::to_string(sz) == f[3] && std::to_string(mt) == f[4]) return true;
+    }
+    return false;
+}
+
+// At the start of a run (the pak in place settled: pak_undo_apply, classify_patch_paks): pak_sources.tsv is made the list of the
+// pak in place when only pak_sources.prev.tsv names it (a build cut short after saving the list of a pak that never went live);
+// the .prev list goes once pak_sources.tsv names the pak in place.
+static void settle_pak_sources(const std::string& sources_path, const std::vector<PakInfo>& our_paks) {
+    const std::string prev = prev_sources_path(sources_path);
+    if (GetFileAttributesA(prev.c_str()) == INVALID_FILE_ATTRIBUTES) return;
+    if (pak_sources_name_one(pak_sources_fields(sources_path), our_paks)) { DeleteFileA(prev.c_str()); return; }
+    if (pak_sources_name_one(pak_sources_fields(prev), our_paks)
+        && MoveFileExA(prev.c_str(), sources_path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+        logf("  %s: the list of the pak in place taken back (a build was cut short before its new pak went live)\n", PAK_SOURCES_FILE);
+}
+
+// Saved before the pak it names goes live (header: that pak's name, size and date); the list in place is kept as
+// pak_sources.prev.tsv until then. A list that cannot be saved changes nothing: the list in place stays (never deleted: with
+// hollow Manager archives it is the only map of their bytes in the pak). False then.
+static bool save_pak_sources(const std::string& file, const std::string& header,
                              const std::vector<std::pair<std::string, PakWriter::SourceData>>& sources) {
-    const std::string tmp = file + ".tmp";
+    const std::string tmp = file + ".tmp", prev = prev_sources_path(file);
     FILE* f = header.empty() ? nullptr : fopen(tmp.c_str(), "wb");
     bool ok = f != nullptr;
     if (f) {
@@ -14192,10 +16304,16 @@ static void save_pak_sources(const std::string& file, const std::string& header,
         ok = fflush(f) == 0 && _commit(_fileno(f)) == 0;   // on the disk before hollowing empties anything it lists
         ok = (fclose(f) == 0) && ok;
     }
-    if (!ok || !MoveFileExA(tmp.c_str(), file.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
-        DeleteFileA(tmp.c_str());
-        DeleteFileA(file.c_str());   // an old list would not name this pak: never read anyway
+    // the list in place becomes the .prev one (a .prev that names the pak in place is never replaced by a list that does not:
+    // settle_pak_sources has put it back as pak_sources.tsv at the start of this run)
+    if (ok && GetFileAttributesA(file.c_str()) != INVALID_FILE_ATTRIBUTES)
+        ok = MoveFileExA(file.c_str(), prev.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
+    if (ok && !MoveFileExA(tmp.c_str(), file.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+        MoveFileExA(prev.c_str(), file.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);   // the list in place again
+        ok = false;
     }
+    if (!ok) DeleteFileA(tmp.c_str());
+    return ok;
 }
 
 // The previous pak's list and the pak itself, before the scan (only when an archive is managed or hollow)
@@ -14207,31 +16325,59 @@ static void load_previous_for_hollow(const std::string& game_dir, const std::str
     // game's fingerprint: a game update, a DLC, Fluffy's changes to re_chunk_000.pak, a pak moved to another number or a game
     // folder copied elsewhere leave the bytes of the "|d|" entries as they were (the mod files as read). Only the list's format
     // must be the one this loader reads.
-    const std::string txt = read_text_file(sources_path);
-    const size_t nl = txt.find('\n');
-    if (nl == std::string::npos) return;
-    const std::string header = txt.substr(0, nl);
-    std::vector<std::string> f;
-    for (size_t a = 0;;) { const size_t b = header.find('\t', a); f.push_back(header.substr(a, b == std::string::npos ? b : b - a)); if (b == std::string::npos) break; a = b + 1; }
-    if (f.size() != 5 || f[0] != PAK_SOURCES_FORMAT) return;
-    const PakInfo* mine = nullptr;
-    for (auto& op : our_paks) {
-        uint64_t sz = 0, mt = 0;
-        if (file_stat_long(op.path, sz, mt) && std::to_string(sz) == f[3] && std::to_string(mt) == f[4]) { mine = &op; break; }
+    // A list whose header names no pak in place (the pak's date changed, a list of an earlier state of a pak updated in place) is
+    // not dropped: each of its entries is checked against the pak's own table (a row with its offset, sizes and attributes, and
+    // the bytes there giving its content signature) and the ones found are kept. pak_sources.prev.tsv is read the same way.
+    const std::string lists[2] = { sources_path, prev_sources_path(sources_path) };
+    for (int pass = 0; pass < 2 && !g_prev_ok; pass++) {   // 0: a list naming the pak, 1: entries checked against the table
+        for (const std::string& file : lists) {
+            std::string header;
+            const std::vector<std::string> f = pak_sources_fields(file, &header);
+            if (f.size() != 5 || f[0] != PAK_SOURCES_FORMAT) continue;
+            std::unordered_map<std::string, PakWriter::SourceData> all;
+            if (!load_pak_sources(file, header, all)) continue;
+            for (auto it = all.begin(); it != all.end();) { if (key_file_id(it->first).empty()) it = all.erase(it); else ++it; }
+            for (auto& op : our_paks) {
+                uint64_t sz = 0, mt = 0;
+                const bool named = file_stat_long(op.path, sz, mt) && std::to_string(sz) == f[3] && std::to_string(mt) == f[4];
+                if (pass == 0 && !named) continue;
+                auto rd = std::make_unique<PakReader>();
+                if (!rd->open(op.path.c_str())) continue;
+                std::unordered_map<std::string, PakWriter::SourceData> prev = all;
+                if (pass == 1) {
+                    std::unordered_multimap<int64_t, const PakEntry*> rows;
+                    for (auto& [h, e] : rd->entries()) rows.emplace(e.offset, &e);
+                    for (auto it = prev.begin(); it != prev.end();) {
+                        const PakWriter::SourceData& s = it->second;
+                        const PakEntry* row = nullptr;
+                        for (auto [a, b] = rows.equal_range((int64_t)s.offset); a != b && !row; ++a)
+                            if ((uint64_t)a->second->compressed_size == s.size && a->second->attributes == s.attributes
+                                && a->second->decompressed_size == s.decompressed_size) row = a->second;
+                        uint64_t sig = 0;
+                        if (row && rd->stored_signature(*row, sig) && sig == s.sig) ++it;
+                        else it = prev.erase(it);
+                    }
+                    logf("  %s does not name %s (its size and date): %zu of its %zu files found in the pak's own table%s\n",
+                         file.substr(file.find_last_of("\\/") + 1).c_str(), op.path.substr(op.path.find_last_of("\\/") + 1).c_str(),
+                         prev.size(), all.size(), prev.empty() ? "" : ", read from there");
+                    if (prev.empty()) continue;
+                }
+                g_prev_pak = std::move(rd);
+                g_prev_map = std::move(prev);
+                for (auto& [k, sd] : g_prev_map) {
+                    const std::string id = key_file_id(k);
+                    if (!id.empty() && !g_prev_file.count(id)) g_prev_file[id] = sd;
+                }
+                g_prev_ok = true;
+                g_prev_exact = pass == 0;
+                break;
+            }
+            if (g_prev_ok) break;
+        }
     }
-    if (!mine) return;
-    std::unordered_map<std::string, PakWriter::SourceData> prev;
-    if (!load_pak_sources(sources_path, header, prev)) return;
-    for (auto it = prev.begin(); it != prev.end();) { if (key_file_id(it->first).empty()) it = prev.erase(it); else ++it; }
-    auto rd = std::make_unique<PakReader>();
-    if (!rd->open(mine->path.c_str())) return;
-    g_prev_pak = std::move(rd);
-    g_prev_map = std::move(prev);
-    for (auto& [k, sd] : g_prev_map) {
-        const std::string id = key_file_id(k);
-        if (!id.empty() && !g_prev_file.count(id)) g_prev_file[id] = sd;
-    }
-    g_prev_ok = true;
+    if (!g_prev_ok && !our_paks.empty())
+        logf("  no list of the pak in place (%s missing, of another format, or naming another pak): the emptied files of installed "
+             "archives cannot be read from it\n", PAK_SOURCES_FILE);
 }
 
 
@@ -14257,7 +16403,7 @@ static void hollow_managed_up_to_date(const std::string& game_dir, const std::st
     }
     if (todo.empty()) return;
     load_previous_for_hollow(game_dir, base_path, registry_dir + "\\" + PAK_SOURCES_FILE, our_paks);   // the list of the pak in place
-    if (!g_prev_ok) { printf("  archive cache: %zu installed archives not emptied: no list of the pak in place\n", todo.size()); return; }
+    if (!g_prev_exact) { printf("  archive cache: %zu installed archives not emptied: no list of the pak in place\n", todo.size()); return; }
     if (!hollow::supported(hollow_w(g_archive_cache_root))) return;
     g_cache_archive.clear();
     for (auto* m : todo) {
@@ -14270,6 +16416,91 @@ static void hollow_managed_up_to_date(const std::string& game_dir, const std::st
     uint64_t freed = 0;
     const size_t n = hollow_managed_archives([](const std::string& id) { return g_prev_file.count(id) > 0; }, registry_dir, freed);
     if (n) printf("  archive cache: %zu installed archives hollowed at an up-to-date start (%.1f MB given back to the disk)\n", n, freed / 1048576.0);
+}
+
+// "Up to date" start: an overdrive_needs_reinstall.json of an older loader (v1.69.0 to v1.73.3: {archive, mod, why}, no "gone", no
+// display name) is written again in this loader's format: the game's box at the main menu and the Manager's red line go by "gone",
+// and a player whose mods an older loader left out, updated with nothing else changed, was never told (13/12). No build runs: each
+// archive the file lists and every hollow archive (hollow_archives.txt, the Manager's records) gets the verdict a build would give
+// against the pak in place (ensure_archive_extracted): hollow with its cache folder gone, or with hollow files the pak's list does
+// not hold = gone. A list that maps no pak in place proves nothing: an archive the file lists keeps its reason's verdict, the others
+// are not named. A read that failed ("its files could not be read") cannot be tried again without a build: listed again, not gone.
+// A file of this format was written by a build from the same mods: left as it is. The pak, its list, the registry, the archives
+// and hollow_archives.txt are not touched.
+static void reinstall_list_up_to_date(const std::string& game_dir, const std::string& base_path, const std::string& registry_dir,
+                                      const std::string& costume_mods_dir, const std::vector<PakInfo>& our_paks) {
+    static const char* const kReadFailed = "its files could not be read";
+    const std::string txt = read_text_file(registry_dir + "\\overdrive_needs_reinstall.json");
+    JsonValue j;
+    if (txt.empty() || !json_parse_text(txt, j) || j.kind != JsonValue::Obj) return;
+    const auto& mods = j.arr("mods");
+    if (std::all_of(mods.begin(), mods.end(), [](const JsonValue& m) { const JsonValue* g = m.get("gone"); return g && g->kind == JsonValue::Bool; }))
+        return;
+    const auto t0 = std::chrono::high_resolution_clock::now();
+    load_managed_archives(game_dir, registry_dir);
+    g_archive_cache_root = costume_mods_dir + "\\.cache";
+    struct Cand { std::string full, rel, why; bool listed = false; };
+    std::vector<Cand> cands;   // the file's order first
+    std::set<std::string> seen;
+    auto add = [&](const std::string& full, const std::string& rel, const std::string& why, bool listed) {
+        if (full.empty() || !seen.insert(str_lower(full)).second) return;
+        cands.push_back({ full, rel, why, listed });
+    };
+    auto full_of = [&](std::string rel) {   // "costume_mods/Ryu/x.zip" (ANSI) -> the path on the disk; "" for anything else
+        for (auto& c : rel) if (c == '/') c = '\\';
+        if (rel.empty() || rel.find("..") != std::string::npos || rel.find(':') != std::string::npos || rel[0] == '\\') return std::string();
+        return game_dir + "\\reframework\\" + rel;
+    };
+    for (auto& m : mods) {
+        std::string rel = utf8_to_acp(m.str("archive"));
+        for (auto& c : rel) if (c == '\\') c = '/';
+        add(full_of(rel), rel, m.str("why"), true);
+    }
+    for (auto& m : g_managed) add(m.full, rel_original(m.full), "", false);
+    for (auto& l : g_hollow_archives) {   // "<rel lower>|<size>|<date>": the file's name in its own case
+        const size_t b1 = l.rfind('|'), b2 = b1 == std::string::npos || b1 == 0 ? std::string::npos : l.rfind('|', b1 - 1);
+        if (b2 == std::string::npos) continue;
+        const std::string full = full_of(l.substr(0, b2));
+        if (full.empty()) continue;
+        std::string rel = rel_original(full);
+        WIN32_FIND_DATAA fd;
+        HANDLE h = FindFirstFileA(full.c_str(), &fd);
+        if (h != INVALID_HANDLE_VALUE) {
+            FindClose(h);
+            const size_t sl = rel.find_last_of('/');
+            rel = (sl == std::string::npos ? std::string() : rel.substr(0, sl + 1)) + fd.cFileName;
+        }
+        add(full, rel, "", false);
+    }
+    g_reinstall.clear();
+    bool prev_loaded = false;
+    size_t was_listed = 0;
+    for (auto& c : cands) {
+        if (c.listed) ++was_listed;
+        uint64_t sz = 0, mt = 0;
+        if (!file_stat_long(c.full, sz, mt)) continue;   // no longer there: nothing to reinstall
+        const bool read_failed = c.listed && c.why == kReadFailed;
+        if (!archive_is_hollow(c.full)) {
+            if (read_failed) g_reinstall.push_back({ c.rel, c.why });
+            continue;
+        }
+        const std::string folder = g_archive_cache_root + "\\" + cache_key_for(c.full.substr(c.full.find_last_of('\\') + 1), sz, mt);
+        if (!cache_complete(folder)) { g_reinstall.push_back({ c.rel, "cache folder gone", true }); continue; }
+        if (!prev_loaded) { load_previous_for_hollow(game_dir, base_path, registry_dir + "\\" + PAK_SOURCES_FILE, our_paks); prev_loaded = true; }
+        if (!g_prev_ok) {   // nothing maps the pak in place: the older loader's word is kept
+            if (c.listed) g_reinstall.push_back({ c.rel, c.why, !read_failed, !read_failed });
+            continue;
+        }
+        if (!hollow_archive_buildable(folder)) g_reinstall.push_back({ c.rel, "hollow files not in the previous pak", true });
+        else if (read_failed) g_reinstall.push_back({ c.rel, c.why });
+    }
+    write_reinstall_list(registry_dir);
+    const size_t gone = (size_t)std::count_if(g_reinstall.begin(), g_reinstall.end(), [](const ReinstallItem& r) { return r.gone; });
+    logf("  overdrive_needs_reinstall.json of an older loader written again (%zu listed): %zu mod(s) whose files are found nowhere%s, "
+         "%zu left out only, in %.1f ms\n", was_listed, gone, g_prev_ok || !prev_loaded ? "" : " (no list maps the pak in place)",
+         g_reinstall.size() - gone, std::chrono::duration<double, std::milli>(std::chrono::high_resolution_clock::now() - t0).count());
+    for (auto& r : g_reinstall) logf("    %s (%s)%s\n", r.rel.c_str(), r.why.c_str(), r.gone ? ": gone" : "");
+    g_prev_pak.reset(); g_prev_map.clear(); g_prev_file.clear(); g_prev_ok = false; g_prev_exact = false;
 }
 
 
@@ -14505,6 +16736,37 @@ static void complete_vanilla_index(VanillaIndex& inv, PakReader& base_pak, const
          std::chrono::duration<double, std::milli>(std::chrono::high_resolution_clock::now() - t0).count());
 }
 
+// The build cache (bcache) for this build, or off: what every check it keeps depends on beyond what it reads, in its header
+static void bcache_open(const std::string& game_dir, const std::string& registry_dir, const std::string& costume_mods_dir,
+                        const std::string& base_path, const std::string& tsv_path, const std::string& meta_path,
+                        const std::vector<PakInfo>& mod_paks, bool has_loose) {
+    bcache::close();
+    const std::string v = str_lower(read_setting(costume_mods_dir + "\\settings.ini", "buildcache"));
+    const char* off = g_manager_mode ? "Manager mode"
+        : (v == "off" || v == "0") ? "BuildCache=off"
+        : GetEnvironmentVariableA("SF6_COSTUME_TEST_NO_BUILD_CACHE", nullptr, 0) > 0 ? "test"
+        : GetEnvironmentVariableA("SF6_COSTUME_TEST_TURNED_OFF", nullptr, 0) > 0 ? "test"
+        : (!g_hollow_archives.empty() && !g_prev_ok) ? "the previous pak does not hold the emptied archives" : nullptr;
+    if (off) {
+        if (v == "off" || v == "0") printf("  build cache: off (%s): every check is made\n", off);
+        return;
+    }
+    auto id = [](const std::string& p) {
+        uint64_t sz = 0, mt = 0;
+        return file_stat_long(p, sz, mt) ? std::to_string(sz) + "|" + std::to_string(mt) : std::string("-");
+    };
+    // (__DATE__ __TIME__: any other build of this loader makes every check again)
+    std::string ctx = std::string("loader|") + __DATE__ + " " + __TIME__ + "|" + LOADER_PAK_ID + "|" + LOADER_META_ID + "\n";
+    ctx += "game|" + base_pak_fingerprint(base_path) + dlc_fingerprint(game_dir, true) + "\n";
+    for (auto& pi : mod_paks) ctx += "pak|" + str_lower(pi.path) + "|" + id(pi.path) + "\n";
+    ctx += "index|" + id(tsv_path) + "|" + id(meta_path) + "\n";
+    std::string kw;
+    for (auto& w : g_nsfw_keywords) kw += w + ",";
+    ctx += "settings|" + std::to_string(int(g_rto_layout)) + "|" + (g_outfit_labels ? "labels" : "outfit") + "|"
+         + (g_swap_repairs ? "swap" : "") + "|" + (has_loose ? "loose" : "") + "|" + kw + "\n";
+    bcache::open(registry_dir, ctx);
+}
+
 // ============================================================================
 // costume_loader_run  (entry point for exe and DLL)
 // ============================================================================
@@ -14512,11 +16774,99 @@ static void complete_vanilla_index(VanillaIndex& inv, PakReader& base_pak, const
 static const int kRunAgainWithout = 0x5E57;   // costume_loader_run_once: leave the archives of g_excluded_archives out and run again
 static int costume_loader_run_once(const wchar_t* game_dir_w, const wchar_t* base_pak_override);
 
+// reframework\costume_mods\costume_slots.ini (common/costume_slots_ini.hpp): a section per outfit the registry has a slot for
+// (outfits.json's, as the game shows them), the player's show= kept. Written after every run that ends with the registry and
+// outfits.json in place (a build, or nothing to build), only when its text changes; read by the plugin. Never part of the
+// fingerprint: a show= changed rebuilds nothing.
+static void refresh_costume_slots_ini(const std::string& game_dir) {
+    namespace csi = costume_slots_ini;
+    const std::string reg_dir = game_dir + "\\reframework\\data\\SF6_Costumes_Data";
+    const std::string ini_path = game_dir + "\\reframework\\costume_mods\\" + csi::kFile;
+    JsonValue reg, outs;
+    if (!json_parse_text(read_text_file(reg_dir + "\\registry.json"), reg)) return;
+    json_parse_text(read_text_file(reg_dir + "\\outfits.json"), outs);
+    const std::string old_text = read_text_file(ini_path);
+    const csi::Parsed old = csi::parse(old_text);
+    log_open(game_dir);
+    for (auto& b : old.bad) logf("  %s: line not understood, ignored: %s\n", csi::kFile, b.c_str());
+    // the registry's slots: (fighter, number) -> its key
+    std::map<std::pair<int, int>, std::string> key_of;
+    std::map<int, std::string> dir_of;
+    for (auto& s : reg.arr("slots")) {
+        const JsonValue* f = s.get("fighter"); const JsonValue* n = s.get("new_costume_no"); const JsonValue* o = s.get("original_costume_no");
+        if (!f || !n || !o || f->kind != JsonValue::Num || n->kind != JsonValue::Num || o->kind != JsonValue::Num || s.str("mod_id").empty()) continue;
+        key_of[{int(f->n), int(n->n)}] = csi::slot_key(s.str("fighter_dir"), s.str("mod_id"), int(o->n));
+        dir_of[int(f->n)] = csi::lower(s.str("fighter_dir"));
+    }
+    // A fighter's name: its costume_mods folder (an outfit's source), else the name the file gave it, else the game's
+    auto folder_name = [](const std::string& part) -> std::string {
+        for (int i = 0; i < N_CHARACTERS; i++) if (_stricmp(part.c_str(), CHARACTER_NAMES[i]) == 0) return CHARACTER_NAMES[i];
+        for (auto& d : g_extra_character_dirs) if (_stricmp(part.c_str(), d.c_str()) == 0) return d;
+        return std::string();
+    };
+    std::map<int, std::string> name_of;
+    for (auto& e : outs.arr("outfits")) {
+        const JsonValue* f = e.get("fighter");
+        const std::string src = e.str("source");
+        if (!f || f->kind != JsonValue::Num) continue;
+        if (const std::string n = folder_name(src.substr(0, src.find('/'))); !n.empty()) name_of.emplace(int(f->n), n);
+    }
+    std::map<int, std::string> game_names;
+    bool game_read = false;
+    std::vector<csi::Outfit> now;
+    for (auto& e : outs.arr("outfits")) {
+        const JsonValue* f = e.get("fighter"); const JsonValue* c = e.get("costume_no");
+        if (!f || !c || f->kind != JsonValue::Num || c->kind != JsonValue::Num) continue;
+        const int fid = int(f->n), cno = int(c->n);
+        auto k = key_of.find({fid, cno});
+        if (k == key_of.end()) continue;   // outfits.json of an older build: only what the registry has
+        csi::Outfit o;
+        o.key = k->second;
+        o.costume_no = cno;
+        o.outfit = e.str("label").empty() ? e.str("name") : e.str("label");
+        o.source = e.str("source");
+        if (const JsonValue* ns = e.get("nsfw"); ns && ns->kind == JsonValue::Bool) o.nsfw = ns->b;
+        auto nm = name_of.find(fid);
+        if (nm == name_of.end()) {   // only Fluffy installs or archives at the root for this fighter
+            std::string given;
+            for (auto& s : old.sections)
+                if (!s.fighter.empty() && csi::lower(s.key).compare(0, dir_of[fid].size() + 1, dir_of[fid] + "/") == 0) given = s.fighter;
+            if (given.empty() && !game_read) { game_names = game_fighter_names(game_dir); game_read = true; }
+            if (given.empty() && game_names.count(fid)) given = game_names[fid];
+            nm = name_of.emplace(fid, given.empty() ? dir_of[fid] : given).first;
+        }
+        o.fighter = nm->second;
+        // the source without its fighter's folder ("Akuma/x.zip" -> "x.zip")
+        if (const size_t sl = o.source.find('/'); sl != std::string::npos && !folder_name(o.source.substr(0, sl)).empty())
+            o.source.erase(0, sl + 1);
+        now.push_back(o);
+    }
+    std::vector<std::string> notes;
+    const std::string text = csi::render(now, old, &notes);
+    for (auto& n : notes) logf("  %s: %s\n", csi::kFile, n.c_str());
+    size_t hidden = 0;
+    for (auto& s : csi::parse(text).sections) hidden += s.has_show && !s.show;
+    if (text != old_text) {
+        const std::string tmp = ini_path + ".tmp";
+        FILE* fw = fopen(tmp.c_str(), "wb");
+        bool ok = fw && fwrite(text.data(), 1, text.size(), fw) == text.size();
+        if (fw) ok = fclose(fw) == 0 && ok;
+        ok = ok && MoveFileExA(tmp.c_str(), ini_path.c_str(), MOVEFILE_REPLACE_EXISTING);
+        if (!ok) DeleteFileA(tmp.c_str());
+        logf(ok ? "  %s written: %zu outfit(s), %zu hidden (show=no)\n" : "  WARN: %s not written (%zu outfit(s), %zu hidden)\n",
+             csi::kFile, now.size(), hidden);
+    } else if (hidden) {
+        logf("  %s: %zu outfit(s), %zu hidden (show=no)\n", csi::kFile, now.size(), hidden);
+    }
+    log_close();
+}
+
 // A read of an unpacked file that fails (the disk is full again, a lock, a hollow file nobody can give back) never becomes an
 // empty entry of the pak: the archive concerned is left out and the build starts again without it (twice at most), the rest
 // builds. "A mod that cannot be built" is listed in overdrive_needs_reinstall.json when the Manager installed it.
 int costume_loader_run(const wchar_t* game_dir_w, const wchar_t* base_pak_override) {
     g_excluded_archives.clear();
+    if (const std::string gd = w2a(game_dir_w); !gd.empty()) log_rotate(gd);
     int rc = 0;
     for (int pass = 0; pass < 3; pass++) {
         rc = costume_loader_run_once(game_dir_w, base_pak_override);
@@ -14524,6 +16874,7 @@ int costume_loader_run(const wchar_t* game_dir_w, const wchar_t* base_pak_overri
     }
     if (rc == kRunAgainWithout) rc = 1;
     g_excluded_archives.clear();
+    if (rc == 0) refresh_costume_slots_ini(w2a(game_dir_w));
     return rc;
 }
 
@@ -14647,6 +16998,7 @@ static int costume_loader_run_once(const wchar_t* game_dir_w, const wchar_t* bas
     int stage_pak_num = 0;
     classify_patch_paks(pak_dir, our_paks, our_stubs, mod_paks, stage_pak_num, unreadable_paks);
     drop_temp_paks(pak_dir);
+    settle_pak_sources(registry_dir + "\\" + PAK_SOURCES_FILE, our_paks);
     int top_foreign = stage_pak_num;   // our pak goes above these
     for (auto& pi : mod_paks) top_foreign = std::max(top_foreign, pi.num);
     for (auto& pi : unreadable_paks) top_foreign = std::max(top_foreign, pi.num);
@@ -14710,6 +17062,7 @@ static int costume_loader_run_once(const wchar_t* game_dir_w, const wchar_t* bas
         if (rto_found) logf("  RuntimeOptions=%s ignored: runtime options are always on\n", rto_v.c_str());
         g_rto_slots.clear();
         g_rto_game.clear();
+        g_fight_checked = g_fight_refused = 0;
         // Manager mode: one outfit per variant, as the Manager's Slotsloader made them. With "menu_outfit_options": true
         // (above) the same outfits, numbers and rows, and each also carries the options of its own mod for the in-game menu
         // (RtoLayout::Variants). Nothing of one mod goes on another mod's outfit or on a game outfit there: no retouch,
@@ -14883,7 +17236,12 @@ static int costume_loader_run_once(const wchar_t* game_dir_w, const wchar_t* bas
     // part's file must have the date of the outfit folder's copy as well as its size.
     // 9: extra outfits ignore the replacements installed over the game (own_find, detach_from_replacements): a pak built
     // before that has slots that follow them. Only Manager mode builds again; LOADER_PAK_ID and LOADER_META_ID are kept.
-    if (g_manager_mode) new_fp += ";manager_mode9";
+    // 10: the mod that keeps a content id shared with others (same files and sizes, finalize_units) shows its own name, not
+    // the last one's: a pak built before that names its outfit after another mod (the normal mode too: LOADER_PAK_ID).
+    // 11: an extra outfit that ships no weapon takes the game's weapon from under a replacement too (the weapon list the
+    // scene names, battle_ud/<fd>vNN_model_parts.user, followed by detach_from_replacements): a pak built before that shows
+    // the replacement's weapon. Only Manager mode builds again.
+    if (g_manager_mode) new_fp += ";manager_mode11";
     if (!g_outfit_labels) new_fp += ";names=outfit";   // Manager mode's "menu_outfit_names": false: turning it on or off rebuilds
     if (g_swap_repairs) new_fp += "|swap_repairs";    // turning them on or off rebuilds
     if (nsfw_kw_set) {   // NsfwKeywords= changes which outfits are NSFW (the default list: part of LOADER_PAK_ID)
@@ -14965,6 +17323,7 @@ static int costume_loader_run_once(const wchar_t* game_dir_w, const wchar_t* bas
                 if (g_manager_mode) log_asked_kept(asked_then, asked_now);
                 auto t1 = std::chrono::high_resolution_clock::now();
                 hollow_managed_up_to_date(game_dir, base_path, registry_dir, costume_mods_dir, our_paks);
+                reinstall_list_up_to_date(game_dir, base_path, registry_dir, costume_mods_dir, our_paks);
                 logf("Up to date (fingerprint match, %s exists) in %.1f ms\n",
                      target_name, std::chrono::duration<double,std::milli>(t1-t0).count());
                 log_close(); return 0;
@@ -14980,6 +17339,9 @@ static int costume_loader_run_once(const wchar_t* game_dir_w, const wchar_t* bas
                 sync_outfits_pak(registry_dir + "\\outfits.json", target_name);
                 if (g_rto_layout != RtoLayout::Off) sync_outfits_pak(registry_dir + "\\" + RTO_FILE, target_name);
                 auto t1 = std::chrono::high_resolution_clock::now();
+                std::vector<PakInfo> moved = our_paks;
+                moved[0].path = target_path;
+                reinstall_list_up_to_date(game_dir, base_path, registry_dir, costume_mods_dir, moved);
                 logf("Up to date (fingerprint match), %s moved to %s in %.1f ms\n",
                      our_paks[0].path.c_str(), target_name,
                      std::chrono::duration<double,std::milli>(t1-t0).count());
@@ -15121,7 +17483,10 @@ static int costume_loader_run_once(const wchar_t* game_dir_w, const wchar_t* bas
     // The Manager's installed archives, the ones already hollow, and the previous pak (a hollow file is read from it)
     load_managed_archives(game_dir, registry_dir);
     load_previous_for_hollow(game_dir, base_path, registry_dir + "\\" + PAK_SOURCES_FILE, our_paks);
+    bcache_open(game_dir, registry_dir, costume_mods_dir, base_path, tsv_path, meta_path, mod_paks, has_loose);
+    struct BcacheClose { ~BcacheClose() { bcache::close(); } } bcache_close;   // (saved by a build that completes)
     // 5b. Scan costume_mods folders (merged after paks, alphabetical order), then natives
+    g_free_tex.clear();
     if (has_costume_mods || has_nsfw_mods || has_loose || !g_fluffy.picks.empty()) {
         g_scan_base_pak = &base_pak;   // retouches are checked against the game's files
         scan_costume_mods(game_dir, inv, mods_with_costumes, all_mod_files,
@@ -15131,8 +17496,10 @@ static int costume_loader_run_once(const wchar_t* game_dir_w, const wchar_t* bas
     // 5b'. Variants turned off in variant_choices.json are not built (before 5c: an identical variant
     // that stays on must not be dropped as a copy of one turned off)
     apply_variant_choices(mods_with_costumes, all_mod_files);
+    note_unreached_hollow_records();
     write_reinstall_list(registry_dir);
     log_step("mods scanned");
+    if (hollow_build_blocked(our_paks)) { g_prev_pak.reset(); log_close(); return 0; }   // the pak in place is their only copy
 
     if (mods_with_costumes.empty() || !std::any_of(mods_with_costumes.begin(),
             mods_with_costumes.end(), [](auto& p){ return !p.second.empty(); })) {
@@ -15251,6 +17618,7 @@ static int costume_loader_run_once(const wchar_t* game_dir_w, const wchar_t* bas
         }
     }
     PakWriter writer;
+    bcache::g_writer = &writer;   // what the kept checks read of our pak is recorded (bcache_close lets it go)
     // The files that did not change since the last build are taken from the pak in place
     const std::string game_fp = base_pak_fingerprint(base_path) + dlc_fingerprint(game_dir);
     const std::string sources_path = registry_dir + "\\" + PAK_SOURCES_FILE;
@@ -15342,15 +17710,33 @@ static int costume_loader_run_once(const wchar_t* game_dir_w, const wchar_t* bas
         if (g_manager_mode) ctx.originals = &inv.all_hashes;
         printf("\nChecking slots...\n");
         std::vector<SlotInfo> kept;
-        int left_out = 0;
+        int left_out = 0, options_out = 0;
         g_left_out.clear();
+        // (the slot's reports kept by the build cache: named by the slot and its mod's files, what they read of our pak recorded)
+        auto reports_key = [&](const SlotInfo& sl) -> std::string {
+            std::string k = "slot_reports\n" + sl.fighter_dir + "|" + sl.new_folder + "|" + sl.original_folder + "|" + sl.scene_name + "\n";
+            if (const ModCostume* mc = sl.mod_costume)
+                for (auto* m : {&mc->files_in_folder, &mc->files_shared, &mc->files_other, &mc->files_donor, &mc->files_scene}) {
+                    const std::string f = bcache::files_key(*m);
+                    if (f.empty() && !m->empty()) return {};
+                    k += "files\n" + f;
+                }
+            return k;
+        };
         for (auto& sl : slots) {
             std::string why = slotcheck::check_slot(ctx, sl);
             if (why.empty()) {
-                const int outside = slotcheck::report_outside(ctx, sl), cloth = slotcheck::report_cloth(ctx, sl);
+                const std::string rep = bcache::memo(reports_key(sl), [&] {
+                    const int o = slotcheck::report_outside(ctx, sl);
+                    const int cl = slotcheck::report_cloth(ctx, sl);
+                    return std::to_string(o) + "|" + std::to_string(cl);
+                });
+                const int outside = atoi(rep.c_str()), cloth = atoi(rep.c_str() + rep.find('|') + 1);
                 if (outside || cloth)
                     printf("      ^ slot %s/v%02d (%s, from %s)\n", sl.fighter_dir.c_str(), sl.new_costume_no,
                            sl.outfit_name.c_str(), mod_label(sl.mod_id).c_str());
+                if (auto ro = g_rto_slots.find({sl.fighter_dir, sl.new_costume_no}); ro != g_rto_slots.end())
+                    options_out += slotcheck::check_options(ctx, sl.fighter_dir + "/" + sl.new_folder, ro->second);
                 kept.push_back(sl); continue;
             }
             left_out++;
@@ -15359,7 +17745,10 @@ static int costume_loader_run_once(const wchar_t* game_dir_w, const wchar_t* bas
                    sl.fighter_dir.c_str(), sl.new_costume_no, sl.outfit_name.c_str(),
                    mod_label(sl.mod_id).c_str(), why.c_str());
         }
+        for (auto& g : g_rto_game)   // the game outfits given an add-on's options
+            if (g.stored) options_out += slotcheck::check_options(ctx, g.fighter_dir + "/" + g.folder, g.out);
         printf("  %zu slots checked, %d left out\n", slots.size(), left_out);
+        if (options_out) printf("  %d runtime options or base copies not offered: a file they name is not there\n", options_out);
         if (g_ignore_replacements)
             printf("  replacements installed over the game: %zu of the game's own files read from turned-off rows for the slots\n",
                    g_own_taken);
@@ -15381,9 +17770,16 @@ static int costume_loader_run_once(const wchar_t* game_dir_w, const wchar_t* bas
                 for (auto& sl : slots)
                     if (sl.fighter_dir == p.fighter_dir && sl.new_costume_no == p.costume_no) {
                         int n = 0;
-                        p.swatches = swatch::compute(ctx.gf, "natives/stm/product/charparam/esf/" + sl.fighter_dir + "/"
-                                                     + sl.scene_name + ".scn.20", sl.fighter_dir, sl.new_folder,
-                                                     sl.original_folder, inv.suffixes, &n);
+                        const std::string scene_p = "natives/stm/product/charparam/esf/" + sl.fighter_dir + "/" + sl.scene_name + ".scn.20";
+                        const std::string sw = bcache::memo("swatches\n" + scene_p + "\n" + sl.fighter_dir + "\n" + sl.new_folder + "\n"
+                                                            + sl.original_folder, [&] {
+                            int k = 0;
+                            const std::string s = swatch::compute(ctx.gf, scene_p, sl.fighter_dir, sl.new_folder, sl.original_folder,
+                                                                  inv.suffixes, &k);
+                            return std::to_string(k) + "\n" + s;
+                        });
+                        n = atoi(sw.c_str());
+                        p.swatches = sw.substr(sw.find('\n') + 1);
                         if (n) with++;
                         colours += n;
                         break;
@@ -15488,11 +17884,24 @@ static int costume_loader_run_once(const wchar_t* game_dir_w, const wchar_t* bas
         for (auto& sl : slots) {
             auto nm = g_mod_names.find(sl.mod_id);
             const std::string shown = nm == g_mod_names.end() || !g_outfit_labels ? std::string() : shown_label(sl.mod_id);
-            const std::string text = shown.empty() ? std::string() : outfit_display_name(shown);
+            // A label that is the archive's own name (the mod gives none in its modinfo.ini): without the download site's suffix
+            // ("Yasmine Vee C2 3953 1.0 2026-09-07T05-41Z GsZX69dFm.zip" shows "Yasmine Vee C2", outfit_display_tidy). A name an
+            // author gave (modinfo.ini, the Manager's names) stays as written.
+            bool file_name = false;
+            if (!shown.empty() && shown == nm->second)
+                if (auto ms = g_mod_source.find(sl.mod_id); ms != g_mod_source.end() && !ms->second.source.empty()) {
+                    const std::string& src = ms->second.source;
+                    const std::string leaf = src.substr(src.find_last_of("/\\") + 1);
+                    file_name = !leaf.empty() && shown.compare(0, leaf.size(), leaf) == 0;
+                }
+            const std::string text = shown.empty() ? std::string() : outfit_display_name(file_name ? outfit_display_tidy(shown) : shown);
             if (text.empty()) { ++no_label; continue; }
             if (shown != nm->second)
                 logf("  name: %s %s shows \"%s\" (manager_names.json; label \"%s\")\n", sl.fighter_dir.c_str(), sl.outfit_name.c_str(),
                      text.c_str(), nm->second.c_str());
+            else if (file_name && text != outfit_display_name(shown))
+                logf("  name: %s %s shows \"%s\" (the archive's name without its download suffix; label \"%s\")\n", sl.fighter_dir.c_str(),
+                     sl.outfit_name.c_str(), text.c_str(), shown.c_str());
             char g[64];
             const size_t at = names.size();
             snprintf(g, sizeof g, "a1b2c3d4-%04x-4000-8000-%012x", (unsigned)(at + 1), (unsigned)(STATIC_MSG_ID_BASE + at));
@@ -15612,6 +18021,10 @@ static int costume_loader_run_once(const wchar_t* game_dir_w, const wchar_t* bas
         printf("  %s: %s (%zu bytes)\n", structural.ok ? "from the game" : "static", sf.local.c_str(), dsz);
     }
 
+    // The fight check of the runtime options (fight_unsafe_mesh): meshes compared with what the slot loads there
+    if (g_fight_checked || g_fight_refused)
+        printf("  fight check: %zu option meshes checked, %zu refused (another number of materials than the slot's)\n",
+               g_fight_checked, g_fight_refused);
 
     // Mod files made before a game update
     if (!g_crc_upgraded_files.empty())
@@ -15660,11 +18073,18 @@ static int costume_loader_run_once(const wchar_t* game_dir_w, const wchar_t* bas
              "the registry stay as they were, nothing is emptied.\n");
         log_close(); return 1;
     }
-    add_kept_entries(writer);
+    if (add_kept_entries(writer)) {   // an emptied file whose only copy is the previous pak could not be kept: nothing is written
+        g_prev_pak.reset();
+        writer.cancel_update();
+        logf("ERROR: emptied files of installed archives could not be copied from the pak in place: no pak is written, the pak in "
+             "place, its list and the registry stay as they were.\n");
+        log_close(); return 1;
+    }
     g_prev_pak.reset();   // the previous pak is replaced below
     const bool write_pak = !keep_pak || writer.entry_count() != keep_entries;
     if (!write_pak) writer.cancel_update();   // InPlacePak: the pak is kept as it is, nothing of it changes
     const std::string tmp_path = target_path + ".tmp";
+    writer.keep_undo_until_commit();   // InPlacePak: final once its list is saved (8b)
     if (write_pak && !writer.write(tmp_path.c_str(), true)) {
         DeleteFileA(tmp_path.c_str());
         logf("ERROR: could not write %s (disk full or access denied), costumes not updated.\n",
@@ -15673,17 +18093,57 @@ static int costume_loader_run_once(const wchar_t* game_dir_w, const wchar_t* bas
     }
     if (write_pak) log_step("new pak written");
 
-    // 9. Old our-paks out, the new one in. A Street Fighter 6 that was just closed often keeps running
-    // for a while with the pak open, which can then be neither deleted nor rewritten (27/09: the pak
-    // stayed the old one while the log said "wrote", and the saved fingerprint kept it for good). Up to
-    // ~10 s of waiting covers a normal exit; past that nothing more is changed, the registry is not
-    // saved, and the next launch tries again. An old pak at the new pak's number is replaced in one
-    // step by the rename.
+    // 8b. The new pak's list (pak_sources.tsv) is saved before that pak goes live: the rename below, or for an update in place the
+    // deletion of its undo file (until then the next start puts the old pak back, pak_undo_apply). The list it replaces stays as
+    // pak_sources.prev.tsv until the registry is saved (settle_pak_sources): a run cut short anywhere leaves the list of whichever
+    // pak is in place. A list that cannot be saved stops the build: the pak in place and its list stay as they were.
+    bool committed = true;   // false: the undo file stays, the next start puts the old pak back (nothing is emptied against this one)
+    if (write_pak) {
+        const std::string header = writer.updated_in_place() ? pak_sources_header(game_fp, target_path)
+                                                             : pak_sources_header(game_fp, tmp_path, target_name);
+        if (!save_pak_sources(sources_path, header, writer.lasting_sources())) {
+            if (writer.updated_in_place()) pak_undo_apply(target_path.c_str());
+            else DeleteFileA(tmp_path.c_str());
+            logf("ERROR: could not write %s (disk full or access denied): costumes not updated, the pak in place, its list and the "
+                 "registry stay as they were.\n", sources_path.c_str());
+            log_close(); return 1;
+        }
+        costume_test_stop("list");
+        if (writer.updated_in_place() && !(committed = writer.commit_update()))
+            logf("  WARN: %s.undo could not be deleted: the next start puts the pak back as it was and builds again\n", target_path.c_str());
+    }
+
+    // 9. The new pak in, then the old our-paks out (in that order: a run cut short in between leaves both, the next build keeps
+    // the one its list names; never neither, the only copy of the hollow archives' bytes going with them). A Street Fighter 6
+    // that was just closed often keeps running for a while with the pak open, which can then be neither deleted nor rewritten
+    // (27/09: the pak stayed the old one while the log said "wrote", and the saved fingerprint kept it for good). Up to ~10 s of
+    // waiting covers a normal exit; past that the new pak goes out again, the registry is not saved, and the next launch tries
+    // again. An old pak at the new pak's number is replaced in one step by the rename (an update in place has nothing to move).
+    bool replaced_ours = false;
+    for (auto& op : our_paks) if (_stricmp(op.path.c_str(), target_path.c_str()) == 0) replaced_ours = true;
+    if (write_pak && !writer.updated_in_place()) {
+        bool moved = false;
+        for (int i = 0; i < 20 && !moved; i++) {
+            moved = MoveFileExA(tmp_path.c_str(), target_path.c_str(),
+                                MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
+            if (!moved) Sleep(500);
+        }
+        if (!moved) {
+            DeleteFileA(tmp_path.c_str());
+            logf("ERROR: %s is in use by another Street Fighter 6 process, costumes not updated. "
+                 "Close every Street Fighter 6 (see the Task Manager) and launch the game again.\n",
+                 target_path.c_str());
+            log_close(); return 1;
+        }
+        costume_test_stop("live");
+    }
     for (auto& op : our_paks) {
         if (!write_pak || _stricmp(op.path.c_str(), target_path.c_str()) == 0) continue;
         bool stub = false;
         if (!retire_pak(op, top_foreign, &stub)) {
-            DeleteFileA(tmp_path.c_str());
+            // the old pak stays the one in place, with its list (pak_sources.prev.tsv, taken back at the next start)
+            if (!writer.updated_in_place() && !replaced_ours && !DeleteFileA(target_path.c_str()))
+                logf("  WARN: the new pak %s could not be taken out again\n", target_path.c_str());
             logf("ERROR: %s is in use by another Street Fighter 6 process, costumes not updated. "
                  "Close every Street Fighter 6 (see the Task Manager) and launch the game again.\n",
                  op.path.c_str());
@@ -15699,22 +18159,7 @@ static int costume_loader_run_once(const wchar_t* game_dir_w, const wchar_t* bas
         warn_fluffy_archive_list(registry_dir, pak_names);
     }
 
-    // The registry is saved only once the new pak is in place (an update in place has nothing to move)
-    if (write_pak && !writer.updated_in_place()) {
-        bool moved = false;
-        for (int i = 0; i < 20 && !moved; i++) {
-            moved = MoveFileExA(tmp_path.c_str(), target_path.c_str(),
-                                MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
-            if (!moved) Sleep(500);
-        }
-        if (!moved) {
-            DeleteFileA(tmp_path.c_str());
-            logf("ERROR: %s is in use by another Street Fighter 6 process, costumes not updated. "
-                 "Close every Street Fighter 6 (see the Task Manager) and launch the game again.\n",
-                 target_path.c_str());
-            log_close(); return 1;
-        }
-    }
+    // The registry is saved only once the new pak is in place
     if (writer.updated_in_place())
         logf("  updated %s in place (%zu entries, %.1f MB appended, %.1f MB unused in it)\n", target_path.c_str(),
              writer.entry_count(), writer.update_appended() / 1048576.0, writer.update_unused_after() / 1048576.0);
@@ -15737,9 +18182,8 @@ static int costume_loader_run_once(const wchar_t* game_dir_w, const wchar_t* bas
     if (writer.previous_hits())
         logf("  %zu entries taken from the previous pak, not read from their sources (%.1f MB)\n",
              writer.previous_hits(), writer.previous_bytes() / 1048576.0);
-    if (write_pak) save_pak_sources(sources_path, pak_sources_header(game_fp, target_path), writer.lasting_sources());
     // Hollowing waits for the end of the build: the pak, its list and the registry are in place (a failed build leaves every file whole)
-    const bool sources_saved = write_pak && GetFileAttributesA(sources_path.c_str()) != INVALID_FILE_ATTRIBUTES;
+    const bool sources_saved = write_pak && committed;   // (8b: saved, or the build stopped there)
 
     // 10. Save registry with fingerprint (and the game files this build probed: probe_loose)
     if (!save_loose_probes(probes_path, g_loose_probes))
@@ -15772,6 +18216,7 @@ static int costume_loader_run_once(const wchar_t* game_dir_w, const wchar_t* bas
     registry.pak_id = pak_identity(target_path);   // the pak just put in place (or kept): what the next launch checks
     save_registry(reg_path.c_str(), registry);
     logf("  registry saved\n");
+    if (sources_saved) DeleteFileA(prev_sources_path(sources_path).c_str());   // the new pak and its list are in place (8b)
     write_outfits_json(registry_dir + "\\outfits.json", slots, target_name);
     write_variants_json(variants_path, slots);
     if (g_rto_layout != RtoLayout::Off) {
@@ -15800,6 +18245,7 @@ static int costume_loader_run_once(const wchar_t* game_dir_w, const wchar_t* bas
              lo == INVALID_FILE_SIZE && GetLastError() != NO_ERROR ? -1.0 : ((uint64_t(hi) << 32) | lo) / 1048576.0);
     }
 
+    bcache::save();
     auto t1 = std::chrono::high_resolution_clock::now();
     double ms = std::chrono::duration<double, std::milli>(t1 - t0).count();
     logf("Done in %.1f ms\n\n", ms);

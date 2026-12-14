@@ -83,11 +83,20 @@ fork 1.9.7-custom, MIT).
   win), in the option's place. The add-ons of the main files (always worn) are a group of their own instead. Before,
   such add-ons were outfits of their own (mesh-only versions merged by `merge_versions`) and the rest of the mod a
   separate add-on put on every outfit of the fighter.
+- **Files the outfit options need** (11/12, loader `2026-12-11-fixes`): an option of a group with no mesh, no
+  path another option of the group ships, not "optional", that an option with a mesh needs: its material file defines
+  every material of that option's mesh (which ships none for that part, and which the game's material file there does
+  not define all of), or it ships a texture that option's material file names and the game does not have
+  ("!!Ibuki Shared Files(required)" beside 6 body meshes of "Yasmine C1 Ibuki"; "(REQUIRED) Textures" of
+  "Yasmine Josie Rider Outfit"). It is a group of its own, always worn: in every combination (Manager mode's outfits
+  too), `base` with RuntimeOptions, and left out of the outfits' ids (each keeps its slot). Before, it was one more
+  choice of the group: the outfit wore the mod's mesh over the game's material file (the dark checkerboard) or lost
+  its textures (the part rebuilt from the game's).
 - **Option**: `id` (8 hex digits, a hash of the group key and the option's folder name: stable when the archive is
   updated or renamed; unchanged for mods without nested menus), `name` (from `modinfo.ini`), `folder`, its files,
   and a `mode`:
   - `base`: always worn, not a choice (the root group's main files: its first plain option whose name does not say
-    "addon" / "add-on");
+    "addon" / "add-on"; the files the outfit options need, above);
   - `pick`: one option of the group at a time, in a **choice** group: its author asks for one ("2! Skin": a name
     numbered with `!`, or a description saying select / choose / pick (only) one, as ZZtaii's Slotsloader Manager
     reads it), or every option of the group ships one same file (two of them on would hide each other);
@@ -142,6 +151,26 @@ An **add-on mod** (a modular mod none of whose options has a body mesh: "Mai fac
 replace the shared head `000/00/` or Outfit 2's head) makes no outfit: with `on` / `variants` its options go on the
 outfits whose files they replace (next section); with `off` it is not used (WARN).
 
+**A modular mod with options complete for several game outfits** (11/12, loader `2026-12-11-fixes`,
+`build_modular`). The one outfit is made from the game outfit its first combination is for, and the runtime swaps files
+of that costume folder only: an option complete for another game outfit was stored nowhere. And a mod whose first
+combination has no body mesh was an add-on, its complete options with it ("Akuma Heihachi Bundle": seven options
+hanging from its root, no main files; "C1 / C2 / C3 - Outfit" bodies for Outfits 1 / 2 / 3, "C1 / C2 / C3 - Face +
+Hair" their heads and hair, "C3 - Mask" a texture over C3 Outfit's; the first by folder order is a head and hair: the
+bodies fitted no outfit's joints, of the whole mod only "C1 Face/Hair" reached the game, on the game's Outfit 1; alone,
+no pak at all). Now each game outfit an option of the mod is complete for (a body mesh, part `01`) that the first
+combination does not cover gets **an outfit of its own**: the first such option in merge order, with what completes it
+(options with no body mesh, of that costume folder only (`000/` files too), replacing no file of the outfit, not named
+"add-on"; the always-installed options made for it), all worn by default and `base` (always worn: the game's head lacks
+the joints of a mod's head, an option turned off had no way back). A body option another option of the mod is complete
+for too stays a choice. An option over the outfit's files ("C3 - Mask": `003/01/mask.tex`, which "C3 - Outfit" ships
+too) stays a toggle, laid over the base. An option complete for a game outfit already covered stays an option chosen in
+game. Without a complete first combination, the first of these outfits is the mod's one outfit (its name, its options);
+every other one is named `<mod> - <body option>` ("Akuma Heihachi TK8 - C2 Outfit") and has its own copy of the options
+(its own key in `costume_options.json`, so its choices are its own); each one's `former` slots are those made from its
+game outfit (`cno`). A mod whose first combination is complete keeps that outfit as it was (same files, id and options).
+Test: `costumes/tools/parts_outfits_test/parts_outfits_test.ps1`.
+
 ### Add-ons on other outfits (20/10, loader `2026-10-20-rto-addons`)
 
 A separate add-on that makes no outfit of its own becomes runtime options of the outfits whose files it replaces
@@ -150,6 +179,16 @@ C2 and swap test"), or a lone add-on no outfit of its own mod completes (A.K.I N
 Outfit 1; Cammy C4 pale skin: textures of Outfit 4). With `off` nothing changes (such add-ons are not used). A
 retouch that made an outfit of its own (C. Viper C2 Glasses Removed, "applied to the original outfit it modifies") is
 an option too since the retouch rule (next section).
+
+**A lone add-on of colour files only** (11/12, loader `2026-12-11-fixes`): colour files (`_cmd_NNN.user`) of one game
+outfit and nothing else ("(C3) Akuma Devil Jin Color 01": `esf022/003/esf022_003_cmd_001.user.2` alone). The runtime
+swaps no colour file, so the option it was made was "not an option" and the mod reached the game nowhere. It is now
+"applied to the original outfit it modifies", as a lone add-on with a mesh: a slot of its own made from that game
+outfit, named after the mod, the game outfit's files, the mod's colour files in place of the game's same-numbered ones
+and the game's other colours (the slot's colour files, as for any slot). It is an option of no outfit. Colour files of
+a folder no game outfit has (`000/`, a missing costume) are ignored, and the log says so. Only an add-on alone in its
+sub-folder (or archive): one handled with its sub-folder stays as it was. A mod whose options include colour-only
+ones keeps them out of its options, as below.
 
 Where each group of the add-on goes (a group = a series of its menu: `!C2 Mai face accessories`):
 
@@ -175,7 +214,7 @@ the way back: no base copy). A series with a "main files" option (its name says 
 each other option **with** the main files (the main files alone are not offered) (what Fluffy installs: "1) Main files" + one of
 "2) Glasses + piercings / Glasses only / Piercings only"); in another series, options that replace a same file are one
 choice (named after the word their names share), the others On / Off. An option with colour or other files only is
-not one (nothing to swap on a model: "CVS Shin Akuma Inspired Color"). The menu shows names without the prefixes
+not one (nothing to swap on a model: an option of a modular mod; a lone add-on of colour files gets a slot, above). The menu shows names without the prefixes
 mods use for Fluffy's sort order ("!C2 Mai face accessories" -> "C2 Mai face accessories", "3) addon - remove mais
 facial wrinkles" -> "Remove mais facial wrinkles"); the manifest keeps the mod's names.
 
@@ -277,9 +316,69 @@ base's is merged without an option; one that differs only in colours stays an ou
 Their add-ons are made with it (the same add-on of several versions once). The outfit's name: what the versions' names
 share ("Aloha Ryu"), else the archive's name without its download numbers ("Lily Jun Kazama Cosplay"), else the
 base's; option labels: the words that tell their names apart ("C1" / "C2"; "Muay Thai" / "Tiger Photo" / "Tiger" from
-the archives' names when two names are alike). Not merged: Fluffy installs, modular mods, retouches, outfits put with
-their add-ons in a sub-folder. An outfit of a sub-folder holding several mods is merged only with the outfits of that
-sub-folder (versions of one archive, never identical meshes).
+the archives' names when two names are alike). Not merged: Fluffy installs, retouches, outfits put with their add-ons in
+a sub-folder. An outfit of a sub-folder holding several mods is merged only with the outfits of that sub-folder
+(versions of one archive, never identical meshes).
+
+**A modular mod's outfits for several game outfits are versions too** (11/12, loader `2026-12-11-merge-versions`,
+report "Akuma Heihachi Bundle", Wael: "C1 / C2 / C3 together, it's redundant for us"). The outfits `build_modular` makes
+one per game outfit an option is complete for (Heihachi: C1 / C2 / C3 Outfit + Face/Hair for Outfits 1 / 2 / 3; Josie
+Rider: C1 / C2) go through the same merge: one outfit named after the mod, based on the lowest game outfit's (Outfit 1's
+when there is one); their combinations' `former` rows move with their version (a Battle Settings choice of the C3 slot
+-> the outfit with C3 picked). The options no outfit wears are add-ons of the outfit made for their costume folder
+("C3 Mask": C3's). Not when such an option is a body of its own (chosen in game, as before); versions that do not fit
+stay outfits of their own, as for any merge (Ingrid AoD, Mai Changli / Feixue: other characters, their chains not the
+base's).
+- **The same look: no option** (`look_differs`). A version made for another game outfit whose look is the base's, its
+  chains the base's bytes, is merged without an option, as one of the same files: each model part, as each outfit wears
+  it on its own game outfit (the mod's mesh and material file there, else the game's), draws the same triangles in its
+  first level of detail (corners within 10 micrometres, normals and tangents within one step of their bytes: a refit to
+  another skeleton writes them again; UVs and colours the same, folded triangles left out), each with the same material
+  look, its name aside (shader fields, master material, parameters, GPU buffers, texture lists, textures by the bytes
+  the outfit loads). A material the export tool gave a placeholder (a submesh of at most two triangles, all of them
+  another submesh's) is left out, and so is a material whose alpha map is zero everywhere (`texture_blank`: it draws
+  nothing). Heihachi C2 on Outfit 2 is C1 on Outfit 1 (its fur moved by 0.36 micrometre): no
+  option, its 12 colour files not used (made for Outfit 2's materials: the outfit wears the base's, as every version).
+  Heihachi C3's mask (3 materials, 5 008 triangles) draws nothing: its `mask.tex` is 128 x 128 BC7, every block mode 6
+  with both ends 0 (RGBA 0); C3 still differs by its hair (one material drawing 48 288 triangles with the look C1 draws
+  40 488 with), so it is not the look of C1 (and its hair keeps it apart for a fight, below). Josie C2
+  wears the game's Outfit 2 head (144 more triangles than Outfit 1's): not the look; it stays an outfit (`version_fit`: its
+  part 32 mesh draws `esf_ClothA_HairBand`, which its material file, the same bytes as C1's, does not define).
+- **A part the base wears from another folder** goes there: Akuma's Outfit 1 head is the shared `000/00/`, Outfits 2
+  and 3 wear their own `002/00/`, `003/00/`; C3's head goes to `000/00/` (before: to `001/00/`, which no model loads:
+  "the outfit wears no mesh there").
+- **An add-on of one version only** (it replaces a file only that version ships, one the base neither has nor loads:
+  "C3 Mask", the mask's texture C3 Outfit has a placeholder of) is a choice of the versions: that version's files with
+  its own, named without the version's label ("Mask"). Heihachi: "Version" C1 / Mask / C3 (by folder order), required
+  (loader `2026-12-11-merge-versions`; since `2026-12-11-fight-safe-versions` Heihachi's Mask is an outfit of its own, below).
+- **Fight-safe versions** (loader `2026-12-11-fight-safe-versions`, run 8, 11/12). A version, or a choice of the versions
+  (that version's files with its add-on), with a part of **another number of materials** than the base's there
+  (`materials_differ`) is never a choice: Heihachi's C3 and Mask (hair 5 materials -> 1, body 11 -> 14) crashed every
+  fight at `StreetFighter6.exe+0x82f7220`, in `app.battle.CharacterShaderLight.LateUpdate`, ~0.03 s after the plugin
+  swapped their parts in (the fighter page and the Training popup, which have no fight lights, drew them); Aloha Ryu C2
+  (its head: 9 materials of other names over 9) loads in a fight. The mechanism is read from those runs, not from the
+  game's code. Such a version stays an outfit of its own; its add-on that would be the choice is an outfit of its own
+  too, the version's outfit wearing it, no option, named after the add-on without the words it shares with the version
+  ("Akuma Heihachi TK8 - Mask"), its id the RuntimeOptions=off combination's; the version's outfit loses its options.
+  Heihachi: "Akuma Heihachi TK8" (C1, C2 by its look, no row), "- C3 Outfit", "- Mask". Aloha Ryu: C1 / C2 one outfit,
+  C3 an outfit (the game's Outfit 3 head: 7 materials over 9). Offline check:
+  `costumes/tools/fight_swap_check/fight_swap_check.py` (every option mesh in `costume_options.json` against the slot's).
+- **Fight-safe options** (loader `2026-12-12-fight-safe-options`, run 9, 12/12). The same rule for every option: Leon as
+  Luke's "Optional - Leon Hair" and "Optional - Trimmed Hair" (a hair of 3 materials over the game's 4 at part 02)
+  crashed the first fight load and a Versus fight at the same address right after the plugin swapped `esf002v00_02`.
+  `fight_safe_options` (end of the scan, no list): an option that is not worn by default and whose mesh has another
+  number of materials than what the outfit wears at that part (the mod's mesh at the path the game outfit loads, else
+  its own folder's, else the game's) is never offered on that outfit (`ModCostume::rto_refused`); it is an outfit of its
+  own, the outfit's default options and that one (the other option of its choice taken out), built whole, no option,
+  named "<outfit> - <option>", its id the RuntimeOptions=off combination's when the mod lists it. Two such options are
+  never put together (one outfit each, as off makes one per add-on). The store checks again on what the slot really
+  loads (`fight_unsafe_mesh`, options of mod slots and of game outfits: "not offered here"), and a base copy of another
+  number of materials than the slot's mesh is not made (the option then has no "None"). The log says
+  `fight check: N option meshes checked, M refused`; `fight_swap_check.py` checks the base copies too. Leon as Luke:
+  "Leon as Luke" (its "Optional - More muscles" as before), "Leon as Luke - Optional - Leon Hair", "Leon as Luke - Optional - Trimmed Hair".
+- Colours: the outfit's are the base's (Heihachi: C1's 19 colour files); a version's colour files are in its pick but
+  not swapped live (the pick is marked partial), its materials the base has not get entries in the slot's colour files
+  (below: C3's `esf_Omen`, `esf_Hair_Top`).
 
 **Colour entries of an option's materials** (`on` only, `add_slot_files`, `cmd_add_missing_clusters` in
 `patch.cpp`). Colour files are not swapped live, so the slot's own ones colour every option: a material no entry
@@ -594,6 +693,12 @@ natives/stm/product/model/esf/<fighter>/<slot folder>/rto/<option id>/_/<path in
   dress group keeps None: its base copy is the main files' `mini1_atos.tex` (the same file as its "side stripes").
 - The pak builder already stores identical data once: the copies of a file shared by the slot and by its options,
   or by several slots, cost an entry (48 bytes), not their size.
+- **Checked with the slot** (11/12, loader `2026-12-11-fixes-refs`, `slotcheck::check_options`): once the slot itself
+  loads, every option's files and base copies are in the pak and every texture their material files name is there
+  (each option alone over what the outfit wears). The runtime would wait for a file that never comes: an option that
+  fails is not offered on that outfit (`check: runtime option <name> not offered on <fd>/<folder> (<why>)`), a base
+  copy that fails is dropped with the rest of its part unit (the outfit's own file stays). Test:
+  `costumes/tools/missing_refs_test` (its `slot_refs.py` reads every reference back from the pak).
 
 Mai mini dress, measured offline (game base pak, mod from its archive):
 
@@ -863,8 +968,12 @@ does, the fallback above is the next step.
 - **Key**: `F` (or the pad's A / Cross) with the costume row focused opens the menu. The Color Mod's keys are
   elsewhere: F on the Color row (its editor), X (Drive colours), C / V inside its editor; its editor and this menu
   never open together (both need the option window closed).
-- **Title**: the outfit's name in capitals and the side (`MINI DRESS MAI C1 SWAP  -  P1`); a name longer than 40
-  characters (UTF-8; 30 when the menu has several pages) is cut and ends with `...`, so the side stays readable.
+- **Title**: the outfit's name in capitals and the side (`MINI DRESS MAI C1 SWAP  -  P1`), the name as the Costume row
+  shows it (an archive's extension and download suffix left out, `words::outfit_label`) and whole: a title
+  wider than its place scrolls in it ("Long names scroll" below; until 11/12 a name past 40 characters, 30 with
+  several pages, was cut with `...`). With the names feature left out nothing scrolls it and the window's title shows
+  it as the game lays out a long title there (logged once a session: `name scroll: the option window's title, as found`,
+  its fit).
   Several pages: the Color Mod's colour editor's paged title, `<ICON KeyA>   MINI DRESS MAI C1 SWAP  -  P1   1/2
   <ICON KeyE>` (pad: `<ICON BtnL1>` / `<ICON BtnR1>`; the glyphs of the device in use when the pages were built). The costume row shows the outfit's label
   (the loader's name message, "Outfit VII" for an outfit with none: `docs/MANAGER_CONTRACT.md`, "What the game shows"), scrolling when it
@@ -923,7 +1032,12 @@ ScissorRect, local to the text, moves the other way. That class itself isn't use
 
 - **Where:** the Costume row of Fighter Settings, of the character select's panels, of Training's popup, of Opponent Outfit Settings; the
   summary lines of Opponent Outfit Settings and of Replays > Settings; the big stage banner's name in Battle Settings, Training and Replays >
-  Settings (there, only a name wider than the banner scrolls, inside it).
+  Settings (there, only a name wider than the banner scrolls, inside it); every row of the option window (Battle Settings' costume options
+  among them) and of the Options screen; every row the costume options borrow on the character select's panels and in Training's popup
+  (11/12: their titles and values are written whole, no longer cut at 24 / 28 characters; a value between its arrows, a title in its region;
+  the mode puts each one back before it gives the rows back, and a copy laid on a sliding title, the ▲ / ▼ arrows, keeps to the title's
+  own place); the outfit's name at the right of Fighter Settings' guide bar (11/12, in the room the bar's text leaves, no longer cut at 40
+  characters: "Outfit name on Fighter Settings").
 - **A Costume row's place** runs between its two arrows, read on that row, 8 units inside each; the text's own region doesn't count (it reaches
   past the arrows on the character select and stops well inside them on Opponent Outfit Settings). A name wider than its region but inside the
   arrows stays where it is at full size.
@@ -948,15 +1062,18 @@ ScissorRect, local to the text, moves the other way. That class itself isn't use
   input guide bar's line (the bar's left margin mirrored). The options menu's title without "- P1": an outfit of
   the options manifest = its label (the mod's name, e.g. "Aloha Ryu"; a game outfit with options: "Outfit 1"),
   another of ours = its label in `outfits.json`, any other game outfit = the costume row's own text (the game's
-  name, e.g. "DriveTech Wear"). Cut at 40 characters ("..."). The outfit: an `app.UIPartsMatchingFighterSetting`
+  name, e.g. "DriveTech Wear"). A mod's label as the Costume row shows it (`words::outfit_label`: an archive's name without its
+  extension and the download site's suffix, `common/outfit_display.hpp`). Whole, at full size: a name wider than the room the
+  bar's text leaves (from 48 px after that text to the right end) slides in that room with the Costume rows' scroller
+  (`name_scroll.cpp`, "Long names scroll"); until 11/12 it was cut at 40 characters ("..."). The outfit: an `app.UIPartsMatchingFighterSetting`
   (`FighterId`, `GetCostumeId()`) in the screen's parts list or its flow's settings, else the fighter of the
   preview model built since the screen came up (`esfNNNv..`) and the outfit by the costume row's text (a slot's label as the
   loader wrote it, or the registry's "Outfit II"). Worked with `RuntimeOptions` off too in 1.13 - 1.15 (its own module; the preview's
   fighter then only came from the screen).
 - **Shown** while Fighter Settings is on screen on its Character tab (the costume row shown: its Titles and Profile tabs keep the
   agent and main control visible, read 07/11) and no option window is open; **hidden** under our options menu and
-  the Color Mod's colour editor (their own guide bar and camera hints are there), off that screen, and when it would
-  come within 48 px of the bar's own text (its entries change with the focused row).
+  the Color Mod's colour editor (their own guide bar and camera hints are there), off that screen, and when the room the
+  bar's own text leaves (its entries change with the focused row) is under 160 px, too narrow to read a sliding name in.
 - **How**: never the bar's text (one writer, see above). A copy of the bar's item template `e_text_0` (the element
   the game duplicates for each entry: same font, size, colour) named `e_text_slots_outfit`, added under
   `c_guideBtn`'s parent with the core's `ui_clone_control` (core 0.8.2+). R19: the copy is made inside a post-hook of
@@ -1013,8 +1130,12 @@ ScissorRect, local to the text, moves the other way. That class itself isn't use
   through the core. Hidden + ForceInvisible when its row has no arrow and when leaving. Fallback: no hook, no
   `ui_clone_control`, 3 copies refused, or a copy still missing a second after it was asked: the arrows go before the
   titles ("▲ " / "▼ ") for the session (one log line with the counts).
-- **Offered** only while the side's model wears an outfit with options (rto.cpp `select_slot`: the select model was
-  identified as wearing it after the panel's fighter / costume last changed), the panel has been active 20 frames
+- **Offered** only while the side's model wears an outfit with options and that outfit is the panel's own (its
+  fighter / costume, `rto_data` `worn_is_shown`), whatever the order the game built the model and wrote the panel in
+  (11/12: the grid's hover built Akuma's Type 1 model before the pick wrote the panel, and the entry waited for another
+  outfit; the rule of 20/10 until then: the model identified after the panel last changed). A model still wearing
+  another outfit never counts; a panel outfit without options of its own (Random) keeps the rule of 20/10. Battle
+  Settings' entry has only the costume row's text, no outfit number: that rule too. The panel has been active 20 frames
   and one of its rows has the focus, no option window is open (the Color Mod's colour editor uses C), and the Color
   Mod's DI mode does not hold the panel. Online: only when one panel alone is active (taken as the player's own), and
   the options edited are P1's (the player's own fighter wears P1's options online, as in a fight).

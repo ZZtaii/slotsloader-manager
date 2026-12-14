@@ -18,6 +18,8 @@
 #include <string>
 #include <utility>
 
+#include "../../common/outfit_display.hpp"
+
 namespace slots::words {
 
 struct GameWordRow { const char* key; const char* guid; const char* english; };
@@ -175,7 +177,9 @@ inline int roman_1_to_100(const std::string& r) {
 }
 // A label written in English by the loader's files for one of the game's outfits ("Outfit 2", "Drive Tech", "DriveTech"): the
 // game's name. The loader's own placeholder "Outfit VII" (a slot with no mod label): the game's word for Outfit with the roman number,
-// as the loader writes it in the game's name file. Anything else (a mod's name): as it is, a name is never translated.
+// as the loader writes it in the game's name file. Anything else (a mod's name): never translated, shown as the loader shows it in the
+// Costume row (common/outfit_display.hpp: an archive's name without its extension and the download site's suffix; 11/12: the guide
+// bar's name, Training's popup and the options window's title showed "... 3055 1.1B 2026-08-05T05-49Z b1CyOVPAa.zip").
 inline std::string outfit_label(const std::string& label) {
     if (label == "DriveTech" || label == "Drive Tech") return outfit_name(4);
     if (label.size() > 7 && label.compare(0, 7, "Outfit ") == 0) {
@@ -188,7 +192,8 @@ inline std::string outfit_label(const std::string& label) {
         if (!digits) return roman_1_to_100(label.substr(7)) ? game_arg(G::OutfitN, label.substr(7)) : label;
         return n >= 1 && n <= 4 ? outfit_name(n - 1) : game_arg(G::OutfitN, std::to_string(n));
     }
-    return label;
+    const std::string shown = outfit_display_name(outfit_display_tidy(label));
+    return shown.empty() ? label : shown;
 }
 
 // ---- how much room a text takes ----

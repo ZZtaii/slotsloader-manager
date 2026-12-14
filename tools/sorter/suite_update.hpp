@@ -104,15 +104,20 @@ struct SelfInstall {
 };
 
 // asked: the player pressed the key (looked up even when state.json turns the automatic check off).
-// manifest_file (tests): a manifest read from that file instead of GitHub's latest release; what it offers is installed only from
-// an assets folder (suite_install). self: the Manager's own version looked up in the same manifest (one request for both). It is
+// Every manifest is read with its signature (updater/src/update_sign.hpp: manifest.json.sig of the same release) checked first: no
+// valid signature by a key this exe trusts = no manifest (Failed, why in the log). Then a manifest of a lower suite than the highest
+// this Manager read (settings.ini highest_verified_suite) or the game folder's state.json has seen (run_check) is refused too.
+// manifest_file (tests): a manifest read from that file instead of GitHub's latest release, with its signature beside it
+// (<file>.sig), checked the same way: the released exe trusts the release keys only (a file is no way around the check), the test
+// build build\update_tests\SF6_OVERDRIVE_Manager_testkeys.exe (tools\sorter\build.bat) the test keys only. What it offers is
+// installed only from an assets folder (suite_install). self: the Manager's own version looked up in the same manifest (one request for both). It is
 // looked up without a game folder too. Where no package of the suite is installed, nothing is written in the game folder.
 // tag (the server push, update_push.hpp): "1.69.0" reads that release's own manifest (releases/download/v1.69.0/manifest.json), never
 // "latest" (GitHub's latest lags a little after a publish); "" the latest release's. A manifest file (tests) wins over both.
 SuiteCheck suite_check(const std::wstring& game_dir, bool asked, const std::wstring& manifest_file = L"", SelfCheck* self = nullptr,
                        const std::string& tag = "");
 // Installs, looked at again first (the game may have updated itself since the check). Refused while the game runs (game_running:
-// the caller's look at it). progress: written while it downloads.
+// the caller's look at it), and without a manifest whose signature was checked (c.plan). progress: written while it downloads.
 // chosen null: the update `c` offers (state Available), as the game's box installs it: the packages installed and older, the new
 // ones the release offers. chosen given (the Home's install): every package installed and older, plus the chosen ids the game
 // folder does not have ("reframework": REFramework, only where there is no dinput8.dll), plus the packages they need; one that
@@ -124,8 +129,9 @@ SuiteInstall suite_install(const std::wstring& game_dir, const SuiteCheck& c, co
 // The ids a Home choice installs once its needs are added (the list's "required" rows): `on` plus what they need, REFramework
 // and the Native Core always. Only ids of c.packages (and kBaseId).
 std::vector<std::string> suite_choice_closure(const SuiteCheck& c, const std::vector<std::string>& on);
-// Replaces `exe` (default: the running one) by the release's. Tests: `assets`, a folder holding the release's zip, read instead
-// of GitHub (the only way a manifest read from a file is installed; the checks are the same).
+// Replaces `exe` (default: the running one) by the release's; refused without a manifest whose signature was checked. The zip is
+// read once: its size and sha256 checked on those bytes, the exe taken out of those bytes. Tests: `assets`, a folder holding the
+// release's zip, read instead of GitHub (the only way a manifest read from a file is installed; the checks are the same).
 SelfInstall self_install(const SelfCheck& c, const std::string& lang, sf6up::Progress* progress = nullptr,
                          const std::wstring& exe = L"", const std::wstring& assets = L"");
 // The running exe's path; <exe>.old, left by a self-install, deleted (at start: the old process is gone by then, or next time)

@@ -21,11 +21,14 @@
 //   - R1: every other write (text, place, visibility) from LateUpdateBehavior, by us only.
 // Shown while Fighter Settings is on screen on its Character tab (the costume row shown; the Titles and Profile tabs
 // keep the agent and its main control visible and hide the rows: read 07/11) and no option window is open (our options
-// menu and the Color Mod's colour editor have their own guide bar and camera hints there); hidden otherwise, at once,
-// and when it would run into the bar's own text.
+// menu and the Color Mod's colour editor have their own guide bar and camera hints there); hidden otherwise, at once.
+// The name whole, at full size (Wael: never cut nor squeezed; it was cut at 40 characters until 11/12): one too long for
+// the room the bar's text leaves slides in that room (name_scroll.cpp, the Costume rows' scroller); hidden only when that
+// room is too small to read a name in.
 #include "slots.hpp"
 #include "slots_ui.hpp"
 #include "rto.hpp"
+#include "name_scroll.hpp"
 #include "words.hpp"
 #include "../../common/outfit_display.hpp"
 
@@ -37,11 +40,11 @@ namespace slots::fsname {
 namespace {
 
 const char* kCopyName = "e_text_slots_outfit";    // not "p_...": never taken for a UI part (R20)
-constexpr size_t kNameChars = 40;                 // the menu title's cut (rto_menu.cpp)
 constexpr int kMaxRefused = 3;                    // copies refused per session, then the label stays off
 constexpr uint32_t kPassFrames = 10;              // placement, overlap and the bar's text re-read
 constexpr uint32_t kNameFrames = 5;               // the outfit shown re-read
 constexpr float kGap = 48.0f;                     // free space kept between the bar's text and the name (1080p units)
+constexpr double kMinRoom = 160;                  // the narrowest room a long name slides in (a Costume row's place: about 190)
 constexpr int kQuickPasses = 10;                  // passes on the next frames while the name's drawn width is not read yet
 
 const SF6CoreAPI* A() { return ui::core(); }
@@ -128,6 +131,7 @@ std::string g_src_log, g_geo_log;
 std::string g_meas_name;                          // the name whose drawn width was last measured, and that width
 double g_meas_w = 0;
 int g_quick = 0;                                  // passes left on the next frames (the drawn width not read yet)
+float g_slide_w = 0;                              // the room the name slides in (the copy's units), 0: it fits, not driven
 
 bool visible(Obj* o) {
     Obj* cm = o ? call_obj(o, "get_ControlMain") : nullptr;
@@ -188,8 +192,12 @@ void* copy_now() { return g_bar.parent ? A()->ui_find_child(g_bar.parent, kCopyN
 void hide(const char* why) {
     if (g_shown) {
         if (bar_live(false))                      // its agent hidden too: the copy would come back with it
-            if (void* c = copy_now()) A()->ui_set_visible(C(), c, 0);
+            if (void* c = copy_now()) {
+                namescroll::release(c);           // a sliding name put back first
+                A()->ui_set_visible(C(), c, 0);
+            }
         g_shown = false;
+        g_slide_w = 0;
         logf("fs name: hidden (%s)", why);
     }
 }
@@ -255,7 +263,7 @@ std::string read_name(Obj* agent) {
     if (sel.fid <= 0) std::snprintf(src, sizeof src, "fighter not found (no settings part, no preview model yet): %s", what);
     else std::snprintf(src, sizeof src, "F%d outfit %d from %s: %s", sel.fid, sel.cos, sel.how, what);
     if (g_src_log != src) { g_src_log = src; logf("fs name: %s", src); }
-    return rto::clip_name(name, kNameChars);
+    return name;
 }
 
 // ---- placement (1080p GUI units; the bar's own space, every scale applied) ----
@@ -400,10 +408,15 @@ void pass(const std::string& name) {
     }
     const bool measured = name == g_meas_name && g_meas_w > 0;   // no show / hide back and forth once measured
     const double nw = measured ? g_meas_w : bar_glyphs > 0 ? tw / bar_glyphs * glyphs(name) : 0;
+    // The room the bar's own text leaves (its entries change with the focused row): a name wider than it slides in it from
+    // its left edge (name_scroll.cpp clips it there and moves it), at full size
+    const double text_r = left + k * tw;
+    const double room = right - (tw > 0 ? text_r + kGap : left);
+    const bool wide = nw > 0 && k * nw > room + 0.5;
     // Placed by its LEFT point at (right - drawn width): a text is laid out from the left of its region, and the copy
     // keeps the template's region (about the bar's width). Placed by its right point it was drawn at that region's
     // far left, off screen (20/10: "...ch Wea" left of "Esc Back" while the name was meant to end at x 1759).
-    const double name_l = right - k * nw;
+    const double name_l = wide ? right - room : right - k * nw;
     const float x = static_cast<float>((name_l - off) / sc);
     const float y = static_cast<float>(b.y + b.sy * t.y);
     const int cp = (t.cp / 4) * 4;                                          // the bar text's row, its left point
@@ -420,29 +433,31 @@ void pass(const std::string& name) {
         SF6CoreArg pc{}; pc.type = SF6CORE_ARG_I64; pc.v.i = cp;
         if (a->obj_invoke(C(), c, "set_ControlPoint(via.gui.ControlPoint)", &pc, 1, nullptr) == SF6CORE_OK) g_cp = cp;
     }
+    namescroll::release_unless(c, name);          // another name: its place back first
+    if (!wide) namescroll::release(c);            // it fits: placed here, not slid
     if (name != g_written && a->ui_set_text(C(), c, name.c_str()) == SF6CORE_OK) g_written = name;
     a->ui_set_scale(C(), c, b.sx * t.sx, b.sy * t.sy, 1.0f);           // compared first by the core
-    a->ui_set_position(C(), c, x, y, t.z);
+    if (!namescroll::busy(c, x, y)) a->ui_set_position(C(), c, x, y, t.z);   // sliding: the scroller's, from this left edge
 
-    // Into the bar's own text (its entries change with the focused row): hidden
-    const double text_r = left + k * tw;
-    const bool overlap = tw > 0 && nw > 0 && name_l < text_r + kGap;
+    // Too little room beside the bar's own text to read a name in: hidden
+    const bool cramped = wide && room < kMinRoom;
     // Logged once per change: the rectangle meant (root space), how it was written, and where the copy was found
     // drawn (its region and global position, as they were before this pass's writes)
     float gp[3] = {}, rs[2] = {};
     const bool have_gp = floats(reinterpret_cast<Obj*>(c), "get_GlobalPosition", gp, 2);
     const bool have_rs = floats(reinterpret_cast<Obj*>(c), "get_RegionSize", rs, 2);
     char geo_s[400];
-    std::snprintf(geo_s, sizeof geo_s, "canvas %.0f, bar text %.0f-%.0f, name %.0f-%.0f (width %.0f %s, cp %d, x %.1f y %.1f "
+    std::snprintf(geo_s, sizeof geo_s, "canvas %.0f, bar text %.0f-%.0f, name %.0f-%.0f%s (width %.0f %s, cp %d, x %.1f y %.1f "
                   "in a parent at %.1f scale %.2f, copy scale %.2f; found at global x %s, region %s)",
-                  canvas, left, text_r, name_l, right, k * nw, measured ? "drawn" : "estimated", cp, x, y, off, sc,
-                  b.sx * t.sx, have_gp ? std::to_string(static_cast<int>(std::lround(gp[0]))).c_str() : "?",
+                  canvas, left, text_r, name_l, right, wide ? ", sliding in it" : "", k * nw, measured ? "drawn" : "estimated", cp, x, y,
+                  off, sc, b.sx * t.sx, have_gp ? std::to_string(static_cast<int>(std::lround(gp[0]))).c_str() : "?",
                   have_rs ? (std::to_string(static_cast<int>(std::lround(rs[0]))) + "x" +
                              std::to_string(static_cast<int>(std::lround(rs[1])))).c_str() : "?");
     if (g_geo_log != geo_s) { g_geo_log = geo_s; logf("fs name: '%s': %s", name.c_str(), geo_s); }
-    if (name.empty() || overlap) { hide(name.empty() ? "no name" : "it would run into the bar's text"); return; }
+    if (name.empty() || cramped) { hide(name.empty() ? "no name" : "too little room beside the bar's text"); g_slide_w = 0; return; }
     a->ui_set_force_invisible(C(), c, 0);         // the template's lock, copied with it
     a->ui_set_visible(C(), c, 1);
+    g_slide_w = wide ? static_cast<float>(room / k) : 0.0f;   // the room in the copy's units (its scale 1 on every bar read)
     if (!g_shown) { g_shown = true; logf("fs name: shown '%s'", name.c_str()); }
     if (!measured && g_quick < kQuickPasses) ++g_quick;   // read its drawn width on the next frames, then place again
     else g_quick = kQuickPasses;
@@ -463,9 +478,12 @@ void update(Obj* agent) {
         const std::string n = read_name(agent);
         if (n != g_name) { g_name = n; g_pass_at = 0; g_quick = 0; }
     }
-    if (g_pass_at && g_frame - g_pass_at < kPassFrames && !(g_quick > 0 && g_quick < kQuickPasses)) return;
-    g_pass_at = g_frame;
-    pass(g_name);
+    if (!g_pass_at || g_frame - g_pass_at >= kPassFrames || (g_quick > 0 && g_quick < kQuickPasses)) {
+        g_pass_at = g_frame;
+        pass(g_name);
+    }
+    if (g_shown && g_slide_w > 0)                 // a long name slides: moved every frame (R35: the copy found by name)
+        if (void* c = copy_now()) namescroll::drive(c, g_slide_w);
 }
 
 } // namespace

@@ -129,7 +129,7 @@ namespace SlotsInstaller
         private FlatButton BuildResetOptions()
         {
             resetOptionsButton = Button("Reset options", false, 112, delegate { ResetOptions(); });
-            resetOptionsButton.Navigation = true; resetOptionsButton.Font = Palette.Small; resetOptionsButton.Dock = DockStyle.Right; resetOptionsButton.Margin = Padding.Empty; resetOptionsButton.Visible = false;
+            resetOptionsButton.Navigation = true; resetOptionsButton.Font = Palette.Small; resetOptionsButton.Margin = Padding.Empty; resetOptionsButton.Visible = false;
             resetOptionsButton.AccessibleName = "Reset options to the mod's defaults";
             return resetOptionsButton;
         }
@@ -138,7 +138,13 @@ namespace SlotsInstaller
         {
             return package != null && !new HashSet<string>(selectedOrder, StringComparer.OrdinalIgnoreCase).SetEquals(DefaultOptionIds());
         }
-        private void UpdateResetOptions() { if (resetOptionsButton != null) { resetOptionsButton.Visible = OptionsDifferFromDefaults(); resetOptionsButton.Enabled = !busy; } }
+        private void UpdateResetOptions()
+        {
+            if (resetOptionsButton == null) return;
+            bool show = OptionsDifferFromDefaults();
+            resetOptionsButton.Visible = show; resetOptionsButton.Enabled = !busy;
+            if (show != resetOptionsShown) { resetOptionsShown = show; RelayoutChoiceTabs(); }   // 9 Dec 2026: the row makes room (MainFormChoiceTabs.cs)
+        }
         internal void ResetOptions()
         {
             if (busy || package == null) return;
