@@ -3,7 +3,7 @@
 # `fluffy-removed`, the old `fluffy-status` alias); everything else is prose and must not contain the word.
 param([Parameter(Mandatory = $true)][string]$Project, [string[]]$Extra = @())
 $ErrorActionPreference = 'Stop'
-$files = @((Join-Path $Project 'README.md'), (Join-Path $Project 'src\API.md')) + @(Get-ChildItem -LiteralPath (Join-Path $Project 'docs') -Filter '*.md' | ForEach-Object { $_.FullName }) + $Extra
+$files = @((Join-Path $Project 'README.md'), (Join-Path $Project 'src\API.md')) + @(Get-ChildItem -LiteralPath (Join-Path $Project 'docs') -Filter '*.md' | ForEach-Object { $_.FullName }) + @(Get-ChildItem -LiteralPath (Join-Path $Project 'lang') -Filter 'HELP.*.md' -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName }) + $Extra
 $hits = @()
 foreach ($file in $files) {
     if (-not (Test-Path -LiteralPath $file)) { continue }

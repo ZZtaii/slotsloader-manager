@@ -85,7 +85,18 @@ namespace SlotsInstaller
             var blocks = new List<JsonObj> { new JsonObj().Add("type", "text").Add("text", System) };
             if (Knowledge.Length > 0) blocks.Add(new JsonObj().Add("type", "text").Add("text", Knowledge).Add("cache_control", new JsonObj().Add("type", "ephemeral").Add("ttl", "1h")));
             else blocks[0].Add("cache_control", new JsonObj().Add("type", "ephemeral").Add("ttl", "1h"));
+            // 1.3: the app's language, after the cached blocks so the cache stays shared across languages.
+            if (!Lang.IsEnglish && Lang.Code != Lang.Pseudo)
+                blocks.Add(new JsonObj().Add("type", "text").Add("text", "The person uses Slotsloader Manager in " + LanguageForAssistant() +
+                    ". Answer in that language. The documentation names screens, buttons and settings in English while the app shows them translated: when you name one, put the English name in parentheses after your translation the first time, so the person can match it either way."));
             return AssistantJson.Write(blocks);
+        }
+
+        // The language's English name ("Japanese"); a translation file may have none: its own name and code then.
+        private static string LanguageForAssistant()
+        {
+            Lang.Language l = Lang.Find(Lang.Current);
+            return !String.IsNullOrWhiteSpace(l.EnglishName) ? l.EnglishName : l.Name + " (" + l.Code + ")";
         }
     }
 

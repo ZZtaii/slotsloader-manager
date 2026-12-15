@@ -385,9 +385,9 @@ namespace SlotsInstaller
             Require(Get<ModPackage>(form, "package") != null && String.Equals(Get<ModPackage>(form, "package").SourcePath, archive, StringComparison.OrdinalIgnoreCase), "Enter/top match did not open the first library result.");
             search.Clear();
             var gear = Get<FlatButton>(form, "navSettings");
-            var menu = gear.ContextMenuStrip.Items.OfType<ToolStripMenuItem>().FirstOrDefault(i => i.Text == "Keyboard shortcuts");
-            Require(menu != null && menu.DropDownItems.Count == Shortcuts.All.Length && menu.DropDownItems.OfType<ToolStripMenuItem>().All(i => !String.IsNullOrEmpty(i.ShortcutKeyDisplayString)), "Gear menu does not list the keyboard shortcuts.");
-            Require(gear.ContextMenuStrip.Items.OfType<ToolStripMenuItem>().Any(i => i.Text.StartsWith("Settings") && i.ShortcutKeyDisplayString == "Ctrl+,"), "Settings menu item does not show its shortcut.");
+            var menu = gear.ContextMenuStrip.Items.OfType<System.Windows.Forms.ToolStripMenuItem>().FirstOrDefault(i => i.Text == "Keyboard shortcuts");
+            Require(menu != null && menu.DropDownItems.Count == Shortcuts.All.Length && menu.DropDownItems.OfType<System.Windows.Forms.ToolStripMenuItem>().All(i => !String.IsNullOrEmpty(i.ShortcutKeyDisplayString)), "Gear menu does not list the keyboard shortcuts.");
+            Require(gear.ContextMenuStrip.Items.OfType<System.Windows.Forms.ToolStripMenuItem>().Any(i => i.Text.StartsWith("Settings") && i.ShortcutKeyDisplayString == "Ctrl+,"), "Settings menu item does not show its shortcut.");
             report.Add("PASS: shortcuts Ctrl+F/Esc/Ctrl+1/Ctrl+2/Ctrl+3/Ctrl+,/F5/Ctrl+O/Ctrl+Shift+O/Ctrl+Shift+F map as documented (none installs, uninstalls or removes); page switching, search focus/clear and refresh work through ProcessCmdKey; Enter in search opens the top match; the gear lists every shortcut.");
         }
 

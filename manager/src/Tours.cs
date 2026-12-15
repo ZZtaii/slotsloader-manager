@@ -34,7 +34,7 @@ namespace SlotsInstaller
     // control is, and an accent ring around the hole; the checks drive ShowStep directly and render it themselves.
     internal sealed class TourForm : Form
     {
-        private static readonly Font StepFont = new Font("Segoe UI", 9.5F, FontStyle.Bold), TitleFont = new Font("Segoe UI Semibold", 16F), BodyFont = new Font("Segoe UI", 12F), ButtonFont = new Font("Segoe UI Semibold", 11F);
+        private static readonly Font StepFont = new Font(Lang.UiFont, 9.5F, FontStyle.Bold), TitleFont = new Font(Lang.UiFontSemibold, 16F), BodyFont = new Font(Lang.UiFont, 12F), ButtonFont = new Font(Lang.UiFontSemibold, 11F);
         private const TextFormatFlags Wrap = TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix | TextFormatFlags.TextBoxControl;
         private readonly MainForm host;
         private readonly List<TourStep> steps;

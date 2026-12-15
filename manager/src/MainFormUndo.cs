@@ -238,7 +238,7 @@ namespace SlotsInstaller
         {
             if (FluffyBlocksPak) return "Can't undo yet: " + FluffyPakReason;
             int mods = Engine().Fluffy().Mods.Count;
-            return mods == 0 ? null : "Can't undo yet: the external mod manager has " + ReplacePlanner.N(mods, "mod") + " installed. Uninstall " + (mods == 1 ? "it" : "them") + " there, close it, then press Undo again.";
+            return mods == 0 ? null : String.Format(mods == 1 ? "Can't undo yet: the external mod manager has {0} mod installed. Uninstall it there, close it, then press Undo again." : "Can't undo yet: the external mod manager has {0} mods installed. Uninstall them there, close it, then press Undo again.", mods);
         }
     }
 }

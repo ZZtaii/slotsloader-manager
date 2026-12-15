@@ -366,7 +366,7 @@ namespace SlotsInstaller
 
         private Rectangle OwnerBounds()
         {
-            Form ownerForm = ownerControl == null ? null : ownerControl.FindForm() ?? ownerControl as Form;
+            System.Windows.Forms.Form ownerForm = ownerControl == null ? null : ownerControl.FindForm() ?? ownerControl as System.Windows.Forms.Form;
             if (ownerForm != null && ownerForm.Visible && ownerForm.WindowState != FormWindowState.Minimized) return ownerForm.Bounds;
             return Rectangle.Empty;
         }

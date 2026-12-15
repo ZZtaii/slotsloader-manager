@@ -46,7 +46,8 @@ $testCases = @(
     @{ Name='slots'; Arguments=@('--slots-check', ('"' + $testFixtures + '"')) },
     @{ Name='queue'; Arguments=@('--queue-check', ('"' + (Join-Path $OutputDirectory 'queue-check') + '"')) },
     @{ Name='material'; Arguments=@('--material-check', ('"' + (Join-Path $OutputDirectory 'material-check') + '"')) },
-    @{ Name='wording'; Arguments=@('--wording-check', ('"' + $testFixtures + '"')) }
+    @{ Name='wording'; Arguments=@('--wording-check', ('"' + $testFixtures + '"')) },
+    @{ Name='languages'; Arguments=@('--lang-check', ('"' + (Join-Path $OutputDirectory 'lang-check') + '"')) }
 )
 $realCases = @(
     @{Name='real-backend'; Arguments=@('--self-test', ('"' + $testFixtures + '"'))},

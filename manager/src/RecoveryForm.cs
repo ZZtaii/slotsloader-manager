@@ -45,7 +45,7 @@ namespace SlotsInstaller
             layout.Controls.Add(explanation,0,0);
             rowImages=new ImageList {ImageSize=new Size(1,32),ColorDepth=ColorDepth.Depth32Bit}; rowImages.Images.Add(new Bitmap(1,32));
             copies=new BufferedModList {LogicalRowHeight=32,RepaintAfterScroll=true,Dock=DockStyle.Fill,View=View.Details,HeaderStyle=ColumnHeaderStyle.None,OwnerDraw=true,SmallImageList=rowImages,FullRowSelect=true,HideSelection=false,MultiSelect=false,BackColor=Palette.Surface,ForeColor=Palette.Text,BorderStyle=BorderStyle.None,Font=Palette.Normal,Margin=new Padding(0)};
-            copies.Columns.Add("Name",235); copies.Columns.Add("Character",120); copies.Columns.Add("Type",80); copies.Columns.Add("Date",160); copies.Columns.Add("Size",100);
+            copies.Columns.Add(Lang.T("Name"),235); copies.Columns.Add(Lang.T("Character"),120); copies.Columns.Add(Lang.T("Type"),80); copies.Columns.Add(Lang.T("Date"),160); copies.Columns.Add(Lang.T("Size"),100);
             copies.DrawItem+=delegate(object sender,DrawListViewItemEventArgs e) { if (copies.View!=View.Details) e.DrawDefault=true; };
             copies.DrawSubItem+=delegate(object sender,DrawListViewSubItemEventArgs e)
             {

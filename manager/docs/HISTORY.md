@@ -2,6 +2,14 @@
 
 ## Next
 
+### Manager 1.3: Japanese, Simplified Chinese, French and Spanish (15 Dec 2026, 1.3)
+
+- Asked for by many players. The interface and the Help come in Japanese (`ja`), Simplified Chinese (`zh-Hans`, also for Traditional Chinese for now), French (`fr`) and Spanish (`es`). The language follows the Windows display language; gear > Language picks another, and a choice turns Automatic off for good (kept in `Data\language.txt`). How it works and how to write translatable text: DEVELOPMENT.md "Languages (1.3)".
+- The source stays English: shadow WinForms types (`LangControls.cs`) send shown text through `Lang.T`, which looks it up in catalogues keyed by the English (`lang/<code>.txt`, compiled into the exe as gzip resources because an update cannot add files). About 60 files were changed so that every message is a whole sentence (no glued plurals or pieces); the English text is unchanged apart from two fixed typos ("modss", "uninstall them there").
+- Translation kits: `tools/lang/catalogue.py kit <code>` writes a spreadsheet for a translator. Anyone can try one in gear > Language > Add a translation file (`LangKit.cs`); it is kept in `Data\lang`, listed beside the built-in language with the translator's credit, and its gaps show the built-in text. `catalogue.py import` ships a returned one.
+- An independent review in a separate session found 9 matching bugs and 120 wording points; all fixed before release. Short templates never match across sentences, count entries only take numbers, empty values match, mod and option names and descriptions are never translated, dialog titles and dates follow the language. The texts were translated and reviewed by AI agents, not yet by native speakers.
+- Checks: a `languages` group (`--lang-check`): catalogues, Help structure and links, a kit as Excel writes it, a file beside a built-in language, which Windows language picks which, and the review's matching cases on a made-up language.
+
 ### Manager 1.2: Slotsloader 1.41.0, new icon (14 Dec 2026, 1.2)
 
 - Slotsloader 1.40.0 (Mod Suite v1.73.3, Native Core 0.9.73, sync PR #87, merged on the user's word) shipped first. It holds the Slotsloader Manager mode weapon fix (1.39.2): an extra outfit without a weapon of its own shows the game's weapon.

@@ -172,9 +172,11 @@ namespace SlotsInstaller
                     .Select(c => RecipeDraft.NameOf(c, packages[i])).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
                 List<string> names = missing.Select(t => Path.GetFileNameWithoutExtension(t)).ToList();
                 string list = String.Join(", ", names.Take(3)) + (names.Count > 3 ? " and " + (names.Count - 3) + " more" : "");
-                string note = topFirst[i].Shown + " is " + (files.Count == 1 ? "a material file" : "material files") + " made for another model. Here it goes on " + replaced + "'s model, and it uses "
-                    + ReplacePlanner.N(missing.Count, "texture") + " that neither the game nor this recipe has (" + list + "). " + replaced + " will not look right in game and may not show at all.";
-                if (bringers.Count > 0) note += " Those textures come with " + (bringers.Count <= 2 ? String.Join(" and ", bringers) : ReplacePlanner.N(bringers.Count, "other option")) + " of " + topFirst[i].Mod + ".";
+                string note = String.Format(files.Count == 1
+                    ? "{0} is a material file made for another model. Here it goes on {1}'s model, and it uses {2} that neither the game nor this recipe has ({3}). {1} will not look right in game and may not show at all."
+                    : "{0} is material files made for another model. Here it goes on {1}'s model, and it uses {2} that neither the game nor this recipe has ({3}). {1} will not look right in game and may not show at all.",
+                    topFirst[i].Shown, replaced, ReplacePlanner.N(missing.Count, "texture"), list);
+                if (bringers.Count > 0) note += " " + (bringers.Count <= 2 ? String.Format("Those textures come with {0} of {1}.", String.Join(" and ", bringers), topFirst[i].Mod) : String.Format("Those textures come with {0} other options of {1}.", bringers.Count, topFirst[i].Mod));
                 note += " Take it off, or use a look that " + replaced + " brings itself.";
                 notes.Add(note);
             }

@@ -30,7 +30,7 @@ namespace SlotsInstaller
                 catch (Exception ex)
                 {
                     if (ex is OutOfMemoryException) throw;
-                    throw new IOException("Stopped at the external mod manager's mod '" + m.Name + "': " + ex.Message + (done.Count > 0 || fluffyRemoved > 0 ? " Done before that: " + ReplacePlanner.N(fluffyRemoved, "of its mods") + " uninstalled." : ""), ex);
+                    throw new IOException("Stopped at the external mod manager's mod '" + m.Name + "': " + ex.Message + (done.Count > 0 || fluffyRemoved > 0 ? " Done before that: " + (fluffyRemoved + " of its mods") + " uninstalled." : ""), ex);
                 }
                 if (kept != null) try { DeleteFluffyRemoved(kept); } catch (Exception ex) { if (ex is OutOfMemoryException) throw; Program.Log(ex); }
             }
@@ -75,7 +75,7 @@ namespace SlotsInstaller
             {
                 PakRepairResult r = RepairOrphanedRows(true);
                 repair = r.Repaired.Count > 0 ? "Restored " + ReplacePlanner.N(r.Repaired.Count, "game entry") + " in the game PAKs." : "";
-                if (r.Unproven.Count > 0) repair = (repair + " " + ReplacePlanner.N(r.Unproven.Count, "game entry") + " couldn't be proven: verify SF6's files in Steam to restore " + (r.Unproven.Count == 1 ? "it" : "them") + ".").Trim();
+                if (r.Unproven.Count > 0) repair = (repair + " " + String.Format(r.Unproven.Count == 1 ? "{0} game entry couldn't be proven: verify SF6's files in Steam to restore it." : "{0} game entries couldn't be proven: verify SF6's files in Steam to restore them.", r.Unproven.Count)).Trim();
             }
             catch (IOException ex) { repair = ex.Message; }
             if (repair.Length > 0) done.Add(repair);
@@ -85,8 +85,7 @@ namespace SlotsInstaller
             var staying = new List<string>();
             if (keptRefw) staying.Add("REFramework"); if (keptLoader) staying.Add("Slotsloader"); if (keptCore) staying.Add("Native Core");
             staying.Add("your extra outfits");
-            string stay = GameSetup.Join(staying) + " stay";
-            done.Add(zeroed == 0 ? "The game is vanilla (" + stay + ")." : "The base PAK still has " + ReplacePlanner.N(zeroed, "invalidated entry") + ": verify SF6's files in Steam.");
+            done.Add(zeroed == 0 ? String.Format("The game is vanilla ({0} stay).", GameSetup.Join(staying)) : "The base PAK still has " + ReplacePlanner.N(zeroed, "invalidated entry") + ": verify SF6's files in Steam.");
             Program.LogLine("Restore to vanilla: " + String.Join(" ", done) + (String.IsNullOrEmpty(restored) ? "" : " | " + restored));
             return String.Join(" ", done);
         }

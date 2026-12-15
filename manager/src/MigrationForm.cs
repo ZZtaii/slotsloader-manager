@@ -19,7 +19,7 @@ namespace SlotsInstaller
         private readonly Label title, status;
         private readonly MigrationSteps steps;
         private readonly ListBox rows;
-        private readonly TextBox details;
+        private readonly NoteTextBox details;
         private readonly FlatButton action, locate, folder, forget, close;
         private readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer { Interval = 1800 };
         private ModMigration plan;
@@ -42,7 +42,7 @@ namespace SlotsInstaller
             status = new Label { Dock = DockStyle.Top, Height = 48, ForeColor = Palette.Muted, Font = Palette.Small, UseMnemonic = false, AutoEllipsis = true };
             rows = new ListBox { Dock = DockStyle.Fill, BackColor = Palette.Background, ForeColor = Palette.Text,
                 Font = Palette.Normal, BorderStyle = BorderStyle.None, DrawMode = DrawMode.OwnerDrawFixed, IntegralHeight = false, AccessibleName = "Active mods in install order" };
-            details = new TextBox { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.None, WordWrap = true,
+            details = new NoteTextBox { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.None, WordWrap = true,
                 BorderStyle = BorderStyle.None, BackColor = Palette.Surface, ForeColor = Palette.Muted, Font = Palette.Small, AccessibleName = "Selected mod details", TabStop = false };
             // The details sit under a thin rule, inset like the rows above them.
             var detailsHost = new Panel { Dock = DockStyle.Bottom, Height = 112, Padding = new Padding(10,10,0,0) };
@@ -253,10 +253,10 @@ namespace SlotsInstaller
             string path;
             if (directory)
             {
-                using (var d = new FolderBrowserDialog { Description = "Choose the mod folder it was installed from" })
+                using (var d = new FolderBrowserDialog { Description = Lang.T("Choose the mod folder it was installed from") })
                 { if (d.ShowDialog(this) != DialogResult.OK) return; path = d.SelectedPath; }
             }
-            else using (var d = new OpenFileDialog { Title = "Locate the archive it was installed from", Filter = "Mod archives|*.zip;*.7z;*.rar" })
+            else using (var d = new OpenFileDialog { Title = Lang.T("Locate the archive it was installed from"), Filter = Lang.Filter("Mod archives|*.zip;*.7z;*.rar") })
             { if (d.ShowDialog(this) != DialogResult.OK) return; path = d.FileName; }
             var row = plan.Rows[rows.SelectedIndex];
             SetStatus("Reading " + Path.GetFileName(path) + "…", false);

@@ -85,7 +85,7 @@ namespace SlotsInstaller
                 restore.Invoke(form, new object[] { new ViewPreferences { FiltersOnly = new List<string> { "nsfw", "gone" } } }); Apply(form);
                 Require(form.CustomState("nsfw") == CustomFilterState.Only && Listed(form).Count == 4, "restored Only state");
                 // The chip menu: the other states, then Edit.
-                ContextMenuStrip menu = Get<ContextMenuStrip>(form, "customMenu");
+                System.Windows.Forms.ContextMenuStrip menu = Get<ContextMenuStrip>(form, "customMenu");
                 Require((bool)call(form, "FillCustomMenu", new object[] { chip("nsfw") }) && String.Join("|", menu.Items.Cast<ToolStripItem>().Select(i => i is ToolStripSeparator ? "-" : i.Text)) == "Hide these|Turn off|-|Edit filter", "menu: " + String.Join("|", menu.Items.Cast<ToolStripItem>().Select(i => i.Text)));
                 menu.Items[1].PerformClick();
                 Require(form.CustomState("nsfw") == CustomFilterState.Off && Listed(form).Count == all, "menu Turn off");

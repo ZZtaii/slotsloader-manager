@@ -266,7 +266,7 @@ namespace SlotsInstaller
                 List<ulong> candidates = known.Between(low, high, open);
                 if (candidates.Count != run.Count)
                 {
-                    string problem = candidates.Count == 0 ? "no known path fits between its neighbours" : candidates.Count + " known paths fit between its neighbours" + (run.Count > 1 ? " for " + ReplacePlanner.N(run.Count, "entry") : "");
+                    string problem = candidates.Count == 0 ? "no known path fits between its neighbours" : run.Count > 1 ? String.Format("{0} known paths fit between its neighbours for {1} entries", candidates.Count, run.Count) : String.Format("{0} known paths fit between its neighbours", candidates.Count);
                     foreach (RowProof r in run) r.Problem = problem;
                     continue;
                 }
@@ -530,8 +530,8 @@ namespace SlotsInstaller
                 }
                 else
                 {
-                    result.Message = (apply ? "Repaired " : "Would repair ") + ReplacePlanner.N(repair.Count, "game entry") + "." +
-                        (result.Unproven.Count > 0 ? " " + result.Unproven.Count + " couldn't be proven (no backup or known path matches " + (result.Unproven.Count == 1 ? "it" : "them") + ")." : "");
+                    result.Message = String.Format(apply ? "Repaired {0}." : "Would repair {0}.", ReplacePlanner.N(repair.Count, "game entry")) +
+                        (result.Unproven.Count > 0 ? " " + String.Format(result.Unproven.Count == 1 ? "{0} couldn't be proven (no backup or known path matches it)." : "{0} couldn't be proven (no backup or known path matches them).", result.Unproven.Count) : "");
                 }
                 return result;
             }

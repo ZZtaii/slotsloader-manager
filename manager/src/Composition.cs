@@ -263,7 +263,7 @@ namespace SlotsInstaller
             foreach (string body in bodies) if (!materials.Contains(body) && !p.MaterialModels.Any(m=>m.IndexOf("/esf"+body+"/01/",StringComparison.OrdinalIgnoreCase)>=0)) p.Warnings.Add("The mod has no body material for esf"+body+": Slotsloader may use the vanilla one. Check it in game after restarting SF6.");
             if (bodies.Count>1) p.Warnings.Add("The selection has several body meshes: Slotsloader may show more than one outfit. Review the files.");
             int ignored=p.Files.Keys.Count(x=>!KnownLoaderRoute(x));
-            if (ignored>0) p.Warnings.Add((ignored==1 ? "1 file is" : ignored+" files are")+" outside outfit folders: installed, but Slotsloader may ignore "+(ignored==1 ? "it." : "them."));
+            if (ignored>0) p.Warnings.Add(ignored==1 ? "1 file is outside outfit folders: installed, but Slotsloader may ignore it." : String.Format("{0} files are outside outfit folders: installed, but Slotsloader may ignore them.", ignored));
             if (p.Overrides.Count>0) p.Warnings.Add(p.Overrides.Count+" file overrides: main files go first, then options in selection order; the last one wins.");
             return p;
         }

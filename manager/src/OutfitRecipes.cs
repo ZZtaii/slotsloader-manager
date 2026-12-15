@@ -237,7 +237,7 @@ namespace SlotsInstaller
                     if (made != null) Installer.SetRecipeId(made, costumeRoot, recipeId);
                 }
                 catch (Exception ex) { if (ex is OutOfMemoryException) throw; Program.Log(ex); }
-            result.Message = (replace ? "Updated " : "Installed ") + outfitName + " from the recipe " + recipe.Name + " for " + recipe.Character + ". Restart SF6 to load it.";
+            result.Message = String.Format(replace ? "Updated {0} from the recipe {1} for {2}. Restart SF6 to load it." : "Installed {0} from the recipe {1} for {2}. Restart SF6 to load it.", outfitName, recipe.Name, recipe.Character);
             return result;
         }
     }

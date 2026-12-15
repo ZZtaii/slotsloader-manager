@@ -145,9 +145,9 @@ namespace SlotsInstaller
         {
             var list = parts.Distinct().OrderBy(p => p, StringComparer.Ordinal).ToList();
             var from = list.SelectMany(p => wear == null ? new List<string>() : wear.Of(p)).Where(f => f != "000").Distinct().OrderBy(f => f, StringComparer.Ordinal).ToList();
-            string whose = from.Count == 0 ? "" : " (" + (wear != null && wear.Scene != null ? "this outfit's own scene uses " : "this outfit wears ")
-                + String.Join(" and ", from.Select(f => f == wear.Folder ? "its own" : "Outfit " + Int32.Parse(f) + "'s")) + ")";
-            return "the shared " + String.Join(" and ", list.Select(PartName)) + whose;
+            string whose = from.Count == 0 ? "" : " " + String.Format(wear != null && wear.Scene != null ? "(this outfit's own scene uses {0})" : "(this outfit wears {0})",
+                String.Join(" and ", from.Select(f => f == wear.Folder ? "its own" : String.Format("Outfit {0}'s", Int32.Parse(f)))));
+            return String.Format("the shared {0}", String.Join(" and ", list.Select(PartName))) + whose;
         }
 
         // Whether that outfit takes anything from `folder` (a library mod's costume folder, before it is opened).

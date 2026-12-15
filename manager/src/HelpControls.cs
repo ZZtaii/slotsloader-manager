@@ -4,6 +4,7 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Linq;
 using System.Windows.Forms;
+using WinText = System.Windows.Forms.TextRenderer;   // 1.3: Help text is already in the reader's language (HelpDocument)
 
 namespace SlotsInstaller
 {
@@ -11,7 +12,7 @@ namespace SlotsInstaller
     // (the chosen row in the selection colour with an accent rail). Click, or Up/Down with the focus here, chooses.
     internal sealed class HelpTopicList : Control
     {
-        private static readonly Font GroupFont = new Font("Segoe UI", 8F, FontStyle.Bold), RowFont = new Font("Segoe UI", 10F);
+        private static readonly Font GroupFont = new Font(Lang.UiFont, 8F, FontStyle.Bold), RowFont = new Font(Lang.UiFont, 10F);
         private const TextFormatFlags Line = TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis | TextFormatFlags.VerticalCenter;
         private readonly List<object> rows = new List<object>();   // a group name (string) or a HelpTopic
         private HelpTopic selected;
@@ -48,13 +49,13 @@ namespace SlotsInstaller
         {
             Graphics g = e.Graphics;
             using (var b = new SolidBrush(BackColor)) g.FillRectangle(b, ClientRectangle);
-            if (rows.Count == 0) { TextRenderer.DrawText(g, Empty, RowFont, new Rectangle(Px(10), 0, Width - Px(10), Px(32)), Palette.Muted, Line); return; }
+            if (rows.Count == 0) { WinText.DrawText(g, Lang.T(Empty), RowFont, new Rectangle(Px(10), 0, Width - Px(10), Px(32)), Palette.Muted, Line); return; }
             int top = 0;
             for (int i = 0; i < rows.Count; i++)
             {
                 int h = RowHeight(rows[i]);
                 string group = rows[i] as string;
-                if (group != null) TextRenderer.DrawText(g, group.ToUpperInvariant(), GroupFont, new Rectangle(Px(10), top, Width - Px(10), h - Px(4)), Palette.Muted, (Line & ~TextFormatFlags.VerticalCenter) | TextFormatFlags.Bottom);
+                if (group != null) WinText.DrawText(g, group.ToUpperInvariant(), GroupFont, new Rectangle(Px(10), top, Width - Px(10), h - Px(4)), Palette.Muted, (Line & ~TextFormatFlags.VerticalCenter) | TextFormatFlags.Bottom);
                 else
                 {
                     var t = (HelpTopic)rows[i];
@@ -62,7 +63,7 @@ namespace SlotsInstaller
                     bool on = t == selected;
                     if (on || i == hover) using (var b = new SolidBrush(on ? Palette.Selected : Palette.Raised)) g.FillRectangle(b, r);
                     if (on) using (var b = new SolidBrush(Palette.Accent)) g.FillRectangle(b, 0, top, Math.Max(2, Px(3)), h);
-                    TextRenderer.DrawText(g, t.Title, RowFont, new Rectangle(Px(12), top, Width - Px(16), h), on ? Palette.Text : Color.FromArgb(205, 208, 215), Line);
+                    WinText.DrawText(g, t.Title, RowFont, new Rectangle(Px(12), top, Width - Px(16), h), on ? Palette.Text : Color.FromArgb(205, 208, 215), Line);
                     if (on && Focused && ShowFocusCues) ControlPaint.DrawFocusRectangle(g, Rectangle.Inflate(r, -1, -1));
                 }
                 top += h;
@@ -98,8 +99,8 @@ namespace SlotsInstaller
     internal sealed class HelpArticleView : Control
     {
         // 1.0.11 (the user): the text a little larger (body 10.5 → 11 pt, code 10 → 10.5, headings 12 → 12.5).
-        private static readonly Font Body = new Font("Segoe UI", 11F), BodyBold = new Font("Segoe UI", 11F, FontStyle.Bold), CodeFont = new Font("Consolas", 10.5F),
-            TitleFont = new Font("Segoe UI", 17F, FontStyle.Bold), HeadingFont = new Font("Segoe UI", 12.5F, FontStyle.Bold), CaptionFont = new Font("Segoe UI", 8F, FontStyle.Bold);
+        private static readonly Font Body = new Font(Lang.UiFont, 11F), BodyBold = new Font(Lang.UiFont, 11F, FontStyle.Bold), CodeFont = new Font("Consolas", 10.5F),
+            TitleFont = new Font(Lang.UiFont, 17F, FontStyle.Bold), HeadingFont = new Font(Lang.UiFont, 12.5F, FontStyle.Bold), CaptionFont = new Font(Lang.UiFont, 8F, FontStyle.Bold);
         // No padding anywhere, so titles and headings line up with the paragraphs and the group caption.
         private const TextFormatFlags Wrap = TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix | TextFormatFlags.TextBoxControl | TextFormatFlags.NoPadding;
         private const TextFormatFlags Bare = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine;
@@ -156,7 +157,7 @@ namespace SlotsInstaller
             Dictionary<string, Size> sizes;
             if (!measured.TryGetValue(font, out sizes)) measured[font] = sizes = new Dictionary<string, Size>(StringComparer.Ordinal);
             Size size;
-            if (!sizes.TryGetValue(text, out size)) sizes[text] = size = TextRenderer.MeasureText(g, text, font, Size.Empty, Bare);
+            if (!sizes.TryGetValue(text, out size)) sizes[text] = size = WinText.MeasureText(g, text, font, Size.Empty, Bare);
             return size;
         }
 
@@ -167,18 +168,18 @@ namespace SlotsInstaller
             if (draw) links.Clear();
             headingTops.Clear(); linkSeq = 0;
             int pad = Px(28), x = pad, w = Math.Max(Px(120), width - 2 * pad), y = Px(22);
-            if (draw && InClip(new Rectangle(x, y, w, Px(20)))) TextRenderer.DrawText(g, topic.Group.ToUpperInvariant(), CaptionFont, new Point(x, y), Palette.Muted, Bare);
+            if (draw && InClip(new Rectangle(x, y, w, Px(20)))) WinText.DrawText(g, topic.Group.ToUpperInvariant(), CaptionFont, new Point(x, y), Palette.Muted, Bare);
             backLink = Rectangle.Empty;
             if (backTo != null)
             {
-                string text = "← Back to " + backTo.Title; Size s = Measure(g, text, Palette.Small);
+                string text = Lang.T("← Back to {0}", backTo.Title); Size s = Measure(g, text, Palette.Small);
                 int bw = Math.Min(s.Width, w / 2);
                 backLink = new Rectangle(x + w - bw, y - Px(3), bw, s.Height + Px(6));
-                if (draw && InClip(backLink)) TextRenderer.DrawText(g, text, Palette.Small, backLink, hoverLink == 2 ? Palette.Text : Palette.Accent, Bare | TextFormatFlags.EndEllipsis | TextFormatFlags.VerticalCenter | TextFormatFlags.Right);
+                if (draw && InClip(backLink)) WinText.DrawText(g, text, Palette.Small, backLink, hoverLink == 2 ? Palette.Text : Palette.Accent, Bare | TextFormatFlags.EndEllipsis | TextFormatFlags.VerticalCenter | TextFormatFlags.Right);
             }
             y += Px(22);
             int h = MeasureWrapped(g, topic.Title, TitleFont, w);
-            if (draw && InClip(new Rectangle(x, y, w, h))) TextRenderer.DrawText(g, topic.Title, TitleFont, new Rectangle(x, y, w, h), Palette.Text, Wrap);
+            if (draw && InClip(new Rectangle(x, y, w, h))) WinText.DrawText(g, topic.Title, TitleFont, new Rectangle(x, y, w, h), Palette.Text, Wrap);
             y += h + Px(2);
             if (topic.Lead.Length > 0) y += Inline(g, topic.Lead, Palette.Muted, x, y, w, draw) + Px(10);
             for (int i = 0; i < topic.Blocks.Count; i++)
@@ -189,8 +190,9 @@ namespace SlotsInstaller
                     case HelpBlockKind.Heading:
                         y += Px(12);
                         if (!headingTops.ContainsKey(b.Text)) headingTops[b.Text] = y;
+                        if (b.Key.Length > 0 && !headingTops.ContainsKey(b.Key)) headingTops[b.Key] = y;   // links name headings in English
                         h = MeasureWrapped(g, b.Text, HeadingFont, w);
-                        if (draw && InClip(new Rectangle(x, y, w, h))) TextRenderer.DrawText(g, b.Text, HeadingFont, new Rectangle(x, y, w, h), Palette.Text, Wrap);
+                        if (draw && InClip(new Rectangle(x, y, w, h))) WinText.DrawText(g, b.Text, HeadingFont, new Rectangle(x, y, w, h), Palette.Text, Wrap);
                         y += h + Px(6);
                         break;
                     case HelpBlockKind.Item:
@@ -208,7 +210,7 @@ namespace SlotsInstaller
                         {
                             Glyphs.FillRounded(g, Palette.Raised, card, Px(8));
                             Glyphs.DrawRounded(g, Palette.Accent, Math.Max(1F, Px(1)), card, Px(8));
-                            if (badge > 0) TextRenderer.DrawText(g, b.Title.ToUpperInvariant(), CaptionFont, new Point(card.X + inner, card.Y + inner), Palette.Accent, Bare);
+                            if (badge > 0) WinText.DrawText(g, b.Title.ToUpperInvariant(), CaptionFont, new Point(card.X + inner, card.Y + inner), Palette.Accent, Bare);
                         }
                         Inline(g, b.Text, Palette.Text, card.X + inner, card.Y + inner + badge, w - 2 * inner, draw);
                         y = card.Bottom + Px(14);
@@ -228,14 +230,14 @@ namespace SlotsInstaller
             {
                 string text = "← " + previous.Title; Size s = Measure(g, text, Body);
                 previousLink = new Rectangle(x, y, Math.Min(s.Width, w / 2 - Px(8)), linkHeight);
-                if (draw && InClip(previousLink)) TextRenderer.DrawText(g, text, Body, previousLink, hoverLink == -1 ? Palette.Text : Palette.Accent, Bare | TextFormatFlags.EndEllipsis | TextFormatFlags.VerticalCenter);
+                if (draw && InClip(previousLink)) WinText.DrawText(g, text, Body, previousLink, hoverLink == -1 ? Palette.Text : Palette.Accent, Bare | TextFormatFlags.EndEllipsis | TextFormatFlags.VerticalCenter);
             }
             if (next != null)
             {
                 string text = next.Title + " →"; Size s = Measure(g, text, Body);
                 int lw = Math.Min(s.Width, w / 2 - Px(8));
                 nextLink = new Rectangle(x + w - lw, y, lw, linkHeight);
-                if (draw && InClip(nextLink)) TextRenderer.DrawText(g, text, Body, nextLink, hoverLink == 1 ? Palette.Text : Palette.Accent, Bare | TextFormatFlags.EndEllipsis | TextFormatFlags.VerticalCenter | TextFormatFlags.Right);
+                if (draw && InClip(nextLink)) WinText.DrawText(g, text, Body, nextLink, hoverLink == 1 ? Palette.Text : Palette.Accent, Bare | TextFormatFlags.EndEllipsis | TextFormatFlags.VerticalCenter | TextFormatFlags.Right);
             }
             return y + linkHeight + Px(24);
         }
@@ -248,7 +250,7 @@ namespace SlotsInstaller
             Dictionary<string, Size> sizes;
             if (!measured.TryGetValue(font, out sizes)) measured[font] = sizes = new Dictionary<string, Size>(StringComparer.Ordinal);
             string key = width + "\u0001" + text; Size size;
-            if (!sizes.TryGetValue(key, out size)) sizes[key] = size = TextRenderer.MeasureText(g, text, font, new Size(width, Int32.MaxValue), Wrap);
+            if (!sizes.TryGetValue(key, out size)) sizes[key] = size = WinText.MeasureText(g, text, font, new Size(width, Int32.MaxValue), Wrap);
             return size.Height;
         }
 
@@ -268,12 +270,16 @@ namespace SlotsInstaller
                 Color c = run.Link != null ? (seq == hoverSeq ? Palette.Text : Palette.Accent) : run.Code || run.Bold ? Palette.Text : color;
                 int fontHeight = Measure(g, "Ag", f).Height;
                 int chipRight = -1;   // the right edge of this code span's chip on the current line
-                string[] words = run.Text.Split(' ');
+                // 1.3: Japanese and Chinese break between characters (Lang.BreakUnits); a unit that starts with a space
+                // has one before it.
+                List<string> units = Lang.NoSpaces ? Lang.BreakUnits(run.Text) : null;
+                string[] words = units == null ? run.Text.Split(' ') : units.ToArray();
                 for (int k = 0; k < words.Length; k++)
                 {
-                    if (k > 0) pendingSpace = true;
                     string word = words[k];
-                    if (word.Length == 0) { if (k == 0 && run.Text.Length > 0) pendingSpace = true; continue; }
+                    if (units != null) { if (word.StartsWith(" ")) { pendingSpace = true; word = word.TrimStart(' '); } }
+                    else if (k > 0) pendingSpace = true;
+                    if (word.Length == 0) { if (units == null && k == 0 && run.Text.Length > 0) pendingSpace = true; continue; }
                     int ww = Measure(g, word, f).Width + (run.Code ? 2 * chipPad : 0);
                     int gap = pendingSpace && cx > x ? space : 0;
                     if (cx > x && cx + gap + ww > x + width) { cx = x; cy += lineHeight; gap = 0; chipRight = -1; }
@@ -291,7 +297,7 @@ namespace SlotsInstaller
                             }
                             chipRight = chip.Right;
                         }
-                        if (shown) TextRenderer.DrawText(g, word, f, new Point(left + (run.Code ? chipPad : 0), cy + (baseHeight - fontHeight) / 2), c, Bare);
+                        if (shown) WinText.DrawText(g, word, f, new Point(left + (run.Code ? chipPad : 0), cy + (baseHeight - fontHeight) / 2), c, Bare);
                         if (run.Link != null) links.Add(new LinkSpot { Bounds = new Rectangle(left - (gap > 0 ? gap : 0), cy, ww + (gap > 0 ? gap : 0), lineHeight - Px(4)), Seq = seq, Target = run.Link });
                     }
                     else if (run.Code) chipRight = left + ww;

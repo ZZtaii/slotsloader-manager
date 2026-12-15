@@ -32,7 +32,7 @@ namespace SlotsInstaller
                 return null;
             }
             int rar = go.Count(c => c.Source.EndsWith(".rar", StringComparison.OrdinalIgnoreCase)), sevenZ = go.Count - rar;
-            string kinds = rar > 0 && sevenZ > 0 ? rar + " RAR and " + sevenZ + " 7Z mods" : rar > 0 ? rar + " RAR " + (rar == 1 ? "mod" : "mods") : sevenZ + " 7Z " + (sevenZ == 1 ? "mod" : "mods");
+            string kinds = rar > 0 && sevenZ > 0 ? String.Format("{0} RAR and {1} 7Z mods", rar, sevenZ) : rar > 0 ? String.Format(rar == 1 ? "1 RAR mod" : "{0} RAR mods", rar) : String.Format(sevenZ == 1 ? "1 7Z mod" : "{0} 7Z mods", sevenZ);
             long bytes = go.Sum(c => c.Size);
             string text = "Convert " + kinds + " to ZIP?\n\nZIP mods open and preview much faster. Each mod gets a ZIP of the same name beside it, checked file by file before it counts. Installed copies, recipes and presets switch to the ZIPs.";
             text += "\n\nThe originals take " + ConvertForm.SizeText(bytes) + ". The ZIPs need about as much space again, often a little more, until you remove the originals (you can at the end).";

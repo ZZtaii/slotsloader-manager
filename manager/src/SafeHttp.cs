@@ -88,8 +88,8 @@ namespace SlotsInstaller
                         throw;
                     }
                 }
-                if (received != size) throw new DownloadFailure("the download is " + received + " bytes, not the " + word + " " + size, 0);
-                if (hash != sha256.ToUpperInvariant()) throw new DownloadFailure("the downloaded file's SHA-256 (" + hash.Substring(0, 12) + "…) does not match the " + word + " build (" + sha256.Substring(0, Math.Min(12, sha256.Length)).ToUpperInvariant() + "…); it was deleted", 0);
+                if (received != size) throw new DownloadFailure(String.Format(word == "pinned" ? "the download is {0} bytes, not the pinned {1}" : "the download is {0} bytes, not the published {1}", received, size), 0);
+                if (hash != sha256.ToUpperInvariant()) throw new DownloadFailure(String.Format(word == "pinned" ? "the downloaded file's SHA-256 ({0}…) does not match the pinned build ({1}…); it was deleted" : "the downloaded file's SHA-256 ({0}…) does not match the published build ({1}…); it was deleted", hash.Substring(0, 12), sha256.Substring(0, Math.Min(12, sha256.Length)).ToUpperInvariant()), 0);
                 if (File.Exists(target)) File.Delete(target);
                 File.Move(part, target);
                 return Path.GetFullPath(target);
@@ -140,7 +140,7 @@ namespace SlotsInstaller
                     continue;
                 }
                 if (code != 200) { string text = "HTTP " + code + " " + response.StatusDescription + " from " + uri.Host; response.Close(); throw new DownloadFailure(text, code); }
-                if (response.ContentLength > limit) { string text = "the file on " + uri.Host + " is " + response.ContentLength + " bytes, larger than the " + word + " " + limit; response.Close(); throw new DownloadFailure(text, 0); }
+                if (response.ContentLength > limit) { string text = String.Format(word == "pinned" ? "the file on {0} is {1} bytes, larger than the pinned {2}" : word == "published" ? "the file on {0} is {1} bytes, larger than the published {2}" : "the file on {0} is {1} bytes, larger than the expected {2}", uri.Host, response.ContentLength, limit); response.Close(); throw new DownloadFailure(text, 0); }
                 return response;
             }
         }
@@ -157,7 +157,7 @@ namespace SlotsInstaller
                 {
                     token.ThrowIfCancellationRequested();
                     received += read;
-                    if (received > size) throw new DownloadFailure("the download grew past the " + word + " " + size + " bytes and was stopped", 0);
+                    if (received > size) throw new DownloadFailure(String.Format(word == "pinned" ? "the download grew past the pinned {0} bytes and was stopped" : "the download grew past the published {0} bytes and was stopped", size), 0);
                     output.Write(buffer, 0, read);
                     sha.TransformBlock(buffer, 0, read, null, 0);
                     OperationContext.Report(stage, received, size);

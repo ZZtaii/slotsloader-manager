@@ -64,7 +64,7 @@ namespace SlotsInstaller
             List<ModComponent> every = ListedOptions(package, rootFiles);
             options = fits == null ? every : every.Where(fits).ToList();
             int leftOut = every.Count - options.Count;
-            if (leftOut > 0) hint = (hint ?? "") + " " + ReplacePlanner.N(leftOut, "option") + " made for other outfits " + (leftOut == 1 ? "is" : "are") + " not shown.";
+            if (leftOut > 0) hint = (hint ?? "") + " " + String.Format(leftOut == 1 ? "{0} option made for other outfits is not shown." : "{0} options made for other outfits are not shown.", leftOut);
             foreach (ModComponent c in options) if (preTicked != null && preTicked.Contains(c.Id, StringComparer.OrdinalIgnoreCase)) ticked.Add(c.Id);
             // Options outside any group first, then each group (in the mod's order) with its options under it.
             Func<ModComponent, ModComponent> groupOf = delegate(ModComponent c) { ModComponent p = c.ParentId == null ? null : package.Find(c.ParentId); return p != null && p.IsDummy && p.ParentId != null ? p : null; };
@@ -82,7 +82,7 @@ namespace SlotsInstaller
             BackColor = Palette.Surface; ForeColor = Palette.Text; ShowInTaskbar = false; Padding = new Padding(18, 14, 18, 14); MaximizeBox = false; MinimizeBox = false; FormBorderStyle = FormBorderStyle.FixedDialog;
             AppBranding.Apply(this);
             ClientSize = new Size(920, 560);
-            var heading = new Label { UseMnemonic = false, Dock = DockStyle.Top, Height = 30, Font = new Font("Segoe UI", 12F, FontStyle.Bold), AutoEllipsis = true, Text = title };
+            var heading = new Label { UseMnemonic = false, Dock = DockStyle.Top, Height = 30, Font = new Font(Lang.UiFont, 12F, FontStyle.Bold), AutoEllipsis = true, Text = title };
             var note = new Label { UseMnemonic = false, Dock = DockStyle.Top, Height = 40, ForeColor = Palette.Muted, Font = Palette.Small, Text = hint };
             var side = new Panel { Dock = DockStyle.Right, Width = 340, Padding = new Padding(14, 0, 0, 0) };
             previewCaption = new Label { UseMnemonic = false, Dock = DockStyle.Bottom, Height = 44, ForeColor = Palette.Muted, Font = Palette.Small, Padding = new Padding(0, 6, 0, 0), AutoEllipsis = true };

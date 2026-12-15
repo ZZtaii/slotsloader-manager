@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Windows.Forms;
+using WinText = System.Windows.Forms.TextRenderer;   // 1.3: a NoteLabel's Text is translated when set (LangControls.cs)
 
 namespace SlotsInstaller
 {
@@ -66,7 +67,7 @@ namespace SlotsInstaller
             SetStyle(ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.ResizeRedraw, true);
         }
         // Measured with the control's own device context, as painting does (Font.Height reports the system DPI).
-        private int LineHeight(IDeviceContext dc) { return (int)Math.Ceiling(TextRenderer.MeasureText(dc, "Ag", Font, new Size(Int32.MaxValue, Int32.MaxValue), TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine).Height * Rhythm.LineSpacing); }
+        private int LineHeight(IDeviceContext dc) { return (int)Math.Ceiling(WinText.MeasureText(dc, "Ag", Font, new Size(Int32.MaxValue, Int32.MaxValue), TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine).Height * Rhythm.LineSpacing); }
 
         private List<string> Lines(IDeviceContext dc, int width)
         {
@@ -76,6 +77,18 @@ namespace SlotsInstaller
                 if (paragraph.Length == 0) { lines.Add(""); continue; }
                 if (IsPath(paragraph)) { lines.Add(paragraph); continue; }   // a folder path stays on one line (middle ellipsis)
                 string current = "";
+                if (Lang.NoSpaces)
+                {
+                    // 1.3: Japanese and Chinese break between characters; a unit keeps the space before it.
+                    foreach (string unit in Lang.BreakUnits(paragraph))
+                    {
+                        string candidate = current + unit;
+                        if (current.Length > 0 && Measure(dc, candidate) > width) { lines.Add(current); current = unit.TrimStart(' '); }
+                        else current = candidate;
+                    }
+                    lines.Add(current);
+                    continue;
+                }
                 foreach (string word in paragraph.Split(' '))
                 {
                     string candidate = current.Length == 0 ? word : current + " " + word;
@@ -88,7 +101,7 @@ namespace SlotsInstaller
             return lines;
         }
         private static bool IsPath(string text) { return text.Contains(":\\") || text.StartsWith("\\\\"); }
-        private int Measure(IDeviceContext dc, string text) { return TextRenderer.MeasureText(dc, text, Font, new Size(Int32.MaxValue, Int32.MaxValue), TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding).Width; }
+        private int Measure(IDeviceContext dc, string text) { return WinText.MeasureText(dc, text, Font, new Size(Int32.MaxValue, Int32.MaxValue), TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding).Width; }
         // Tests: the wrapped lines at the current width.
         internal int LineCount { get { if (!IsHandleCreated) return 0; using (Graphics g = CreateGraphics()) return Lines(g, Math.Max(1, Width - Padding.Horizontal)).Count; } }
 
@@ -116,7 +129,7 @@ namespace SlotsInstaller
             {
                 if (y >= Height) break;
                 TextFormatFlags flags = TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | (IsPath(text) ? TextFormatFlags.PathEllipsis : TextFormatFlags.EndEllipsis);
-                TextRenderer.DrawText(e.Graphics, text, Font, new Rectangle(Padding.Left, y, width, line), Enabled ? ForeColor : SystemColors.GrayText, flags);
+                WinText.DrawText(e.Graphics, text, Font, new Rectangle(Padding.Left, y, width, line), Enabled ? ForeColor : SystemColors.GrayText, flags);
                 y += line;
             }
         }

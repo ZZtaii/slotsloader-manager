@@ -190,7 +190,7 @@ namespace SlotsInstaller
             if (wanted.Count == 0) return result;
             if (!ArchiveCombine.IsZip(source))
             {
-                notes.Add(String.Join(", ", wanted.Select(System.IO.Path.GetFileName)) + (wanted.Count == 1 ? " was" : " were") + " not added: add-ons can only be combined with a ZIP mod");
+                notes.Add(String.Format(wanted.Count == 1 ? "{0} was not added: add-ons can only be combined with a ZIP mod" : "{0} were not added: add-ons can only be combined with a ZIP mod", String.Join(", ", wanted.Select(System.IO.Path.GetFileName))));
                 return result;
             }
             ModPackage main = PackageReader.Load(source, sevenZip);
@@ -237,7 +237,7 @@ namespace SlotsInstaller
                 if (backups.Count > 0) notes.Add("its Color Sync colour backups stay: only a ZIP can be copied without them");
                 return null;
             }
-            if (left.Count > 0) notes.Add(CostumeSwaps.Note(left).TrimEnd('.').Replace("Leaves out", "left out"));
+            if (left.Count > 0) notes.Add(CostumeSwaps.Note(left, true));
             if (backups.Count > 0) notes.Add("left out its Color Sync colour backups");
             prefixes.AddRange(backups);
             return name => prefixes.Any(f => name.StartsWith(f, StringComparison.OrdinalIgnoreCase));
@@ -288,10 +288,12 @@ namespace SlotsInstaller
                     Save(records);
                 }
                 OutfitHistory.Installed(new InstallManifest { Id = record.Id, Name = name, Character = character, SourcePath = record.SourcePath }, null, modName);   // never throws
-                string with = addons.Count == 0 ? "" : " with " + String.Join(", ", addons.Select(a => System.IO.Path.GetFileNameWithoutExtension(a.SourcePath)));
+                string with = String.Join(", ", addons.Select(a => System.IO.Path.GetFileNameWithoutExtension(a.SourcePath)));
                 string note = notes.Count == 0 ? "" : String.Join("; ", notes) + ".";
                 return new InstallResult { Folder = dest, FileCount = 1, Bytes = info.Length, PartsNote = note,
-                    Message = (previous != null ? "Reinstalled " : "Installed ") + "every variant of " + (modName ?? name) + with + " for " + character + ". Restart SF6 to load them." + (note.Length > 0 ? " " + Char.ToUpperInvariant(note[0]) + note.Substring(1) : "") };
+                    Message = String.Format(previous != null
+                        ? (addons.Count == 0 ? "Reinstalled every variant of {0} for {1}. Restart SF6 to load them." : "Reinstalled every variant of {0} with {2} for {1}. Restart SF6 to load them.")
+                        : (addons.Count == 0 ? "Installed every variant of {0} for {1}. Restart SF6 to load them." : "Installed every variant of {0} with {2} for {1}. Restart SF6 to load them."), modName ?? name, character, with) + (note.Length > 0 ? " " + Char.ToUpperInvariant(note[0]) + note.Substring(1) : "") };
             }
         }
     }

@@ -1,0 +1,8 @@
+# The languages the Manager shows besides English, one per line, separated by tabs:
+#   code    the name in the language itself (shown in the Language menu)    the name in English    translated by
+# `python tools/lang/catalogue.py import <kit.xlsx>` adds or updates a line from a returned translation kit.
+# build.ps1 builds in every language listed here that has lang/<code>.txt; the extractor keeps those catalogues current.
+ja	日本語	Japanese
+zh-Hans	简体中文	Chinese (Simplified)
+fr	Français	French
+es	Español	Spanish

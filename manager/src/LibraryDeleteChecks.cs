@@ -135,8 +135,8 @@ namespace SlotsInstaller
         // ---- checks -------------------------------------------------------------------------------------------------
         private static void MenuShape(MainForm form)
         {
-            ContextMenuStrip menu = Get<ListView>(form, "modList").ContextMenuStrip;
-            ToolStripMenuItem delete = OpenMenu(form, Entry(form, "Alpha"));
+            System.Windows.Forms.ContextMenuStrip menu = Get<ListView>(form, "modList").ContextMenuStrip;
+            System.Windows.Forms.ToolStripMenuItem delete = OpenMenu(form, Entry(form, "Alpha"));
             string[] texts = menu.Items.Cast<ToolStripItem>().Select(i => i is ToolStripSeparator ? "|" : i.Text).ToArray();
             // 1.0.15: Reorder bundle after Rename.
             Require(menu.Items.Count == 13 && texts[0] == "Open" && texts[1] == "Open in Explorer" && texts[2] == "Rename" && texts[3] == "Reorder bundle" && texts[5] == "Add to recipe" && texts[6] == "|" && texts[9] == "Uninstall selection" && texts[11] == "|" && Object.ReferenceEquals(delete, menu.Items[12]), "menu items: " + String.Join(", ", texts));
@@ -160,10 +160,10 @@ namespace SlotsInstaller
                 string manifest = Path.Combine(config.CostumeRoot, "Juri", "Kilo outfit", ".slots-installer.json");
                 History.Record(null, new HistoryEvent { Kind = HistoryKinds.Install, Mode = HistoryModes.Extra, Source = kilo, Name = "Kilo outfit", Slot = "Juri/Kilo outfit" });
                 LibraryEntry entry = Entry(form, "Kilo");
-                ContextMenuStrip menu = Get<ListView>(form, "modList").ContextMenuStrip;
+                System.Windows.Forms.ContextMenuStrip menu = Get<ListView>(form, "modList").ContextMenuStrip;
                 OpenMenu(form, entry);
                 ToolStripItem item = menu.Items[2];
-                Require(item.Text == "Rename" && item.Available && item.Enabled && ((ToolStripMenuItem)item).ShortcutKeyDisplayString == "F2", "Rename item: " + item.Text + " " + item.Available + " " + item.Enabled);
+                Require(item.Text == "Rename" && item.Available && item.Enabled && ((System.Windows.Forms.ToolStripMenuItem)item).ShortcutKeyDisplayString == "F2", "Rename item: " + item.Text + " " + item.Available + " " + item.Enabled);
                 // Esc: nothing changes.
                 form.BeginLibraryRename(entry);
                 TextBox box = Get<TextBox>(form, "renameBox");
@@ -398,18 +398,18 @@ namespace SlotsInstaller
         }
 
         // ---- helpers ------------------------------------------------------------------------------------------------
-        private static ToolStripMenuItem OpenMenu(MainForm form, LibraryEntry entry)
+        private static System.Windows.Forms.ToolStripMenuItem OpenMenu(MainForm form, LibraryEntry entry)
         {
-            ContextMenuStrip menu = Get<ListView>(form, "modList").ContextMenuStrip;
+            System.Windows.Forms.ContextMenuStrip menu = Get<ListView>(form, "modList").ContextMenuStrip;
             menu.Tag = entry;
             var args = new CancelEventArgs();
             typeof(ContextMenuStrip).GetMethod("OnOpening", PrivateInstance).Invoke(menu, new object[] { args });   // what the right-click runs, without showing the menu
             Require(!args.Cancel, "the menu did not open for " + entry.Name);
-            return (ToolStripMenuItem)menu.Items[menu.Items.Count - 1];
+            return (System.Windows.Forms.ToolStripMenuItem)menu.Items[menu.Items.Count - 1];
         }
         private static void Click(MainForm form, LibraryEntry entry)
         {
-            ToolStripMenuItem delete = OpenMenu(form, entry);
+            System.Windows.Forms.ToolStripMenuItem delete = OpenMenu(form, entry);
             Require(delete.Available && delete.Enabled, "Delete is not offered for " + entry.Name);
             delete.PerformClick(); WaitIdle(form);
         }

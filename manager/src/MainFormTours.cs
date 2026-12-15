@@ -32,7 +32,7 @@ namespace SlotsInstaller
         }
         private static Control TourCaption(Control sibling, string text)
         {
-            return sibling == null || sibling.Parent == null ? null : sibling.Parent.Controls.OfType<Label>().FirstOrDefault(l => String.Equals(l.Text, text, StringComparison.OrdinalIgnoreCase));
+            return sibling == null || sibling.Parent == null ? null : sibling.Parent.Controls.OfType<Label>().FirstOrDefault(l => String.Equals(l.Text, Lang.T(text), StringComparison.OrdinalIgnoreCase));
         }
         // The visible sibling right below `c` (a docked button row under its note).
         private static Control TourBelow(Control c)

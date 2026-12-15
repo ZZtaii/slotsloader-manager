@@ -283,7 +283,7 @@ namespace SlotsInstaller
             }
 
             ListView list = ControlField<ListView>(form, "modList");
-            ContextMenuStrip contextMenu = list.ContextMenuStrip;
+            System.Windows.Forms.ContextMenuStrip contextMenu = list.ContextMenuStrip;
             // 2.4.1: a separator and Delete (to the Recycle Bin) follow, last.
             // 1.0.18: New outfit recipe after Reorder bundle (RecipeBuilder.cs).
             // 1.0.15: Reorder bundle after Rename.
@@ -397,7 +397,7 @@ namespace SlotsInstaller
         private static void CheckLibraryContextMenu(MainForm form, string context, List<string> report)
         {
             ListView list = ControlField<ListView>(form, "modList");
-            ContextMenuStrip menu = list.ContextMenuStrip;
+            System.Windows.Forms.ContextMenuStrip menu = list.ContextMenuStrip;
             Require(menu != null, context + ": library context menu is missing.");
             Require(menu.Items.Count == 13 && menu.Items[9].Text == "Uninstall selection" && menu.Items[10].Text == "Uninstall mod (external manager)" && menu.Items[0].Text == "Open" && menu.Items[1].Text == "Open in Explorer" && menu.Items[2].Text == "Rename" && menu.Items[3].Text == "Reorder bundle" && menu.Items[5].Text == "Add to recipe" && menu.Items[6] is ToolStripSeparator && menu.Items[7].Text == "Uninstall outfit" && menu.Items[8].Text == "Uninstall replacement"
                 && menu.Items[11] is ToolStripSeparator && menu.Items[12].Text.StartsWith("Delete", StringComparison.Ordinal) && menu.Items[12].ForeColor == Palette.Red, context + ": library context actions are missing.");   // 2.4.1: Delete last, danger colour; 1.0.5: Rename after Open in Explorer; 1.0.15: Reorder bundle after Rename
@@ -856,7 +856,7 @@ namespace SlotsInstaller
 
         // A menu that opened (its Opened event) and the control it opened from. A hidden test window is not the
         // foreground app, so Windows may close the menu right after it opened; Visible alone is not reliable then.
-        private static Control OpenedFrom(ContextMenuStrip menu, Action open)
+        private static Control OpenedFrom(System.Windows.Forms.ContextMenuStrip menu, Action open)
         {
             Control source = null; bool opened = false;
             EventHandler handler = delegate { opened = true; source = menu.SourceControl; };
@@ -895,19 +895,19 @@ namespace SlotsInstaller
             Application.DoEvents();
             Require(libraryPage.Visible && !installedPage.Visible && !settingsPage.Visible && library.Active && !installed.Active, context + ": Mod library tab did not return to its page.");
 
-            ContextMenuStrip menu = gear.ContextMenuStrip;
+            System.Windows.Forms.ContextMenuStrip menu = gear.ContextMenuStrip;
             Require(menu != null, context + ": gear has no settings/tools menu.");
             Require(OpenedFrom(menu, delegate { gear.PerformClick(); }) == gear, context + ": gear did not open its menu.");
-            ToolStripMenuItem settingsItem = menu.Items.OfType<ToolStripMenuItem>().FirstOrDefault(i => i.Text.StartsWith("Settings", StringComparison.OrdinalIgnoreCase));
+            System.Windows.Forms.ToolStripMenuItem settingsItem = menu.Items.OfType<System.Windows.Forms.ToolStripMenuItem>().FirstOrDefault(i => i.Text.StartsWith("Settings", StringComparison.OrdinalIgnoreCase));
             Require(settingsItem != null && settingsItem.Enabled, context + ": Settings menu item is unavailable.");
             // 2.5.9: gear menu without Open costume folder, Refresh libraries and Import external preset.
             // 1.0.11 (the user): Help (F1); no Welcome (Settings → General) and no About (the Settings → About tab).
             // 1.0.15: Take the tour at the end, with the three tours.
-            string[] gearItems = menu.Items.OfType<ToolStripMenuItem>().Select(i => i.Text).ToArray();
-            Require(gearItems.SequenceEqual(new[] { "Settings", "History", "Restore", "Keyboard shortcuts", "Help", "Take the tour" }), context + ": gear menu items: " + String.Join(" | ", gearItems));
-            string[] tours = menu.Items.OfType<ToolStripMenuItem>().Last().DropDownItems.OfType<ToolStripMenuItem>().Select(i => i.Text).ToArray();
+            string[] gearItems = menu.Items.OfType<System.Windows.Forms.ToolStripMenuItem>().Select(i => i.Text).ToArray();
+            Require(gearItems.SequenceEqual(new[] { "Settings", "History", "Restore", "Keyboard shortcuts", "Help", "Take the tour", "Language" }), context + ": gear menu items: " + String.Join(" | ", gearItems));
+            string[] tours = menu.Items.OfType<System.Windows.Forms.ToolStripMenuItem>().Single(i => i.Text == "Take the tour").DropDownItems.OfType<System.Windows.Forms.ToolStripMenuItem>().Select(i => i.Text).ToArray();
             Require(tours.SequenceEqual(new[] { "Mod library", "Installed page", "Settings" }), context + ": tour menu items: " + String.Join(" | ", tours));
-            ToolStripMenuItem helpItem = menu.Items.OfType<ToolStripMenuItem>().Single(i => i.Text == "Help");
+            System.Windows.Forms.ToolStripMenuItem helpItem = menu.Items.OfType<System.Windows.Forms.ToolStripMenuItem>().Single(i => i.Text == "Help");
             helpItem.PerformClick(); menu.Close(); Application.DoEvents(); LayoutChildren(layoutHost);
             Panel helpPage = ControlField<Panel>(form, "helpPage");
             Require(helpItem.ShortcutKeyDisplayString == "F1" && helpPage != null && helpPage.Visible && !settingsPage.Visible && gear.Active, context + ": gear → Help did not open the Help page.");
