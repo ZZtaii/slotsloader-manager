@@ -143,7 +143,7 @@ namespace SlotsInstaller
             noteHeading.AutoSize=true; noteHeading.Font=Palette.Tiny; noteHeading.ForeColor=Palette.Muted;
             noteBody.Controls.Add(noteHeading,0,0); noteBody.Controls.Add(suggestionNote,0,1);
             details=Action("Show details",112,delegate {
-                bool show=details.Text=="Show details";
+                bool show=details.Text==Lang.T("Show details");
                 details.Text=show ? "Hide details" : "Show details";
                 suggestionNote.Text=show ? assistantNote : assistantOverview;
             }); details.Visible=false; noteBody.Controls.Add(details,0,2); notes.Controls.Add(noteBody);
@@ -572,7 +572,7 @@ namespace SlotsInstaller
                 // No popup (PolishChecks): the reason stays in the status line, and the draft stays in the editor.
                 if(ex is OutOfMemoryException) throw;
                 saving=false; Controls[0].Enabled=true; UseWaitCursor=false;
-                status.ForeColor=Palette.Red; status.Text="Could not save the "+(zip ? "ZIP" : "layout")+": "+ex.Message.TrimEnd('.')+". Your changes are still here.";
+                status.ForeColor=Palette.Red; status.Text=String.Format(zip ? "Could not save the ZIP: {0}. Your changes are still here." : "Could not save the layout: {0}. Your changes are still here.", ex.Message.TrimEnd('.'));
             }
         }
     }

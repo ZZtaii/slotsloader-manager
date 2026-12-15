@@ -227,9 +227,9 @@ namespace SlotsInstaller
             // 1.0.19: an approval taken back offers the approved, older version: worded as going back to it.
             bool back = product == UpdateProducts.Loader && !takeover && UpdateCheck.GoesBack(offer, installed);
             // A Slotsloader installed outside the Manager: the approved one through the Manager, to use its settings.
-            string text = takeover ? "Install Slotsloader " + offer.Version + " through the Manager to use its settings"
-                : back ? "Go back to Slotsloader " + offer.Version + ", the approved version (you have " + UpdateCheck.ShortVersion(installed) + ")"
-                : name + " " + offer.Version + " is available" + (String.IsNullOrEmpty(installed) ? "" : " (you have " + UpdateCheck.ShortVersion(installed) + ")") + (offer.Prerelease ? " · test build" : "");
+            string text = takeover ? String.Format("Install Slotsloader {0} through the Manager to use its settings", offer.Version)
+                : back ? String.Format("Go back to Slotsloader {0}, the approved version (you have {1})", offer.Version, UpdateCheck.ShortVersion(installed))
+                : (String.IsNullOrEmpty(installed) ? String.Format("{0} {1} is available", name, offer.Version) : String.Format("{0} {1} is available (you have {2})", name, offer.Version, UpdateCheck.ShortVersion(installed))) + (offer.Prerelease ? " · test build" : "");
             string key = offer.Version + (takeover ? "|install" : back ? "|back" : "");
             if (old != null && (string)old.AccessibleDescription == key) return;
             if (old != null) { toastHost.Controls.Remove(old); old.Dispose(); }
@@ -423,7 +423,7 @@ namespace SlotsInstaller
             var choices = (LoaderFlagChoices)read[0]; bool loader = (bool)read[1]; string seen = (string)read[2];
             loadingUpdateFields = true;
             for (int i = 0; i < settingsGameMenus.Length; i++) settingsGameMenus[i].Checked = LoaderFlags.IsOn(LoaderMenu.All[i], choices, config.GameRoot);
-            foreach (RadioButton radio in settingsOthersSee) radio.Checked = radio.Text == seen;
+            foreach (RadioButton radio in settingsOthersSee) radio.Checked = radio.Text == Lang.T(seen);
             loadingUpdateFields = false;
             // Not offered = muted text and no response to a click. Never Enabled = false: Windows then draws the text in its
             // own dark grey, which cannot be read on this background (the user, 12 Nov 2026).

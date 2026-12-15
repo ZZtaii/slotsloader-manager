@@ -1451,12 +1451,12 @@ namespace SlotsInstaller
 
         internal string SetEnabled(string id, bool enabled)
         {
-            return Change((enabled ? "Enable" : "Disable") + " replacement", true, delegate(ReplaceState s) { ReplaceMod m = Need(s, id); m.Enabled = enabled; return s; }, false, null);
+            return Change(enabled ? "Enable replacement" : "Disable replacement", true, delegate(ReplaceState s) { ReplaceMod m = Need(s, id); m.Enabled = enabled; return s; }, false, null);
         }
         // 1.0.18: several selected rows on the Installed page, one change.
         internal string SetEnabled(IList<string> ids, bool enabled)
         {
-            return Change((enabled ? "Enable" : "Disable") + " replacements", true, delegate(ReplaceState s) { foreach (string id in ids) Need(s, id).Enabled = enabled; return s; }, false, null);
+            return Change(enabled ? "Enable replacements" : "Disable replacements", true, delegate(ReplaceState s) { foreach (string id in ids) Need(s, id).Enabled = enabled; return s; }, false, null);
         }
         internal string Move(string id, int delta)
         {
@@ -1779,12 +1779,25 @@ namespace SlotsInstaller
         internal static string ExternalLockReason(FluffyInstalls fluffy)
         {
             int n = fluffy == null ? 0 : fluffy.Mods.Count;
-            return n == 0 ? null : "The external mod manager has " + ReplacePlanner.N(n, "mod") + ExternalLockTail;
+            // Whole sentences; each ends with ExternalLockTail (IsExternalLock and ExternalLockShort rely on that).
+            return n == 0 ? null : String.Format(n == 1
+                ? "The external mod manager has {0} mod installed, so only Extra outfit, Slotsloader, Native Core and REFramework install here. Uninstall them there to use Replace original."
+                : "The external mod manager has {0} mods installed, so only Extra outfit, Slotsloader, Native Core and REFramework install here. Uninstall them there to use Replace original.", n);
         }
         private const string ExternalLockTail = " installed, so only Extra outfit, Slotsloader, Native Core and REFramework install here. Uninstall them there to use Replace original.";
         // 1.0.11: the lockout among a health check's errors, and its short form ("The external mod manager has N mods").
         internal static bool IsExternalLock(string reason) { return reason != null && reason.EndsWith(ExternalLockTail, StringComparison.Ordinal); }
         internal static string ExternalLockShort(string reason) { return IsExternalLock(reason) ? reason.Substring(0, reason.Length - ExternalLockTail.Length) : reason; }
+        // 1.3: the lockout as the Replace panel's one line, a whole sentence per count (so each language words it whole).
+        internal static string ExternalLockLine(string reason, bool first)
+        {
+            var m = System.Text.RegularExpressions.Regex.Match(ExternalLockShort(reason) ?? "", @" (\d+) mods?$");
+            int n;
+            if (!IsExternalLock(reason) || !m.Success || !Int32.TryParse(m.Groups[1].Value, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out n)) return ExternalLockShort(reason);
+            return String.Format(n == 1
+                ? (first ? "The external mod manager has 1 mod installed · uninstall it there first" : "The external mod manager has 1 mod installed · uninstall it there or use Extra outfit")
+                : (first ? "The external mod manager has {0} mods installed · uninstall them there first" : "The external mod manager has {0} mods installed · uninstall them there or use Extra outfit"), n);
+        }
         internal string ExternalLockReason() { return ExternalLockReason(Fluffy()); }
         // 1.0.10 (the user): plain REFramework installs and updates past the lockout like Slotsloader (one dinput8.dll in
         // the game folder, no PAK or natives edits), unless the external manager installed dinput8.dll: then it is updated there.
@@ -1967,7 +1980,7 @@ namespace SlotsInstaller
                 CountBackups(state, status);
                 if (status.FilesChanged > 0) status.Details.Add(status.FilesChanged + " installed files changed" + (status.ChangedBy.Count > 0 ? ": " + String.Join(", ", status.ChangedBy) : ""));
                 status.Released = state.Released.Count; status.ForeignCopies = state.ForeignCopies.Count;
-                if (status.Released > 0) status.Details.Add(status.Released + " game file" + (status.Released == 1 ? " is" : "s are") + " kept from another tool (" + String.Join(", ", state.Released.Take(3).Select(r => r.Path + " by " + r.Changer)) + "); original" + (status.Released == 1 ? "" : "s") + " kept in the Manager's Data folder");
+                if (status.Released > 0) status.Details.Add(String.Format(status.Released == 1 ? "{0} game file is kept from another tool ({1}); original kept in the Manager's Data folder" : "{0} game files are kept from another tool ({1}); originals kept in the Manager's Data folder", status.Released, String.Join(", ", state.Released.Take(3).Select(r => r.Path + " by " + r.Changer))));
                 string basePath = Path.Combine(GameRoot, "re_chunk_000.pak");
                 if (state.BaseAtInstall != null && File.Exists(basePath))
                 {

@@ -79,11 +79,11 @@ namespace SlotsInstaller
                 case AssistantActionKind.GameModChange:
                     return "Replace original · " + GameActionLabel(a.GameAction) + (a.InstalledNames.Count > 0 ? " '" + String.Join("", a.InstalledNames) + "'" : "") + (a.GameAction == "uninstall" ? " (deleted; reinstall from the library)" : "");
                 case AssistantActionKind.PresetImport:
-                    return "Import external preset '" + a.PresetName + "' · costume mods as " + (a.PresetMode == "extra_outfit" ? "extra outfits" : "replacements") + ", tool mods into the game folder";
+                    return String.Format(a.PresetMode == "extra_outfit" ? "Import external preset '{0}' · costume mods as extra outfits, tool mods into the game folder" : "Import external preset '{0}' · costume mods as replacements, tool mods into the game folder", a.PresetName);
                 case AssistantActionKind.Install:
                     return "Extra outfit · " + (String.IsNullOrEmpty(a.ReplaceInstalledId) ? "Install" : "Replace") + " '" + a.OutfitName + "' for " + a.Character + " from '" + a.ModName + "'" + (a.OptionNames.Count > 0 ? " (" + String.Join(" + ", a.OptionNames) + ")" : "");
                 case AssistantActionKind.SetEnabled: return (a.Enabled ? "Enable" : "Disable") + " '" + String.Join("", a.InstalledNames) + "'";
-                case AssistantActionKind.Uninstall: return "Uninstall " + a.InstalledNames.Count + " outfit" + (a.InstalledNames.Count == 1 ? "" : "s") + ": " + String.Join(", ", a.InstalledNames.Select(n => "'" + n + "'")) + " (deleted; manual outfits go to the Recycle Bin)";
+                case AssistantActionKind.Uninstall: return String.Format(a.InstalledNames.Count == 1 ? "Uninstall 1 outfit: {1} (deleted; manual outfits go to the Recycle Bin)" : "Uninstall {0} outfits: {1} (deleted; manual outfits go to the Recycle Bin)", a.InstalledNames.Count, String.Join(", ", a.InstalledNames.Select(n => "'" + n + "'")));
                 case AssistantActionKind.SavePreset: return "Save preset '" + a.PresetName + "' of " + ScopeWords(PresetScopes.Parse(a.PresetScopeCode) ?? PresetScope.Both, "enabled ");
                 default: return "Restore preset '" + a.PresetName + "' (adds missing " + ScopeWords(PresetScopes.Parse(a.PresetScopeCode) ?? PresetScope.Both, "") + ")";
             }
@@ -260,7 +260,7 @@ namespace SlotsInstaller
                     if (row == null) { errors.Add("Unknown installed_id '" + a.InstalledId + "'. Use an ID from list_installed."); break; }
                     a.InstalledNames = new List<string> { Label(row) };
                     if (!row.Managed) errors.Add("'" + Label(row) + "' was installed manually; only outfits the Manager installed can be enabled or disabled.");
-                    else if (row.Enabled == a.Enabled) errors.Add("'" + Label(row) + "' is already " + (a.Enabled ? "enabled" : "disabled") + ".");
+                    else if (row.Enabled == a.Enabled) errors.Add(String.Format(a.Enabled ? "'{0}' is already enabled." : "'{0}' is already disabled.", Label(row)));
                     else if (a.Enabled && rows.Any(o => o != row && o.Enabled && String.Equals(o.Character, row.Character, StringComparison.OrdinalIgnoreCase) && String.Equals(o.Name, row.Name, StringComparison.OrdinalIgnoreCase)))
                         errors.Add("An enabled outfit named '" + row.Name + "' already exists for " + row.Character + ".");
                     foreach (var o in pending) if (o.InstalledId == a.InstalledId || o.InstalledIds.Contains(a.InstalledId) || o.ReplaceInstalledId == a.InstalledId) errors.Add("Queued action #" + o.Number + " already changes that outfit.");
@@ -333,7 +333,7 @@ namespace SlotsInstaller
                     CompositionPlan plan = ValidateInstall(a, null, true, out errors);
                     if (errors.Count > 0 || plan == null) throw new InvalidOperationException(String.Join(" ", errors));
                     InstallResult result = Installer.Install(plan, root, a.Character, a.OutfitName, workspace.SevenZip, !String.IsNullOrEmpty(a.ReplaceInstalledId));
-                    return (String.IsNullOrEmpty(a.ReplaceInstalledId) ? "Installed '" : "Replaced '") + a.OutfitName + "' for " + a.Character + " (" + ReplacePlanner.N(result.FileCount, "file") + ", " + Utilities.FriendlyBytes(result.Bytes) + ").";
+                    return String.Format(String.IsNullOrEmpty(a.ReplaceInstalledId) ? "Installed '{0}' for {1} ({2}, {3})." : "Replaced '{0}' for {1} ({2}, {3}).", a.OutfitName, a.Character, ReplacePlanner.N(result.FileCount, "file"), Utilities.FriendlyBytes(result.Bytes));
                 }
                 case AssistantActionKind.SetEnabled:
                 {
@@ -341,7 +341,7 @@ namespace SlotsInstaller
                     if (errors.Count > 0) throw new InvalidOperationException(String.Join(" ", errors));
                     InstalledOutfit row = FindInstalled(workspace.Installed(), a.InstalledId);
                     Installer.SetEnabled(row, root, a.Enabled);
-                    return (a.Enabled ? "Enabled '" : "Disabled '") + Label(row) + "'.";
+                    return String.Format(a.Enabled ? "Enabled '{0}'." : "Disabled '{0}'.", Label(row));
                 }
                 case AssistantActionKind.Uninstall:
                 {
@@ -405,7 +405,7 @@ namespace SlotsInstaller
                     var selected = mappings.Where(m => m.Entry != null).ToList();
                     string summary = PresetInstaller.Install(workspace.Config, workspace.Engine(), selected);
                     int missing = mappings.Count(m => m.Entry == null);
-                    return summary.TrimStart('✓', ' ') + (missing > 0 ? " " + missing + (missing == 1 ? " mod from the preset is" : " mods from the preset are") + " missing or ambiguous." : "");
+                    return summary.TrimStart('✓', ' ') + (missing > 0 ? " " + (missing == 1 ? "1 mod from the preset is missing or ambiguous." : String.Format("{0} mods from the preset are missing or ambiguous.", missing)) : "");
                 }
                 default:
                 {

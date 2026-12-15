@@ -203,6 +203,13 @@ namespace SlotsInstaller
                     if (args.Length < 3) throw new ArgumentException("--convert-real-check requires an output directory and a RAR.");
                     return ConvertChecks.RunReal(args[1], args[2]);
                 }
+                if (args.Length > 0 && args[0] == "--lang-check")
+                {
+                    // 1.3: built-in translations, Help structure, translation kits (LangChecks.cs).
+                    Headless = true;
+                    if (args.Length < 2) throw new ArgumentException("--lang-check requires an output directory.");
+                    return LangChecks.Run(args[1], args.Length > 2 ? args[2] : null);
+                }
                 if (args.Length > 0 && args[0] == "--wording-check")
                 {
                     // 2.5.1: no user-visible text names another product (literals, CLI, Assistant, window).

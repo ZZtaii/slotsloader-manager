@@ -240,7 +240,7 @@ namespace SlotsInstaller
             if (String.IsNullOrEmpty(source) || library == null) return;
             LibraryEntry entry = library.FirstOrDefault(e => ReplacePlanner.SameSource(e.SourcePath, source));
             string text = entry == null ? "" : Library.AuthorText(entry.Authors);
-            if (text.Length > 0) chips.Add(ChipStrip.Neutral("by " + text));
+            if (text.Length > 0) chips.Add(ChipStrip.Neutral(Lang.T("by {0}", text)));
         }
         // The group in the inspector: every slot with its options and SlotsLoader slot; Uninstall removes them all.
         private void ShowGroupDetails(OutfitGroup group)

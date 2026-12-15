@@ -42,7 +42,8 @@ namespace SlotsInstaller
             return (paks ?? new PatchPak[0]).Where(p => p.Kind == PatchPakKind.Mod && !owned.Contains(p.Name) && fluffy.OwnersOf(p.Name).Count == 0 && !IsFluffyDummy(p.Path)).ToList();
         }
         internal static string LeftoverDetail(PatchPak p) { return LeftoverReason + " · " + Utilities.FriendlyBytes(p.Length); }
-        internal static string LeftoverStatusText(List<string> names) { return ReplacePlanner.N(names.Count, "leftover PAK") + " " + LeftoverReason + " (SF6 still loads " + (names.Count == 1 ? "it" : "them") + "): " + String.Join(", ", names.Take(6)) + (names.Count > 6 ? ", …" : ""); }
+        // Whole sentences with LeftoverReason's words in them.
+        internal static string LeftoverStatusText(List<string> names) { return String.Format(names.Count == 1 ? "{0} leftover PAK not listed by any mod manager (SF6 still loads it): {1}" : "{0} leftover PAKs not listed by any mod manager (SF6 still loads them): {1}", names.Count, String.Join(", ", names.Take(6)) + (names.Count > 6 ? ", …" : "")); }
 
         // 9 Dec 2026 (a player's report: Replace original of a stage mod refused because two of its textures were "also in
         // the patch PAK re_chunk_000.pak.patch_001.pak", which named no owner; it was the Slots Loader's stage PAK, where
@@ -59,9 +60,9 @@ namespace SlotsInstaller
                     : "Slotsloader's costume PAK";
             string name = Path.GetFileName(pakPath);
             ReplaceMod mine;
-            if (ReplaceCommandLine.PakOwners(state).TryGetValue(name, out mine)) return "this Manager's mod '" + mine.Name + "'" + (mine.Enabled ? "" : ", disabled");
+            if (ReplaceCommandLine.PakOwners(state).TryGetValue(name, out mine)) return String.Format(mine.Enabled ? "this Manager's mod '{0}'" : "this Manager's mod '{0}', disabled", mine.Name);
             List<string> theirs = (fluffy == null ? new List<FluffyMod>() : fluffy.OwnersOf(name)).Select(o => "'" + (o.Name ?? o.Section) + "'").Distinct().ToList();
-            if (theirs.Count > 0) return "the external mod manager's mod" + (theirs.Count == 1 ? " " : "s ") + String.Join(", ", theirs);
+            if (theirs.Count > 0) return String.Format(theirs.Count == 1 ? "the external mod manager's mod {0}" : "the external mod manager's mods {0}", String.Join(", ", theirs));
             if (fluffy != null && fluffy.Roots.Count > 0 && fluffy.Warnings.Count == 0) return "a leftover PAK no mod manager lists";
             return "a PAK no mod in this Manager lists";
         }

@@ -96,7 +96,7 @@ namespace SlotsInstaller
 
         private void Note(string text)
         {
-            log.AppendText((log.TextLength > 0 ? Environment.NewLine + Environment.NewLine : "") + text);
+            log.AppendText((log.TextLength > 0 ? Environment.NewLine + Environment.NewLine : "") + Lang.T(text));
         }
 
         internal void RequestStop()

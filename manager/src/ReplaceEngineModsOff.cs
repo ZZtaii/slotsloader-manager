@@ -37,7 +37,7 @@ namespace SlotsInstaller
                 string pak = record.LoaderId.Length > 0 ? AfterLoaderRemoved() : "";
                 var notes = new List<string>();
                 if (record.LoaderId.Length == 0 && LoaderCostumePak.LoaderPresent(GameRoot)) notes.Add("Slotsloader was not installed by this Manager, so extra outfits stay on.");
-                if (record.KeptOn.Count > 0) notes.Add("Left on, because " + (record.KeptOn.Count == 1 ? "it is" : "they are") + " also a tool mod: " + String.Join(", ", record.KeptOn) + ".");
+                if (record.KeptOn.Count > 0) notes.Add(String.Format(record.KeptOn.Count == 1 ? "Left on, because it is also a tool mod: {0}." : "Left on, because they are also a tool mod: {0}.", String.Join(", ", record.KeptOn)));
                 return String.Join(" ", new[] { result, pak }.Concat(notes).Where(t => !String.IsNullOrWhiteSpace(t)));
             }
             int back = 0, gone = 0; bool loader = false;
@@ -52,7 +52,7 @@ namespace SlotsInstaller
             }, false, null);
             var said = new List<string> { on };
             if (loader) said.Add("Slotsloader builds its costume pak again when SF6 starts.");
-            if (gone > 0) said.Add(ReplacePlanner.N(gone, "mod") + " uninstalled meanwhile " + (gone == 1 ? "was" : "were") + " skipped.");
+            if (gone > 0) said.Add(String.Format(gone == 1 ? "{0} mod uninstalled meanwhile was skipped." : "{0} mods uninstalled meanwhile were skipped.", gone));
             return String.Join(" ", said.Where(t => !String.IsNullOrWhiteSpace(t)));
         }
     }

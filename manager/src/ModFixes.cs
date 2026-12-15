@@ -369,7 +369,7 @@ namespace SlotsInstaller
             byte[] repaired = (byte[])current.Clone();
             foreach (var row in mod.Rows) Buffer.BlockCopy(data, (int)row.Value + 4, repaired, (int)game.Rows[row.Key] + 4, 8);
             data = repaired;
-            return new FixResult { Kind = "swatch", Count = mod.Rows.Count, Changed = true, Message = "Outdated colour swatch file rebuilt for the current game (" + mod.Rows.Count + " colour" + (mod.Rows.Count == 1 ? "" : "s") + " kept)" };
+            return new FixResult { Kind = "swatch", Count = mod.Rows.Count, Changed = true, Message = String.Format(mod.Rows.Count == 1 ? "Outdated colour swatch file rebuilt for the current game (1 colour kept)" : "Outdated colour swatch file rebuilt for the current game ({0} colours kept)", mod.Rows.Count) };
         }
 
         // SlotsLoader's upgrade_mod_user: textures get the mip-table check/repair; user files the
@@ -394,7 +394,7 @@ namespace SlotsInstaller
                 if (!Magic(head, "TEX")) return false;
                 int repaired; int bad = TextureMipCheck(head, true, out repaired, length);
                 if (repaired > 0) return false;   // the full path writes the repair
-                if (bad > 0) results.Add(new FixResult { Kind = "badmip", Count = bad, Warning = true, Message = "Broken texture mip table (" + bad + " level" + (bad == 1 ? "" : "s") + "); could not be repaired, may not load" });
+                if (bad > 0) results.Add(new FixResult { Kind = "badmip", Count = bad, Warning = true, Message = String.Format(bad == 1 ? "Broken texture mip table (1 level); could not be repaired, may not load" : "Broken texture mip table ({0} levels); could not be repaired, may not load", bad) });
                 return true;
             }
             catch (IOException) { return false; }
@@ -427,8 +427,8 @@ namespace SlotsInstaller
             if (Magic(data, "TEX"))
             {
                 int fixedLevels; int bad = TextureMipCheck(data, true, out fixedLevels);
-                if (fixedLevels > 0) results.Add(new FixResult { Kind = "mip", Count = fixedLevels, Changed = true, Message = "Texture mip table repaired (" + fixedLevels + " level" + (fixedLevels == 1 ? "" : "s") + " with a wrong row pitch)" });
-                if (bad > 0) results.Add(new FixResult { Kind = "badmip", Count = bad, Warning = true, Message = "Broken texture mip table (" + bad + " level" + (bad == 1 ? "" : "s") + "); could not be repaired, may not load" });
+                if (fixedLevels > 0) results.Add(new FixResult { Kind = "mip", Count = fixedLevels, Changed = true, Message = String.Format(fixedLevels == 1 ? "Texture mip table repaired (1 level with a wrong row pitch)" : "Texture mip table repaired ({0} levels with a wrong row pitch)", fixedLevels) });
+                if (bad > 0) results.Add(new FixResult { Kind = "badmip", Count = bad, Warning = true, Message = String.Format(bad == 1 ? "Broken texture mip table (1 level); could not be repaired, may not load" : "Broken texture mip table ({0} levels); could not be repaired, may not load", bad) });
                 return results;
             }
             if (reference == null || reference.CurrentCrcs.Count == 0 || !Magic(data, "USR")) return results;
@@ -437,12 +437,12 @@ namespace SlotsInstaller
             if (UpgradeCostumeMaterialLayout(ref converted, reference.CurrentCrcs, reference.ReferenceCmd, out garments))
             {
                 data = converted;
-                results.Add(new FixResult { Kind = "layout", Count = garments, Changed = true, Message = "2023 colour file converted to the current layout (" + garments + " garment" + (garments == 1 ? "" : "s") + ", disabled fur block added)" });
+                results.Add(new FixResult { Kind = "layout", Count = garments, Changed = true, Message = String.Format(garments == 1 ? "2023 colour file converted to the current layout (1 garment, disabled fur block added)" : "2023 colour file converted to the current layout ({0} garments, disabled fur block added)", garments) });
                 return results;
             }
             var stale = new HashSet<uint>();
             int n = UpgradeUserCrcs(data, reference.CurrentCrcs, CrcUpgradable, stale);
-            if (n > 0) results.Add(new FixResult { Kind = "crc", Count = n, Changed = true, Message = "Outdated colour type signature updated (" + n + " instance" + (n == 1 ? "" : "s") + " of " + TypeLabel(0x9E32F1F4) + ")" });
+            if (n > 0) results.Add(new FixResult { Kind = "crc", Count = n, Changed = true, Message = String.Format(n == 1 ? "Outdated colour type signature updated (1 instance of {1})" : "Outdated colour type signature updated ({0} instances of {1})", n, TypeLabel(0x9E32F1F4)) });
             foreach (uint t in stale.OrderBy(x => x)) results.Add(new FixResult { Kind = "stale", Warning = true, Message = "Older layout of " + TypeLabel(t) + " left as it is; its colours may not load" });
             return results;
         }

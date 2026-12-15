@@ -112,7 +112,9 @@ namespace SlotsInstaller
             var results = new List<FixResult>();
             foreach (var pair in done.OrderBy(p => p.Key.Name, StringComparer.Ordinal))
                 results.Add(new FixResult { Kind = "signature", Count = pair.Value, Changed = true,
-                    Message = "Outdated type signature updated (" + pair.Value + " instance" + (pair.Value == 1 ? "" : "s") + " of " + pair.Key.Name + (inPak ? ", in " + files + " file" + (files == 1 ? "" : "s") + " inside the PAK" : "") + ")" });
+                    Message = !inPak ? String.Format(pair.Value == 1 ? "Outdated type signature updated (1 instance of {1})" : "Outdated type signature updated ({0} instances of {1})", pair.Value, pair.Key.Name)
+                        : String.Format(pair.Value == 1 ? (files == 1 ? "Outdated type signature updated (1 instance of {1}, in 1 file inside the PAK)" : "Outdated type signature updated (1 instance of {1}, in {2} files inside the PAK)")
+                                                        : (files == 1 ? "Outdated type signature updated ({0} instances of {1}, in 1 file inside the PAK)" : "Outdated type signature updated ({0} instances of {1}, in {2} files inside the PAK)"), pair.Value, pair.Key.Name, files) });
             foreach (Migration m in needed.OrderBy(m => m.Name, StringComparer.Ordinal))
                 results.Add(new FixResult { Kind = "stale", Warning = true,
                     Message = "Older signature of " + m.Name + " left as it is (the game's current one could not be confirmed); the mod may not load" });

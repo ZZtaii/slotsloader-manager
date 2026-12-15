@@ -76,7 +76,7 @@ namespace SlotsInstaller
             // The user: the app icon and a plain title (not a caps section label), ✕ on the same line.
             var header = new Panel { Dock = DockStyle.Top, Height = 32, Padding = new Padding(0, 3, 0, 3) };
             logo = new PictureBox { Dock = DockStyle.Left, Width = 20, SizeMode = PictureBoxSizeMode.CenterImage, Name = "welcomeIcon" };
-            var title = new Label { UseMnemonic = false, Dock = DockStyle.Fill, Font = new Font("Segoe UI", 11F, FontStyle.Bold), ForeColor = Palette.Text, TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true, Text = Title, Name = "welcomeTitle", Padding = new Padding(8, 0, 0, 0) };
+            var title = new Label { UseMnemonic = false, Dock = DockStyle.Fill, Font = new Font(Lang.UiFont, 11F, FontStyle.Bold), ForeColor = Palette.Text, TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true, Text = Title, Name = "welcomeTitle", Padding = new Padding(8, 0, 0, 0) };
             var dismiss = new FlatButton("✕", false) { Width = 26, Padding = Padding.Empty, Dock = DockStyle.Right, Font = Palette.Tiny, Name = "welcomeDismiss", AccessibleName = "Close the welcome" }; dismiss.Click += delegate { Close(); };
             header.Controls.Add(title); header.Controls.Add(logo); header.Controls.Add(dismiss);
             page = new WelcomePage { Dock = DockStyle.Fill, Name = "welcomePage" };
@@ -142,7 +142,7 @@ namespace SlotsInstaller
     {
         private const TextFormatFlags Wrap = TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix | TextFormatFlags.TextBoxControl;
         private const TextFormatFlags Line = TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis | TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter;
-        private static readonly Font TitleFont = new Font("Segoe UI", 14.5F, FontStyle.Bold), BadgeFont = new Font("Segoe UI", 8F, FontStyle.Bold), Body = new Font("Segoe UI", 10.25F);
+        private static readonly Font TitleFont = new Font(Lang.UiFont, 14.5F, FontStyle.Bold), BadgeFont = new Font(Lang.UiFont, 8F, FontStyle.Bold), Body = new Font(Lang.UiFont, 10.25F);
         private int index, hover = -1;
         internal event EventHandler IndexChanged;
 

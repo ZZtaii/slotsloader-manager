@@ -27,9 +27,9 @@ namespace SlotsInstaller
         internal string Summary(string file)
         {
             var parts = new List<string>();
-            if (Rebased > 0) parts.Add(Rebased + " recorded path" + (Rebased == 1 ? "" : "s") + " rebased from " + String.Join(", ", OldRoots) + " to " + DataDir);
-            if (Missing > 0) parts.Add(Missing + " recorded path" + (Missing == 1 ? "" : "s") + " from a moved Data folder missing in both places (kept as recorded; first: " + FirstMissing + ")");
-            if (Foreign > 0) parts.Add(Foreign + " recorded path" + (Foreign == 1 ? "" : "s") + " still " + (Foreign == 1 ? "points" : "point") + " into another app folder's Data that exists (" + String.Join(", ", ForeignRoots) + "); left as recorded");
+            if (Rebased > 0) parts.Add(String.Format(Rebased == 1 ? "{0} recorded path rebased from {1} to {2}" : "{0} recorded paths rebased from {1} to {2}", Rebased, String.Join(", ", OldRoots), DataDir));
+            if (Missing > 0) parts.Add(String.Format(Missing == 1 ? "{0} recorded path from a moved Data folder missing in both places (kept as recorded; first: {1})" : "{0} recorded paths from a moved Data folder missing in both places (kept as recorded; first: {1})", Missing, FirstMissing));
+            if (Foreign > 0) parts.Add(String.Format(Foreign == 1 ? "{0} recorded path still points into another app folder's Data that exists ({1}); left as recorded" : "{0} recorded paths still point into another app folder's Data that exists ({1}); left as recorded", Foreign, String.Join(", ", ForeignRoots)));
             return file + ": " + String.Join("; ", parts) + ".";
         }
     }

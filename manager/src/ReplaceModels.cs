@@ -316,21 +316,21 @@ namespace SlotsInstaller
             get
             {
                 if (SourceGone) return SourceReplaced ? "its source file was replaced by another version" : "its source file is gone";
-                return "its stored cop" + (Files == 1 ? "y was" : "ies were") + " deleted";
+                return Files == 1 ? "its stored copy was deleted" : "its stored copies were deleted";
             }
         }
 
         internal static string Summary(List<MissingCopies> mods, int files, string first)
         {
-            if (mods == null || mods.Count == 0) return files + " stored replacement cop" + (files == 1 ? "y is" : "ies are") + " missing. Reinstall " + (files == 1 ? "that mod" : "those mods") + " (" + first + ")";
+            if (mods == null || mods.Count == 0) return String.Format(files == 1 ? "{0} stored replacement copy is missing. Reinstall that mod ({1})" : "{0} stored replacement copies are missing. Reinstall those mods ({1})", files, first);
             if (mods.Count == 1)
             {
                 MissingCopies m = mods[0];
                 return "'" + m.Name + "' can't be reapplied: " + m.Reason + ". Reinstall it or uninstall it.";
             }
             bool allGone = mods.All(m => m.SourceGone && !m.SourceReplaced);
-            return mods.Count + " mods can't be reapplied: " + (allGone ? "their source files are gone" : "files they need are missing") + " (" +
-                String.Join(", ", mods.Take(2).Select(m => "'" + m.Name + "'")) + (mods.Count > 2 ? " and " + (mods.Count - 2) + " more" : "") + "). Reinstall or uninstall them.";
+            return String.Format(allGone ? "{0} mods can't be reapplied: their source files are gone ({1}). Reinstall or uninstall them." : "{0} mods can't be reapplied: files they need are missing ({1}). Reinstall or uninstall them.", mods.Count,
+                String.Join(", ", mods.Take(2).Select(m => "'" + m.Name + "'")) + (mods.Count > 2 ? " and " + (mods.Count - 2) + " more" : ""));
         }
 
         // The details viewer: one entry per mod with its place in the list, what is missing and where it came from.
@@ -373,7 +373,7 @@ namespace SlotsInstaller
             var parts = new List<string>();
             if (off.ReplacementIds.Count > 0) parts.Add(ReplacePlanner.N(off.ReplacementIds.Count, "replacement"));
             if (off.LoaderId.Length > 0) parts.Add("all extra outfits");
-            return "Outfit mods are off" + (parts.Count == 0 ? "" : ": " + String.Join(" and ", parts) + " wait to be turned back on") + ". Tool mods still load.";
+            return parts.Count == 0 ? "Outfit mods are off. Tool mods still load." : String.Format("Outfit mods are off: {0} wait to be turned back on. Tool mods still load.", String.Join(" and ", parts));
         }
         internal string Summary
         {
@@ -387,7 +387,7 @@ namespace SlotsInstaller
                     return "Game files changed. Reapply your replacements" + (first != null ? " (" + first + ")" : "");
                 }
                 if (ModsOff != null) return ModsOffText(ModsOff);   // 1.0.18: the banner's Turn mods back on
-                if (BackupsMissing > 0) return BackupsMissing + (BackupsMissing == 1 ? " backup is" : " backups are") + " missing, so uninstalling can't restore the original" + (BackupsMissing == 1 ? "" : "s") + " (" + FirstMissingBackup + ")";
+                if (BackupsMissing > 0) return String.Format(BackupsMissing == 1 ? "{0} backup is missing, so uninstalling can't restore the original ({1})" : "{0} backups are missing, so uninstalling can't restore the originals ({1})", BackupsMissing, FirstMissingBackup);
                 if (StoredMissing > 0) return MissingCopies.Summary(StoredMissingMods, StoredMissing, FirstMissingStored);
                 if (BaseChanged) return "SF6 was updated after your replacements were applied. Run a health check on them.";
                 if (OrphanedRows > 0) return PakRepair.OrphanText(OrphanedRows) + ".";   // 2.4.2: the banner's Repair

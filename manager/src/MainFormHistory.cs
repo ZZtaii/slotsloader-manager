@@ -315,7 +315,7 @@ namespace SlotsInstaller
                 int outfits = mods.Count(m => m.Mode == HistoryModes.Extra), others = mods.Count - outfits;
                 var counts = new List<string>();
                 if (outfits > 0) counts.Add(ReplacePlanner.N(outfits, "extra outfit"));
-                if (others > 0) counts.Add(ReplacePlanner.N(others, "replacement or tool mod").Replace("replacement or tool mods", "replacements and tool mods"));
+                if (others > 0) counts.Add(ReplacePlanner.ReplacementsAndToolMods(others));
                 row.Title = counts.Count == 0 ? "no mods active" : String.Join(", ", counts);
                 var parts = new List<string>();
                 HistoryEvent stop = play.Probe ? stops.Where(s => Math.Abs((s.Start.Value - play.Utc).TotalMinutes) <= 3).OrderBy(s => s.Utc).FirstOrDefault() : null;
@@ -375,9 +375,9 @@ namespace SlotsInstaller
             historyEmpty.Text = filtered ? "Nothing matches these filters." : "No history yet. Installs, changes and game launches appear here.";
             historyEmpty.Visible = rows.Count == 0;
             HistoryIndex index = HistoryData.Index();
-            string since = index.Since.HasValue ? " · since " + History.Date(index.Since.Value, History.Now) : "";
-            string shown = rows.Count > HistoryMaxRows ? "newest " + HistoryMaxRows + " of " + ReplacePlanner.N(rows.Count, "event") : ReplacePlanner.N(rows.Count, "event");
-            SetPageStatus(historyPage, shown + " · " + ReplacePlanner.N(index.Launches, "launch").Replace("launchs", "launches") + " recorded" + since);
+            string since = index.Since.HasValue ? " · " + String.Format("since {0}", History.Date(index.Since.Value, History.Now)) : "";
+            string shown = rows.Count > HistoryMaxRows ? String.Format("newest {0} of {1} events", HistoryMaxRows, rows.Count) : ReplacePlanner.N(rows.Count, "event");
+            SetPageStatus(historyPage, shown + " · " + String.Format(index.Launches == 1 ? "{0} launch recorded" : "{0} launches recorded", index.Launches) + since);
         }
 
         private void DrawHistoryItem(object sender, DrawListViewSubItemEventArgs e)

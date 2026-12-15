@@ -553,7 +553,7 @@ namespace SlotsInstaller
                 Require(historyButton.Visible && historyButton.Text == "" && historyButton.Glyph == ButtonGlyph.History && historyButton.AccessibleName == "History" && presetsButton.Glyph == ButtonGlyph.Presets && presetsButton.AccessibleName == "Presets" && historyButton.Parent.Right <= presetsButton.Parent.Left + 1,
                     "History icon button left of the Presets icon: text '" + historyButton.Text + "', glyph " + historyButton.Glyph + ", name " + historyButton.AccessibleName + ", " + historyButton.Parent.Bounds + " vs " + presetsButton.Parent.Bounds);
                 var gear = Get<FlatButton>(form, "navSettings");
-                Require(gear.ContextMenuStrip.Items.OfType<ToolStripMenuItem>().Any(i => i.Text == "History"), "gear → History missing");
+                Require(gear.ContextMenuStrip.Items.OfType<System.Windows.Forms.ToolStripMenuItem>().Any(i => i.Text == "History"), "gear → History missing");
                 historyButton.PerformClick(); Application.DoEvents();
                 Panel page = Get<Panel>(form, "historyPage");
                 ListView list = Get<ListView>(form, "historyList");

@@ -35,7 +35,13 @@ namespace SlotsInstaller
             libraryNameChoice.SelectionChanged += delegate { SetLibraryFileNames(libraryNameChoice.SelectedIndex == 1, true); };
             row.Controls.Add(deepSearch); row.Controls.Add(libraryNameChoice);
             // A narrow list gives the switch what the check box leaves (never under it).
-            Action fit = delegate { int room = row.ClientSize.Width - deepSearch.PreferredSize.Width - Px(6); int width = Math.Max(Px(72), Math.Min(Px(112), room)); if (libraryNameChoice.Width != width) libraryNameChoice.Width = width; };
+            Action fit = delegate
+            {
+                int room = row.ClientSize.Width - deepSearch.PreferredSize.Width - Px(6);
+                // 1.3: as wide as the translated words need ("Nombre", "Archivo"), still never under the check box.
+                int full = Lang.IsEnglish ? Px(112) : Math.Max(Px(112), LibraryNameModes.Max(m => TextRenderer.MeasureText(m, libraryNameChoice.Font).Width + Px(18)) * LibraryNameModes.Length);
+                int width = Math.Max(Px(72), Math.Min(full, room)); if (libraryNameChoice.Width != width) libraryNameChoice.Width = width;
+            };
             row.Resize += delegate { fit(); }; dpiLayouts.Add(fit);
             return row;
         }

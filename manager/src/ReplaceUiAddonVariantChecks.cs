@@ -133,9 +133,9 @@ namespace SlotsInstaller
                 Require(Get<Label>(form, "packageDescription").Text.Contains("Add-on from " + Path.GetFileName(addon)), "description: " + Get<Label>(form, "packageDescription").Text);
                 Call(form, "ShowComponent", full);
                 Require(!Get<Label>(form, "packageDescription").Text.Contains("Add-on from"), "a main option is described as an add-on");
-                ContextMenuStrip menu = Get<OptionTree>(form, "componentTree").ContextMenuStrip;
+                System.Windows.Forms.ContextMenuStrip menu = Get<OptionTree>(form, "componentTree").ContextMenuStrip;
                 Require(menu != null && menu.Items.Count == 2, "no options menu");
-                var addonItem = (ToolStripMenuItem)menu.Items[0]; var mainItem = (ToolStripMenuItem)menu.Items[1];
+                var addonItem = (System.Windows.Forms.ToolStripMenuItem)menu.Items[0]; var mainItem = (System.Windows.Forms.ToolStripMenuItem)menu.Items[1];
                 string revealed = null; MainForm.RevealHook = p => revealed = p;
                 Call(form, "OptionMenuTargets", node("Barefoot"), addonItem, mainItem);
                 Require(addonItem.Available && addonItem.Text.Contains(Path.GetFileName(addon)) && mainItem.Text == "Open main mod in Explorer", "menu on Barefoot: " + addonItem.Available + " / " + addonItem.Text + " / " + mainItem.Text);
