@@ -24,6 +24,7 @@
 #include "colormod_link.hpp"
 #include "replay_music.hpp"
 #include "rto.hpp"
+#include "throw_kd.hpp"
 
 #include <ctime>
 #include <mutex>
@@ -188,6 +189,7 @@ void journal_match(Obj* desc, Obj* save) {
     if (!read_info(data ? get_obj(data, "ReplayInfo") : nullptr, rf, e.sides)) { logf("replay outfits: journal, the match's replay could not be read"); return; }
     e.key = replay_key(rf);
     if (e.key.empty()) return;
+    throwkd::match_ended(e.key, game_mode(desc));   // a Test Room match: its N kept for its replay (throw_kd.cpp)
     e.has_facts = true;
     e.facts = rf;
     e.time = static_cast<long long>(_time64(nullptr));
@@ -282,6 +284,7 @@ void dress_replay(Obj* map) {
     std::vector<Side> held;
     if (!read_info(data ? get_obj(data, "ReplayInfo") : nullptr, rf, held)) { logf("replay outfits: a replay with no readable ReplayInfo: left alone"); return; }
     const std::string key = replay_key(rf);
+    throwkd::replay_started(key);                   // a Test Room match's replay: its N (throw_kd.cpp)
     auto ds = desc_sides(desc);
     std::vector<Side> recorded;
     for (auto& d : ds) {
@@ -451,6 +454,7 @@ void post_setup_desc(void** /*ret_val*/, REFrameworkTypeDefinitionHandle, unsign
     Obj* map = tl_replay_map;
     tl_replay_map = nullptr;
     if (!map || g_closing.load(std::memory_order_relaxed)) return;
+    throwkd::replay_started("");                    // no replay known until dress_replay reads its key
     try { arm_damage(map); } catch (...) { logf("replay damage: EXCEPTION at the replay's description"); }
     try { dress_replay(map); } catch (...) { logf("replay outfits: EXCEPTION at the replay's description"); }
 }

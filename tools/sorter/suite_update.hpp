@@ -5,7 +5,9 @@
 // (the game's own offer, at its main menu, does that), and the Manager also installs what the game folder does not have yet:
 //   - the packages the player chose on the Home page (all of them by default), with the packages they need;
 //   - REFramework, from the manifest's "base" entry (a key of its own: no updater reads it, the game never installs REFramework),
-//     only where the game folder has no dinput8.dll: a REFramework already there (a nightly, a fork) is never touched.
+//     where the game folder has no dinput8.dll; a REFramework already there (a nightly, a fork) is compared with the release's
+//     first (suite_reframework_compare) and replaced only on the player's word (Wael 16/12), the player's kept aside as
+//     dinput8.dll.before_overdrive (uninstall.hpp kRefBackup: the uninstall's REFramework Remove puts it back).
 // A Slots Loader the Slotsloader Manager installed is left to that Manager (its updates are its own), and no package is added to
 // such an install (the updater's own rule, update_logic.hpp make_plan).
 //
@@ -67,6 +69,21 @@ struct SuiteCheck {
     std::shared_ptr<SuitePlan> plan;      // the manifest read (NotInstalled, Current, Available)
 };
 
+// A dinput8.dll already in the game folder against the release's REFramework (the Home's install asks before replacing it)
+struct RefCompare {
+    enum State {
+        NoBase,          // the release ships no REFramework, or no manifest was read: nothing to compare
+        Absent,          // the game folder has no dinput8.dll: the install adds the release's
+        Same,            // the very same bytes: nothing to say, nothing to replace
+        Differs,         // another build: the player is asked
+        Failed           // the release's could not be fetched or checked (why): the player's is left as it is
+    } state = NoBase;
+    enum Order { Unknown, TheirsNewer, TheirsOlder } order = Unknown;   // Differs: by the version resources when both have one,
+                                     // else by the PE headers' build times (when both are plausible)
+    std::string theirs, ours;        // what was compared: "1.5.9.1" or a build date "2025-03-05" ("" none)
+    std::string why;
+};
+
 struct SuiteInstall {
     bool ok = false;
     bool nothing = false;            // ok, and nothing was left to install (the game did it in between)
@@ -77,6 +94,7 @@ struct SuiteInstall {
     int fail = 0;                    // not ok: the updater's Fail kind and `what` of that sentence, to say it again in another language
     std::string what;
     std::string why;                 // not ok: the log's reason, in English
+    bool ref_replaced = false;       // ok: the player's dinput8.dll was replaced (kept as dinput8.dll.before_overdrive)
 };
 
 // The Manager itself against the latest release
@@ -123,9 +141,17 @@ SuiteCheck suite_check(const std::wstring& game_dir, bool asked, const std::wstr
 // folder does not have ("reframework": REFramework, only where there is no dinput8.dll), plus the packages they need; one that
 // cannot be installed is left out and said in left_out.
 // assets (tests): the zips copied from that folder instead of GitHub (the only way a manifest read from a file is installed).
+// replace_ref (the Home's install, the player said Replace): REFramework installed over the dinput8.dll there, which is kept as
+// dinput8.dll.before_overdrive once the install is in (an older copy of it replaced).
 SuiteInstall suite_install(const std::wstring& game_dir, const SuiteCheck& c, const std::string& lang, bool game_running,
                            sf6up::Progress* progress = nullptr, const std::vector<std::string>* chosen = nullptr,
-                           const std::wstring& assets = L"");
+                           const std::wstring& assets = L"", bool replace_ref = false);
+// The dinput8.dll in the game folder against the release's (c.base): the release's zip fetched (assets: from that folder, tests)
+// and checked like an install's (size, sha256 of the signed manifest), its dinput8.dll compared byte for byte, then by version
+// or build time. The checked zip is kept in the temporary folder: the install that follows takes it from there (checked again).
+RefCompare suite_reframework_compare(const std::wstring& game_dir, const SuiteCheck& c, const std::wstring& assets = L"",
+                                     sf6up::Progress* progress = nullptr);
+std::string ref_compare_json(const RefCompare& r);
 // The ids a Home choice installs once its needs are added (the list's "required" rows): `on` plus what they need, REFramework
 // and the Native Core always. Only ids of c.packages (and kBaseId).
 std::vector<std::string> suite_choice_closure(const SuiteCheck& c, const std::vector<std::string>& on);

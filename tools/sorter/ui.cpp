@@ -27,6 +27,7 @@
 #include <cstdarg>
 #include <condition_variable>
 #include <deque>
+#include <functional>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -46,6 +47,7 @@
 #include "suite_update.hpp"
 #include "this_pc.hpp"
 #include "ui.hpp"
+#include "uninstall.hpp"
 #include "update_push.hpp"
 #include "version.hpp"
 #include "../../updater/src/update_install.hpp"   // sf6up::Progress
@@ -107,7 +109,8 @@ enum Action { A_NONE, A_ROW, A_LEFT, A_RIGHT, A_TOGGLE, A_BROWSE, A_GAME, A_INST
               A_LOST_REINSTALL, A_LOST_REMOVE,   // the red line of a mod whose files are gone: Reinstall, Remove (item: its index in App::reinstall)
               A_CTX_ROW, A_CTX_OUT,
               A_SHOW, A_SHOW_KEY, A_HIDDEN_ONLY,   // Installed, Costumes: an outfit's row (item: its card, row: its row), H, V
-              A_DLG_BTN };   // the dialog the Manager draws itself: a button (item)   // the context menu: a row (item), a click anywhere else   // the gear, the header's Back, "What's new", "Play anyway", a row of the More page (item)
+              A_DLG_BTN, A_DLG_CHECK,
+              A_UN_NEXT };   // More > Uninstall: the panel's button after the run (Next, Done, Close)   // the dialog the Manager draws itself: a button (item), its On / Off row   // the context menu: a row (item), a click anywhere else   // the gear, the header's Back, "What's new", "Play anyway", a row of the More page (item)
 
 struct Hit {
     D2D1_RECT_F r;
@@ -146,14 +149,20 @@ const UINT MSG_INIT = WM_APP + 1, MSG_CLASSIFIED = WM_APP + 2, MSG_PROGRESS = WM
            MSG_PICTURE = WM_APP + 5, MSG_UPDATE = WM_APP + 6, MSG_CRASH = WM_APP + 7, MSG_SENT = WM_APP + 8,
            MSG_GAME_GONE = WM_APP + 9,   // the game's process ended (the Home's install waits for it)
            MSG_TRAY = WM_APP + 10,       // the icon near the clock: a click, its menu, a click on its notification
-           MSG_PUSH = WM_APP + 11;       // update_push.hpp: wParam 0 a version the server says is the latest, 1 a line for the log
+           MSG_PUSH = WM_APP + 11,       // update_push.hpp: wParam 0 a version the server says is the latest, 1 a line for the log
+           MSG_UNINSTALL = WM_APP + 12,  // More > Uninstall's run ended (lParam: an UninstallResult)
+           MSG_UNINSTALL_PROGRESS = WM_APP + 13;   // where that run is: wParam items done, lParam of the total
 
 struct InitResult { int gen; bool costume_ok, stage_ok; std::string costume_note, stage_note; };
 struct ClassResult { int gen; int item; Classification c; };
 struct PlacedResult { int item; PlaceResult r; };
 struct PicResult { std::wstring key; bool ok = false; ModPicture pic; };
 // kind: 0 a look-up (check, self), 1 the suite installed (inst), 2 the sorter itself (sinst)
-struct UpdateResult { int gen = 0; int kind = 0; std::string tag; SuiteCheck check; SelfCheck self; SuiteInstall inst; SelfInstall sinst; };
+struct UpdateResult {
+    int gen = 0; int kind = 0; std::string tag; SuiteCheck check; SelfCheck self; SuiteInstall inst; SelfInstall sinst;
+    bool ref_ask = false;     // the Home's install stopped before anything: the player's dinput8.dll differs from the release's (ref_cmp)
+    RefCompare ref_cmp;
+};
 
 // A mod's picture as the window holds it. Its key: the size asked, the mod's stamp, its path.
 struct Pic {
@@ -307,7 +316,11 @@ private:
 // The update thread: SF6 OVERDRIVE EDITION's latest release, looked up and installed off the window's thread
 // ---------------------------------------------------------------------------------------------
 
-enum { OPT_LANG = 0, OPT_SELF = 1, OPT_SUITE = 2, OPT_STARTUP = 3, OPT_KEEPPAK = 4, OPT_KEEPEXIST = 5, OPT_REMOVE = 6, OPT_SUPPORT = 7 };   // the Options page's rows, top to bottom; OPT_SUPPORT.. = the support links shown (opt_rows())
+enum { OPT_LANG = 0, OPT_SELF = 1, OPT_SUITE = 2, OPT_STARTUP = 3, OPT_KEEPPAK = 4, OPT_KEEPEXIST = 5, OPT_REMOVE = 6,
+       OPT_SUPPORT = 7 };   // the Options page's rows, top to bottom; OPT_SUPPORT.. = the support links shown (opt_rows())
+// More > Uninstall's rows, top to bottom: four tick rows (UN_TICKS: the suite, the Manager, the mods, everything), Steam's check,
+// the action row
+enum { UN_SUITE = 0, UN_MANAGER = 1, UN_MODS = 2, UN_ALL = 3, UN_STEAM = 4, UN_GO = 5, UN_ROWS = 6, UN_TICKS = 4 };
 
 // The "Support the project" links: brand names (never translated) and addresses, ONE table. An entry with an empty address is not shown:
 // adding a link later = filling its address in here.
@@ -328,11 +341,12 @@ int opt_rows() {
     return n;
 }
 // The pages: 0 To install (Add mods), 1 Installed, 2 Options, 3 Crash report, 4 Home, 5 More (the gear's page: Crash report, Options,
-// Check for updates). The top bar shows Home, Add mods, Installed and Help; the others open from the gear. Q / E go along 4, 0, 1, 6, 3, 2.
-constexpr int kPages = 8;   // 6: Help (the player's guide: a tab of the header, F1 from any page)
+// Check for updates, Uninstall). The top bar shows Home, Add mods, Installed and Help; the others open from the gear. Q / E go along
+// 4, 0, 1, 6, 3, 2.
+constexpr int kPages = 9;   // 6: Help (the player's guide: a tab of the header, F1 from any page), 7: Support me, 8: Uninstall (More)
 constexpr int kStepPages = 7;
 const int kTabOrder[kStepPages] = { 4, 0, 1, 6, 7, 3, 2 };   // 7: Support me (the tab after Help)
-enum { MORE_CRASH = 0, MORE_OPTIONS = 1, MORE_CHECK = 2, MORE_ROWS = 3 };   // the More page's rows
+enum { MORE_CRASH = 0, MORE_OPTIONS = 1, MORE_CHECK = 2, MORE_UNINSTALL = 3, MORE_ROWS = 4 };   // the More page's rows
 enum { CR_DUMP = 0, CR_MAKE = 1, CR_SEND = 2, CR_ROWS = 3 };   // the Crash report page's rows
 
 struct UpdateJob {
@@ -349,6 +363,8 @@ struct UpdateJob {
     bool running = false;              // an install: the game was running when it was asked
     bool home = false;                 // the suite's install: the Home's (chosen), else the update the look-up offers
     std::vector<std::string> chosen;   // the Home's choice, its needs added (suite_choice_closure)
+    int ref = 0;                       // the Home's install, a dinput8.dll there: 0 compared first (the player asked when it differs),
+                                       // 1 the player said Replace, 2 Keep
 };
 
 // Detached: a look-up still on the network when the window closes is left behind, never waited for (what it works on is
@@ -392,7 +408,15 @@ private:
             r->gen = j.gen;
             r->kind = j.kind;
             r->tag = j.tag;
-            if (j.kind == 1) r->inst = suite_install(j.game_dir, j.check, j.lang, j.running, j.progress, j.home ? &j.chosen : nullptr, j.assets);
+            bool asked = false;
+            if (j.kind == 1 && j.home && j.ref == 0 && std::find(j.chosen.begin(), j.chosen.end(), std::string(kBaseId)) != j.chosen.end()) {
+                // a REFramework already there: the release's compared with it first; another build stops here (the player's word)
+                r->ref_cmp = suite_reframework_compare(j.game_dir, j.check, j.assets, j.progress);
+                if (r->ref_cmp.state == RefCompare::Failed) suite_log(j.game_dir, "REFramework not compared, the player's kept: " + r->ref_cmp.why);
+                asked = r->ref_ask = r->ref_cmp.state == RefCompare::Differs;
+            }
+            if (asked) {}
+            else if (j.kind == 1) r->inst = suite_install(j.game_dir, j.check, j.lang, j.running, j.progress, j.home ? &j.chosen : nullptr, j.assets, j.ref == 1);
             else if (j.kind == 2) r->sinst = self_install(j.self, j.lang, j.progress, L"", j.assets);
             else r->check = suite_check(j.game_dir, j.asked, j.manifest, &r->self, j.tag);
             std::lock_guard<std::mutex> l(s.m);
@@ -536,11 +560,21 @@ struct App {
         int kind = 0, n = 0;                // what a Yes does (DLG_*), a count the question named
         std::wstring q, more;               // the question, the muted line under it
         std::vector<std::wstring> btn;      // the buttons, in reading order (Yes before No)
-        int focus = 0;
+        int focus = 0;                      // a button, or -1: the On / Off row
         double t0 = 0;                      // when it opened (a fade of 120 ms)
+        std::function<void(App&, int)> on;  // a dialog with its own buttons (dlg_ask): what a press does, given the button's index
+        // an On / Off row under the muted line (dlg_check), the Options rows' look: its label, its muted line, its state (read by
+        // on()), the button that had the keys before it (Down goes back there)
+        bool has_check = false, check = false;
+        std::wstring check_label, check_more;
+        int last_btn = 0;
     } dlg;
     UpdateThread* updater = nullptr;
-    int opt_sel = 0;                  // Options: the selected row (OPT_LANG, OPT_SELF, OPT_SUITE)
+    int opt_sel = 0;                  // Options: the selected row (OPT_LANG .. OPT_SUPPORT + n)
+    // Options: its rows scroll when they do not fit (a small window, long texts): the scroll, the page's height and view, and
+    // where each row was drawn (from the page's top, the last paint) to bring the selected one into view
+    float opt_scroll = 0, opt_h = 0, opt_view = 0;
+    std::vector<std::pair<float, float>> opt_row_y;
     int up_busy = 0;                  // 1: the latest release is being looked up, 2: an update is being installed
     bool up_self = false;             // up_busy 2: the sorter's own update (else the suite's)
     bool self_restart = false;        // the sorter replaced itself: the new exe is started, this window closes
@@ -648,6 +682,22 @@ struct App {
     bool home_on_pc = false;          // the Home's install copied the Manager to this PC (the line that says so)
     Msg pc_note;                      // Options: what the last Start with Windows / Remove did
     bool pc_note_error = false;
+    // More > Uninstall (uninstall.hpp): what the game folder holds, the page's tick rows, the questions' answers, the run off the
+    // window's thread and its progress, then its panels (what it did, Steam's check, the Manager's own removal)
+    UninstallScan un_scan;
+    int un_sel = 0;                   // the row under the cursor (UN_SUITE ... UN_GO)
+    bool un_tick[UN_TICKS] = {};      // the tick rows
+    bool un_verify = false;           // Steam's check of the game files at the end (with the suite)
+    bool un_remove_ref = false;       // the REFramework question's answer
+    bool un_busy = false;
+    int un_stage = 0;                 // 0 the rows, 1 the run (its progress), 2 what it did, 3 Steam's check asked, 4 the Manager's removal
+    int un_done = 0, un_total = 0;    // the run's items done, of its total (MSG_UNINSTALL_PROGRESS)
+    UninstallResult un_result;
+    bool un_ran = false;              // a run was made (not the Manager alone)
+    bool un_manager = false;          // the Manager's own removal follows (its row was ticked)
+    std::string un_mgr_fail;          // its removal failed: why (the panel says it, its button goes to the Home)
+    std::vector<Msg> un_note;         // the footer: why it cannot start now
+    bool un_note_error = false;
 
     Item* find(int id) { for (auto& it : items) if (it.id == id) return &it; return nullptr; }
 };
@@ -791,6 +841,7 @@ void keep_existing(App& a);
 void notify_updates(App& a);
 
 void finalize_removals(App& a);
+void un_enter(App& a);
 void reload_reinstall(App& a);
 void ctx_close(App& a);
 
@@ -801,6 +852,7 @@ void set_game_dir(App& a, const std::wstring& dir) {
     a.inst_multi.clear();   // the mods chosen were the other folder's
     if (a.hwnd && !dir.empty()) mods_recycle_leftovers(a.hwnd, dir);   // what a crash left in the holding folder (mod_remove.hpp)
     if (a.page == 1) scan_installed(a);
+    if (a.page == 8 && a.un_stage == 0) un_enter(a);   // More > Uninstall: what the other folder holds
     ++a.gen;
     a.loading = !dir.empty();
     a.costume_ok = a.stage_ok = false;
@@ -851,7 +903,7 @@ void change_value(App& a, int i, bool sub, int dir) {
 }
 
 void install_all(App& a) {
-    if (a.installing || a.game_dir.empty() || a.up_busy == 2) return;   // not while the suite itself is being replaced
+    if (a.installing || a.game_dir.empty() || a.up_busy == 2 || a.un_busy) return;   // not while the suite itself is being replaced
     int n = 0;
     for (auto& it : a.items) {
         if (it.reading || it.c.cat == Category::Unknown || it.done == Item::Installed) continue;
@@ -984,7 +1036,7 @@ void browse(App& a) {
 
 // ---- the dialog the Manager draws itself (Painter::dialog): a question, a muted line, Yes / No (or OK) ----
 
-enum { DLG_NOT_GAME = 0, DLG_KEEP = 1, DLG_REMOVE = 2, DLG_LOST_DIFF = 3 };
+enum { DLG_NOT_GAME = 0, DLG_KEEP = 1, DLG_REMOVE = 2, DLG_LOST_DIFF = 3, DLG_ASK = 4 };
 
 void dlg_open(App& a, int kind, int n = 0) {
     App::Dlg& d = a.dlg;
@@ -1011,8 +1063,44 @@ void dlg_open(App& a, int kind, int n = 0) {
     invalidate(a);
 }
 
+// A dialog with its own buttons (reading order) and focus: on(a, button) once one is pressed; it may open the next dialog. Esc and
+// the window's close answer nothing (the dialog closes)
+void dlg_ask(App& a, const std::wstring& q, const std::wstring& more, std::vector<std::wstring> btn, int focus, std::function<void(App&, int)> on) {
+    App::Dlg& d = a.dlg;
+    d = App::Dlg();
+    d.open = true;
+    d.kind = DLG_ASK;
+    d.q = q;
+    d.more = more;
+    d.btn = std::move(btn);
+    d.focus = focus;
+    d.on = std::move(on);
+    d.t0 = now_s();
+    a.ctx.open = false;
+    invalidate(a);
+}
+
+// The open dialog gets an On / Off row under its muted line (label, a muted line under it, the state it starts with): the mouse
+// and Left / Right / Enter / Space switch it, Up / Down go between it and the buttons; on() reads a.dlg.check
+void dlg_check(App& a, const std::wstring& label, const std::wstring& more, bool on) {
+    App::Dlg& d = a.dlg;
+    d.has_check = true;
+    d.check = on;
+    d.check_label = label;
+    d.check_more = more;
+    d.last_btn = std::max(0, d.focus);
+    invalidate(a);
+}
+
+// The keys go to a button or (-1) to the On / Off row; the button left is remembered (Down from the row goes back to it)
+void dlg_focus(App& a, int f) {
+    if (a.dlg.focus >= 0) a.dlg.last_btn = a.dlg.focus;
+    a.dlg.focus = f;
+    invalidate(a);
+}
+
 void pick_game(App& a) {
-    if (!a.hwnd || a.up_busy == 2) return;
+    if (!a.hwnd || a.up_busy == 2 || a.un_busy) return;
     IFileOpenDialog* d = nullptr;
     if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&d)))) return;
     DWORD o = 0;
@@ -1093,7 +1181,7 @@ void scan_installed(App& a) {
         { T_I_COSTUMES, L"costume_mods", true, false }, { T_I_COSTUMES_NSFW, L"costume_mods_nsfw", true, false },
         { T_I_STAGES, L"stage_mods", false, false },    { T_I_UI, L"ui_mods", false, false },
         { T_I_TITLE, L"title_mods", false, false },     { T_CAT_COLOURS, L"color_mods", true, true },
-        { T_CAT_MUSIC, L"music_mods", false, false },
+        { T_CAT_MUSIC, L"music_mods", false, false },    { T_I_SOUNDS, L"sound_mods", true, false },
     };
     a.inst.clear();
     // the choice stays across a new look at the folder (the window coming back to the front looks again): what is gone leaves it
@@ -1624,6 +1712,7 @@ void step_page(App& a, int dir) {
 void set_page(App& a, int page) {
     if (page < 0 || page >= kPages) return;   // 0: To install, 1: Installed, 2: Options, 3: Crash report, 4: Home
     if (page == a.page || a.crop.on) return;   // the crop tool is left by its own keys (save or cancel)
+    if (a.page == 8 && a.un_busy) return;      // the uninstall's run: its page stays until it is over
     ctx_close(a);
     if (a.page == 1) finalize_removals(a);       // leaving the Installed page: what was removed goes to the Recycle Bin now
     a.edit = 0;
@@ -1641,6 +1730,7 @@ void set_page(App& a, int page) {
         a.help_want = support_link(0) ? to_utf8(support_link(0)->url) : std::string();
     }
     if (page == 5) { a.crash = crash_look(a.game_dir); a.more_msg = Msg(); a.more_err = false; }
+    if (page == 8) un_enter(a);
     if (page == 3) { a.crash = crash_look(a.game_dir); a.crash_signed = crash_signin(a.game_dir).ok; }
     a.inst_grid = false;
     a.panel_scroll = 0;
@@ -1653,7 +1743,7 @@ void set_page(App& a, int page) {
 // Back (the header's, Esc, the footer's): More goes to the Home, another page to where it was opened from
 void go_back(App& a) {
     if (a.page == 6) help_back(a);                       // Help: the full-size picture, a level up, then the gear's page
-    else if (a.page == 2 || a.page == 3) set_page(a, 5);     // Options, Crash report: back to the gear's page
+    else if (a.page == 2 || a.page == 3 || a.page == 8) set_page(a, 5);   // Options, Crash report, Uninstall: the gear's page
     else if (a.page != 4) set_page(a, 4);               // Add mods, Installed, More: the Home
 }
 
@@ -1666,7 +1756,7 @@ void more_check(App& a) {
 }
 
 void more_activate(App& a, int row) {
-    static const int pages[2] = { 3, 2 };   // Crash report, Options
+    static const int pages[MORE_ROWS] = { 3, 2, -1, 8 };   // Crash report, Options, (Check for updates), Uninstall
     if (row < 0 || row >= MORE_ROWS) return;
     a.more_sel = row;
     if (row == MORE_CHECK) more_check(a);
@@ -2579,7 +2669,7 @@ bool check_game(App& a, bool force = false) {
 bool game_starting(const App& a) { return a.opt.running == 2 || (!a.game_running && now_s() - a.launch_t0 < 20.0); }
 
 void launch_game(App& a) {
-    if (!a.hwnd || a.game_running || game_starting(a) || a.up_busy == 2) return;
+    if (!a.hwnd || a.game_running || game_starting(a) || a.up_busy == 2 || a.un_busy) return;
     const HINSTANCE r = ShellExecuteW(a.hwnd, L"open", L"steam://rungameid/1364780", nullptr, nullptr, SW_SHOWNORMAL);
     a.launch_failed = reinterpret_cast<INT_PTR>(r) <= 32;
     if (!a.launch_failed) a.launch_t0 = now_s();
@@ -2618,6 +2708,7 @@ bool self_installable(const App& a) {
 }
 
 void update_action(App& a) {
+    if (a.un_busy) return;   // nothing else while the suite is being taken out
     if (a.opt_sel == OPT_STARTUP) { set_startup(a, !a.startup_on); return; }
     if (a.opt_sel == OPT_KEEPPAK) { a.keep_pak = !a.keep_pak; keep_pak_set(a.keep_pak); return; }
     if (a.opt_sel == OPT_KEEPEXIST) { keep_existing(a); return; }
@@ -2677,6 +2768,21 @@ void check_answered(App& a) {
     a.more_err = false;
 }
 
+void home_install(App& a, bool choice, int ref = 0);
+
+// The Home's install found a REFramework of the player's that is not the release's: Replace or Keep, which is newer said under the
+// question (the focus on Keep when theirs is newer or that cannot be told); the answer starts the install again
+void ref_ask_dialog(App& a, const RefCompare& c) {
+    const std::string theirs = c.theirs.empty() ? "?" : c.theirs, ours = c.ours.empty() ? "?" : c.ours;
+    std::wstring more = c.order == RefCompare::TheirsNewer ? T(T_REF_THEIRS_NEWER, {theirs, ours})
+                      : c.order == RefCompare::TheirsOlder ? T(T_REF_THEIRS_OLDER, {theirs, ours}) : T(T_REF_UNKNOWN);
+    more += L" " + T(T_REF_BACKUP);
+    dlg_ask(a, T(T_REF_Q), more, {T(T_B_REPLACE), T(T_B_KEEP)}, c.order == RefCompare::TheirsOlder ? 0 : 1, [](App& a, int b) {
+        suite_log(a.game_dir, std::string("REFramework already there: the player said ") + (b == 0 ? "Replace" : "Keep"));
+        home_install(a, true, b == 0 ? 1 : 2);
+    });
+}
+
 void apply_update(App& a, UpdateResult& r) {
     a.up_busy = 0;
     if (r.kind == 0) {
@@ -2699,6 +2805,7 @@ void apply_update(App& a, UpdateResult& r) {
     }
     const bool home = r.kind == 1 && a.up_home;
     a.up_home = false;
+    if (r.kind == 1 && r.ref_ask) { ref_ask_dialog(a, r.ref_cmp); return; }   // nothing installed yet: the player's word first
     const bool ok = r.kind == 2 ? r.sinst.ok : r.inst.ok;
     if (!ok) {
         a.up_fail = r.kind == 2 ? r.sinst.message : r.inst.message;   // it stays offered: F tries again
@@ -2861,7 +2968,7 @@ void hide_to_tray(App& a) {
 
 // Quit: from Esc, the tray's menu. Not while files are being written (the window stays)
 void quit_app(App& a) {
-    if (a.installing || a.up_busy == 2 || a.crash_busy || a.send_busy) { show_window(a); return; }
+    if (a.installing || a.up_busy == 2 || a.crash_busy || a.send_busy || a.un_busy) { show_window(a); return; }
     DestroyWindow(a.hwnd);
 }
 
@@ -2946,6 +3053,221 @@ void remove_yes(App& a) {
     invalidate(a);
 }
 
+// ---- More > Uninstall (uninstall.hpp): its own page of tick rows, asked in the Manager's own dialogs, run off the window's thread
+// with its progress, then what it did, Steam's check and the Manager's own removal, one panel after the other ----
+
+void uninstall_ask_ref(App& a);
+void uninstall_ask_hollow(App& a);
+void uninstall_confirm(App& a);
+void uninstall_go(App& a);
+
+// The rows that can be ticked now: the suite when it is in the game folder, the Manager when it is on this PC, the mods when a mod
+// folder is there, everything when one of them or the suite's data is; Steam's check with the suite ticked; the action row when
+// something is ticked
+bool un_row_on(const App& a, int row) {
+    const bool game = !a.game_dir.empty();
+    switch (row) {
+        case UN_SUITE: return game && a.un_scan.suite;
+        case UN_MANAGER: return pc_any();
+        case UN_MODS: return game && !a.un_scan.mod_folders.empty();
+        case UN_ALL: return un_row_on(a, UN_SUITE) || un_row_on(a, UN_MANAGER) || un_row_on(a, UN_MODS) || (game && a.un_scan.data);
+        case UN_STEAM: return a.un_tick[UN_SUITE];
+        case UN_GO: for (bool t : a.un_tick) if (t) return true; return false;
+        default: return false;
+    }
+}
+
+// What the game folder holds, looked at again; a row that cannot be ticked any more is unticked
+void un_rescan(App& a) {
+    a.un_scan = a.game_dir.empty() ? UninstallScan() : uninstall_scan(a.game_dir);
+    for (int k = 0; k < UN_ALL; ++k) if (!un_row_on(a, k)) a.un_tick[k] = false;
+    if (!un_row_on(a, UN_ALL)) a.un_tick[UN_ALL] = false;
+}
+
+// The page opened: the folder looked at, the rows as they start (the suite ticked when it is there, the rest not; Steam's check
+// On unless other mods are there: Steam puts back what they changed)
+void un_enter(App& a) {
+    a.un_stage = 0;
+    a.un_sel = 0;
+    for (bool& t : a.un_tick) t = false;
+    a.un_note.clear();
+    a.un_note_error = false;
+    un_rescan(a);
+    a.un_tick[UN_SUITE] = un_row_on(a, UN_SUITE);
+    a.un_verify = !a.un_scan.others;
+    if (!a.un_tick[UN_SUITE]) a.un_sel = un_row_on(a, UN_MODS) ? UN_MODS : un_row_on(a, UN_MANAGER) ? UN_MANAGER : UN_SUITE;
+}
+
+// A tick row switched (a click, Space, Enter): Everything ticks or unticks the three above it, one of them unticked
+// unticks Everything
+void un_toggle(App& a, int row) {
+    if (a.un_stage != 0 || a.un_busy || a.dlg.open || !un_row_on(a, row)) return;
+    a.un_note.clear();
+    if (row == UN_STEAM) a.un_verify = !a.un_verify;
+    else if (row == UN_ALL) {
+        const bool on = !a.un_tick[UN_ALL];
+        a.un_tick[UN_ALL] = on;
+        for (int k = 0; k < UN_ALL; ++k) a.un_tick[k] = on && un_row_on(a, k);
+    } else if (row >= 0 && row < UN_ALL) {
+        a.un_tick[row] = !a.un_tick[row];
+        if (!a.un_tick[row]) a.un_tick[UN_ALL] = false;
+    }
+    invalidate(a);
+}
+
+// Why it cannot start now (the footer says it), or false: the game runs, an install, an update or a pak build is on its way
+bool uninstall_refused(App& a) {
+    const PakBuildView::State b = pak_build_view().state;
+    const bool running = a.opt.running >= 0 ? a.opt.running != 0 : game_process_running();
+    if (running) a.un_note = {Msg{T_UNINSTALL_CLOSE_GAME, {}}};
+    else if (a.installing || a.up_busy == 2 || b == PakBuildView::Building || b == PakBuildView::Waiting) a.un_note = {Msg{T_UNINSTALL_WAIT, {}}};
+    else return false;
+    a.un_note_error = true;
+    invalidate(a);
+    return true;
+}
+
+// F (or the action row): the folder looked at again, then a. REFramework (with the suite, dinput8.dll there), b. the mods that
+// would be lost (the costume pak their only copy), c. what goes, listed, d. the run (the Manager alone: its panel at once)
+void uninstall_start(App& a) {
+    if (a.un_stage != 0 || a.un_busy || a.dlg.open || !un_row_on(a, UN_GO)) return;
+    a.un_note.clear();
+    a.un_note_error = false;
+    const bool files = a.un_tick[UN_SUITE] || a.un_tick[UN_MODS] || a.un_tick[UN_ALL];
+    if (files && uninstall_refused(a)) return;
+    if (files) un_rescan(a);
+    if (!un_row_on(a, UN_GO)) { invalidate(a); return; }
+    uninstall_ask_ref(a);
+}
+
+void uninstall_ask_ref(App& a) {
+    a.un_remove_ref = false;
+    if (!a.un_tick[UN_SUITE] || !(a.un_scan.dinput8 || a.un_scan.ref_backup)) { uninstall_ask_hollow(a); return; }
+    std::wstring more = T(a.un_scan.ref_backup ? T_UNINSTALL_REF_BACKUP : T_UNINSTALL_REF_MORE);
+    if (!a.un_scan.other_mods.empty()) more += L" " + T(T_UNINSTALL_REF_OTHERS, {std::to_string(a.un_scan.other_mods.size())});
+    // Remove first when everything goes and no other REFramework mod is there, else Keep
+    const int focus = a.un_tick[UN_ALL] && a.un_scan.other_mods.empty() ? 1 : 0;
+    dlg_ask(a, T(T_UNINSTALL_REF_Q), more, {T(T_B_KEEP), T(T_B_REMOVE)}, focus, [](App& a, int b) {
+        a.un_remove_ref = b == 1;
+        uninstall_ask_hollow(a);
+    });
+}
+
+void uninstall_ask_hollow(App& a) {
+    if (!(a.un_tick[UN_SUITE] || a.un_tick[UN_MODS]) || !a.un_scan.hollow_at_risk) { uninstall_confirm(a); return; }
+    const size_t n = a.un_scan.hollow.size();
+    dlg_ask(a, n == 1 ? T(T_UNINSTALL_HOLLOW_ONE) : T(T_UNINSTALL_HOLLOW, {std::to_string(n)}), T(T_UNINSTALL_HOLLOW_MORE),
+            {T(T_B_UNINSTALL_ANYWAY), T(T_H_CANCEL)}, 1, [](App& a, int b) { if (b == 0) uninstall_confirm(a); });
+}
+
+// The last question: what goes, one line each
+void uninstall_confirm(App& a) {
+    std::wstring list;
+    auto add = [&](const std::wstring& s) { list += (list.empty() ? L"" : L"\n") + std::wstring(L"\u2022  ") + s; };
+    if (a.un_tick[UN_SUITE]) add(T(T_UN_ITEM_SUITE));
+    if (a.un_tick[UN_SUITE] && a.un_remove_ref) add(T(a.un_scan.ref_backup ? T_UN_ITEM_REF_BACK : T_UN_ITEM_REF));
+    if (a.un_tick[UN_MODS]) add(T(T_UN_ITEM_MODS, {std::to_string(a.un_scan.mod_folders.size())}));
+    if (a.un_tick[UN_ALL] && a.un_scan.data) add(T(T_UN_ITEM_DATA));
+    if (a.un_tick[UN_MANAGER]) add(T(T_UN_ITEM_MANAGER));
+    if (a.un_tick[UN_SUITE] && a.un_verify) add(T(T_UN_ITEM_STEAM));
+    dlg_ask(a, T(T_UN_CONFIRM_Q), list, {T(T_V_UNINSTALL), T(T_H_CANCEL)}, 1, [](App& a, int b) { if (b == 0) uninstall_go(a); });
+}
+
+// The run, on a thread of its own (the Recycle Bin may take a while; the window keeps painting): MSG_UNINSTALL_PROGRESS says where
+// it is, MSG_UNINSTALL brings the result. The Manager alone: no run, its panel at once
+void uninstall_go(App& a) {
+    if (a.un_busy || a.un_stage != 0) return;
+    a.un_manager = a.un_tick[UN_MANAGER];
+    a.un_mgr_fail.clear();
+    UninstallChoice ch;
+    ch.suite = a.un_tick[UN_SUITE];
+    ch.mods = a.un_tick[UN_MODS];
+    ch.data = a.un_tick[UN_ALL] && a.un_scan.data;
+    ch.remove_ref = a.un_remove_ref;
+    ch.hollow_ok = true;   // asked above
+    a.un_ran = ch.suite || ch.mods || ch.data;
+    if (!a.un_ran) {
+        if (!a.un_manager) return;
+        a.un_result = UninstallResult();
+        a.un_stage = 4;
+        invalidate(a);
+        return;
+    }
+    if (a.game_dir.empty() || uninstall_refused(a)) return;
+    const HWND h = a.hwnd;
+    if (!h) return;   // a screenshot: never run here (run_shot runs it in line)
+    finalize_removals(a);   // the mods removed a moment ago go to the Recycle Bin first (their holding folder is the suite's)
+    a.un_busy = true;
+    a.un_stage = 1;
+    a.un_done = a.un_total = 0;
+    const std::wstring game = a.game_dir;
+    const int running = a.opt.running;
+    std::thread([h, game, ch, running] {
+        const bool com = SUCCEEDED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED));   // the Recycle Bin (the shell's file operation)
+        const UninstallProgress progress = [h](int done, int total) { PostMessageW(h, MSG_UNINSTALL_PROGRESS, (WPARAM)done, (LPARAM)total); };
+        auto* r = new UninstallResult(uninstall_run(game, ch, running, h, progress));
+        if (com) CoUninitialize();
+        if (!PostMessageW(h, MSG_UNINSTALL, 0, (LPARAM)r)) delete r;
+    }).detach();
+    invalidate(a);
+}
+
+// The run is over: what it did stays on the page (uninstall_page), the game folder read again as if it had just been chosen (the
+// Home, the Installed page); the mods taken out from under a suite that stays: its paks built again without them
+void uninstall_done(App& a, UninstallResult& r) {
+    a.un_busy = false;
+    a.un_result = std::move(r);
+    a.un_stage = 2;
+    a.un_done = a.un_total = std::max(a.un_total, 1);
+    if (!a.un_result.refused.empty()) { invalidate(a); return; }
+    a.home_done = false;
+    a.home_left.clear();
+    a.home_list = false;
+    set_game_dir(a, a.game_dir);   // what the folder holds now: looked at again (a look-up of before is ignored: a new generation)
+    a.kept_zip = has_kept_zip(a);
+    if (a.un_result.recycled_mods > 0 && uninstall_present(a.game_dir) && uninstall_scan(a.game_dir).suite && a.hwnd)
+        pak_build_request(a.hwnd, a.game_dir, "mods removed");
+    invalidate(a);
+}
+
+// The panel's button (F): Next goes to Steam's check (asked now), then to the Manager's removal; Close removes the Manager and
+// closes the window; Done goes to the Home. A refused run goes back to the rows
+void uninstall_next(App& a) {
+    if (a.un_busy || a.dlg.open) return;
+    const UninstallResult& r = a.un_result;
+    if (a.un_stage == 2 && !r.refused.empty()) { a.un_stage = 0; un_rescan(a); invalidate(a); return; }
+    const bool steam = a.un_ran && a.un_tick[UN_SUITE] && a.un_verify;
+    const bool manager = a.un_manager && r.errors.empty() && a.un_mgr_fail.empty();   // stays while files did not go: uninstall again
+    if (a.un_stage == 2 && steam) {
+        uninstall_verify_steam(a.un_result);
+        a.un_stage = 3;
+    } else if ((a.un_stage == 2 || a.un_stage == 3) && manager) {
+        a.un_stage = 4;
+    } else if (a.un_stage == 4 && a.un_mgr_fail.empty()) {
+        const PcRemove pr = pc_remove();
+        if (!pr.ok) { a.un_mgr_fail = pr.why; a.startup_on = pc_startup_on(); invalidate(a); return; }
+        tray_remove(a);
+        DestroyWindow(a.hwnd);
+        return;
+    } else {
+        a.un_stage = 0;
+        set_page(a, 4);
+        return;
+    }
+    invalidate(a);
+}
+
+// The panel's button: what it says now
+TextId uninstall_button(const App& a) {
+    const UninstallResult& r = a.un_result;
+    if (a.un_stage == 2 && !r.refused.empty()) return T_H_BACK;
+    const bool steam = a.un_ran && a.un_tick[UN_SUITE] && a.un_verify;
+    const bool manager = a.un_manager && r.errors.empty() && a.un_mgr_fail.empty();
+    if (a.un_stage == 4) return a.un_mgr_fail.empty() ? T_B_CLOSE : T_B_DONE;
+    if ((a.un_stage == 2 && (steam || manager)) || (a.un_stage == 3 && manager)) return T_B_NEXT;
+    return T_B_DONE;
+}
+
 void dlg_close(App& a) {
     if (!a.dlg.open) return;
     a.dlg.open = false;
@@ -2956,7 +3278,9 @@ void dlg_close(App& a) {
 void dlg_press(App& a, int i) {
     if (!a.dlg.open || i < 0 || i >= (int)a.dlg.btn.size()) return;
     const int kind = a.dlg.kind;
+    std::function<void(App&, int)> on = std::move(a.dlg.on);
     dlg_close(a);
+    if (on) { on(a, i); return; }   // its own buttons (dlg_ask)
     if (i != 0) return;   // No
     if (kind == DLG_KEEP) keep_existing_yes(a);
     else if (kind == DLG_REMOVE) remove_yes(a);
@@ -3057,7 +3381,7 @@ bool watch_game(App& a) {
     return true;
 }
 
-void home_install(App& a, bool choice);
+void home_install(App& a, bool choice, int ref);
 
 // The install asked while the game runs: said on the Home, started by itself once the game's process ends
 void home_wait_start(App& a, bool choice) {
@@ -3091,10 +3415,11 @@ void game_gone(App& a) {
     home_install(a, a.home_wait_choice);
 }
 
-// The Home's install: choice, the list's choice (with what it needs, REFramework where there is none); else the update the
-// look-up offers (as the Options row and the game's box install it). Never while the game runs: then it waits for it.
-void home_install(App& a, bool choice) {
-    if (!a.updater || a.up_busy || a.installing || a.game_dir.empty() || !a.up_check.plan) return;
+// The Home's install: choice, the list's choice (with what it needs, REFramework where there is none; a REFramework already there
+// compared first, ref_ask_dialog); else the update the look-up offers (as the Options row and the game's box install it). Never
+// while the game runs: then it waits for it. ref: the REFramework question's answer (UpdateJob::ref)
+void home_install(App& a, bool choice, int ref) {
+    if (!a.updater || a.up_busy || a.installing || a.un_busy || a.game_dir.empty() || !a.up_check.plan) return;
     const bool running = a.opt.running >= 0 ? a.opt.running == 1 : game_process_running();
     if (running) { a.game_running = true; home_wait_start(a, choice); return; }
     a.up_note = Msg();
@@ -3112,6 +3437,7 @@ void home_install(App& a, bool choice) {
     j.assets = a.opt.assets;
     j.home = choice;
     if (choice) j.chosen = home_chosen(a);
+    j.ref = ref;
     a.up_self = false;
     a.up_home = true;
     a.up_busy = 2;
@@ -3186,8 +3512,18 @@ bool start_self() {
     return true;
 }
 
+// Options: the selected row brought into view (where the last paint drew it)
+void opt_visible(App& a) {
+    if (a.opt_sel < 0 || a.opt_sel >= (int)a.opt_row_y.size() || a.opt_view <= 0) return;
+    const auto [t0, t1] = a.opt_row_y[a.opt_sel];
+    if (t1 <= t0) return;
+    if (a.opt_sel == 0 || t0 < a.opt_scroll) a.opt_scroll = a.opt_sel == 0 ? 0.f : t0;
+    if (t1 > a.opt_scroll + a.opt_view) a.opt_scroll = t1 - a.opt_view;
+}
+
 void select_option(App& a, int row) {
     if (a.opt_sel != row) { a.opt_sel = row; a.sel_t0 = now_s(); }
+    opt_visible(a);
     invalidate(a);
 }
 
@@ -3696,7 +4032,7 @@ struct Painter {
         if (it.c.cat == Category::Music)
             return T(it.c.music == Classification::Track ? T_CAT_TRACK : it.c.music == Classification::Series ? T_CAT_SERIES : T_CAT_MUSIC_MOD);
         std::wstring s = T(category_text(it.c.cat));
-        if ((it.c.cat == Category::Costume || it.c.cat == Category::Colours) && !it.c.characters.empty()) {
+        if ((it.c.cat == Category::Costume || it.c.cat == Category::Colours || it.c.cat == Category::Sound) && !it.c.characters.empty()) {
             if (it.c.characters.size() <= 2) {
                 std::string who;
                 for (auto& x : it.c.characters) who += (who.empty() ? "" : ", ") + x;
@@ -4165,10 +4501,14 @@ struct Painter {
 
     // ---- the Options page: the game's value rows (the label at the left, < value > at the right) ----
     void options() {
-        const float x0 = 36.f, rw = std::min(a.W - 72.f, 860.f), rh = 40.f, top = 112.f;
+        const float x0 = 36.f, rw = std::min(a.W - 72.f, 860.f), rh = 40.f, top = 112.f, bottom = a.H - 100.f;
         const float vw = std::min(330.f, rw * 0.45f);
-        a.list_rect = D2D1::RectF(x0, top, x0 + rw, a.H - 100.f);
-        float y = top;
+        a.list_rect = D2D1::RectF(x0, top, x0 + rw, bottom);
+        a.opt_view = bottom - top;
+        a.opt_scroll = std::max(0.f, std::min(a.opt_scroll, std::max(0.f, a.opt_h - a.opt_view)));
+        rt->PushAxisAlignedClip(D2D1::RectF(x0 - 4.f, top - 2.f, x0 + rw + 4.f, bottom), D2D1_ANTIALIAS_MODE_ALIASED);
+        const size_t hits0 = a.hits.size();
+        float y = top - a.opt_scroll;
         {   // the language
             const bool sel = a.opt_sel == 0;
             const D2D1_RECT_F r = D2D1::RectF(x0, y, x0 + rw, y + rh);
@@ -4297,7 +4637,189 @@ struct Painter {
             const std::wstring old = T(T_UP_OLD);
             const float h = std::max(21.f, text_h(old, g_f.value_wrap, rw - 36.f));
             text(old, g_f.value_wrap, x0 + 18.f, y, rw - 36.f, h + 4.f, kTextSoft);
+            y += h + 4.f;
         }
+        rt->PopAxisAlignedClip();
+        // what was measured: the page's height, each row's place (to bring the selected one into view), the game's thin blue bar
+        a.opt_h = y + a.opt_scroll - top;
+        a.opt_row_y.assign(opt_rows(), {0.f, 0.f});
+        for (size_t i = hits0; i < a.hits.size(); ++i)
+            if (a.hits[i].a == A_ROW && a.hits[i].item >= 0 && a.hits[i].item < (int)a.opt_row_y.size())
+                a.opt_row_y[a.hits[i].item] = {a.hits[i].r.top - top + a.opt_scroll, a.hits[i].r.bottom - top + a.opt_scroll};
+        if (a.opt_h > a.opt_view + 1.f) {
+            const float bx = x0 + rw + 8.f;
+            fill(D2D1::RectF(bx, top, bx + 3.f, bottom), 0xFFFFFF, 0.08f);
+            const float th = std::max(30.f, a.opt_view * a.opt_view / a.opt_h);
+            const float ty = top + (a.opt_view - th) * (a.opt_scroll / (a.opt_h - a.opt_view));
+            fill(D2D1::RectF(bx, ty, bx + 3.f, ty + th), 0x1E6FD9);
+        }
+    }
+
+    // A checkbox, its left edge at x, centred on cy, side s: an empty square (the row text's colour, dim when it cannot be ticked),
+    // or filled with the accent blue and a white tick. On the selected row (light): a dark outline, a deeper blue
+    void checkbox(float x, float cy, float s, bool checked, bool enabled, bool selected) {
+        static ID2D1StrokeStyle* round = nullptr;   // round caps and joins: the tick's corner stays clean
+        if (!round)
+            g_d2d->CreateStrokeStyle(D2D1::StrokeStyleProperties(D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND,
+                                                                 D2D1_LINE_JOIN_ROUND), nullptr, 0, &round);
+        const float l = std::floor(x), t = std::floor(cy - s / 2);
+        const D2D1_RECT_F b = D2D1::RectF(l, t, l + s, t + s);
+        if (checked && enabled) {
+            rt->FillRoundedRectangle(D2D1::RoundedRect(b, 3.f, 3.f), B(selected ? kBlueDeep : 0x1E6FD9));
+            ID2D1PathGeometry* g = nullptr;
+            g_d2d->CreatePathGeometry(&g);
+            ID2D1GeometrySink* k = nullptr;
+            if (g && SUCCEEDED(g->Open(&k))) {
+                k->BeginFigure(D2D1::Point2F(l + s * 0.24f, t + s * 0.53f), D2D1_FIGURE_BEGIN_HOLLOW);
+                k->AddLine(D2D1::Point2F(l + s * 0.43f, t + s * 0.71f));
+                k->AddLine(D2D1::Point2F(l + s * 0.77f, t + s * 0.31f));
+                k->EndFigure(D2D1_FIGURE_END_OPEN);
+                k->Close();
+                k->Release();
+                rt->DrawGeometry(g, B(0xFFFFFF), 2.2f, round);
+            }
+            release(g);
+            return;
+        }
+        const uint32_t c = selected ? kDark : enabled ? kText : kTextDim;
+        rt->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(b.left + 0.75f, b.top + 0.75f, b.right - 0.75f, b.bottom - 0.75f), 2.5f, 2.5f),
+                                 B(c, enabled ? 0.95f : 0.7f), 1.5f);
+    }
+
+    // ---- More > Uninstall: the tick rows (a checkbox before each label), the action row, the focused row said in full under
+    // them; once started, one panel at a time (uninstall_panel) ----
+    void uninstall_page() {
+        const float x0 = 36.f, rw = std::min(a.W - 72.f, 860.f), rh = 40.f, top = 112.f, bottom = a.H - 100.f;
+        a.list_rect = D2D1::RectF(x0, top, x0 + rw, bottom);
+        if (a.un_stage > 0) { uninstall_panel(); return; }
+        float y = top;
+        for (int row = 0; row < UN_ROWS; ++row) {
+            if (row == UN_GO) y += 10.f;
+            const bool on = un_row_on(a, row), sel = a.un_sel == row;
+            const D2D1_RECT_F r = D2D1::RectF(x0, y, x0 + rw, y + rh);
+            row_shell(r, sel, !sel && a.mouse.x >= 0 && hit_at(r));
+            a.hits.push_back({r, A_ROW, row, false});
+            const std::wstring label = row == UN_SUITE ? std::wstring(L"SF6 OVERDRIVE EDITION") : row == UN_MANAGER ? T(T_TITLE)
+                                     : row == UN_MODS ? T(T_UN_ROW_MODS) : row == UN_ALL ? T(T_UN_ROW_ALL)
+                                     : row == UN_STEAM ? T(T_UNINSTALL_STEAM_CHECK) : T(T_V_UNINSTALL);
+            const uint32_t lc = sel ? kDark : on ? kText : kTextDim;
+            if (row == UN_GO) {   // the action: its word, a chevron (dim while nothing is ticked)
+                marquee(label, g_f.row, x0 + 18.f, y, rw - 80.f, rh, lc, sel, 0);
+                chevron(r.right - 26.f, y + rh / 2, false, lc, 0.8f);
+                y += rh + 6.f;
+                continue;
+            }
+            const bool ticked = row == UN_STEAM ? a.un_verify && on : a.un_tick[row];
+            const float box = 19.f, lx = x0 + 18.f + box + 12.f;
+            checkbox(x0 + 18.f, y + rh / 2, box, ticked, on, sel);
+            // a row that cannot be ticked says why at the right, dim (Steam's: its note says it)
+            std::wstring v;
+            if (!on && row == UN_SUITE) v = T(T_UP_NOT_INSTALLED);
+            else if (!on && row == UN_MANAGER) v = T(T_UP_NOT_INSTALLED);
+            else if (!on && (row == UN_MODS || row == UN_ALL)) v = T(T_UN_V_NONE);
+            const float vtw = v.empty() ? 0.f : text_w(v, g_f.cat);
+            if (!v.empty()) text(v, g_f.cat, r.right - 18.f - vtw, y, vtw + 4.f, rh, sel ? kDark : kTextDim);
+            marquee(label, g_f.row, lx, y, r.right - lx - 18.f - (vtw > 0 ? vtw + 24.f : 0.f), rh, lc, sel, 0);
+            y += rh + 6.f;
+        }
+        // the focused row, said in full
+        std::wstring more;
+        switch (a.un_sel) {
+            case UN_SUITE:
+                more = T(T_UN_NOTE_SUITE);
+                if (a.un_scan.dinput8 || a.un_scan.ref_backup) more += L" " + T(T_UN_NOTE_SUITE_REF);
+                break;
+            case UN_MANAGER: more = T(T_UN_NOTE_MANAGER); break;
+            case UN_MODS: {
+                std::wstring names;
+                for (auto& m : a.un_scan.mod_folders) names += (names.empty() ? L"" : L", ") + m.substr(m.find_last_of(L'\\') + 1);
+                more = T(T_UN_NOTE_MODS);
+                if (!names.empty()) more += L" " + T(T_UN_NOTE_MODS_HERE, {to_utf8(names)});
+                break;
+            }
+            case UN_ALL:
+                more = T(T_UN_NOTE_ALL);
+                if (a.un_scan.dinput8 || a.un_scan.ref_backup) more += L" " + T(T_UN_NOTE_SUITE_REF);
+                break;
+            case UN_STEAM:
+                more = T(T_UNINSTALL_STEAM_MORE);
+                if (a.un_scan.others) more += L" " + T(T_UNINSTALL_STEAM_OTHERS);
+                if (!a.un_tick[UN_SUITE]) more += L" " + T(T_UN_NOTE_STEAM_SUITE);
+                break;
+            default: more = T(un_row_on(a, UN_GO) ? T_UN_NOTE_GO : T_UN_NOTE_GO_NONE); break;
+        }
+        y += 14.f;
+        line(x0 + 18.f, y, x0 + rw - 18.f, y, kLine, 0.35f);
+        y += 14.f;
+        const float mh = std::max(21.f, text_h(more, g_f.value_wrap, rw - 36.f));
+        text(more, g_f.value_wrap, x0 + 18.f, y, rw - 36.f, std::min(mh + 4.f, bottom - y), kTextSoft);
+    }
+
+    // The run's panels: its progress, then what it did (a line each, the ones that went wrong in red), Steam's check asked, the
+    // Manager's own removal; one button under them (F)
+    void uninstall_panel() {
+        const UninstallResult& r = a.un_result;
+        const float cx = a.W / 2;
+        float y = a.H >= 660.f ? 120.f : 96.f;
+        struct Line { std::wstring s; uint32_t c; };
+        std::vector<Line> lines;
+        TextId title = T_UN_DONE_TITLE;
+        if (a.un_stage == 1) title = T_UN_RUNNING_TITLE;
+        else if (a.un_stage == 2 && !r.refused.empty()) title = T_UN_STOPPED_TITLE;
+        else if (a.un_stage == 3) title = T_UN_STEAM_TITLE;
+        else if (a.un_stage == 4) title = T_UN_MANAGER_TITLE;
+        else if (!r.errors.empty() || r.ags == UninstallResult::AgsFailed) title = T_UN_PARTLY_TITLE;
+        small_caps(T(title), g_f.drop_title, 30.f, 22.f, cx, y, 0xFFFFFF, 1.6f, true);
+        y += 64.f;
+        if (a.un_stage == 1) {   // the count and the bar
+            const int total = std::max(1, a.un_total), done = std::min(a.un_done, total);
+            centre_line(a.un_total > 0 ? T(T_UN_PROGRESS, {std::to_string(done), std::to_string(total)}) : T(T_UNINSTALL_RUNNING), y, 30.f, kText, false, true);
+            y += 46.f;
+            const float w = std::min(560.f, a.W - 160.f), x = std::floor(cx - w / 2);
+            fill(D2D1::RectF(x, y, x + w, y + 4.f), 0xFFFFFF, 0.10f);
+            fill(D2D1::RectF(x, y, x + w * (a.un_total > 0 ? float(done) / total : 0.f), y + 4.f), 0x1E6FD9);
+            a.animating = true;
+            return;
+        }
+        if (a.un_stage == 2 && !r.refused.empty()) {
+            const Msg m = r.refused == "game running" ? Msg{T_UNINSTALL_CLOSE_GAME, {}} : r.refused == "paks being built" ? Msg{T_UNINSTALL_WAIT, {}}
+                                                                                       : Msg{T_UNINSTALL_STOPPED, {cause(r.refused)}};
+            lines.push_back({T(m), kRed});
+        } else if (a.un_stage == 2) {
+            const bool steam = a.un_tick[UN_SUITE] && a.un_verify;
+            if (a.un_tick[UN_SUITE]) lines.push_back({T(T_UN_RES_DELETED, {std::to_string(r.removed.size())}), kText});
+            if (r.ags == UninstallResult::AgsRestored) lines.push_back({T(T_UNINSTALL_AGS_BACK), kText});
+            else if (r.ags == UninstallResult::AgsDeleted) lines.push_back({T(steam ? T_UNINSTALL_AGS_STEAM_CHECK : T_UNINSTALL_AGS_STEAM), kYellow});
+            if (r.recycled_mods > 0) lines.push_back({T(T_UN_RES_MODS, {std::to_string(r.recycled_mods)}), kText});
+            if (r.recycled_data > 0) lines.push_back({T(T_UN_RES_DATA), kText});
+            else if (a.un_tick[UN_SUITE] && !a.un_tick[UN_MODS]) lines.push_back({T(T_UNINSTALL_DATA_KEPT), kTextSoft});
+            else if (a.un_tick[UN_SUITE]) lines.push_back({T(T_UN_RES_DATA_KEPT), kTextSoft});
+            if (!a.un_tick[UN_SUITE] && r.recycled_mods > 0 && a.un_scan.suite) lines.push_back({T(T_UN_RES_REBUILD), kTextSoft});
+            if (r.ref == UninstallResult::RefKept) lines.push_back({T(T_UN_RES_REF_KEPT), kText});
+            else if (r.ref == UninstallResult::RefRemoved) lines.push_back({T(T_UN_RES_REF_REMOVED), kText});
+            else if (r.ref == UninstallResult::RefRestored) lines.push_back({T(T_UN_RES_REF_RESTORED), kText});
+            if (!r.fluffy_mod.empty()) lines.push_back({T(T_UNINSTALL_FLUFFY, {to_utf8(r.fluffy_mod)}), kYellow});
+            if (!r.errors.empty()) {
+                std::string names;
+                const std::vector<std::string>& v = r.in_use.empty() ? r.errors : r.in_use;
+                for (size_t i = 0; i < v.size() && i < 4; ++i) names += (i ? ", " : "") + v[i].substr(0, v[i].find(':'));
+                if (v.size() > 4) names += ", ...";
+                lines.push_back({T(T_UN_RES_ERRORS, {names}), kRed});
+            }
+        } else if (a.un_stage == 3) {
+            if (r.steam == UninstallResult::SteamOpened) lines.push_back({T(T_UN_STEAM_FOLLOW), kText});
+            else lines.push_back({T(T_UNINSTALL_STEAM_FAILED), kRed});
+        } else if (a.un_stage == 4) {
+            lines.push_back({T(T_UN_MANAGER_STEP), kText});
+            if (!a.un_mgr_fail.empty()) lines.push_back({T(T_REMOVE_FAILED, {cause(a.un_mgr_fail)}), kRed});
+        }
+        for (auto& l : lines) {
+            const float h = centre_wrap(l.s, y, l.c);
+            y += std::max(26.f, h) + 10.f;
+        }
+        y += 24.f;
+        const float by = std::max(y + 30.f, std::min(a.H - 160.f, y + 60.f));
+        big_button(by, T(uninstall_button(a)), A_UN_NEXT, true);
     }
 
     // ---- the Crash report page: the crash found and its two rows at the left, what the report holds at the right ----
@@ -5014,7 +5536,7 @@ struct Painter {
         small_caps(T(T_MORE), g_f.drop_title, 34.f, 26.f, cx, y, 0xFFFFFF, 2.0f, true);
         y += 70.f;
         const float w = std::min(560.f, a.W - 120.f), h = 52.f, x = std::floor(cx - w / 2);
-        const TextId ids[MORE_ROWS] = { T_TAB_CRASH, T_TAB_OPTIONS, T_TRAY_CHECK };
+        const TextId ids[MORE_ROWS] = { T_TAB_CRASH, T_TAB_OPTIONS, T_TRAY_CHECK, T_V_UNINSTALL };
         for (int i = 0; i < MORE_ROWS; ++i) {
             const D2D1_RECT_F r = D2D1::RectF(x, y, x + w, y + h);
             const bool hot = a.mouse.x >= 0 && hit_at(r), sel = a.more_sel == i;
@@ -6303,6 +6825,7 @@ struct Painter {
         std::wstring note = T(a.page == 1 ? (is_music(a) ? T_NOTE_MUSIC : show_page(a) ? (a.show_file ? T_NOTE_SHOW : T_NOTE_SHOW_NOFILE) : T_NOTE_INSTALLED)
                               : a.page == 3 ? (a.crash_sel == CR_DUMP ? T_NOTE_CRASH_DUMP : T_NOTE_CRASH)
                               : a.page == 4 ? (a.home_list ? T_NOTE_HOME_LIST : a.home_done || a.up_check.state == SuiteCheck::Current ? T_NOTE_HOME_DONE : T_NOTE_HOME)
+                              : a.page == 8 ? (a.un_stage == 1 ? T_UNINSTALL_RUNNING : T_UN_NOTE_PAGE)
                               : a.page != 2 ? T_NOTE : up_row ? T_NOTE_UPDATES : self_row ? T_NOTE_SELF_UPDATES
                               : a.opt_sel == OPT_STARTUP ? T_NOTE_STARTUP : a.opt_sel == OPT_REMOVE ? T_NOTE_REMOVE : T_NOTE_OPTIONS);
         uint32_t nc = 0xDADADA;
@@ -6320,6 +6843,11 @@ struct Painter {
         else if (crash_row && a.crash_note.id != T__COUNT) { note = T(a.crash_note); nc = a.crash_note_error ? kRed : kYellow; }
         else if (a.up_busy == 2) note = progress_text() + L"  " + (a.up_self ? T(T_TITLE) + L" " + W8(me.latest) : L"SF6 OVERDRIVE EDITION " + W8(up.latest));
         else if (a.installing) note = T(T_SUB_INSTALLING) + L"  " + std::to_wstring(a.install_count) + L" / " + std::to_wstring(a.install_total);
+        else if (a.page == 8 && a.un_stage == 0 && !a.un_note.empty()) {   // the uninstall: why it cannot start now
+            note.clear();
+            for (const Msg& m : a.un_note) note += (note.empty() ? L"" : L" ") + T(m);
+            nc = a.un_note_error ? kRed : kYellow;
+        }
         else if (a.page == 2 && (a.opt_sel == OPT_STARTUP || a.opt_sel == OPT_KEEPEXIST || a.opt_sel == OPT_REMOVE) && a.pc_note.id != T__COUNT) { note = T(a.pc_note); nc = a.pc_note_error ? kRed : kText; }
         else if ((a.page == 2 || a.page == 4) && !a.up_fail.empty()) { note = marked(W8(up_fail_text(a))); nc = kRed; }
         else if (a.page == 4 && a.home_wait) { note = T(T_HOME_CLOSE_GAME); nc = kYellow; }
@@ -6340,6 +6868,7 @@ struct Painter {
             note = T(T_NOTE_UPDATE_FAILED);
         else if (a.game_running) note = T(T_NOTE_RUNNING);
         if (a.page == 4 && a.home_news) note.clear();
+        if (a.page == 8 && a.un_stage >= 2 && nc == 0xDADADA) note.clear();   // the panel says it all
         marquee(note, g_f.footer, 36.f, a.H - 88.f, a.W - 72.f, 28.f, nc, true, 0);
         const float cy = a.H - 42.f;
         launch_button(cy);
@@ -6396,6 +6925,16 @@ struct Painter {
                 if (home_list_ready(a) && !a.home_done && c.state != SuiteCheck::Failed && c.state != SuiteCheck::Off)
                     x = hint(x, cy, L"C", T(T_H_CHOOSE), A_HOME_CHOOSE);
                 x = game_hint(x, cy, a.up_busy != 2 && !a.home_wait);
+                x = esc_hint(x, cy);
+            }
+        } else if (a.page == 8) {   // More > Uninstall: F starts it (then the panel's button), the arrows switch a row
+            if (a.un_stage == 0) {
+                x = hint(x, cy, L"F", T(T_V_UNINSTALL), A_UPDATE, un_row_on(a, UN_GO) && !a.un_busy);
+                x = hint(x, cy, L"Space", T(T_H_TICK), A_NONE);
+                x = game_hint(x, cy);
+                x = esc_hint(x, cy);
+            } else if (a.un_stage >= 2) {
+                x = hint(x, cy, L"F", T(uninstall_button(a)), A_UN_NEXT);
                 x = esc_hint(x, cy);
             }
         } else if (a.page == 2) {
@@ -6493,14 +7032,18 @@ struct Painter {
         }
         const bool rtl = language_rtl();
         fill(D2D1::RectF(0, 0, a.W, a.H), 0x05070E, 0.68f);
-        const float pw = std::min(560.f, a.W - 48.f), pad = 30.f, bh = 44.f, bgap = 12.f;
+        const float pw = std::min(d.has_check ? 640.f : 560.f, a.W - 48.f), pad = 30.f, bh = 44.f, bgap = 12.f;   // wider with a row
         const float iw = pw - 2 * pad - 6.f;
         const std::wstring cap = T(T_TITLE);
         const float qh = std::ceil(text_h(d.q, g_f.dlg, iw)) + 4.f;
         const float mh = d.more.empty() ? 0.f : std::ceil(text_h(d.more, g_f.sub_wrap, iw)) + 4.f;
+        // the On / Off row (dlg_check) and its muted line
+        const float crh = 40.f, cvw = 150.f;
+        const float cmh = d.has_check && !d.check_more.empty() ? std::ceil(text_h(d.check_more, g_f.sub_wrap, iw - 36.f)) + 4.f : 0.f;
+        const float ch = d.has_check ? 18.f + crh + (cmh > 0 ? 8.f + cmh : 0.f) : 0.f;
         float bw = 120.f;
         for (auto& b : d.btn) bw = std::max(bw, text_w(b, g_f.button) + 48.f);
-        const float ph = pad + 20.f + 12.f + qh + (mh > 0 ? 8.f + mh : 0.f) + 26.f + bh + pad;
+        const float ph = pad + 20.f + 12.f + qh + (mh > 0 ? 8.f + mh : 0.f) + ch + 26.f + bh + pad;
         const float px = std::floor((a.W - pw) / 2), py = std::max(8.f, std::floor((a.H - ph) / 2));
         const D2D1_RECT_F pr = D2D1::RectF(px, py, px + pw, py + ph);
         for (int k = 6; k >= 1; --k)   // a soft shadow
@@ -6515,6 +7058,18 @@ struct Painter {
         text(d.q, g_f.dlg, tx, y, iw, qh, kText);
         y += qh;
         if (mh > 0) { y += 8.f; text(d.more, g_f.sub_wrap, tx, y, iw, mh, kTextDim); y += mh; }
+        if (d.has_check) {   // the Options rows' On / Off look; a click anywhere on it switches it
+            y += 18.f;
+            const bool sel = d.focus < 0;
+            const D2D1_RECT_F r = D2D1::RectF(tx, y, tx + iw, y + crh);
+            row_shell(r, sel, !sel && hit_at(r));
+            marquee(d.check_label, g_f.row, r.left + 18.f, y, iw - cvw - 36.f, crh, sel ? kDark : kText, sel, 0);
+            value_control(D2D1::RectF(r.right - 6.f - cvw, y, r.right - 6.f, y + crh), T(d.check ? T_V_ON : T_V_OFF), sel, true, 0, false,
+                          sel ? kDark : d.check ? kText : kTextDim);
+            a.hits.push_back({r, A_DLG_CHECK, 0});
+            y += crh;
+            if (cmh > 0) { y += 8.f; text(d.check_more, g_f.sub_wrap, r.left + 18.f, y, iw - 36.f, cmh, kTextDim); y += cmh; }
+        }
         y += 26.f;
         const int n = (int)d.btn.size();
         const float total = n * bw + (n - 1) * bgap;
@@ -6548,6 +7103,7 @@ struct Painter {
         else if (a.page == 3) crash_page();
         else if (a.page == 4) { if (a.home_list) home_list_view(); else home(); }
         else if (a.page == 5) more_page();
+        else if (a.page == 8) uninstall_page();
         else if (a.page == 6) help_view();
         else if (a.page == 7) support_view();
         else if (a.items.empty()) drop_zone();
@@ -6570,6 +7126,7 @@ HRESULT render(App& a, ID2D1RenderTarget* rt) {
 // ---------------------------------------------------------------------------------------------
 
 void ensure_visible(App& a) {
+    if (a.page == 2) { opt_visible(a); return; }   // Options: its own rows
     const float rh = 40.f, gap = 8.f, sh = 30.f, sgap = 4.f;
     float y = 0;
     for (int i = 0; i < (int)a.items.size(); ++i) {
@@ -6637,6 +7194,15 @@ void do_action(App& a, const Hit& h) {
     }
     if (a.page == 4 && (h.a == A_LEFT || h.a == A_RIGHT || h.a == A_TOGGLE)) { home_toggle(a, h.item, false); return; }   // a mod's choice
     if (a.page == 2 && h.a == A_ROW) { select_option(a, h.item); return; }       // the Options page's rows
+    if (a.page == 8 && (h.a == A_ROW || h.a == A_LEFT || h.a == A_RIGHT || h.a == A_TOGGLE)) {   // More > Uninstall: a row ticked / started
+        if (a.un_stage != 0 || h.item < 0 || h.item >= UN_ROWS) return;
+        if (a.un_sel != h.item) { a.un_sel = h.item; a.sel_t0 = now_s(); }
+        if (h.item == UN_GO) uninstall_start(a);
+        else un_toggle(a, h.item);
+        invalidate(a);
+        return;
+    }
+    if (a.page == 8 && h.a == A_UPDATE) { uninstall_start(a); return; }          // its key hint F
     if (a.page == 2 && (h.a == A_LEFT || h.a == A_RIGHT || h.a == A_TOGGLE) && h.item == OPT_KEEPPAK) {   // keep in the pak
         select_option(a, OPT_KEEPPAK);
         a.keep_pak = !a.keep_pak;
@@ -6723,6 +7289,7 @@ void do_action(App& a, const Hit& h) {
         case A_SHOW_KEY: show_toggle(a, -1, -1); break;
         case A_HIDDEN_ONLY: hidden_only_toggle(a); break;
         case A_DLG_BTN: dlg_press(a, h.item); break;
+        case A_DLG_CHECK: dlg_focus(a, -1); a.dlg.check = !a.dlg.check; break;
         case A_CTX_OUT: ctx_close(a); break;   // a click outside the menu only closes it
         case A_CTX_ROW: ctx_run(a, h.item); break;
         case A_DEL: remove_cells(a, removal_cells(a, h.item)); break;
@@ -6742,6 +7309,7 @@ void do_action(App& a, const Hit& h) {
         case A_HOME_NEWS: a.home_news = true; invalidate(a); break;
         case A_HOME_PLAY: launch_game(a); break;
         case A_MORE_ROW: more_activate(a, h.item); break;
+        case A_UN_NEXT: uninstall_next(a); break;
         case A_HELP_XLINK: if (h.item >= 0 && h.item < (int)a.help_x.size()) { const std::string u = a.help_x[h.item].url; help_target(a, u); } break;
         case A_HELP_LINK: if (h.item >= 0 && h.item < (int)a.help_t.size()) { const std::string u = a.help_t[h.item].url; a.help_focus = h.item; help_target(a, u); } break;
         case A_HELP_PREV: help_step(a, -1); break;
@@ -6762,7 +7330,7 @@ const Hit* hit_test(App& a, float x, float y) {
     for (int i = (int)a.hits.size() - 1; i >= 0; --i) {
         const Hit& h = a.hits[i];
         if (h.a == A_NONE) continue;
-        if (a.dlg.open && h.a != A_DLG_BTN && h.a != A_CLOSE) continue;   // a dialog open: only its buttons and the window's close
+        if (a.dlg.open && h.a != A_DLG_BTN && h.a != A_DLG_CHECK && h.a != A_CLOSE) continue;   // a dialog open: only its buttons, its row and the window's close
         if (x >= h.r.left && x < h.r.right && y >= h.r.top && y < h.r.bottom) {
             if (h.a == A_ROW || h.a == A_LEFT || h.a == A_RIGHT || h.a == A_TOGGLE || h.a == A_HOME_ROW) {
                 const D2D1_RECT_F& lr = a.list_rect;
@@ -7008,7 +7576,10 @@ LRESULT CALLBACK wnd_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
         a.mouse = {LONG(GET_X_LPARAM(lp) / s), LONG(GET_Y_LPARAM(lp) / s)};
         if (a.ctx.open) a.ctx.sel = ctx_row_at(a, (float)a.mouse.x, (float)a.mouse.y);   // the row under the pointer is lit
         if (a.dlg.open)   // the button under the pointer takes the focus
-            if (const Hit* hit = hit_test(a, (float)a.mouse.x, (float)a.mouse.y)) if (hit->a == A_DLG_BTN) a.dlg.focus = hit->item;
+            if (const Hit* hit = hit_test(a, (float)a.mouse.x, (float)a.mouse.y)) {
+                if (hit->a == A_DLG_BTN && a.dlg.focus != hit->item) dlg_focus(a, hit->item);
+                else if (hit->a == A_DLG_CHECK && a.dlg.focus != -1) dlg_focus(a, -1);
+            }
         if (a.crop.drag && a.crop.k > 0) {
             App::Crop& c = a.crop;
             c.cx = c.cx0 + (GET_X_LPARAM(lp) / s - c.mx0) / c.k;
@@ -7090,7 +7661,8 @@ LRESULT CALLBACK wnd_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
             if (a.help_zoom < 0) { a.help_scroll = std::max(0.f, std::min(a.help_scroll + d, std::max(0.f, a.help_h - a.help_view))); invalidate(a); }
             return 0;
         }
-        if (a.page == 2 || a.page == 5 || a.page == 7) return 0;
+        if (a.page == 2) { a.opt_scroll = std::max(0.f, std::min(a.opt_scroll + d, std::max(0.f, a.opt_h - a.opt_view))); invalidate(a); return 0; }
+        if (a.page == 5 || a.page == 7 || a.page == 8) return 0;
         if (a.page == 4) {
             if (a.home_list) { a.home_scroll = std::max(0.f, std::min(a.home_scroll + d, std::max(0.f, a.home_h - a.home_view))); invalidate(a); }
             return 0;
@@ -7113,18 +7685,24 @@ LRESULT CALLBACK wnd_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
     case WM_KEYDOWN:
         // a letter key is bound by its position (scan code), whatever the layout: on AZERTY the key at the Q position is labelled A, and it is the one that acts as Q
         wp = keylabel::physical(wp, lp, (GetKeyState(VK_CONTROL) & 0x8000) || (GetKeyState(VK_MENU) & 0x8000));
-        if (a.dlg.open) {   // the dialog has the keys: Left / Right / Tab, Enter / Space / F, Esc = No; nothing else
-            const int n = (int)a.dlg.btn.size();
-            const bool rpt = (lp & (1 << 30)) != 0, rtl = language_rtl();
+        if (a.dlg.open) {   // the dialog has the keys: Left / Right / Tab (Up / Down with an On / Off row), Enter / Space / F, Esc = No
+            App::Dlg& d = a.dlg;
+            const int n = (int)d.btn.size();
+            const bool rpt = (lp & (1 << 30)) != 0, rtl = language_rtl(), row = d.has_check && d.focus < 0;
             if (wp == VK_ESCAPE) dlg_close(a);
-            else if (wp == VK_LEFT || wp == VK_RIGHT) {
+            else if (d.has_check && (wp == VK_UP || wp == VK_DOWN)) {
+                if (row && wp == VK_DOWN) dlg_focus(a, std::min(d.last_btn, n - 1));
+                else if (!row && wp == VK_UP) dlg_focus(a, -1);
+            } else if (row && (wp == VK_LEFT || wp == VK_RIGHT || wp == VK_RETURN || wp == VK_SPACE || wp == 'F')) {
+                if (!rpt) { d.check = !d.check; invalidate(a); }   // the row's On / Off
+            } else if (wp == VK_LEFT || wp == VK_RIGHT) {
                 const int step = (wp == VK_RIGHT) != rtl ? 1 : -1;
-                a.dlg.focus = (a.dlg.focus + step + n) % n;
+                d.focus = (d.focus + step + n) % n;
                 invalidate(a);
-            } else if (wp == VK_TAB) {
-                a.dlg.focus = (a.dlg.focus + ((GetKeyState(VK_SHIFT) & 0x8000) ? n - 1 : 1)) % n;
-                invalidate(a);
-            } else if ((wp == VK_RETURN || wp == VK_SPACE || wp == 'F') && !rpt) dlg_press(a, a.dlg.focus);
+            } else if (wp == VK_TAB) {   // through the row too
+                const int m = n + (d.has_check ? 1 : 0), k = d.focus + (d.has_check ? 1 : 0);
+                dlg_focus(a, (k + ((GetKeyState(VK_SHIFT) & 0x8000) ? m - 1 : 1)) % m - (d.has_check ? 1 : 0));
+            } else if ((wp == VK_RETURN || wp == VK_SPACE || wp == 'F') && !rpt) dlg_press(a, d.focus);
             return 0;
         }
         if (a.ctx.open) {   // the menu has the keys: Up / Down, Enter, Esc; any other key closes it
@@ -7277,6 +7855,25 @@ LRESULT CALLBACK wnd_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
                 case VK_UP: a.more_sel = (a.more_sel + MORE_ROWS - 1) % MORE_ROWS; invalidate(a); break;
                 case VK_DOWN: a.more_sel = (a.more_sel + 1) % MORE_ROWS; invalidate(a); break;
                 case VK_RETURN: case 'F': if (!(lp & (1 << 30))) more_activate(a, a.more_sel); break;
+                default: break;
+            }
+            return 0;
+        }
+        if (a.page == 8) {   // More > Uninstall: Up / Down a row, Space / Enter tick its box (Enter on the action row starts), F starts;
+                             // then the panel's button
+            const bool once = !(lp & (1 << 30));
+            if (a.un_stage > 0) {
+                if ((wp == VK_RETURN || wp == 'F' || wp == VK_SPACE) && once && a.un_stage >= 2) uninstall_next(a);
+                return 0;
+            }
+            switch (wp) {
+                case VK_UP: a.un_sel = (a.un_sel + UN_ROWS - 1) % UN_ROWS; a.sel_t0 = now_s(); invalidate(a); break;
+                case VK_DOWN: a.un_sel = (a.un_sel + 1) % UN_ROWS; a.sel_t0 = now_s(); invalidate(a); break;
+                case VK_SPACE: case VK_RETURN:
+                    if (once && a.un_sel == UN_GO) uninstall_start(a);
+                    else if (once) un_toggle(a, a.un_sel);
+                    break;
+                case 'F': if (once) uninstall_start(a); break;
                 default: break;
             }
             return 0;
@@ -7504,8 +8101,16 @@ LRESULT CALLBACK wnd_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
     case WM_CLOSE:   // the X, Alt+F4: near the clock (the icon there quits); without the icon, as Quit
         if (a.dlg.open) { dlg_close(a); return 0; }   // a dialog open: the close answers it (No)
         if (a.tray) { hide_to_tray(a); return 0; }
-        if (a.installing || a.up_busy == 2 || a.crash_busy || a.send_busy) return 0;   // a copy, an update or a report is being made: the window stays
+        if (a.installing || a.up_busy == 2 || a.crash_busy || a.send_busy || a.un_busy) return 0;   // a copy, an update, a report or the uninstall is being made: the window stays
         DestroyWindow(h);
+        return 0;
+    case MSG_UNINSTALL: {   // uninstall.hpp
+        std::unique_ptr<UninstallResult> r(reinterpret_cast<UninstallResult*>(lp));
+        uninstall_done(a, *r);
+        return 0;
+    }
+    case MSG_UNINSTALL_PROGRESS:   // where the uninstall's run is
+        if (a.un_busy) { a.un_done = (int)wp; a.un_total = (int)lp; invalidate(a); }
         return 0;
     case MSG_PUSH: {   // update_push.hpp
         std::unique_ptr<std::string> v(reinterpret_cast<std::string*>(lp));
@@ -7744,6 +8349,7 @@ int run_shot(const UiOptions& o) {
     // --update: the updates row's states, in line (--select 1 on the Options page puts the cursor on it)
     if (a.page == 2 && o.select >= 0) a.opt_sel = std::min(o.select, opt_rows() - 1);
     if (a.page == 3 && o.select >= 0) a.crash_sel = std::min(o.select, CR_ROWS - 1);
+    if (a.page == 5 && o.select >= 0) a.more_sel = std::min(o.select, MORE_ROWS - 1);
     if (o.update == 1 || o.update >= 3) a.up_check = suite_check(a.game_dir, false, o.manifest, &a.self_check);
     if (o.update == 2) a.up_busy = 1;
     if (o.update == 3 || o.update == 5 || o.update == 6) { a.up_busy = 2; a.up_home = a.page == 4 && o.update != 6; }
@@ -7778,6 +8384,49 @@ int run_shot(const UiOptions& o) {
     } else if (o.home_list && a.page == 4) {
         a.home_list = !a.up_check.packages.empty();
         if (o.select >= 0) a.home_sel = std::min(o.select, (int)home_rows(a).size() - 1);
+    }
+    if (a.page == 8) {   // More > Uninstall: --uninstall-rows (ticked), --select N, then --uninstall-step N or --uninstall-panel
+        un_enter(a);
+        if (!o.un_rows.empty()) {
+            const std::wstring l = L"," + o.un_rows + L",";
+            const wchar_t* const names[UN_TICKS] = { L"suite", L"manager", L"mods", L"everything" };
+            for (int k = 0; k < UN_TICKS; ++k) a.un_tick[k] = l.find(std::wstring(L",") + names[k] + L",") != std::wstring::npos;
+            if (l.find(L",everything,") != std::wstring::npos) { a.un_tick[UN_ALL] = false; un_toggle(a, UN_ALL); }
+            if (l.find(L",steam-off,") != std::wstring::npos) a.un_verify = false;
+            if (l.find(L",steam-on,") != std::wstring::npos) a.un_verify = true;
+        }
+        if (o.select >= 0) a.un_sel = std::min(o.select, UN_ROWS - 1);
+        if (o.un_step > 0) {   // the questions: the first one, its first button pressed N - 1 times (never the run)
+            uninstall_start(a);
+            for (int i = 1; i < o.un_step && a.dlg.open; ++i) dlg_press(a, 0);
+            a.dlg.t0 = now_s() - 1.0;   // past its fade-in
+        }
+        if (o.un_panel == 1) {   // the run on its way: as at 37 items of 120
+            a.un_stage = 1;
+            a.un_busy = true;
+            a.un_done = 37;
+            a.un_total = 120;
+        } else if (o.un_panel >= 2 && _wgetenv(L"SF6_MANAGER_FAKE_BIN") && _wgetenv(L"SF6_MANAGER_FAKE_STEAM")) {
+            // what it did, Steam's check, the Manager's removal: the run made in line on a test folder (the Recycle Bin and Steam
+            // stood in for: never without both), then Next pressed up to that panel (the Manager is never removed here)
+            UninstallChoice ch;
+            ch.suite = a.un_tick[UN_SUITE];
+            ch.mods = a.un_tick[UN_MODS];
+            ch.data = a.un_tick[UN_ALL] && a.un_scan.data;
+            ch.remove_ref = o.un_ref;
+            ch.hollow_ok = true;
+            a.un_manager = a.un_tick[UN_MANAGER];
+            a.un_ran = true;
+            UninstallResult r = uninstall_run(a.game_dir, ch, 0, nullptr, nullptr);
+            a.un_busy = true;
+            uninstall_done(a, r);
+            while (a.un_stage < o.un_panel && a.un_stage < 4 && uninstall_button(a) == T_B_NEXT) uninstall_next(a);
+        }
+    }
+    // the Home's install: the REFramework question (--ref-question, a dinput8.dll there that is not the release's; --assets)
+    if (a.page == 4 && o.ref_question) {
+        const RefCompare c = suite_reframework_compare(a.game_dir, a.up_check, o.assets);
+        if (c.state == RefCompare::Differs) { ref_ask_dialog(a, c); a.dlg.t0 = now_s() - 1.0; }
     }
     PictureLoader loader(o.work_dir, pictures_cache_dir());
     a.shot_loader = &loader;
@@ -7882,6 +8531,7 @@ int run_window(const UiOptions& o) {
     // tests: the cursor on a row, a series' track, the crop tool, a name being typed (the screenshots of the window)
     if (a.page == 2 && o.select >= 0) a.opt_sel = std::min(o.select, opt_rows() - 1);
     if (a.page == 3 && o.select >= 0) a.crash_sel = std::min(o.select, CR_ROWS - 1);
+    if (a.page == 5 && o.select >= 0) a.more_sel = std::min(o.select, MORE_ROWS - 1);
     if (a.page == 1 && o.select >= 0) {
         a.inst_grid = true;
         a.inst_sel = o.select;

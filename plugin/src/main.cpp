@@ -17,6 +17,8 @@
 #include "online_playlist.hpp"
 #include "music_volume.hpp"
 #include "ui_retexture.hpp"
+#include "throw_kd.hpp"
+#include "voice_choice.hpp"
 #include "version.hpp"
 #include "lost_mods_logic.hpp"
 #include "../../updater/src/update_host.hpp"
@@ -140,6 +142,8 @@ void on_late_update() {
     if (menus::shown(menus::ReplaySettings)) replaytab::frame();   // the Replays menu's "Replay Outfits" tab: its own gate (replay_tab.cpp)
     popuppreview::frame();                  // Training's pause menu popup: the fighter in 3D on its right: its own gate (popup_preview.cpp)
     ui_retexture::frame();                  // UI packs: the textures the game keeps follow the overrides: nothing without any (ui_retexture.cpp)
+    throwkd::frame();                       // Options' Throw Knockdown: normal throws' knockdown in offline Training / Versus (throw_kd.cpp): its own gate
+    voicechoice::frame();                   // voice mods in the game's Character-Specific Settings: nothing without any (voice_choice.cpp)
 
     uint32_t ev = g_events.exchange(0, std::memory_order_acq_rel);
     if (!ev && !g_costumes_busy && !g_stages_busy && !g_rto_busy && !g_name_busy && !g_opp_busy && !nsfwopt::retext_pending()) {
@@ -155,6 +159,7 @@ void on_late_update() {
             rto::install_hooks();
             if (menus::shown(menus::FighterName)) fsname::install_hooks();   // the outfit's name on Fighter Settings: one of the plugin's additions
             replay::install_hooks();
+            throwkd::install_hooks();       // the Custom Room's Test Room (throw_kd.cpp)
             // nsfwopt::setup takes the option service's callbacks for every row of ours, the interface packs' too, and makes
             // only the rows that are shown (nsfw_option.cpp): skipped when none of them is
             if (options_shown()) nsfwopt::setup();
@@ -206,6 +211,7 @@ void on_late_update() {
             perf::end(perf::FsNameTick, pt);
         }
         oppsum::tick(ev);                   // Opponent Outfit Settings: the summary's hook after its code check
+        voicechoice::tick(ev);              // the voice choices served again when the title is left (voice_choice.cpp)
         if (options_shown()) nsfwopt::tick();   // the Options rows follow settings.json
         g_costumes_busy = costumes::busy();
         g_stages_busy = stages::busy();

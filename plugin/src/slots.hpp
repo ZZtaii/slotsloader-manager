@@ -203,6 +203,31 @@ namespace costumes {
     void set_skip_intro(bool on);
     bool online_damage();             // settings.json "online_damage": Options' Character Damage Online (Show)
     void set_online_damage(bool on);  // the row changed: settings.json written
+    int throw_kd();                   // settings.json "throw_kd": Options' Throw Knockdown, frames taken off (0 Off .. 30)
+    void set_throw_kd(int frames);    // the row changed: settings.json written
+    int throw_kd_online();            // settings.json "throw_kd_online": Options' Throw Knockdown Online (0 Off .. 30; missing: 10)
+    void set_throw_kd_online(int frames);
+    int throw_prot();                 // settings.json "throw_prot": Options' Throw Protection (0 Game .. 15)
+    void set_throw_prot(int frames);
+    int throw_prot_online();          // settings.json "throw_prot_online": Options' Throw Protection Online (0 Game .. 15)
+    void set_throw_prot_online(int frames);
+    int throw_dist();                 // settings.json "throw_dist": Options' Throw Distance, cm (0 Game .. 100 by 5)
+    void set_throw_dist(int cm);
+    int throw_dist_online();          // settings.json "throw_dist_online": Options' Throw Distance Online, cm
+    void set_throw_dist_online(int cm);
+    int raw_dr();                     // settings.json "raw_dr": Options' Parry Drive Rush Specials (0 Game, 1 Blocked)
+    void set_raw_dr(int v);
+    int raw_dr_online();              // settings.json "raw_dr_online": Options' Parry Drive Rush Specials Online (0 Game, 1 Blocked)
+    void set_raw_dr_online(int v);
+    // settings.json "test_room_slots": the Custom Room slots last saved as a Test Room (bit k = slot k; the game's own save holds One
+    // on One there, throw_kd.cpp)
+    int test_room_slots();
+    bool two_pc_diag();               // settings.json "two_pc_diag" (true / 1): the 2-PC Test Room diagnostics (two_pc.cpp), off when missing
+    bool two_pc_vanilla();            // settings.json "two_pc_vanilla" (true / 1): the 2-PC test's player without the mod (handshake.cpp: no
+                                      // pattern sent, nothing applied in a Test Room; the sync log written), off when missing
+    bool hs_offline_test();           // settings.json "hs_offline_test" (true / 1): the input handshake run in an offline Versus (round 1's READY),
+                                      // its lines told ("handshake TEST"), nothing ever applied (handshake.cpp); off when missing
+    void set_test_room_slots(int slots);
     // settings.json "title_random_pool": the backgrounds Random draws from ("game" the game's own, packs' keys). False: never set
     // (Random draws from every pack).
     bool random_pool(std::vector<std::string>& keys);
@@ -211,6 +236,9 @@ namespace costumes {
     // object (empty when not set); set_ui_choices writes it whole, every other key kept. False: not written.
     Json ui_choices();
     bool set_ui_choices(const Json& v);
+    // settings.json "voice_choices": { "<fighter id>": "<voice slot key>" } (voice_choice.cpp), as ui_choices
+    Json voice_choices();
+    bool set_voice_choices(const Json& v);
     // The slot the online alias dressed the player's fighter in: that FighterDesc's, else the last one dressed for `fid` still
     // alive (any thread); false: none
     bool dressed_slot(Obj* fd, int fid, int& slot, int& color);

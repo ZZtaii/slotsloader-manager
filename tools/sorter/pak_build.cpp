@@ -114,7 +114,7 @@ uint64_t space_needed(const std::wstring& game_dir) {
     }
     if (!costume) {
         const std::wstring rf = game_dir + L"\\reframework\\";
-        for (const wchar_t* m : { L"costume_mods", L"costume_mods_nsfw", L"stage_mods", L"title_mods", L"ui_mods", L"music_mods" })
+        for (const wchar_t* m : { L"costume_mods", L"costume_mods_nsfw", L"stage_mods", L"title_mods", L"ui_mods", L"music_mods", L"sound_mods" })
             costume += 2 * sources_size(rf + m);
     }
     return costume + 2 * kGB;

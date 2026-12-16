@@ -48,6 +48,14 @@ struct UiOptions {
     float help_wait = 0;               // --help-wait S (tests, --shot): the guide's pictures waited for up to S seconds (downloaded from the site) before the shot
     std::wstring hint_layout;          // --hint-layout <KLID> (tests): the key hints drawn with that keyboard layout (00000409, 0000040C)
     double marquee = 0;                // --marquee S (tests, --shot): drawn S seconds after the cursor came (long names scrolled)
+    int un_step = 0;                   // --uninstall-step N (tests, --shot, --page uninstall): the uninstall's questions, the first
+                                       // one pressed N - 1 times on its first button (the flow, never the run)
+    std::wstring un_rows;              // --uninstall-rows suite,manager,mods,everything,steam-on,steam-off (tests): the rows ticked
+    int un_panel = 0;                  // --uninstall-panel progress|result|steam|manager (tests, a test folder, SF6_MANAGER_FAKE_BIN
+                                       // and SF6_MANAGER_FAKE_STEAM set): the run's panels, the run made in line
+    bool un_ref = false;               // --uninstall-remove-ref (tests, --uninstall-panel): the REFramework question answered Remove
+    bool ref_question = false;         // --ref-question (tests, --page home --update 1 --manifest --assets): the install's
+                                       // REFramework question, when the game folder's dinput8.dll is not the release's
 };
 
 int run_window(const UiOptions& o);
