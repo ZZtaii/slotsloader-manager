@@ -28,6 +28,16 @@ namespace SlotsInstaller
             ReplaceChecks.Refused(delegate { ModMigration.Scan(f.Engine,entries,null); },"unreadable");
             File.WriteAllText(ini,"file=unassigned.lua\n"+manifest);
             ReplaceChecks.Refused(delegate { ModMigration.Scan(f.Engine,entries,null); },"unreadable");
+            File.WriteAllText(ini,"GameInstallService=Steam\nModName=Lost\n"+manifest);
+            ReplaceChecks.Refused(delegate { ModMigration.Scan(f.Engine,entries,null); },"unreadable");
+            // Newer versions of the other manager write their own settings above the first mod (a player's report, 1.3).
+            string settings = "GameInstallService=Steam\r\nGameInstallPath=T:\\SteamLibrary\\steamapps\\common\\Street Fighter 6\r\n";
+            File.WriteAllText(ini,settings+manifest.Replace("\n","\r\n"));
+            var withSettings = ModMigration.Scan(f.Engine,entries,null);
+            ReplaceChecks.Require(withSettings.Rows.Count == 2 && withSettings.Rows[0].Section == "Alpha" && withSettings.Rows[1].Section == "Beta" &&
+                withSettings.Rows.All(r => r.Files.Count == 1),"settings above the first mod were not skipped");
+            File.WriteAllText(ini,settings);
+            ReplaceChecks.Require(FluffyInstalls.Parse(File.ReadAllText(ini),external,true).Count == 0,"settings alone read as a mod");
             File.WriteAllText(ini,manifest);
             var preview = ModMigration.Scan(f.Engine,entries.Where(e => !e.SourcePath.EndsWith("Beta")).ToList(),null);
             ReplaceChecks.Require(preview.Rows[1].Problem != null,"missing archive reported ready");
