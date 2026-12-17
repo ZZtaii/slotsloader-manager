@@ -2,6 +2,11 @@
 
 ## Next
 
+### Manager 1.4.2: migration reads the other manager's settings lines (17 Dec 2026, 1.4.2)
+
+- A player's report (206 mods): Migrate installed mods stopped with "The installed mod list is unreadable ... Check this line before migrating: GameInstallService=Steam". Newer versions of the other manager write `GameInstallService=` and `GameInstallPath=` above the first mod in installed.ini, and the strict reader refused any line before the first section. `FluffyInstalls.Parse` now skips such settings lines; a mod's own key there (file, ModName, installtype, ModID_v1, ShortModID_v1) still stops migration as a lost section line. installed.ini is never rewritten by this; uninstalls cut only a mod's own section, so the lines stay.
+- Checks: the player's layout with CRLF migrates both mods; settings alone read as no mods; a ModName before any section is refused. The new check fails on 1.4.1 with the player's message.
+
 ### Manager 1.4.1: migrated mods keep their options together (17 Dec 2026, 1.4.1)
 
 - A player's report: after Migrate installed mods, a mod's Options tab ticked none of the options in use, and the Mod library refused to switch them. The other manager lists one entry per option, so migration made one preset layer per option. `ModMigration.JoinOptions` now makes a download's options one ordinary record at its last option's place, only when nothing in the game changes: the same files, every listed file keeps its winner, no two options ship one game file under an old and a new version ending. Alternatives of a guessed choose-one group installed one over another come over as the last pick when it covered the others. Mods migrated before stay as they are.
