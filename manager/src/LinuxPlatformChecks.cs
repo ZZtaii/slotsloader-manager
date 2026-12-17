@@ -225,6 +225,13 @@ namespace SlotsInstaller
                     Require(File.ReadAllText(file) == "fixture encrypted file", "saved key file overwritten"); key.Remove();
                     Require(!key.HasSavedKey && File.ReadAllText(file) == "fixture encrypted file", "remove touched protected file");
                 });
+                check("a language restart asks the native launcher (POST /relaunch) instead of starting a second copy", delegate
+                {
+                    string seen = null;
+                    LinuxPlatform.TestRequest = delegate(string method, string route, Dictionary<string, object> body) { seen = method + " " + route; return Reply(); };
+                    LinuxPlatform.RequestRelaunch();
+                    Require(seen == "POST /relaunch", "relaunch request was " + (seen ?? "not sent"));
+                });
                 check("Windows self-update cannot overwrite Linux integration", delegate
                 {
                     var result = new UpdateCheckResult { Ok = true, Manager = new ReleaseOffer { Version = "99.0.0" } };

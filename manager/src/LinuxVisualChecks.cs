@@ -192,10 +192,20 @@ namespace SlotsInstaller
                         report.Add("PASS: window resize preserves usable layout; actual native bounds are recorded for every capture.");
                         if (externalCapture && LinuxPlatform.IsLinux)
                         {
-                            Call(form, "ShowPage", Get<Panel>(form, "settingsPage")); Call(form, "ShowLoaderTab"); Pump(100);
-                            ((Button)form.Controls.Find("linuxAppUpdate", true).Single()).PerformClick(); Pump(100);
-                            Require(form.IsDisposed, "Linux update action did not close the idle window.");
-                            report.Add("PASS: Linux app update action hands off to the authenticated native session and closes the idle app.");
+                            if (Environment.GetEnvironmentVariable("SLOTSLOADER_VISUAL_HANDOFF") == "language")
+                            {
+                                // 1.4: Gear > Language restarts through the launcher (POST /relaunch), never a second copy.
+                                Call(form, "ChooseLanguage", "fr", false); Pump(100);
+                                Require(form.IsDisposed, "Choosing a language did not close the idle window.");
+                                report.Add("PASS: choosing a language hands the restart to the authenticated native session and closes the idle app.");
+                            }
+                            else
+                            {
+                                Call(form, "ShowPage", Get<Panel>(form, "settingsPage")); Call(form, "ShowLoaderTab"); Pump(100);
+                                ((Button)form.Controls.Find("linuxAppUpdate", true).Single()).PerformClick(); Pump(100);
+                                Require(form.IsDisposed, "Linux update action did not close the idle window.");
+                                report.Add("PASS: Linux app update action hands off to the authenticated native session and closes the idle app.");
+                            }
                         }
                         else form.Close();
                     }
