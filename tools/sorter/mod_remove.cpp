@@ -69,6 +69,10 @@ std::vector<std::wstring> recycle_paths(void* hwnd, const std::vector<std::wstri
 
 }  // namespace
 
+std::vector<std::wstring> recycle_paths_now(void* hwnd, const std::vector<std::wstring>& paths) {
+    return paths.empty() ? std::vector<std::wstring>() : recycle_paths(hwnd, paths);
+}
+
 bool mod_hold(const std::wstring& game_dir, const std::wstring& orig, HeldMod& out, std::string& why) {
     static std::atomic<int> n{0};
     const std::wstring dir = holding_dir(game_dir) + L"\\" + std::to_wstring(GetTickCount64()) + L"_" + std::to_wstring(++n);

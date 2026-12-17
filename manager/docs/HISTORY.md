@@ -2,6 +2,13 @@
 
 ## Next
 
+### Manager 1.4: the SF6 update of 17 Dec 2026, Slotsloader 1.42.0.1 (17 Dec 2026, 1.4)
+
+- The game update (Steam build 26450656) changed the type signatures of five types mods carry, without changing their fields: FighterVisualHolder.SettingData, PartsContainer, PlayerBehavior, WTNpcVisualAttachedData, WTAttachmentController. Every game file holding one (2,884) reads end to end with the 8 Nov 2026 layout. Five `PakModFixes.cs` rows bring replacements and PAK mods to the current signatures on install and Reapply; `PakModFixChecks` checks each changes its own type only, in a scene, user and prefab file.
+- Slotsloader 1.42.0.1, a carried build (UPSTREAM.md, as 1.35.0-names was): Wael's 1.42.0 (Mod Suite v1.73.5, Native Core 0.9.75, the sync of PR #93) with SF6_ModSuite_Private#12 (alternative lists, Manager mode only) and the same five rows in the costume and stage loaders (`common/crc_migrations.hpp`). Its slim zip is on the pre-release `slotsloader-v1.42.0.1-fixes`; Wael's plugin is unchanged.
+- One update for the players, the user's choice: PR #93 was not merged on its own, so the Manager and the loader arrive together.
+- Game-tested by the user before release (17 Dec 2026): extra and replaced outfits, Burning Suval'hal Arena (a stage mod with old signatures), SiRN Training Room, a fighter prefab mod made before the update, Ingrid C1 Bare Legs Bundle as 12 outfits.
+
 ### Manager 1.3: Japanese, Simplified Chinese, French and Spanish (15 Dec 2026, 1.3)
 
 - Asked for by many players. The interface and the Help come in Japanese (`ja`), Simplified Chinese (`zh-Hans`, also for Traditional Chinese for now), French (`fr`) and Spanish (`es`). The language follows the Windows display language; gear > Language picks another, and a choice turns Automatic off for good (kept in `Data\language.txt`). How it works and how to write translatable text: DEVELOPMENT.md "Languages (1.3)".

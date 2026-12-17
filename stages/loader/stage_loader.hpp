@@ -25,6 +25,7 @@
 // real paths too, reframework\data\SF6_UISlots_Data\registry.json lists them.
 
 #include "ui_slots.hpp"
+#include "sound_mods.hpp"
 
 struct StageVariant {
     std::string key;            // stable id: selection state, pak folder
@@ -76,6 +77,8 @@ void stage_loader_run(const wchar_t* game_dir, std::vector<StageVariant>& out);
 const TitleTables& stage_loader_titles();
 // What the last stage_loader_run found of the UI packs (not present without reframework\ui_mods)
 const ui_slots::Tables& stage_loader_ui();
+// The voice choices of reframework\sound_mods (sound_mods::VoiceSlot: a mod's voice of a fighter, its copies the stage pak holds)
+const std::vector<sound_mods::VoiceSlot>& stage_loader_voice();
 // Every stage's root level scenes (level/scene/ess/<ess>v.scn.20 and its _high copy, asked for before the stage's other scenes),
 // pak hash -> stage id, from the stage index: the redirect knows from them which stage loads (StageVariant::borrowed).
 const std::vector<std::pair<uint64_t, uint32_t>>& stage_loader_roots();

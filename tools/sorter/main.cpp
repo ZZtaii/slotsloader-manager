@@ -5,9 +5,11 @@
 //   SF6_ModSorter.exe                        the window (its Home page; the To install page when files are dropped on its icon)
 //   SF6_ModSorter.exe --classify <path>...   no window: one JSON line per path (category, character, reason, destination...)
 //   SF6_ModSorter.exe --shot <out.png> [--items <path>...] [--lang <code>] [--select N | --select-sub N] [--install]
-//                     [--nsfw N] [--replace N] [--size WxH] [--page installed|options|crash|more|help|support] [--lang-step N] [--category N] [--running 0|1|2]
+//                     [--nsfw N] [--replace N] [--size WxH] [--page installed|options|crash|more|help|support|uninstall] [--lang-step N]
+//                     [--category N] [--running 0|1|2]
 //                     [--move] [--maximized] [--update check|checking|installing|install|downloading|self-downloading]
-//                     [--manifest <file>] [--home choose] [--choose all|<id>,<id>...] [--wait-game]
+//                     [--manifest <file>] [--home choose] [--choose all|<id>,<id>...] [--wait-game] [--ref-question]
+//                     [--uninstall-rows <rows>] [--uninstall-step N] [--uninstall-panel progress|result|steam|manager] [--uninstall-remove-ref]
 //                                            renders the window offscreen at 100 % into a PNG and exits: no window, no focus
 //                                            (--page installed: the Installed tab, --category N its selected category;
 //                                            --page options: the Options tab, --lang-step N its Language row pressed N
@@ -23,7 +25,14 @@
 //                                            Home / To install tab; --home choose: the Home's list of mods, --choose its
 //                                            choice (ids, "reframework" for REFramework), --select N its row; --update on
 //                                            the Home: its states, "install" (with --assets) installing the Home's choice;
-//                                            --wait-game: the install asked while the game runs, waiting for it to close)
+//                                            --wait-game: the install asked while the game runs, waiting for it to close;
+//                                            --ref-question: the install's REFramework question (a dinput8.dll there that
+//                                            is not the release's, --update check --manifest --assets);
+//                                            --page uninstall: More > Uninstall, --uninstall-rows its rows ticked
+//                                            (suite,manager,mods,everything,steam-on,steam-off), --select N its row,
+//                                            --uninstall-step N its questions (never the run), --uninstall-panel its
+//                                            panels: progress as at 37 of 120, else the run made in line on the test folder
+//                                            only with SF6_MANAGER_FAKE_BIN and SF6_MANAGER_FAKE_STEAM set)
 //   SF6_ModSorter.exe --check-updates [--game <folder>] [--manifest <file>]
 //                                            no window: the suite's packages in the game folder against GitHub's latest
 //                                            release, one JSON line (state, latest, lines old -> new), then one for the
@@ -33,7 +42,12 @@
 //                                            --choose: the Home's install instead (the chosen packages the folder lacks, with
 //                                            what they need, REFramework for "reframework" where there is no dinput8.dll, and
 //                                            the updates); --assets: the zips read from that folder (a manifest from a file is
-//                                            installed only so). Then one JSON line of the result
+//                                            installed only so). Then one JSON line of the result.
+//                                            --reframework ask|replace|keep (with --choose): a dinput8.dll already there is compared
+//                                            with the release's first, one JSON line (suite_reframework_compare); "ask" stops there
+//                                            when they differ (the window's question), "replace" installs the release's over it (the
+//                                            player's kept as dinput8.dll.before_overdrive), "keep" leaves it (without the flag: kept,
+//                                            nothing compared)
 //   SF6_ModSorter.exe --install-self --manifest <file> --assets <folder>
 //                                            tests, on a COPY of the exe: the sorter's own update from a manifest file and
 //                                            a folder holding the zip it names; the copy replaces itself (not started again)
@@ -97,6 +111,19 @@
 //   --help-wait S, --hint-layout <KLID>      tests, with --shot (--page help): the guide's pictures waited for up to S seconds (they come from the
 //                                            site); the key hints drawn as that keyboard layout shows them (00000409 US, 0000040C AZERTY)
 //   --key-selftest                           the scan code -> key label mapping on the US and the French AZERTY layouts (keylabel.hpp), offline
+//   --uninstall <game folder> [--suite] [--mods] [--everything] [--manager] [--keep-reframework|--remove-reframework]
+//               [--uninstall-hollow-ok] [--verify-steam] [--running 0|1]
+//                                            no window: the Uninstall page (uninstall.hpp) on that folder (REQUIRED: never a folder
+//                                            found otherwise), its rows: --suite SF6 OVERDRIVE EDITION (then one of the REFramework
+//                                            flags is required), --mods every mod folder into the Recycle Bin, --everything both and the
+//                                            suite's data, --manager SF6 OVERDRIVE MANAGER off this PC (pc_remove, last; only with
+//                                            SF6_OVERDRIVE_PROFILE: a test profile). --keep-data / --delete-data: --suite / --everything.
+//                                            One JSON line of what was removed, recycled, kept and what failed.
+//                                            --uninstall-hollow-ok: the dialog's "Uninstall anyway" (archives only in the costume pak);
+//                                            --verify-steam: then Steam's check of the game files (with --suite, not when refused);
+//                                            tests: SF6_MANAGER_FAKE_BIN for the Recycle Bin, SF6_MODSORTER_SETTINGS for uninstall.log,
+//                                            SF6_MANAGER_FAKE_STEAM=<file> for Steam (the address appended there, Steam never asked)
+//   --uninstall-scan <game folder>           no window: what the Uninstall's dialogs are made of (uninstall_scan), one JSON line
 //
 // See classify.cpp for what goes where, probes.hpp for the loaders' code it runs.
 
@@ -106,6 +133,7 @@
 #include <shellapi.h>
 #include <tlhelp32.h>
 
+#include <algorithm>
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -123,6 +151,7 @@
 #include "suite_update.hpp"
 #include "this_pc.hpp"
 #include "ui.hpp"
+#include "uninstall.hpp"
 #include "version.hpp"
 
 namespace {
@@ -310,6 +339,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     std::wstring crash_out;
     std::vector<std::wstring> cover_args;
     int update_mode = 0;   // 1: --check-updates, 2: --install-update, 3: --install-self
+    std::wstring ref_mode;   // --reframework ask|replace|keep
     std::vector<std::wstring> place_paths;   // --place-test <archive>...: each classified and placed (place.cpp), as the window's install does
     int keep_existing_mode = 0;   // 1: --keep-existing (record), 2: --keep-existing-count
     std::wstring keep_pak_arg;   // --keep-pak on|off: the setting (settings.ini; tests: SF6_MODSORTER_SETTINGS)
@@ -324,6 +354,13 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     std::wstring pc_arg, startup_arg;
     std::wstring move_path, choose;
     std::vector<std::wstring> classify_paths;
+    int un_mode = 0;          // 1: --uninstall, 2: --uninstall-scan (uninstall.hpp)
+    std::wstring un_dir;
+    int un_ref = -1;                 // --remove-reframework 1 / --keep-reframework 0
+    UninstallChoice un_choice;       // --suite, --mods, --everything
+    bool un_manager = false;         // --manager
+    bool un_hollow = false;          // --uninstall-hollow-ok
+    bool un_steam = false;           // --verify-steam: Steam's check of the game files once the run is over
     for (size_t i = 0; i < args.size(); ++i) {
         const std::wstring& a = args[i];
         auto next = [&]() -> std::wstring { return i + 1 < args.size() ? args[++i] : std::wstring(); };
@@ -359,7 +396,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         else if (a == L"--game") { const std::wstring g = next(); game = g == L"none" ? L"" : full_path(g); game_given = true; }   // none: as if there were no game folder (tests)
         else if (a == L"--page") {
             const std::wstring p = next();
-            o.page = p == L"installed" ? 1 : p == L"options" ? 2 : p == L"crash" ? 3 : p == L"home" ? 4 : p == L"more" ? 5 : p == L"help" ? 6 : p == L"support" ? 7 : 0;
+            o.page = p == L"installed" ? 1 : p == L"options" ? 2 : p == L"crash" ? 3 : p == L"home" ? 4 : p == L"more" ? 5 : p == L"help" ? 6 : p == L"support" ? 7 : p == L"uninstall" ? 8 : 0;
         }
         else if (a == L"--help-page") { o.help_page = next(); o.page = 6; }
         else if (a == L"--help-chapter") { o.help_chapter = next(); o.page = 6; }
@@ -395,16 +432,34 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         else if (a == L"--keep-existing") keep_existing_mode = 1;
         else if (a == L"--keep-existing-count") keep_existing_mode = 2;
         else if (a == L"--remove-test") { rm_action = next(); while (i + 1 < args.size() && !is_flag(i + 1)) rm_paths.push_back(full_path(args[++i])); }
+        else if (a == L"--uninstall" || a == L"--uninstall-scan") { un_mode = a == L"--uninstall" ? 1 : 2; if (!is_flag(i + 1)) un_dir = next(); }
+        else if (a == L"--suite" || a == L"--keep-data") un_choice.suite = true;
+        else if (a == L"--mods") un_choice.mods = true;
+        else if (a == L"--everything" || a == L"--delete-data") un_choice.suite = un_choice.mods = un_choice.data = true;
+        else if (a == L"--manager") un_manager = true;
+        else if (a == L"--keep-reframework") un_ref = 0;
+        else if (a == L"--remove-reframework") un_ref = 1;
+        else if (a == L"--uninstall-hollow-ok") un_hollow = true;
+        else if (a == L"--verify-steam") un_steam = true;
         else if (a == L"--category") o.category = _wtoi(next().c_str());
         else if (a == L"--lang-step") o.lang_step = _wtoi(next().c_str());
         else if (a == L"--check-updates") update_mode = 1;
         else if (a == L"--install-update") update_mode = 2;
+        else if (a == L"--reframework") ref_mode = next();
         else if (a == L"--install-self") update_mode = 3;
         else if (a == L"--assets") o.assets = full_path(next());
         else if (a == L"--crop") o.crop = next();
         else if (a == L"--make-report") o.report_out = full_path(next());
         else if (a == L"--send") { o.send_after = true; crash_send_too = true; }
         else if (a == L"--marquee") o.marquee = _wtof(next().c_str());
+        else if (a == L"--uninstall-step") o.un_step = _wtoi(next().c_str());
+        else if (a == L"--uninstall-rows") o.un_rows = next();
+        else if (a == L"--uninstall-panel") {
+            const std::wstring v = next();
+            o.un_panel = v == L"progress" ? 1 : v == L"result" ? 2 : v == L"steam" ? 3 : v == L"manager" ? 4 : 0;
+        }
+        else if (a == L"--uninstall-remove-ref") o.un_ref = true;
+        else if (a == L"--ref-question") o.ref_question = true;
         else if (a == L"--edit") o.edit = next();
         else if (a == L"--series") { o.series.push_back(next()); o.series.push_back(next()); }
         else if (a == L"--crash-report") crash_mode = true;
@@ -446,6 +501,49 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         int r = 2;
         if (!game_given) out_line("error: --pak-build needs --game <folder>");
         else r = pak_mode == 2 ? pak_build_child(game, g_out) : pak_build_cli(game, o.running, out_line);
+        if (g_out != INVALID_HANDLE_VALUE) CloseHandle(g_out);
+        CoUninitialize();
+        return r;
+    }
+
+    // Uninstall OVERDRIVE EDITION (uninstall.hpp): the folder given only, never one found otherwise; both choices said
+    if (un_mode) {
+        int r = 2;
+        if (un_dir.empty()) out_line("error: --uninstall needs the game folder");
+        else if (un_mode == 2) { out_line(uninstall_scan_json(uninstall_scan(full_path(un_dir)))); r = 0; }
+        else if (!un_choice.suite && !un_choice.mods && !un_manager) out_line("error: --uninstall needs --suite, --mods, --everything or --manager");
+        else if (un_choice.suite && un_ref < 0) out_line("error: --suite needs --keep-reframework or --remove-reframework");
+        else if (un_manager && _wgetenv(L"SF6_OVERDRIVE_PROFILE") == nullptr) out_line("error: --manager runs only with SF6_OVERDRIVE_PROFILE (a test profile)");
+        else {
+            un_choice.remove_ref = un_ref == 1;
+            un_choice.hollow_ok = un_hollow;
+            UninstallResult u;
+            // the progress the page draws: how often it was told, where it ended, whether it only went forward on one total
+            int calls = 0, last = -1, total = -1;
+            bool steady = true;
+            const UninstallProgress progress = [&](int d, int t) {
+                if (d < last || (total >= 0 && t != total) || d > t) steady = false;
+                ++calls;
+                last = d;
+                total = t;
+            };
+            if (un_choice.suite || un_choice.mods || un_choice.data) {
+                u = uninstall_run(full_path(un_dir), un_choice, o.running, nullptr, progress);
+                if (un_steam && un_choice.suite) uninstall_verify_steam(u);   // nothing when refused
+            } else {
+                u.ok = true;   // the Manager alone
+            }
+            std::string j = uninstall_json(u);
+            j.insert(j.size() - 1, ",\"progress\":{\"calls\":" + std::to_string(calls) + ",\"done\":" + std::to_string(last) +
+                                   ",\"total\":" + std::to_string(total) + ",\"steady\":" + (steady ? "true" : "false") + "}");
+            if (un_manager && u.refused.empty()) {   // the page's last step
+                const PcRemove pr = pc_remove();
+                j.insert(j.size() - 1, std::string(",\"manager\":\"") + (pr.ok ? (pr.deferred ? "deferred" : "removed") : "failed") + "\"");
+                if (!pr.ok) u.ok = false;
+            }
+            out_line(j);
+            r = u.ok ? 0 : 1;
+        }
         if (g_out != INVALID_HANDLE_VALUE) CloseHandle(g_out);
         CoUninitialize();
         return r;
@@ -617,10 +715,20 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                 }
             }
             const std::vector<std::string> chosen = suite_choice_closure(c, ids);
-            const SuiteInstall r = suite_install(o.game_dir, c, language(), o.running >= 0 ? o.running == 1 : game_process_running(),
-                                                 nullptr, &chosen, o.assets);
-            out_line(suite_install_json(r));
-            rc = r.ok ? 0 : 1;
+            // a dinput8.dll already there: compared with the release's first (the window asks when they differ)
+            bool replace = false, stop = false;
+            if (!ref_mode.empty() && std::find(chosen.begin(), chosen.end(), std::string(kBaseId)) != chosen.end()) {
+                const RefCompare cmp = suite_reframework_compare(o.game_dir, c, o.assets);
+                out_line(ref_compare_json(cmp));
+                replace = cmp.state == RefCompare::Differs && ref_mode == L"replace";
+                stop = cmp.state == RefCompare::Differs && ref_mode == L"ask";
+            }
+            if (!stop) {
+                const SuiteInstall r = suite_install(o.game_dir, c, language(), o.running >= 0 ? o.running == 1 : game_process_running(),
+                                                     nullptr, &chosen, o.assets, replace);
+                out_line(suite_install_json(r));
+                rc = r.ok ? 0 : 1;
+            }
         } else if (update_mode == 2 && c.state == SuiteCheck::Available) {
             const SuiteInstall r = suite_install(o.game_dir, c, language(), o.running >= 0 ? o.running == 1 : game_process_running(),
                                                  nullptr, nullptr, o.assets);

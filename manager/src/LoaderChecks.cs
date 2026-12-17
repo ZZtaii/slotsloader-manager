@@ -45,7 +45,10 @@ namespace SlotsInstaller
                     // 1.0.21: with a slim block, the pin is the Manager's slim zip on its slotsloader-v* release; the release page stays the suite's.
                     bool slim = r.FullSha256.Length > 0;
                     string host = slim ? "ZZtaii/slotsloader-manager" : "Wael3rd/SF6-ModSuite";
-                    Require(r.Url == "https://github.com/" + host + "/releases/download/" + r.Tag + "/" + r.Asset && r.ReleasePage.StartsWith("https://github.com/Wael3rd/SF6-ModSuite/releases/tag/") && LoaderPin.DownloadRefusal(r.Url) == null && (!slim || (r.Tag == LoaderPin.SlimTagPrefix + r.Version && r.Size < r.FullSize && r.FullAsset.Length > 0)), "URLs: " + r.Url);
+                    // 17 Dec 2026: or a carried build (UPSTREAM.md, sync_suite.py): slotsloader-v<version>-<name>, a name after the version.
+                    string slimTag = LoaderPin.SlimTagPrefix + r.Version;
+                    bool slimTagOk = r.Tag == slimTag || (r.Tag.StartsWith(slimTag + "-", StringComparison.Ordinal) && r.Tag.Length > slimTag.Length + 1);
+                    Require(r.Url == "https://github.com/" + host + "/releases/download/" + r.Tag + "/" + r.Asset && r.ReleasePage.StartsWith("https://github.com/Wael3rd/SF6-ModSuite/releases/tag/") && LoaderPin.DownloadRefusal(r.Url) == null && (!slim || (slimTagOk && r.Size < r.FullSize && r.FullAsset.Length > 0)), "URLs: " + r.Url);
                     Require(LoaderRelease.Pin == r && !LoaderRelease.AllowLoopbackHttp, "default pin");
                     Require(LoaderRelease.Description(r) == r.Asset + " (" + Utilities.FriendlyBytes(r.Size) + ") from github.com/" + host, "description: " + LoaderRelease.Description(r));
                     if (File.Exists(repoList))

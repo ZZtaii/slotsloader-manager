@@ -29,5 +29,8 @@ bool mod_unhold(const HeldMod& h, std::string& why);
 void mods_recycle(void* hwnd, const std::wstring& game_dir, const std::vector<HeldMod>& items, std::vector<HeldMod>& kept);
 // What an earlier session left in the holding folder: recycled. Returns how many mods went.
 int mods_recycle_leftovers(void* hwnd, const std::wstring& game_dir);
+// Any paths (files or folders) handed to the Recycle Bin at once, as mods_recycle does it (SF6_MANAGER_FAKE_BIN in tests; Windows'
+// own question when the Bin cannot take one). Returns those that are gone from where they were (Uninstall, uninstall.hpp)
+std::vector<std::wstring> recycle_paths_now(void* hwnd, const std::vector<std::wstring>& paths);
 // A mod's name as a player reads it: no archive extension, no Nexus "-1591-1-0-17099..." tail
 std::wstring mod_clean_name(const std::wstring& file_name);

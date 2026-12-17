@@ -23,6 +23,7 @@
 #include <vector>
 #include "pak.hpp"
 #include "cache_dirs.hpp"
+#include "mod_name.hpp"
 #include "../loader/preview_tex.hpp"
 #include "../loader/stage_classify.hpp"
 #include "../loader/stage_loader.hpp"
@@ -38,6 +39,7 @@
 #include <map>
 #include <set>
 #include "../loader/title_audio.hpp"
+#include "../loader/sound_mods.hpp"
 #include "../loader/ui_slots.hpp"
 #include "../loader/pic_cache.hpp"
 
@@ -59,6 +61,10 @@ void test_classify() {
         P("camera/scene/ess/ess0000_00_camera.scn.20"), P("environment/stage/scene/ess/ess0000_00/ess0000_00_env.scn.20"),
         P("level/scene/ess/ess0000_00/ess0000_00_level.scn.20"), P("light/scene/ess/ess0000_00/ess0000_00_light.scn.20") }, 0);
     check(k.tile && k.reason.find("root prop scene") != std::string::npos, "NULSPACE: tile (root prop scene)");
+    // a voice slot's name as the player knows it (common/mod_name.hpp, the Manager's rules)
+    check(mod_display_name("M.Bison Norio Wakamoto Final-1844-3-0-1723032601") == "M.Bison Norio Wakamoto Final", "mod name: Nexus tail cut");
+    check(mod_display_name("Bison Voice.rar") == "Bison Voice", "mod name: archive extension cut");
+    check(mod_display_name("Ryu-2") == "Ryu-2", "mod name: one short number kept");
     // Suzaku Castle over the Training Room: arena mesh and 188 new textures
     k = classify_stage_variant("ess0000_00", { P("environment/stage/resource/ess/ess0000_00/ess0000_00.mdf2.31"),
         P("environment/stage/resource/ess/ess0000_00/ess0000_00.mesh.230110883"), P("light/scene/ess/ess0000_00/ess0000_00_light_00.scn.20") }, 188);
@@ -976,6 +982,131 @@ void test_title_audio() {
     check(!c.ok && !c.why.empty(), "plain audio beside a Wwise media its sound cannot play: not converted, said why");
     c = title_audio::convert_title_bank(media_bank(11, { { 300, wav1 } }), events, title_audio::Codec::Adpcm);
     check(!c.ok, "plain audio no sound plays: not converted");
+}
+
+// ---- Sound mods (sound_mods.hpp): a voice mod's media bank merged into the game's, the game's event bank patched ----
+// A Wwise Vorbis media as the game's: an 18-byte fmt with the tag and the channel count, filler after
+std::vector<uint8_t> voice_wem(size_t size, uint16_t channels) {
+    std::vector<uint8_t> w = { 'R', 'I', 'F', 'F', 0, 0, 0, 0, 'W', 'A', 'V', 'E', 'f', 'm', 't', ' ', 18, 0, 0, 0, 0xFF, 0xFF };
+    w.push_back(uint8_t(channels)); w.push_back(uint8_t(channels >> 8));
+    put32(w, 48000);
+    w.resize(std::max<size_t>(size, w.size() + 16), 0x5A);
+    return w;
+}
+void test_sound_mods() {
+    printf("Sound mods: names, a voice bank merged into the game's (sound_mods)\n");
+    namespace ww = title_slots::wwise;
+    sound_mods::BankName bn;
+    check(sound_mods::bank_name("natives/stm/product/sound/wwise/esf026_v_charaselect_m_jpn.sbnk.1.x64", bn) && bn.media && !bn.event &&
+          bn.fighter == 26 && bn.group == "esf026_v_charaselect" && bn.lang == "jpn", "a media bank's name: fighter, group, language");
+    check(sound_mods::event_bank_of("Natives\\STM\\Product\\Sound\\Wwise\\ESF026_V_M_ENG.sbnk.1.x64") == "natives/stm/product/sound/wwise/esf026_v_es.sbnk.1.x64",
+          "its event bank: the same folder, <group>_es, the same version suffix (any case, any slash)");
+    check(sound_mods::bank_name("natives/stm/product/sound/wwise/esf026_v_es.sbnk.1.x64", bn) && bn.event && !bn.media && bn.fighter == 26 &&
+          bn.group == "esf026_v", "an event bank's name");
+    check(!sound_mods::bank_name("natives/stm/product/sound/resource/snd_cnt_esf102_v_jpn.user.2", bn) &&
+          sound_mods::event_bank_of("natives/stm/product/sound/wwise/esf026_v_es.sbnk.1.x64").empty(), "not a media bank: no event bank");
+    check(sound_mods::bank_name("natives/stm/product/sound/wwise/ui_title_m_jpn.sbnk.1.x64", bn) && bn.media && bn.fighter == -1,
+          "a bank that is no fighter's: fighter -1");
+    check(sound_mods::is_sound_path("natives/stm/product/sound/wwise/a.sbnk.1.x64") && sound_mods::is_sound_path("NATIVES/STM/STREAMING/PRODUCT/SOUND/x.spck.1.x64") &&
+          !sound_mods::is_sound_path("natives/stm/product/model/esf/esf026/x.mesh") && !sound_mods::is_sound_path("natives/stm/product/soundx/a"),
+          "sound paths: product/sound or streaming/product/sound only");
+    check(sound_mods::fighter_of("natives/stm/product/sound/wwise/esf026_v_m_jpn.sbnk.1.x64") == 26 &&
+          sound_mods::fighter_of("natives/stm/product/sound/wwise/se_cmn_m.sbnk.1.x64") == -1, "a sound path's fighter");
+
+    // Voice slots: which banks are a fighter's voice, where a slot's copies go, its key, the plugin's list, the served map
+    auto voice = [&](const char* p) { sound_mods::BankName b; return sound_mods::bank_name(p, b) && sound_mods::is_voice_bank(b); };
+    check(voice("natives/stm/product/sound/wwise/esf026_v_m_jpn.sbnk.1.x64") && voice("natives/stm/product/sound/wwise/esf026_v_es.sbnk.1.x64") &&
+          voice("natives/stm/product/sound/wwise/esf026_v_charaselect_m_jpn.sbnk.1.x64") &&
+          voice("natives/stm/product/sound/wwise/esf026_v_charaselect_es.sbnk.1.x64") &&
+          !voice("natives/stm/product/sound/wwise/esf026_vx_m_jpn.sbnk.1.x64") && !voice("natives/stm/product/sound/wwise/esf026_se_m_jpn.sbnk.1.x64") &&
+          !voice("natives/stm/product/sound/wwise/ui_title_m_jpn.sbnk.1.x64") && !voice("natives/stm/product/sound/resource/snd_esf026_v.user.2"),
+          "a fighter's voice banks: esfNNN_v and esfNNN_v_<what>, media or event");
+    check(sound_mods::private_voice_path("v0123456789ab", "Natives\\STM\\Product\\Sound\\Wwise\\ESF026_V_M_JPN.sbnk.1.x64") ==
+              "natives/stm/_voiceslots/v0123456789ab/product/sound/wwise/esf026_v_m_jpn.sbnk.1.x64",
+          "a slot's copy: natives/stm/_voiceslots/<key>/...");
+    const std::string vk = sound_mods::voice_key("M. Bison/Wakamoto.rar/Bison Wakamoto", 26);
+    check(vk.size() == 13 && vk[0] == 'v' && vk == sound_mods::voice_key("m. bison\\wakamoto.rar\\bison wakamoto", 26) &&
+              vk != sound_mods::voice_key("M. Bison/Wakamoto.rar/Bison Wakamoto", 25) && vk != sound_mods::voice_key("M. Bison/Other.rar", 26),
+          "a slot's key: v + 12 hex digits of its place (any case, any slash) and its fighter");
+    {
+        sound_mods::VoiceSlot a, b, c;
+        a.key = "va"; a.fighter = 26; a.lang = "jpn"; a.name = "Wakamoto\tFinal"; a.files = { { 1, 11 }, { 2, 12 } };
+        b.key = "vb"; b.fighter = 26; b.lang = "eng"; b.name = "Other"; b.files = { { 1, 21 } };
+        c.key = "vc"; c.fighter = 1; c.lang = "jpn"; c.name = "Ryu"; c.files = { { 3, 31 } };
+        const std::vector<sound_mods::VoiceSlot> all = { a, b, c };
+        check(sound_mods::slots_text(all) == "va\t26\tjpn\tWakamoto Final\nvb\t26\teng\tOther\nvc\t1\tjpn\tRyu\n", "the plugin's list: one line per slot, no tab in a name");
+        check(sound_mods::parse_keys(" VA, vc ,,\"vb\"") == std::vector<std::string>{ "va", "vc", "vb" } && sound_mods::parse_keys("").empty() &&
+                  sound_mods::parse_keys(nullptr).empty(), "the chosen keys: comma-separated, any case");
+        std::vector<std::string> what;
+        auto served = sound_mods::serve(all, { "va", "vc", "vb", "nope" }, &what);
+        std::sort(served.begin(), served.end());
+        check(served == std::vector<std::pair<uint64_t, uint64_t>>{ { 1, 21 }, { 3, 31 } } && what.size() == 2,
+              "served: one slot per fighter (the last named wins), unknown keys left out");
+        check(sound_mods::serve(all, {}).empty(), "none chosen: nothing served");
+    }
+
+    // The game: lines 100, 200, 300 (Vorbis mono; 300 played streamed) and 400 of the other language, played by one event bank
+    const uint32_t kId = 0x4AE25409;
+    const std::vector<uint8_t> g100 = voice_wem(200, 1), g200 = voice_wem(300, 1), g300 = voice_wem(250, 1);
+    const std::vector<uint8_t> game = media_bank(kId, { { 100, g100 }, { 200, g200 }, { 300, g300 } });
+    const std::vector<uint8_t> es = event_bank(135, { { 1, ww::kVorbis, 0, 100, 200 }, { 2, ww::kVorbis, 0, 200, 300 }, { 3, ww::kVorbis, 2, 300, 250 },
+                                                      { 4, ww::kVorbis, 0, 400, 500 } });
+    // The mod (as 1844 ships it): 100 in Wwise PCM stereo, 200 in Vorbis of another size, 300 in Wwise PCM, 999 the game has not
+    music_wem::Pcm pcm;
+    pcm.rate = 48000;
+    pcm.channels = 2;
+    for (int i = 0; i < 4800; ++i) { pcm.s.push_back(int16_t(4000 * sin(i * 0.05))); pcm.s.push_back(int16_t(2000 * sin(i * 0.05))); }
+    const std::vector<uint8_t> wpcm = music_wem::wem(pcm, music_wem::Codec::Pcm);
+    const std::vector<uint8_t> mod = media_bank(kId, { { 999, voice_wem(90, 1) }, { 100, wpcm }, { 200, voice_wem(350, 1) }, { 300, wpcm } });
+    sound_mods::Merged m = sound_mods::merge(game, mod, es);
+    check(m.ok && m.game_media == 3 && m.mod_media == 4 && m.converted == 1 && m.resized == 1 && m.kept_streamed == 1 && m.unused == 1 && m.as_is == 0,
+          "1844's case: a PCM line converted, a Vorbis line of another size resized, a streamed line kept, an unknown id left out");
+    std::vector<ww::Media> lines;
+    check(m.ok && ww::media_of(m.bank, lines) && lines.size() == 3 && lines[0].id == 100 && lines[1].id == 200 && lines[2].id == 300,
+          "the merged bank: the game's ids in the game's order");
+    check(lines.size() == 3 && lines[0].format == 0x0002 && lines[0].channels == 1 && lines[1].size == 350 && lines[2].size == 250,
+          "line 100: ADPCM mixed down to the game's mono; 200: the mod's Vorbis; 300: the game's own");
+    {
+        std::vector<ww::Chunk> cs;
+        check(ww::chunks(m.bank, cs) && cs.size() == 3 && cs[0].tag == "BKHD" && ww::rd32(m.bank, cs[0].data + 4) == kId, "the game's BKHD kept");
+        const ww::Chunk* idx = ww::chunk(cs, "DIDX");
+        bool aligned = idx != nullptr;
+        for (size_t k = 0; idx && k < idx->size / 12; ++k) aligned &= ww::rd32(m.bank, idx->data + k * 12 + 4) % 16 == 0;
+        check(aligned, "every line 16-aligned in DATA");
+    }
+    check(m.patches.size() == 2 && m.patches[0].plugin == ww::kAdpcm && lines.size() == 3 && m.patches[0].size == lines[0].size &&
+          m.patches[1].plugin == ww::kVorbis && m.patches[1].size == 350, "two sounds to patch: 100 to ADPCM and its size, 200 its size");
+    {
+        title_slots::EventBank eb{ "esf026_v_es", es, false };
+        check(title_slots::check_title_bank(m.bank, { eb }, {}, false, false).refuse, "against the game's event bank as it is: refused");
+        title_slots::apply_sound_patches(eb.data, 0, m.patches);
+        const title_slots::BankVerdict v = title_slots::check_title_bank(m.bank, { eb }, {}, false, false);
+        check(!v.refuse && v.patches.empty(), "against the patched copy: every line plays as its sound says");
+        std::vector<ww::Sound> snd;
+        check(ww::sounds_of(eb.data, snd) && snd.size() == 4 && snd[2].plugin == ww::kVorbis && snd[2].size == 250 && snd[3].size == 500,
+              "the streamed line's and the other language's sounds untouched");
+        check(game.size() == media_bank(kId, { { 100, g100 }, { 200, g200 }, { 300, g300 } }).size() && es != eb.data, "the game's banks are copies");
+    }
+    // ADPCM and plain WAV lines
+    m = sound_mods::merge(game, media_bank(kId, { { 100, music_wem::wem(pcm, music_wem::Codec::Adpcm) } }), es);
+    check(m.ok && m.adpcm == 1 && m.patches.size() == 1 && m.patches[0].plugin == ww::kAdpcm, "a Wwise ADPCM line: as it is, its sound told ADPCM");
+    m = sound_mods::merge(game, media_bank(kId, { { 200, real_wav(2, 4800) } }), es);
+    check(m.ok && m.converted == 1 && ww::media_of(m.bank, lines) && lines[1].format == 0x0002 && lines[1].channels == 1,
+          "a plain WAV line: converted to ADPCM, mono like the game's");
+    m = sound_mods::merge(game, media_bank(kId, { { 100, g100 } }), es);
+    check(m.ok && m.as_is == 1 && m.patches.empty() && m.bank == game, "the game's own line: the game's bank again, nothing patched");
+    m = sound_mods::merge(game, media_bank(kId, { { 100, wem(0x0161, 400) } }), es);
+    check(!m.ok && m.kept_unknown == 1 && !m.why.empty(), "a format not known here only: not used, said why");
+    // Refused: another bank, another version, no line of the game's, not a bank
+    check(!sound_mods::merge(game, media_bank(kId + 1, { { 100, wpcm } }), es).ok, "another bank id: refused");
+    {
+        std::vector<uint8_t> v134 = media_bank(kId, { { 100, wpcm } });
+        v134[8] = 134;
+        m = sound_mods::merge(game, v134, es);
+        check(!m.ok && m.why.find("another version of the game") != std::string::npos, "another bank version: \"made for another version of the game\"");
+    }
+    check(!sound_mods::merge(game, media_bank(kId, { { 5, wpcm } }), es).ok, "no line of the game's: refused");
+    check(!sound_mods::merge(game, { 1, 2, 3 }, es).ok && !sound_mods::merge(game, mod, { 1, 2, 3 }).ok, "not a bank, no event bank: refused");
 }
 
 // ---- A title movie's own audio track as the music (title_audio::movie_track, convert_title_bank with the track) ----
@@ -2660,6 +2791,7 @@ int wmain(int argc, wchar_t** argv) {
         test_title_fill();
         test_title_sounds();
         test_title_audio();
+        test_sound_mods();
         test_title_movie();
         test_cache_dirs();
         test_music_titles();

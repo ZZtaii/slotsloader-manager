@@ -18,6 +18,7 @@ size_t patch_paths(std::vector<uint8_t>& data,
 #include <string>
 #include <unordered_set>
 #include <unordered_map>
+#include <utility>
 
 // Repoints whole UTF-16LE references (scene, user files) to the slot's copy of a resource.
 // relocated_resources: original -> copy, lowercase, without natives/stm/ and version, same length.
@@ -126,6 +127,19 @@ size_t upgrade_user_crcs(std::vector<uint8_t>& data,
                          const std::unordered_map<uint32_t, uint32_t>& current,
                          const std::unordered_set<uint32_t>& upgradable,
                          std::unordered_set<uint32_t>* stale_left);
+
+// A type whose signature a game update changed without changing its fields: old_crc -> current.
+struct CrcMigration { uint32_t type, old_crc, current; };
+// Scene (.scn), user (.user) and prefab (.pfb) files: rewrites old_crc to current in the instance table for every
+// migration of `confirmed`, nothing else. A type of `unconfirmed` still at its old_crc is added to stale_left (may be
+// null). Returns the number of instances rewritten; 0 when data is not such a file.
+size_t migrate_rsz_crcs(std::vector<uint8_t>& data,
+                        const std::vector<CrcMigration>& confirmed,
+                        const std::vector<CrcMigration>& unconfirmed,
+                        std::unordered_set<uint32_t>* stale_left);
+// The instance table's (type, crc) pairs of a scene, user or prefab file (index 0, the null instance, left out).
+// Returns false if data is not one.
+bool rsz_type_crcs(const std::vector<uint8_t>& data, std::vector<std::pair<uint32_t, uint32_t>>& out);
 
 // Costume colour files (cmd_*.user) in the 2023 layout, before app.CostumeMaterialData.Cloth gained
 // ClothFur_Color: converted to the current layout. Every garment gets the fur block the game ships

@@ -40,6 +40,9 @@ struct PcRemove {
     std::string why;
 };
 PcRemove pc_remove();
+// A file or a folder deleted once this process has exited (a hidden helper waits for it): the running exe, which cannot delete
+// itself. helper_pid: that helper (tests wait for it)
+bool pc_delete_after_exit(const std::wstring& path, unsigned long* helper_pid, std::string* why);
 
 // A version as `<exe> --version` answers it ("" when it does not start, or answers nothing in 10 s)
 std::string exe_version(const std::wstring& exe);

@@ -449,6 +449,90 @@
     },
     "lost.sep": {
       "where": "Between two mod names in lost.many (a comma and a space; the ideographic comma in ja / zh)."
+    },
+    "throw.kd": {
+      "where": "Options, Battle > Other (the section of the game's own Character Damage row), the row right after Character Damage Online: row name. Normal throws (LP+LK, forward and back) knock the opponent down for fewer frames.",
+      "max": 30
+    },
+    "throw.kd_frames": {
+      "where": "Same row: each value after the game's Off (-5, -10, -15, -20). %s: the number of frames taken off the knockdown; F = frames, as the game's frame data writes them. Same in every language (a sign, a number and F).",
+      "max": 12
+    },
+    "throw.kd_desc": {
+      "where": "Options: description of that row (it scrolls). Offline only: Training, Versus (2P and against the CPU); online matches are never changed."
+    },
+    "room.test": {
+      "where": "Custom Room > Create Room and Change Room Settings: the 4th value of each Battle Slot row, after the game's One on One, Extreme Battle and Training; also the lobby table's mode text of such a slot. A One on One whose neutral throw knocks down for less time (both players need the mod). Wael's name for it.",
+      "max": 20
+    },
+    "room.training_test": {
+      "where": "Custom Room > Create Room: the 5th value of each Battle Slot row, after the game's One on One, Extreme Battle, Training and our Test Room; also the lobby table's mode text of such a slot. A Training cabinet where the neutral throw knocks down for less time (the room creator's value). Wael's name for it.",
+      "max": 34
+    },
+    "throw.kd_online": {
+      "where": "Options, Battle > Other: row name, right after Throw Knockdown (same values). The value a Custom Room this player creates gives its Test Room and Training Test Room slots; the form of Character Damage Online's 'Online' in that language.",
+      "max": 40
+    },
+    "throw.kd_online_desc": {
+      "where": "Options: description of that row (it scrolls). 'Test Room' and 'Training Test Room' as room.test / room.training_test say them."
+    },
+    "throw.prot": {
+      "where": "Options, Battle > Other: row name, below the two Throw Knockdown rows. The frames a fighter getting up (after a knockdown) cannot be thrown (fighting-game term: throw invincibility on wake-up).",
+      "max": 40
+    },
+    "throw.prot_desc": {
+      "where": "Options: description of that row (it scrolls). 'Game' as throw.prot_game says it."
+    },
+    "throw.prot_online": {
+      "where": "Options, Battle > Other: row name right after Throw Protection: the value a Custom Room this player creates gives its Test Room slots; the form of Character Damage Online's 'Online' in that language.",
+      "max": 44
+    },
+    "throw.prot_online_desc": {
+      "where": "Options: description of that row (it scrolls). 'Test Room', 'Training Test Room' and 'Game' as room.test, room.training_test and throw.prot_game say them."
+    },
+    "throw.prot_game": {
+      "where": "The two Throw Protection rows: their first value, the game's own protection (nothing changed). Short.",
+      "max": 16
+    },
+    "throw.prot_frames": {
+      "where": "The two Throw Protection rows: each value after Game (1 .. 15). %s: the frames; F = frames, as the game's frame data writes them. Same in every language.",
+      "max": 10
+    },
+    "throw.dist": {
+      "where": "Options, Battle > Other: row name, below the Throw Protection rows. How much further the neutral throw sends the opponent.",
+      "max": 40
+    },
+    "throw.dist_desc": {
+      "where": "Options: description of that row (it scrolls). 'Game' as throw.prot_game says it."
+    },
+    "throw.dist_online": {
+      "where": "Options, Battle > Other: row name right after Throw Distance: the value a Custom Room this player creates gives its Test Room slots; the form of Character Damage Online's 'Online' in that language.",
+      "max": 44
+    },
+    "throw.dist_online_desc": {
+      "where": "Options: description of that row (it scrolls). 'Test Room', 'Training Test Room' and 'Game' as room.test, room.training_test and throw.prot_game say them."
+    },
+    "rawdr.row": {
+      "where": "Options, Battle > Other: row name, below the Throw Distance rows. Blocks special moves during a Drive Rush started from Drive Parry (a parry's Drive Rush, never one cancelled from a normal). 'Drive Rush' and 'Drive Parry' as the game writes them; 'special moves' as the game's Special Moves.",
+      "max": 40
+    },
+    "rawdr.blocked": {
+      "where": "That row's second value (the first is throw.prot_game): special moves blocked during that Drive Rush. Short; agrees with 'special moves'.",
+      "max": 16
+    },
+    "rawdr.desc": {
+      "where": "Options: description of that row (it scrolls). 'Game' as throw.prot_game says it; 'Drive Rush', 'Drive Parry' as the game writes them."
+    },
+    "rawdr.row_online": {
+      "where": "Options, Battle > Other: row name right after Parry Drive Rush Specials: the value a Custom Room this player creates gives its Test Room slots; the form of Throw Distance Online's 'Online' in that language.",
+      "max": 50
+    },
+    "rawdr.online_desc": {
+      "where": "Options: description of that row (it scrolls). 'Test Room', 'Training Test Room' and 'Game' as room.test, room.training_test and throw.prot_game say them."
+    },
+    "throw.dist_cm": {
+      "where": "The two Throw Distance rows: each value after Game (+5 .. +200). %s: the centimetres. Same in every language (a sign, a number, cm).",
+      "max": 12
     }
   },
   "en": {
@@ -570,7 +654,30 @@
     "lost.title": "SF6 OVERDRIVE EDITION",
     "lost.one": "1 outfit could not be built again: %s.\nIts files are no longer on this PC. Add it again in SF6 OVERDRIVE MANAGER with the file you downloaded.",
     "lost.many": "%d outfits could not be built again: %s.\nTheir files are no longer on this PC. Add them again in SF6 OVERDRIVE MANAGER with the files you downloaded.",
-    "lost.sep": ", "
+    "lost.sep": ", ",
+    "throw.kd": "Throw Knockdown",
+    "throw.kd_frames": "-%s F",
+    "throw.kd_desc": "Normal throws knock down for less time. Offline Training and Versus only.",
+    "room.test": "Test Room",
+    "room.training_test": "Training Test Room",
+    "throw.kd_online": "Throw Knockdown Online",
+    "throw.kd_online_desc": "The value a Custom Room you create gives its Test Room and Training Test Room slots. Both players need the mod.",
+    "throw.prot": "Throw Protection",
+    "throw.prot_online": "Throw Protection Online",
+    "throw.prot_game": "Game",
+    "throw.prot_frames": "%s F",
+    "throw.prot_desc": "Frames after wake-up during which a fighter cannot be thrown. Game = the game's own value (1).",
+    "throw.prot_online_desc": "The value a Custom Room you create gives its Test Room and Training Test Room slots: frames after wake-up during which a fighter cannot be thrown. Game = the game's own value. Both players need the mod.",
+    "throw.dist": "Throw Distance",
+    "throw.dist_online": "Throw Distance Online",
+    "throw.dist_cm": "+%s cm",
+    "throw.dist_desc": "How much further the neutral throw sends the opponent. At the stage's edge, the thrower moves back by what the wall refuses. Game = the game's own distance. Offline Training and Versus only.",
+    "throw.dist_online_desc": "The value a Custom Room you create gives its Test Room and Training Test Room slots: how much further the neutral throw sends the opponent. Game = the game's own distance. Both players need the mod.",
+    "rawdr.row": "Parry Drive Rush Specials",
+    "rawdr.blocked": "Blocked",
+    "rawdr.desc": "No special move comes out of a Drive Rush started from Drive Parry: the input gives the next move it matches. A Drive Rush cancelled from a normal move is not changed. Game = the game's own. Offline Training and Versus only.",
+    "rawdr.row_online": "Parry Drive Rush Specials Online",
+    "rawdr.online_desc": "The value a Custom Room you create gives its Test Room and Training Test Room slots: no special move comes out of a Drive Rush started from Drive Parry. Game = the game's own. Both players need the mod."
   },
   "fr": {
     "replay.tab": "Paramètres",
@@ -691,7 +798,30 @@
     "lost.title": "SF6 OVERDRIVE EDITION",
     "lost.one": "1 tenue n'a pas pu être reconstruite : %s.\nSes fichiers ne sont plus sur ce PC. Ajoutez-la de nouveau dans SF6 OVERDRIVE MANAGER avec le fichier que vous avez téléchargé.",
     "lost.many": "%d tenues n'ont pas pu être reconstruites : %s.\nLeurs fichiers ne sont plus sur ce PC. Ajoutez-les de nouveau dans SF6 OVERDRIVE MANAGER avec les fichiers que vous avez téléchargés.",
-    "lost.sep": ", "
+    "lost.sep": ", ",
+    "throw.kd": "Mise au sol des projections",
+    "throw.kd_frames": "-%s F",
+    "throw.kd_desc": "Les projections normales laissent l'adversaire au sol moins longtemps. Entraînement et Versus hors ligne uniquement.",
+    "room.test": "Salle de test",
+    "room.training_test": "Salle de test d'entraînement",
+    "throw.kd_online": "Mise au sol des projections en ligne",
+    "throw.kd_online_desc": "La valeur qu'une salle personnalisée que vous créez donne à ses emplacements Salle de test et Salle de test d'entraînement. Les deux joueurs doivent avoir le mod.",
+    "throw.prot": "Protection anti-projection",
+    "throw.prot_online": "Protection anti-projection en ligne",
+    "throw.prot_game": "Jeu",
+    "throw.prot_frames": "%s F",
+    "throw.prot_desc": "Images après le relevé pendant lesquelles un combattant ne peut pas être projeté. Jeu = la valeur du jeu (1).",
+    "throw.prot_online_desc": "La valeur qu'une salle personnalisée que vous créez donne à ses emplacements Salle de test et Salle de test d'entraînement : images après le relevé pendant lesquelles un combattant ne peut pas être projeté. Jeu = la valeur du jeu. Les deux joueurs doivent avoir le mod.",
+    "throw.dist": "Distance de projection",
+    "throw.dist_online": "Distance de projection en ligne",
+    "throw.dist_cm": "+%s cm",
+    "throw.dist_desc": "La distance supplémentaire à laquelle la projection neutre envoie l'adversaire. Contre le bord du décor, le lanceur recule de ce que le mur refuse. Jeu = la distance du jeu. Entraînement et Versus hors ligne uniquement.",
+    "throw.dist_online_desc": "La valeur qu'une salle personnalisée que vous créez donne à ses emplacements Salle de test et Salle de test d'entraînement : la distance supplémentaire à laquelle la projection neutre envoie l'adversaire. Jeu = la distance du jeu. Les deux joueurs doivent avoir le mod.",
+    "rawdr.row": "Coups spéciaux en Drive Rush (Parry)",
+    "rawdr.blocked": "Bloqués",
+    "rawdr.desc": "Aucun coup spécial ne sort d'un Drive Rush lancé depuis la Drive Parry : la commande donne le coup suivant qu'elle forme. Le Drive Rush annulé depuis un coup normal ne change pas. Jeu = le comportement du jeu. Entraînement et Versus hors ligne uniquement.",
+    "rawdr.row_online": "Coups spéciaux en Drive Rush (Parry) en ligne",
+    "rawdr.online_desc": "La valeur qu'une salle personnalisée que vous créez donne à ses emplacements Salle de test et Salle de test d'entraînement : aucun coup spécial ne sort d'un Drive Rush lancé depuis la Drive Parry. Jeu = le comportement du jeu. Les deux joueurs doivent avoir le mod."
   },
   "ja": {
     "replay.tab": "設定",
@@ -812,7 +942,30 @@
     "lost.title": "SF6 OVERDRIVE EDITION",
     "lost.one": "1つのコスチュームを再構築できませんでした：%s。\nファイルがこのPCにありません。ダウンロードしたファイルを使って、SF6 OVERDRIVE MANAGERでもう一度追加してください。",
     "lost.many": "%d個のコスチュームを再構築できませんでした：%s。\nファイルがこのPCにありません。ダウンロードしたファイルを使って、SF6 OVERDRIVE MANAGERでもう一度追加してください。",
-    "lost.sep": "、"
+    "lost.sep": "、",
+    "throw.kd": "投げのダウン時間",
+    "throw.kd_frames": "-%s F",
+    "throw.kd_desc": "通常投げのダウン時間が短くなります。オフラインのトレーニングとバーサスのみ。",
+    "room.test": "テストルーム",
+    "room.training_test": "トレーニングテストルーム",
+    "throw.kd_online": "投げのダウン時間（オンライン）",
+    "throw.kd_online_desc": "あなたが作成するカスタムルームのテストルームとトレーニングテストルームの枠に適用される値です。両方のプレイヤーにModが必要です。",
+    "throw.prot": "投げ無敵時間",
+    "throw.prot_online": "投げ無敵時間（オンライン）",
+    "throw.prot_game": "ゲーム標準",
+    "throw.prot_frames": "%s F",
+    "throw.prot_desc": "起き上がりの後、投げられない時間（フレーム）です。ゲーム標準＝ゲーム本来の値（1）。",
+    "throw.prot_online_desc": "あなたが作成するカスタムルームのテストルームとトレーニングテストルームの枠に適用される値です：起き上がりの後、投げられない時間（フレーム）。ゲーム標準＝ゲーム本来の値。両方のプレイヤーにModが必要です。",
+    "throw.dist": "投げの距離",
+    "throw.dist_online": "投げの距離（オンライン）",
+    "throw.dist_cm": "+%s cm",
+    "throw.dist_desc": "通常投げで相手を飛ばす距離を伸ばします。画面端では、壁で止まった分だけ投げた側が下がります。ゲーム標準＝ゲーム本来の距離。オフラインのトレーニングとバーサスのみ。",
+    "throw.dist_online_desc": "あなたが作成するカスタムルームのテストルームとトレーニングテストルームの枠に適用される値です：通常投げで相手を飛ばす距離。ゲーム標準＝ゲーム本来の距離。両方のプレイヤーにModが必要です。",
+    "rawdr.row": "パリィからのラッシュ中の必殺技",
+    "rawdr.blocked": "禁止",
+    "rawdr.desc": "ドライブパリィから出したドライブラッシュ中は必殺技が出ません。入力は次に一致する技になります。通常技からキャンセルしたドライブラッシュは変わりません。ゲーム標準＝ゲーム本来の動作。オフラインのトレーニングとバーサスのみ。",
+    "rawdr.row_online": "パリィからのラッシュ中の必殺技（オンライン）",
+    "rawdr.online_desc": "あなたが作成するカスタムルームのテストルームとトレーニングテストルームの枠に適用される値です：ドライブパリィから出したドライブラッシュ中は必殺技が出ません。ゲーム標準＝ゲーム本来の動作。両方のプレイヤーにModが必要です。"
   },
   "zh-Hans": {
     "replay.tab": "设置",
@@ -933,7 +1086,30 @@
     "lost.title": "SF6 OVERDRIVE EDITION",
     "lost.one": "1套服装无法重新构建：%s。\n其文件已不在这台电脑上。请使用你下载的文件，在SF6 OVERDRIVE MANAGER中重新添加。",
     "lost.many": "%d套服装无法重新构建：%s。\n它们的文件已不在这台电脑上。请使用你下载的文件，在SF6 OVERDRIVE MANAGER中重新添加。",
-    "lost.sep": "、"
+    "lost.sep": "、",
+    "throw.kd": "投技倒地时间",
+    "throw.kd_frames": "-%s F",
+    "throw.kd_desc": "普通投技的倒地时间缩短。仅限离线训练和对战。",
+    "room.test": "测试房间",
+    "room.training_test": "训练测试房间",
+    "throw.kd_online": "投技倒地时间（线上对战）",
+    "throw.kd_online_desc": "你创建的自定义房间中测试房间与训练测试房间栏位所使用的数值。双方玩家都需要安装此模组。",
+    "throw.prot": "投技无敌时间",
+    "throw.prot_online": "投技无敌时间（线上对战）",
+    "throw.prot_game": "游戏默认",
+    "throw.prot_frames": "%s F",
+    "throw.prot_desc": "起身之后无法被投的帧数。游戏默认＝游戏本身的数值（1）。",
+    "throw.prot_online_desc": "你创建的自定义房间中测试房间与训练测试房间栏位所使用的数值：起身之后无法被投的帧数。游戏默认＝游戏本身的数值。双方玩家都需要安装此模组。",
+    "throw.dist": "投技距离",
+    "throw.dist_online": "投技距离（线上对战）",
+    "throw.dist_cm": "+%s cm",
+    "throw.dist_desc": "普通投技将对手送出的额外距离。在版边时，被墙挡住的部分由投掷方后退。游戏默认＝游戏本身的距离。仅限离线训练和对战。",
+    "throw.dist_online_desc": "你创建的自定义房间中测试房间与训练测试房间栏位所使用的数值：普通投技将对手送出的额外距离。游戏默认＝游戏本身的距离。双方玩家都需要安装此模组。",
+    "rawdr.row": "招架后斗气冲锋中的必杀技",
+    "rawdr.blocked": "禁止",
+    "rawdr.desc": "从斗气招架发动的斗气冲锋中无法使出必杀技：输入会变为下一个符合的招式。从普通技取消的斗气冲锋不受影响。游戏默认＝游戏本身的行为。仅限离线训练和对战。",
+    "rawdr.row_online": "招架后斗气冲锋中的必杀技（线上对战）",
+    "rawdr.online_desc": "你创建的自定义房间中测试房间与训练测试房间栏位所使用的数值：从斗气招架发动的斗气冲锋中无法使出必杀技。游戏默认＝游戏本身的行为。双方玩家都需要安装此模组。"
   },
   "it": {
     "replay.tab": "Impostazioni",
@@ -1054,7 +1230,30 @@
     "lost.title": "SF6 OVERDRIVE EDITION",
     "lost.one": "1 costume non è stato ricostruito: %s.\nI suoi file non sono più su questo PC. Aggiungilo di nuovo in SF6 OVERDRIVE MANAGER con il file che hai scaricato.",
     "lost.many": "%d costumi non sono stati ricostruiti: %s.\nI loro file non sono più su questo PC. Aggiungili di nuovo in SF6 OVERDRIVE MANAGER con i file che hai scaricato.",
-    "lost.sep": ", "
+    "lost.sep": ", ",
+    "throw.kd": "Atterramento da presa",
+    "throw.kd_frames": "-%s F",
+    "throw.kd_desc": "Le prese normali atterrano per meno tempo. Solo in Allenamento e Versus offline.",
+    "room.test": "Stanza di prova",
+    "room.training_test": "Stanza di prova allenamento",
+    "throw.kd_online": "Atterramento da presa online",
+    "throw.kd_online_desc": "Il valore che una stanza personalizzata creata da te dà ai suoi slot Stanza di prova e Stanza di prova allenamento. Entrambi i giocatori devono avere la mod.",
+    "throw.prot": "Protezione dalle prese",
+    "throw.prot_online": "Protezione dalle prese online",
+    "throw.prot_game": "Gioco",
+    "throw.prot_frames": "%s F",
+    "throw.prot_desc": "Fotogrammi dopo il rialzo durante i quali un lottatore non può essere afferrato. Gioco = il valore del gioco (1).",
+    "throw.prot_online_desc": "Il valore che una stanza personalizzata creata da te dà ai suoi slot Stanza di prova e Stanza di prova allenamento: fotogrammi dopo il rialzo durante i quali un lottatore non può essere afferrato. Gioco = il valore del gioco. Entrambi i giocatori devono avere la mod.",
+    "throw.dist": "Distanza della presa",
+    "throw.dist_online": "Distanza della presa online",
+    "throw.dist_cm": "+%s cm",
+    "throw.dist_desc": "Quanto più lontano la presa neutra manda l'avversario. Al bordo dello scenario, chi afferra arretra di quanto il muro rifiuta. Gioco = la distanza del gioco. Solo in Allenamento e Versus offline.",
+    "throw.dist_online_desc": "Il valore che una stanza personalizzata creata da te dà ai suoi slot Stanza di prova e Stanza di prova allenamento: quanto più lontano la presa neutra manda l'avversario. Gioco = la distanza del gioco. Entrambi i giocatori devono avere la mod.",
+    "rawdr.row": "Mosse speciali in Drive Rush (Parry)",
+    "rawdr.blocked": "Bloccate",
+    "rawdr.desc": "Nessuna mossa speciale esce da un Drive Rush avviato da Drive Parry: l'input dà la mossa successiva che corrisponde. Il Drive Rush cancellato da una mossa normale non cambia. Gioco = il comportamento del gioco. Solo in Allenamento e Versus offline.",
+    "rawdr.row_online": "Mosse speciali in Drive Rush (Parry) online",
+    "rawdr.online_desc": "Il valore che una stanza personalizzata creata da te dà ai suoi slot Stanza di prova e Stanza di prova allenamento: nessuna mossa speciale esce da un Drive Rush avviato da Drive Parry. Gioco = il comportamento del gioco. Entrambi i giocatori devono avere la mod."
   },
   "de": {
     "replay.tab": "Einstellungen",
@@ -1175,7 +1374,30 @@
     "lost.title": "SF6 OVERDRIVE EDITION",
     "lost.one": "1 Outfit konnte nicht neu erstellt werden: %s.\nSeine Dateien sind nicht mehr auf diesem PC. Füge es in SF6 OVERDRIVE MANAGER mit der heruntergeladenen Datei erneut hinzu.",
     "lost.many": "%d Outfits konnten nicht neu erstellt werden: %s.\nIhre Dateien sind nicht mehr auf diesem PC. Füge sie in SF6 OVERDRIVE MANAGER mit den heruntergeladenen Dateien erneut hinzu.",
-    "lost.sep": ", "
+    "lost.sep": ", ",
+    "throw.kd": "Wurf-Knockdown",
+    "throw.kd_frames": "-%s F",
+    "throw.kd_desc": "Nach normalen Würfen liegt der Gegner kürzer am Boden. Nur offline in Training und Versus.",
+    "room.test": "Testraum",
+    "room.training_test": "Trainings-Testraum",
+    "throw.kd_online": "Wurf-Knockdown online",
+    "throw.kd_online_desc": "Der Wert, den ein von dir erstellter Custom Room seinen Slots Testraum und Trainings-Testraum gibt. Beide Spieler brauchen die Mod.",
+    "throw.prot": "Wurfschutz",
+    "throw.prot_online": "Wurfschutz online",
+    "throw.prot_game": "Spiel",
+    "throw.prot_frames": "%s F",
+    "throw.prot_desc": "Frames nach dem Aufstehen, in denen ein Kämpfer nicht geworfen werden kann. Spiel = der Wert des Spiels (1).",
+    "throw.prot_online_desc": "Der Wert, den ein von dir erstellter Custom Room seinen Slots Testraum und Trainings-Testraum gibt: Frames nach dem Aufstehen, in denen ein Kämpfer nicht geworfen werden kann. Spiel = der Wert des Spiels. Beide Spieler brauchen die Mod.",
+    "throw.dist": "Wurfdistanz",
+    "throw.dist_online": "Wurfdistanz online",
+    "throw.dist_cm": "+%s cm",
+    "throw.dist_desc": "Wie viel weiter der neutrale Wurf den Gegner schickt. Am Rand der Stage weicht der Werfer um das zurück, was die Wand verweigert. Spiel = die Distanz des Spiels. Nur offline in Training und Versus.",
+    "throw.dist_online_desc": "Der Wert, den ein von dir erstellter Custom Room seinen Slots Testraum und Trainings-Testraum gibt: wie viel weiter der neutrale Wurf den Gegner schickt. Spiel = die Distanz des Spiels. Beide Spieler brauchen die Mod.",
+    "rawdr.row": "Special Moves im Drive Rush (Parry)",
+    "rawdr.blocked": "Gesperrt",
+    "rawdr.desc": "Aus einem Drive Rush, der aus der Drive Parry gestartet wurde, kommt kein Special Move: die Eingabe ergibt den nächsten passenden Move. Ein aus einem normalen Move gecancelter Drive Rush bleibt unverändert. Spiel = das Verhalten des Spiels. Nur offline in Training und Versus.",
+    "rawdr.row_online": "Special Moves im Drive Rush (Parry) online",
+    "rawdr.online_desc": "Der Wert, den ein von dir erstellter Custom Room seinen Slots Testraum und Trainings-Testraum gibt: aus einem Drive Rush, der aus der Drive Parry gestartet wurde, kommt kein Special Move. Spiel = das Verhalten des Spiels. Beide Spieler brauchen die Mod."
   },
   "es": {
     "replay.tab": "Ajustes",
@@ -1296,7 +1518,30 @@
     "lost.title": "SF6 OVERDRIVE EDITION",
     "lost.one": "No se ha podido volver a crear 1 atuendo: %s.\nSus archivos ya no están en este PC. Vuelve a añadirlo en SF6 OVERDRIVE MANAGER con el archivo que descargaste.",
     "lost.many": "No se han podido volver a crear %d atuendos: %s.\nSus archivos ya no están en este PC. Vuelve a añadirlos en SF6 OVERDRIVE MANAGER con los archivos que descargaste.",
-    "lost.sep": ", "
+    "lost.sep": ", ",
+    "throw.kd": "Derribo por agarre",
+    "throw.kd_frames": "-%s F",
+    "throw.kd_desc": "Los agarres normales derriban durante menos tiempo. Solo en Entrenamiento y Versus sin conexión.",
+    "room.test": "Sala de pruebas",
+    "room.training_test": "Sala de pruebas de entrenamiento",
+    "throw.kd_online": "Derribo por agarre en línea",
+    "throw.kd_online_desc": "El valor que una sala personalizada que creas da a sus espacios Sala de pruebas y Sala de pruebas de entrenamiento. Ambos jugadores necesitan el mod.",
+    "throw.prot": "Protección contra agarres",
+    "throw.prot_online": "Protección contra agarres en línea",
+    "throw.prot_game": "Juego",
+    "throw.prot_frames": "%s F",
+    "throw.prot_desc": "Fotogramas tras levantarse durante los que un luchador no puede ser agarrado. Juego = el valor del juego (1).",
+    "throw.prot_online_desc": "El valor que una sala personalizada que creas da a sus espacios Sala de pruebas y Sala de pruebas de entrenamiento: fotogramas tras levantarse durante los que un luchador no puede ser agarrado. Juego = el valor del juego. Ambos jugadores necesitan el mod.",
+    "throw.dist": "Distancia del agarre",
+    "throw.dist_online": "Distancia del agarre en línea",
+    "throw.dist_cm": "+%s cm",
+    "throw.dist_desc": "Cuánto más lejos envía el agarre neutro al rival. En el borde del escenario, quien agarra retrocede lo que la pared impide. Juego = la distancia del juego. Solo en Entrenamiento y Versus sin conexión.",
+    "throw.dist_online_desc": "El valor que una sala personalizada que creas da a sus espacios Sala de pruebas y Sala de pruebas de entrenamiento: cuánto más lejos envía el agarre neutro al rival. Juego = la distancia del juego. Ambos jugadores necesitan el mod.",
+    "rawdr.row": "Ataques especiales en Drive Rush (Parry)",
+    "rawdr.blocked": "Bloqueados",
+    "rawdr.desc": "Ningún ataque especial sale de un Drive Rush iniciado desde Drive Parry: la entrada da el siguiente movimiento que coincida. El Drive Rush cancelado desde un movimiento normal no cambia. Juego = el comportamiento del juego. Solo en Entrenamiento y Versus sin conexión.",
+    "rawdr.row_online": "Ataques especiales en Drive Rush (Parry) en línea",
+    "rawdr.online_desc": "El valor que una sala personalizada que creas da a sus espacios Sala de pruebas y Sala de pruebas de entrenamiento: ningún ataque especial sale de un Drive Rush iniciado desde Drive Parry. Juego = el comportamiento del juego. Ambos jugadores necesitan el mod."
   },
   "es-419": {
     "replay.tab": "Ajustes",
@@ -1417,7 +1662,30 @@
     "lost.title": "SF6 OVERDRIVE EDITION",
     "lost.one": "No se pudo volver a crear 1 atuendo: %s.\nSus archivos ya no están en esta PC. Vuelve a agregarlo en SF6 OVERDRIVE MANAGER con el archivo que descargaste.",
     "lost.many": "No se pudieron volver a crear %d atuendos: %s.\nSus archivos ya no están en esta PC. Vuelve a agregarlos en SF6 OVERDRIVE MANAGER con los archivos que descargaste.",
-    "lost.sep": ", "
+    "lost.sep": ", ",
+    "throw.kd": "Derribo por agarre",
+    "throw.kd_frames": "-%s F",
+    "throw.kd_desc": "Los agarres normales derriban durante menos tiempo. Solo en Entrenamiento y Versus sin conexión.",
+    "room.test": "Sala de pruebas",
+    "room.training_test": "Sala de pruebas de entrenamiento",
+    "throw.kd_online": "Derribo por agarre en línea",
+    "throw.kd_online_desc": "El valor que una sala personalizada que creas da a sus espacios Sala de pruebas y Sala de pruebas de entrenamiento. Ambos jugadores necesitan el mod.",
+    "throw.prot": "Protección contra agarres",
+    "throw.prot_online": "Protección contra agarres en línea",
+    "throw.prot_game": "Juego",
+    "throw.prot_frames": "%s F",
+    "throw.prot_desc": "Cuadros tras levantarse durante los que un luchador no puede ser agarrado. Juego = el valor del juego (1).",
+    "throw.prot_online_desc": "El valor que una sala personalizada que creas da a sus espacios Sala de pruebas y Sala de pruebas de entrenamiento: cuadros tras levantarse durante los que un luchador no puede ser agarrado. Juego = el valor del juego. Ambos jugadores necesitan el mod.",
+    "throw.dist": "Distancia del agarre",
+    "throw.dist_online": "Distancia del agarre en línea",
+    "throw.dist_cm": "+%s cm",
+    "throw.dist_desc": "Cuánto más lejos envía el agarre neutro al rival. En el borde del escenario, quien agarra retrocede lo que la pared impide. Juego = la distancia del juego. Solo en Entrenamiento y Versus sin conexión.",
+    "throw.dist_online_desc": "El valor que una sala personalizada que creas da a sus espacios Sala de pruebas y Sala de pruebas de entrenamiento: cuánto más lejos envía el agarre neutro al rival. Juego = la distancia del juego. Ambos jugadores necesitan el mod.",
+    "rawdr.row": "Ataques especiales en Drive Rush (Parry)",
+    "rawdr.blocked": "Bloqueados",
+    "rawdr.desc": "Ningún ataque especial sale de un Drive Rush iniciado desde Drive Parry: la entrada da el siguiente movimiento que coincida. El Drive Rush cancelado desde un movimiento normal no cambia. Juego = el comportamiento del juego. Solo en Entrenamiento y Versus sin conexión.",
+    "rawdr.row_online": "Ataques especiales en Drive Rush (Parry) en línea",
+    "rawdr.online_desc": "El valor que una sala personalizada que creas da a sus espacios Sala de pruebas y Sala de pruebas de entrenamiento: ningún ataque especial sale de un Drive Rush iniciado desde Drive Parry. Juego = el comportamiento del juego. Ambos jugadores necesitan el mod."
   },
   "ru": {
     "replay.tab": "Настройки",
@@ -1538,7 +1806,30 @@
     "lost.title": "SF6 OVERDRIVE EDITION",
     "lost.one": "Не удалось заново собрать костюм: %s.\nЕго файлов больше нет на этом ПК. Добавьте его снова в SF6 OVERDRIVE MANAGER из скачанного файла.",
     "lost.many": "Не удалось заново собрать костюмы (%d): %s.\nИх файлов больше нет на этом ПК. Добавьте их снова в SF6 OVERDRIVE MANAGER из скачанных файлов.",
-    "lost.sep": ", "
+    "lost.sep": ", ",
+    "throw.kd": "Нокдаун после броска",
+    "throw.kd_frames": "-%s F",
+    "throw.kd_desc": "Обычные броски сбивают с ног на меньшее время. Только в тренировке и версусе офлайн.",
+    "room.test": "Тестовая комната",
+    "room.training_test": "Тестовая тренировочная комната",
+    "throw.kd_online": "Нокдаун после броска (онлайн)",
+    "throw.kd_online_desc": "Значение, которое созданная вами пользовательская комната задаёт своим слотам «Тестовая комната» и «Тестовая тренировочная комната». Мод нужен обоим игрокам.",
+    "throw.prot": "Защита от бросков",
+    "throw.prot_online": "Защита от бросков (онлайн)",
+    "throw.prot_game": "Игра",
+    "throw.prot_frames": "%s F",
+    "throw.prot_desc": "Кадры после подъёма, в течение которых бойца нельзя бросить. Игра = значение игры (1).",
+    "throw.prot_online_desc": "Значение, которое созданная вами пользовательская комната задаёт своим слотам «Тестовая комната» и «Тестовая тренировочная комната»: кадры после подъёма, в течение которых бойца нельзя бросить. Игра = значение игры. Мод нужен обоим игрокам.",
+    "throw.dist": "Дальность броска",
+    "throw.dist_online": "Дальность броска (онлайн)",
+    "throw.dist_cm": "+%s cm",
+    "throw.dist_desc": "Насколько дальше нейтральный бросок отправляет соперника. У края арены бросающий отступает на то, что не пускает стена. Игра = расстояние игры. Только в тренировке и версусе офлайн.",
+    "throw.dist_online_desc": "Значение, которое созданная вами пользовательская комната задаёт своим слотам «Тестовая комната» и «Тестовая тренировочная комната»: насколько дальше нейтральный бросок отправляет соперника. Игра = расстояние игры. Мод нужен обоим игрокам.",
+    "rawdr.row": "Особые приемы в Drive Rush (Parry)",
+    "rawdr.blocked": "Запрещены",
+    "rawdr.desc": "Из Drive Rush, начатого из Drive Parry, особые приемы не выходят: ввод дает следующий подходящий прием. Drive Rush, отмененный из обычного приема, не меняется. Игра = поведение игры. Только в тренировке и версусе офлайн.",
+    "rawdr.row_online": "Особые приемы в Drive Rush (Parry) (онлайн)",
+    "rawdr.online_desc": "Значение, которое созданная вами пользовательская комната задаёт своим слотам «Тестовая комната» и «Тестовая тренировочная комната»: из Drive Rush, начатого из Drive Parry, особые приемы не выходят. Игра = поведение игры. Мод нужен обоим игрокам."
   },
   "pl": {
     "replay.tab": "Ustawienia",
@@ -1659,7 +1950,30 @@
     "lost.title": "SF6 OVERDRIVE EDITION",
     "lost.one": "Nie udało się ponownie zbudować stroju: %s.\nJego pliki nie znajdują się już na tym PC. Dodaj go ponownie w SF6 OVERDRIVE MANAGER z pobranego pliku.",
     "lost.many": "Nie udało się ponownie zbudować strojów (%d): %s.\nIch pliki nie znajdują się już na tym PC. Dodaj je ponownie w SF6 OVERDRIVE MANAGER z pobranych plików.",
-    "lost.sep": ", "
+    "lost.sep": ", ",
+    "throw.kd": "Powalenie po rzucie",
+    "throw.kd_frames": "-%s F",
+    "throw.kd_desc": "Zwykłe rzuty powalają na krócej. Tylko w treningu i versusie offline.",
+    "room.test": "Pokój testowy",
+    "room.training_test": "Pokój testowy treningu",
+    "throw.kd_online": "Powalenie po rzucie online",
+    "throw.kd_online_desc": "Wartość, którą tworzony przez ciebie pokój niestandardowy nadaje swoim slotom Pokój testowy i Pokój testowy treningu. Obaj gracze potrzebują moda.",
+    "throw.prot": "Ochrona przed rzutami",
+    "throw.prot_online": "Ochrona przed rzutami online",
+    "throw.prot_game": "Gra",
+    "throw.prot_frames": "%s F",
+    "throw.prot_desc": "Klatki po wstaniu, podczas których zawodnika nie można rzucić. Gra = wartość gry (1).",
+    "throw.prot_online_desc": "Wartość, którą tworzony przez ciebie pokój niestandardowy nadaje swoim slotom Pokój testowy i Pokój testowy treningu: klatki po wstaniu, podczas których zawodnika nie można rzucić. Gra = wartość gry. Obaj gracze potrzebują moda.",
+    "throw.dist": "Odległość rzutu",
+    "throw.dist_online": "Odległość rzutu online",
+    "throw.dist_cm": "+%s cm",
+    "throw.dist_desc": "O ile dalej neutralny rzut posyła przeciwnika. Przy krawędzi areny rzucający cofa się o to, czego nie przepuści ściana. Gra = odległość gry. Tylko w treningu i versusie offline.",
+    "throw.dist_online_desc": "Wartość, którą tworzony przez ciebie pokój niestandardowy nadaje swoim slotom Pokój testowy i Pokój testowy treningu: o ile dalej neutralny rzut posyła przeciwnika. Gra = odległość gry. Obaj gracze potrzebują moda.",
+    "rawdr.row": "Ataki specjalne w Drive Rush (Parry)",
+    "rawdr.blocked": "Zablokowane",
+    "rawdr.desc": "Z Drive Rush rozpoczętego z Drive Parry nie wychodzi żaden atak specjalny: komenda daje następny pasujący ruch. Drive Rush anulowany z ruchu normalnego się nie zmienia. Gra = zachowanie gry. Tylko w treningu i versusie offline.",
+    "rawdr.row_online": "Ataki specjalne w Drive Rush (Parry) online",
+    "rawdr.online_desc": "Wartość, którą tworzony przez ciebie pokój niestandardowy nadaje swoim slotom Pokój testowy i Pokój testowy treningu: z Drive Rush rozpoczętego z Drive Parry nie wychodzi żaden atak specjalny. Gra = zachowanie gry. Obaj gracze potrzebują moda."
   },
   "pt": {
     "replay.tab": "Configurações",
@@ -1780,7 +2094,30 @@
     "lost.title": "SF6 OVERDRIVE EDITION",
     "lost.one": "Não foi possível recriar 1 traje: %s.\nOs arquivos dele não estão mais neste PC. Adicione-o novamente no SF6 OVERDRIVE MANAGER com o arquivo que você baixou.",
     "lost.many": "Não foi possível recriar %d trajes: %s.\nOs arquivos deles não estão mais neste PC. Adicione-os novamente no SF6 OVERDRIVE MANAGER com os arquivos que você baixou.",
-    "lost.sep": ", "
+    "lost.sep": ", ",
+    "throw.kd": "Queda por agarrão",
+    "throw.kd_frames": "-%s F",
+    "throw.kd_desc": "Os agarrões normais derrubam por menos tempo. Apenas no Treino e no Versus offline.",
+    "room.test": "Sala de teste",
+    "room.training_test": "Sala de teste de treino",
+    "throw.kd_online": "Queda por agarrão online",
+    "throw.kd_online_desc": "O valor que uma sala personalizada criada por você dá aos espaços Sala de teste e Sala de teste de treino. Os dois jogadores precisam do mod.",
+    "throw.prot": "Proteção contra agarrões",
+    "throw.prot_online": "Proteção contra agarrões online",
+    "throw.prot_game": "Jogo",
+    "throw.prot_frames": "%s F",
+    "throw.prot_desc": "Quadros após levantar durante os quais um lutador não pode ser agarrado. Jogo = o valor do jogo (1).",
+    "throw.prot_online_desc": "O valor que uma sala personalizada criada por você dá aos espaços Sala de teste e Sala de teste de treino: quadros após levantar durante os quais um lutador não pode ser agarrado. Jogo = o valor do jogo. Os dois jogadores precisam do mod.",
+    "throw.dist": "Distância do agarrão",
+    "throw.dist_online": "Distância do agarrão online",
+    "throw.dist_cm": "+%s cm",
+    "throw.dist_desc": "O quanto mais longe o agarrão neutro manda o oponente. Na borda do cenário, quem agarra recua o que a parede impede. Jogo = a distância do jogo. Apenas no Treino e no Versus offline.",
+    "throw.dist_online_desc": "O valor que uma sala personalizada criada por você dá aos espaços Sala de teste e Sala de teste de treino: o quanto mais longe o agarrão neutro manda o oponente. Jogo = a distância do jogo. Os dois jogadores precisam do mod.",
+    "rawdr.row": "Golpes especiais no Drive Rush (Parry)",
+    "rawdr.blocked": "Bloqueados",
+    "rawdr.desc": "Nenhum golpe especial sai de um Drive Rush iniciado pelo Drive Parry: o comando dá o próximo golpe que corresponder. O Drive Rush cancelado de um golpe normal não muda. Jogo = o comportamento do jogo. Apenas no Treino e no Versus offline.",
+    "rawdr.row_online": "Golpes especiais no Drive Rush (Parry) online",
+    "rawdr.online_desc": "O valor que uma sala personalizada criada por você dá aos espaços Sala de teste e Sala de teste de treino: nenhum golpe especial sai de um Drive Rush iniciado pelo Drive Parry. Jogo = o comportamento do jogo. Os dois jogadores precisam do mod."
   },
   "ko": {
     "replay.tab": "설정",
@@ -1901,7 +2238,30 @@
     "lost.title": "SF6 OVERDRIVE EDITION",
     "lost.one": "코스튬 1개를 다시 만들 수 없습니다: %s.\n파일이 더 이상 이 PC에 없습니다. 다운로드한 파일로 SF6 OVERDRIVE MANAGER에서 다시 추가하세요.",
     "lost.many": "코스튬 %d개를 다시 만들 수 없습니다: %s.\n파일이 더 이상 이 PC에 없습니다. 다운로드한 파일로 SF6 OVERDRIVE MANAGER에서 다시 추가하세요.",
-    "lost.sep": ", "
+    "lost.sep": ", ",
+    "throw.kd": "잡기 다운 시간",
+    "throw.kd_frames": "-%s F",
+    "throw.kd_desc": "일반 잡기의 다운 시간이 짧아집니다. 오프라인 트레이닝과 버서스에서만 적용됩니다.",
+    "room.test": "테스트 룸",
+    "room.training_test": "트레이닝 테스트 룸",
+    "throw.kd_online": "잡기 다운 시간 (온라인)",
+    "throw.kd_online_desc": "내가 만드는 커스텀 룸의 테스트 룸과 트레이닝 테스트 룸 슬롯에 적용되는 값입니다. 두 플레이어 모두 모드가 필요합니다.",
+    "throw.prot": "잡기 무적 시간",
+    "throw.prot_online": "잡기 무적 시간 (온라인)",
+    "throw.prot_game": "게임 기본값",
+    "throw.prot_frames": "%s F",
+    "throw.prot_desc": "기상 후 잡히지 않는 프레임입니다. 게임 기본값 = 게임 본래 값(1).",
+    "throw.prot_online_desc": "내가 만드는 커스텀 룸의 테스트 룸과 트레이닝 테스트 룸 슬롯에 적용되는 값입니다: 기상 후 잡히지 않는 프레임. 게임 기본값 = 게임 본래 값. 두 플레이어 모두 모드가 필요합니다.",
+    "throw.dist": "잡기 거리",
+    "throw.dist_online": "잡기 거리 (온라인)",
+    "throw.dist_cm": "+%s cm",
+    "throw.dist_desc": "일반 잡기가 상대를 보내는 거리를 늘립니다. 화면 끝에서는 벽에 막힌 만큼 잡은 쪽이 뒤로 밀립니다. 게임 기본값 = 게임 본래 거리. 오프라인 트레이닝과 버서스에서만 적용됩니다.",
+    "throw.dist_online_desc": "내가 만드는 커스텀 룸의 테스트 룸과 트레이닝 테스트 룸 슬롯에 적용되는 값입니다: 일반 잡기가 상대를 보내는 거리. 게임 기본값 = 게임 본래 거리. 두 플레이어 모두 모드가 필요합니다.",
+    "rawdr.row": "패리 드라이브 러시 중 필살기",
+    "rawdr.blocked": "금지",
+    "rawdr.desc": "드라이브 패리에서 낸 드라이브 러시 중에는 필살기가 나가지 않습니다. 입력은 다음으로 일치하는 기술이 됩니다. 기본기에서 캔슬한 드라이브 러시는 바뀌지 않습니다. 게임 기본값 = 게임 본래 동작. 오프라인 트레이닝과 버서스에서만 적용됩니다.",
+    "rawdr.row_online": "패리 드라이브 러시 중 필살기 (온라인)",
+    "rawdr.online_desc": "내가 만드는 커스텀 룸의 테스트 룸과 트레이닝 테스트 룸 슬롯에 적용되는 값입니다: 드라이브 패리에서 낸 드라이브 러시 중에는 필살기가 나가지 않습니다. 게임 기본값 = 게임 본래 동작. 두 플레이어 모두 모드가 필요합니다."
   },
   "zh-Hant": {
     "replay.tab": "設定",
@@ -2022,7 +2382,30 @@
     "lost.title": "SF6 OVERDRIVE EDITION",
     "lost.one": "1套服裝無法重新建置：%s。\n其檔案已不在這台電腦上。請使用你下載的檔案，在SF6 OVERDRIVE MANAGER中重新加入。",
     "lost.many": "%d套服裝無法重新建置：%s。\n它們的檔案已不在這台電腦上。請使用你下載的檔案，在SF6 OVERDRIVE MANAGER中重新加入。",
-    "lost.sep": "、"
+    "lost.sep": "、",
+    "throw.kd": "投技倒地時間",
+    "throw.kd_frames": "-%s F",
+    "throw.kd_desc": "普通投技的倒地時間縮短。僅限離線訓練和對戰。",
+    "room.test": "測試房間",
+    "room.training_test": "訓練測試房間",
+    "throw.kd_online": "投技倒地時間（線上對戰）",
+    "throw.kd_online_desc": "你建立的自訂房間中測試房間與訓練測試房間欄位所使用的數值。雙方玩家都需要安裝此模組。",
+    "throw.prot": "投技無敵時間",
+    "throw.prot_online": "投技無敵時間（線上對戰）",
+    "throw.prot_game": "遊戲預設",
+    "throw.prot_frames": "%s F",
+    "throw.prot_desc": "起身之後無法被投的影格數。遊戲預設＝遊戲本身的數值（1）。",
+    "throw.prot_online_desc": "你建立的自訂房間中測試房間與訓練測試房間欄位所使用的數值：起身之後無法被投的影格數。遊戲預設＝遊戲本身的數值。雙方玩家都需要安裝此模組。",
+    "throw.dist": "投技距離",
+    "throw.dist_online": "投技距離（線上對戰）",
+    "throw.dist_cm": "+%s cm",
+    "throw.dist_desc": "普通投技將對手送出的額外距離。在版邊時，被牆擋住的部分由投擲方後退。遊戲預設＝遊戲本身的距離。僅限離線訓練和對戰。",
+    "throw.dist_online_desc": "你建立的自訂房間中測試房間與訓練測試房間欄位所使用的數值：普通投技將對手送出的額外距離。遊戲預設＝遊戲本身的距離。雙方玩家都需要安裝此模組。",
+    "rawdr.row": "撥擋後動力箭步中的必殺技",
+    "rawdr.blocked": "禁止",
+    "rawdr.desc": "從動力撥擋發動的動力箭步中無法使出必殺技：輸入會變為下一個符合的招式。從一般招式取消的動力箭步不受影響。遊戲預設＝遊戲本身的行為。僅限離線訓練和對戰。",
+    "rawdr.row_online": "撥擋後動力箭步中的必殺技（線上對戰）",
+    "rawdr.online_desc": "你建立的自訂房間中測試房間與訓練測試房間欄位所使用的數值：從動力撥擋發動的動力箭步中無法使出必殺技。遊戲預設＝遊戲本身的行為。雙方玩家都需要安裝此模組。"
   },
   "ar": {
     "replay.tab": "الإعدادات",
@@ -2143,6 +2526,29 @@
     "lost.title": "SF6 OVERDRIVE EDITION",
     "lost.one": "تعذّرت إعادة إنشاء زي واحد: %s.\nلم تعد ملفاته موجودة على هذا الكمبيوتر. أضفه مجددًا في SF6 OVERDRIVE MANAGER باستخدام الملف الذي نزّلته.",
     "lost.many": "تعذّرت إعادة إنشاء %d من الأزياء: %s.\nلم تعد ملفاتها موجودة على هذا الكمبيوتر. أضفها مجددًا في SF6 OVERDRIVE MANAGER باستخدام الملفات التي نزّلتها.",
-    "lost.sep": "، "
+    "lost.sep": "، ",
+    "throw.kd": "الإسقاط بعد الرمية",
+    "throw.kd_frames": "-%s F",
+    "throw.kd_desc": "تُسقط الرميات العادية الخصم لوقت أقل. في التدريب والمواجهة دون اتصال فقط.",
+    "room.test": "غرفة الاختبار",
+    "room.training_test": "غرفة اختبار التدريب",
+    "throw.kd_online": "الإسقاط بعد الرمية عبر الإنترنت",
+    "throw.kd_online_desc": "القيمة التي تمنحها الغرفة المخصصة التي تنشئها لخانتي غرفة الاختبار وغرفة اختبار التدريب. يحتاج كلا اللاعبين إلى التعديل.",
+    "throw.prot": "الحماية من الرميات",
+    "throw.prot_online": "الحماية من الرميات عبر الإنترنت",
+    "throw.prot_game": "اللعبة",
+    "throw.prot_frames": "%s F",
+    "throw.prot_desc": "الإطارات بعد النهوض التي لا يمكن خلالها رمي المقاتل. اللعبة = قيمة اللعبة نفسها (1).",
+    "throw.prot_online_desc": "القيمة التي تمنحها الغرفة المخصصة التي تنشئها لخانتي غرفة الاختبار وغرفة اختبار التدريب: الإطارات بعد النهوض التي لا يمكن خلالها رمي المقاتل. اللعبة = قيمة اللعبة نفسها. يحتاج كلا اللاعبين إلى التعديل.",
+    "throw.dist": "مسافة الرمية",
+    "throw.dist_online": "مسافة الرمية عبر الإنترنت",
+    "throw.dist_cm": "+%s cm",
+    "throw.dist_desc": "المسافة الإضافية التي ترسل بها الرمية العادية الخصم. عند حافة الساحة يتراجع الرامي بقدر ما يمنعه الجدار. اللعبة = مسافة اللعبة نفسها. في التدريب والمواجهة دون اتصال فقط.",
+    "throw.dist_online_desc": "القيمة التي تمنحها الغرفة المخصصة التي تنشئها لخانتي غرفة الاختبار وغرفة اختبار التدريب: المسافة الإضافية التي ترسل بها الرمية العادية الخصم. اللعبة = مسافة اللعبة نفسها. يحتاج كلا اللاعبين إلى التعديل.",
+    "rawdr.row": "الحركات الخاصة في Drive Rush (Parry)",
+    "rawdr.blocked": "محظورة",
+    "rawdr.desc": "لا تخرج أي حركة خاصة من Drive Rush يبدأ من Drive Parry: يعطي الإدخال الحركة التالية المطابقة. لا يتغير Drive Rush الملغى من حركة عادية. اللعبة = سلوك اللعبة نفسها. في التدريب والمواجهة دون اتصال فقط.",
+    "rawdr.row_online": "الحركات الخاصة في Drive Rush (Parry) عبر الإنترنت",
+    "rawdr.online_desc": "القيمة التي تمنحها الغرفة المخصصة التي تنشئها لخانتي غرفة الاختبار وغرفة اختبار التدريب: لا تخرج أي حركة خاصة من Drive Rush يبدأ من Drive Parry. اللعبة = سلوك اللعبة نفسها. يحتاج كلا اللاعبين إلى التعديل."
   }
 }

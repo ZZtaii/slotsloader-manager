@@ -680,6 +680,54 @@ size_t upgrade_user_crcs(std::vector<uint8_t>& b,
     return n;
 }
 
+namespace {
+// Instance info table of a scene, user or prefab file: {offset, count}, or {0, 0} when data is not one. The RSZ
+// pointer sits at 56 (SCN), 32 (USR) or 48 (PFB); the table must start with the null instance.
+std::pair<size_t, uint32_t> rsz_instance_table(const std::vector<uint8_t>& b) {
+    if (b.size() < 64 || b[3] != 0) return {0, 0};
+    size_t pointer;
+    if (memcmp(b.data(), "SCN", 3) == 0) pointer = 56;
+    else if (memcmp(b.data(), "USR", 3) == 0) pointer = 32;
+    else if (memcmp(b.data(), "PFB", 3) == 0) pointer = 48;
+    else return {0, 0};
+    const uint64_t R = rd<uint64_t>(b, pointer);
+    if (R < 32 || R > b.size() - 48 || memcmp(b.data() + R, "RSZ\0", 4) != 0 || rd<uint32_t>(b, R + 4) != 16) return {0, 0};
+    const uint32_t ic = rd<uint32_t>(b, R + 12);
+    const uint64_t inst = rd<uint64_t>(b, R + 24), data = rd<uint64_t>(b, R + 32), remaining = b.size() - R;
+    if (ic == 0 || ic > 1000000 || inst > remaining || 8ull * ic > remaining - inst || data < inst + 8ull * ic || data > remaining)
+        return {0, 0};
+    const size_t io = (size_t)(R + inst);
+    if (rd<uint32_t>(b, io) != 0 || rd<uint32_t>(b, io + 4) != 0) return {0, 0};
+    return {io, ic};
+}
+}
+
+bool rsz_type_crcs(const std::vector<uint8_t>& b, std::vector<std::pair<uint32_t, uint32_t>>& out) {
+    auto [io, ic] = rsz_instance_table(b);
+    if (!io) return false;
+    for (uint32_t i = 1; i < ic; i++) out.emplace_back(rd<uint32_t>(b, io + 8ull * i), rd<uint32_t>(b, io + 8ull * i + 4));
+    return true;
+}
+
+size_t migrate_rsz_crcs(std::vector<uint8_t>& b,
+                        const std::vector<CrcMigration>& confirmed,
+                        const std::vector<CrcMigration>& unconfirmed,
+                        std::unordered_set<uint32_t>* stale_left) {
+    if (confirmed.empty() && (unconfirmed.empty() || !stale_left)) return 0;
+    auto [io, ic] = rsz_instance_table(b);
+    if (!io) return 0;
+    size_t n = 0;
+    for (uint32_t i = 1; i < ic; i++) {
+        const uint32_t type = rd<uint32_t>(b, io + 8ull * i), crc = rd<uint32_t>(b, io + 8ull * i + 4);
+        for (auto& m : confirmed)
+            if (type == m.type && crc == m.old_crc) { wr<uint32_t>(b, io + 8ull * i + 4, m.current); n++; }
+        if (stale_left)
+            for (auto& m : unconfirmed)
+                if (type == m.type && crc == m.old_crc) stale_left->insert(type);
+    }
+    return n;
+}
+
 // ============================================================================
 // Costume colour files in an older layout
 // ============================================================================

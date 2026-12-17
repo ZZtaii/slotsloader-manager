@@ -90,6 +90,23 @@ namespace SlotsInstaller
             Require(ModFixes.UpgradeModFile(ref pfb, current, "natives/stm/product/om/test/x.pfb.17").Any(x => x.Kind == "signature") && Crc(pfb, 1) == Setter.Current, "loose prefab");
             Require(ModFixes.UpgradeModFile(ref usr, current, "natives/stm/product/om/test/x.user.2").Any(x => x.Kind == "signature") && Crc(usr, 1) == Setter.Current, "loose user file");
 
+            // 17 Dec 2026: every documented migration changes its own type only, in a scene, user or prefab file, once its
+            // first proof file confirms it; the other migrations, unconfirmed here, add no warning to a file without their types.
+            foreach (PakModFixes.Migration m in PakModFixes.Migrations)
+            {
+                byte[] proof = Rsz("SCN", OtherType, OtherCrc, m.Type, m.Current);
+                var r = new GameReference(); r.GameFile = delegate(string path) { return path == m.Proof[0] ? proof : null; };
+                foreach (string magic in new[] { "SCN", "USR", "PFB" })
+                {
+                    byte[] f = Rsz(magic, OtherType, OtherCrc, m.Type, m.Old, m.Type, m.Current);
+                    List<FixResult> got = PakModFixes.UpgradeFile(ref f, r);
+                    Require(got.Count == 1 && got[0].Kind == "signature" && got[0].Changed && got[0].Count == 1 && got[0].Message.Contains(m.Name)
+                        && Crc(f, 1) == OtherCrc && Crc(f, 2) == m.Current && Crc(f, 3) == m.Current,
+                        "migration " + m.Name + " (" + magic + "): " + String.Join(" | ", got.Select(x => x.Kind + ": " + x.Message)));
+                }
+            }
+            Require(PakModFixes.Migrations.Select(m => m.Type).Distinct().Count() == PakModFixes.Migrations.Length, "two migrations for one type");
+
             // The game doesn't confirm the current signature (another one, or no game file): left as it is, with a warning.
             foreach (GameReference unsure in new[] { Reference(0xDEADBEEF), new GameReference(), null })
             {
