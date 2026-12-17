@@ -10,9 +10,21 @@ namespace SlotsInstaller
         internal ModPackage Package;
         internal string Id, Name, Stamp;
         internal int Order;
+        // 17 Dec 2026 (ModMigration.JoinOptions): Joined: one ordinary record with the options Ids, as the Mod library
+        // installs it (not a preset layer), so the Options tab shows them and can change them. Row: its migration row.
+        internal bool Joined;
+        internal List<string> Ids;
+        internal MigrationRow Row;
+        internal IEnumerable<string> AllIds { get { return Joined ? (IEnumerable<string>)Ids : new[] { Id }; } }
 
         internal CompositionPlan Payload()
         {
+            if (Joined)
+            {
+                CompositionPlan joined = Composer.Plan(Package, Ids, true);
+                if (!joined.CanInstall) throw new IOException(Name + ": " + String.Join(" ", joined.Errors));
+                return joined;
+            }
             ModComponent component = Package.Find(Id);
             if (component == null || component.IsDummy || !component.HasFiles(true))
                 throw new IOException("The preset option '" + Name + "' is missing. Review the preset again.");
@@ -56,6 +68,8 @@ namespace SlotsInstaller
         {
             var imported = new List<ReplaceMod>();
             if (layers.Count == 0) return imported;
+            // A migration's layers carry their rows (ModMigration.JoinOptions): joined layers no longer line up with Rows.
+            if (migration != null && layers.Any(u => u.Row == null)) throw new InvalidOperationException("Migration layers need their migration rows.");
             string preparationId = Guid.NewGuid().ToString("N");
             using (Lock())
             try
@@ -77,7 +91,7 @@ namespace SlotsInstaller
                         if (stamp == null || stamp.StartsWith("unreadable:") || source.Any(u => u.Stamp != stamp))
                             throw new IOException("The source changed. Review the preset again: " + source.Key);
                         var existing = state.Mods.Where(m => !m.Test && !m.PresetLayer && ReplacePlanner.SameSource(m.SourcePath, source.Key)).ToList();
-                        var selected = new HashSet<string>(source.Select(u => u.Id), StringComparer.OrdinalIgnoreCase);
+                        var selected = new HashSet<string>(source.SelectMany(u => u.AllIds), StringComparer.OrdinalIgnoreCase);
                         if (existing.Count > 1 || existing.Any(m => !selected.SetEquals(m.SelectedIds)))
                             throw new IOException("Different options from '" + Path.GetFileName(source.Key) + "' are installed. Uninstall that replacement or skip the archive in this preset.");
                         legacy.AddRange(existing);
@@ -85,7 +99,7 @@ namespace SlotsInstaller
                     // SF6 reads mod PAKs by their numbered filenames. Reuse the selected records' numbers in
                     // ascending preset order and reserve new numbers above every existing patch.
                     var selectedRecords = state.Mods.Where(m => legacy.Contains(m) || (m.PresetLayer && layers.Any(u =>
-                        ReplacePlanner.SameSource(m.SourcePath, u.Package.SourcePath) && m.SelectedIds.Contains(u.Id, StringComparer.OrdinalIgnoreCase)))).ToList();
+                        ReplacePlanner.SameSource(m.SourcePath, u.Package.SourcePath) && u.AllIds.Any(id => m.SelectedIds.Contains(id, StringComparer.OrdinalIgnoreCase))))).ToList();
                     var occupied = new HashSet<string>(state.Mods.Except(selectedRecords).SelectMany(m => m.Files).Select(f => f.Path), StringComparer.OrdinalIgnoreCase);
                     var available = new HashSet<string>(selectedRecords.SelectMany(m => m.Files).Select(f => f.Path)
                         .Where(p => IsPatchPakPath(p) && !occupied.Contains(p)), StringComparer.OrdinalIgnoreCase);
@@ -112,7 +126,7 @@ namespace SlotsInstaller
                         PresetLayer unit = layers[i];
                         OperationContext.Report("Preparing " + unit.Name, i, layers.Count);
                         string source = unit.Package.SourcePath;
-                        var matches = state.Mods.Where(m => !m.Test && ReplacePlanner.SameSource(m.SourcePath, source) &&
+                        var matches = state.Mods.Where(m => !unit.Joined && !m.Test && ReplacePlanner.SameSource(m.SourcePath, source) &&
                             (m.PresetLayer || legacy.Contains(m)) && m.SelectedIds.Count == 1 &&
                             String.Equals(m.SelectedIds[0], unit.Id, StringComparison.OrdinalIgnoreCase)).ToList();
                         if (matches.Count > 1) throw new IOException("Multiple installed records match '" + unit.Name + "'. Review them on the Installed page.");
@@ -124,7 +138,7 @@ namespace SlotsInstaller
                         string folder = null;
                         try
                         {
-                            ReplacePlan plan = ReplacePlanner.PrepareCore(payload, sevenZip, this, stage, null, old == null ? null : old.Id, state, reservePatch, migration == null ? null : migration.Rows[i], method, onDisk: onDisk);
+                            ReplacePlan plan = ReplacePlanner.PrepareCore(payload, sevenZip, this, stage, null, old == null ? null : old.Id, state, reservePatch, migration == null ? null : unit.Row, method, onDisk: onDisk);
                             if (!plan.CanInstall) throw new IOException(unit.Name + ": " + String.Join(" ", plan.Errors));
                             ReplaceMod mod = PublishPrepared(plan, unit.Name, false, state, out folder, ids[i]);
                             // An unchanged reimport retains the installed store and its ID, including references held by the UI.
@@ -135,7 +149,7 @@ namespace SlotsInstaller
                             }
                             if (old != null) { state.Mods.Remove(old); legacy.Remove(old); }
                             // Loader and REFramework use their ordinary updater and singleton identity.
-                            mod.PresetLayer = !ReplacePlanner.IsLoaderComposition(payload) && !ReplacePlanner.IsPlainReFramework(payload.Files.Keys);
+                            mod.PresetLayer = !unit.Joined && !ReplacePlanner.IsLoaderComposition(payload) && !ReplacePlanner.IsPlainReFramework(payload.Files.Keys);
                             mod.Enabled = true;
                             state.Mods.Insert(0, mod); imported.Add(mod);
                         }

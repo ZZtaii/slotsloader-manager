@@ -2,6 +2,12 @@
 
 ## Next
 
+### Manager 1.4.1: migrated mods keep their options together (17 Dec 2026, 1.4.1)
+
+- A player's report: after Migrate installed mods, a mod's Options tab ticked none of the options in use, and the Mod library refused to switch them. The other manager lists one entry per option, so migration made one preset layer per option. `ModMigration.JoinOptions` now makes a download's options one ordinary record at its last option's place, only when nothing in the game changes: the same files, every listed file keeps its winner, no two options ship one game file under an old and a new version ending. Alternatives of a guessed choose-one group installed one over another come over as the last pick when it covered the others. Mods migrated before stay as they are.
+- Reviewed in its own session (the version-ending case it found is fixed). Tested by the user with real migrations from the other manager (17 Dec 2026): Marisa C1 Edits (two alternatives) and a mod with several options came over as one entry each.
+- Numbered 1.4.1, not 1.41: the updater compares version parts as numbers, so 1.41 would rank above a later 1.5.
+
 ### Manager 1.4: the SF6 update of 17 Dec 2026, Slotsloader 1.42.0.1 (17 Dec 2026, 1.4)
 
 - The game update (Steam build 26450656) changed the type signatures of five types mods carry, without changing their fields: FighterVisualHolder.SettingData, PartsContainer, PlayerBehavior, WTNpcVisualAttachedData, WTAttachmentController. Every game file holding one (2,884) reads end to end with the 8 Nov 2026 layout. Five `PakModFixes.cs` rows bring replacements and PAK mods to the current signatures on install and Reapply; `PakModFixChecks` checks each changes its own type only, in a scene, user and prefab file.

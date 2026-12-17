@@ -282,6 +282,104 @@ namespace SlotsInstaller
             return layers;
         }
 
+        // 17 Dec 2026 (a user's report: a migrated mod's Options tab ticked none of the options in use, and they could not be
+        // changed there): the other manager lists one entry per option, so a download came over as one preset layer per
+        // option. A download's options now join into one ordinary record, as the Mod library installs them, at the place of
+        // its last option, when that is the same install: the joined selection installs exactly the files the layers did,
+        // and every file the other manager listed keeps its winner. Otherwise the download's layers stay apart, as before.
+        // Layers and Rows are parallel (LoadLayers); each returned layer carries its migration row.
+        internal List<PresetLayer> JoinOptions(List<PresetLayer> layers)
+        {
+            var joinedAt = new Dictionary<int,PresetLayer>();
+            var members = new HashSet<int>();
+            foreach (var group in Enumerable.Range(0,layers.Count).GroupBy(i => layers[i].Package.SourcePath,StringComparer.OrdinalIgnoreCase))
+            {
+                var at = group.ToList();
+                PresetLayer joined = Join(layers,at);
+                if (joined == null) continue;
+                joinedAt[at.Last()] = joined;
+                members.UnionWith(at);
+            }
+            var result = new List<PresetLayer>();
+            for (int i=0; i<layers.Count; i++)
+            {
+                PresetLayer joined;
+                if (joinedAt.TryGetValue(i,out joined)) { joined.Order = result.Count; result.Add(joined); }
+                else if (!members.Contains(i)) { layers[i].Row = Rows[i]; layers[i].Order = result.Count; result.Add(layers[i]); }
+            }
+            return result;
+        }
+
+        // A path without its version ending (".241101895"), lower case: the old and current names of one game file match.
+        private static string VersionStem(string path)
+        {
+            string p = path.Replace('\\','/').TrimStart('/').ToLowerInvariant();
+            int dot = p.LastIndexOf('.');
+            return dot > p.LastIndexOf('/') && dot + 1 < p.Length && p.Substring(dot + 1).All(Char.IsDigit) ? p.Substring(0,dot) : p;
+        }
+
+        private PresetLayer Join(List<PresetLayer> layers, List<int> at)
+        {
+            ModPackage package = layers[at[0]].Package;
+            var payloads = at.Select(i => layers[i].Payload()).ToList();
+            // Slotsloader and REFramework keep their own update path (ImportLayers).
+            if (payloads.Any(p => ReplacePlanner.IsLoaderComposition(p) || ReplacePlanner.IsReFrameworkComposition(p))) return null;
+            var layered = new Dictionary<string,PlannedFile>(StringComparer.OrdinalIgnoreCase);
+            foreach (CompositionPlan payload in payloads) foreach (var f in payload.Files) layered[f.Key] = f.Value;
+            // Options shipping one game file under different version endings (an old .tex.143230113 beside a current
+            // .tex.241101895, or two old ones) are one file to the installer, which keeps only one copy (PrepareCore renames
+            // and skips after this check): maybe not the copy that won in the other manager. Such options stay apart.
+            if (layered.GroupBy(f => VersionStem(f.Key),StringComparer.OrdinalIgnoreCase)
+                .Any(g => g.Select(f => f.Value.Component.Id).Distinct(StringComparer.OrdinalIgnoreCase).Count() > 1)) return null;
+            var ids = at.Select(i => layers[i].Id).ToList();
+            CompositionPlan joined = Composer.Plan(package,ids,true);
+            if (!joined.CanInstall) return null;
+            // The record keeps the options as saved (SavedOptionChoices). Several picks of one guessed choose-one group (the
+            // other manager installed alternatives one over another, e.g. "Edit" then "Edit - No wraps") are saved as the last
+            // pick: kept only when its files covered the others' entirely, so the game showed nothing else.
+            string note;
+            List<string> stored;
+            try { stored = Composer.RestoreSelection(package,joined.Layers.Select(c => c.Id),out note); }
+            catch (IOException) { return null; }
+            CompositionPlan kept = Composer.Plan(package,stored,true);
+            stored = kept.Layers.Select(c => c.Id).ToList();
+            // Checked in install order and in the order the record keeps and Payload installs.
+            foreach (CompositionPlan plan in new[] { joined, kept, Composer.Plan(package,stored,true) })
+            {
+                if (!plan.CanInstall || plan.Files.Count != layered.Count) return null;
+                foreach (var f in plan.Files)
+                {
+                    PlannedFile was;
+                    if (!layered.TryGetValue(f.Key,out was) || !String.Equals(was.Asset.EntryPath,f.Value.Asset.EntryPath,StringComparison.OrdinalIgnoreCase) ||
+                        !String.Equals(was.Component.Id,f.Value.Component.Id,StringComparison.OrdinalIgnoreCase)) return null;
+                }
+            }
+            // Reopening the saved options gives the same selection, so the same files.
+            try { if (!new HashSet<string>(Composer.RestoreSelection(package,stored,out note),StringComparer.OrdinalIgnoreCase).SetEquals(stored)) return null; }
+            catch (IOException) { return null; }
+            // The joined record sits where the last option did: no other mod's file may change winner by that.
+            int last = at.Last();
+            var joinedRows = new HashSet<int>(at);
+            Func<IEnumerable<int>,Dictionary<string,int>> winners = order =>
+            {
+                var won = new Dictionary<string,int>(StringComparer.OrdinalIgnoreCase);
+                foreach (int k in order) foreach (string file in Rows[k].Files) won[RecordedName(file)] = k;
+                return won;
+            };
+            var before = winners(Enumerable.Range(0,Rows.Count));
+            var after = winners(Enumerable.Range(0,Rows.Count).OrderBy(k => joinedRows.Contains(k) ? last : k).ThenBy(k => k));
+            if (before.Any(w => after[w.Key] != w.Value)) return null;
+            var row = new MigrationRow { Name=Rows[last].Name, Section=Rows[at[0]].Section, Type=Rows[last].Type, Source=Rows[last].Source, Stamp=Rows[last].Stamp };
+            foreach (int k in at)
+            {
+                foreach (string file in Rows[k].Files) if (!row.Files.Contains(file,StringComparer.OrdinalIgnoreCase)) row.Files.Add(file);
+                foreach (var hash in Rows[k].PayloadHashes) row.PayloadHashes[hash.Key] = hash.Value;   // a later option's copy wins, as in the game
+            }
+            string name = PresetInstaller.CleanName(package.Name);
+            return new PresetLayer { Package=package, Joined=true, Ids=stored, Row=row, Stamp=layers[last].Stamp,
+                Name=at.Count == 1 || name.Length == 0 ? layers[last].Name : name };
+        }
+
         internal void SaveHandoff(ReplaceEngine e,string sevenZip)
         {
             if (Rows.Count == 0 || Rows.Any(r => r.Problem != null || r.Source == null)) throw new IOException("Resolve every mod before starting migration.");
@@ -401,7 +499,7 @@ namespace SlotsInstaller
                     GameProcesses.RequireIdle("migrate mods");
                     var layers = LoadLayers(e,sevenZip);
                     VerifyCoveredSources(sevenZip);
-                    e.ImportLayers(layers,sevenZip,this);
+                    e.ImportLayers(JoinOptions(layers),sevenZip,this);
                 }
                 File.Delete(Pending(e));
             }

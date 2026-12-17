@@ -137,6 +137,110 @@ namespace SlotsInstaller
             }
         }
 
+        // 17 Dec 2026: the other manager lists one entry per option. A download's options come over as one ordinary record
+        // (Options tab ticks them, switching options works) unless another mod between them would lose or win a file by it.
+        internal static void Joined(string root)
+        {
+            const string main = "natives/stm/product/ui/joined_main.user.2", skin = "natives/stm/product/ui/joined_skin.user.2",
+                shoes = "natives/stm/product/ui/joined_shoes.user.2", other = "natives/stm/product/ui/joined_other.user.2";
+            foreach (bool apart in new[] { false, true })
+            {
+                var f = ReplaceChecks.Create(Path.Combine(root,apart ? "apart" : "joined"),true,ReplaceMethods.Loose);
+                File.WriteAllText(LooseLoader.ConfigPath(f.Game),LooseLoader.EnabledKey+"=true");
+                string setup = Path.Combine(f.Root,"External"), lib = Path.Combine(setup,"Mods"), ini = Path.Combine(setup,"installed.ini");
+                f.Engine.FluffyProvider = delegate { return FluffyInstalls.Load(new[] {setup}); };
+                Action<string,string> put = (path,text) => ReplaceChecks.Put(lib,path,Encoding.UTF8.GetBytes(text));
+                put("Pack/Main files/modinfo.ini","name=Main files"); put("Pack/Main files/"+main,"main"); put("Pack/Main files/"+skin,"plain skin");
+                put("Pack/Oily skin/modinfo.ini","name=Oily skin"); put("Pack/Oily skin/"+skin,"oily skin");
+                put("Pack/Shoes/modinfo.ini","name=Shoes"); put("Pack/Shoes/"+shoes,"shoes");
+                put("Other/modinfo.ini","name=Other"); put("Other/"+other,"other");
+                if (apart) put("Other/"+skin,"other skin");
+                // Install order: Main files, Other, Oily skin, Shoes; apart: Other sits above Oily skin and wins its skin.
+                var order = apart ? new[] { "Main files", "Oily skin", "Other", "Shoes" } : new[] { "Main files", "Other", "Oily skin", "Shoes" };
+                var listed = new Dictionary<string,string[]> { { "Main files", new[] { main, skin } }, { "Oily skin", new[] { skin } }, { "Shoes", new[] { shoes } },
+                    { "Other", apart ? new[] { other, skin } : new[] { other } } };
+                File.WriteAllText(ini,String.Concat(order.Select(s => "[" + s + "]\r\nModName=" + s + "\r\ninstalltype=normal\r\n" + String.Concat(listed[s].Select(p => "file=" + p + "\r\n")))));
+                var won = new Dictionary<string,string> { { main, "main" }, { skin, apart ? "other skin" : "oily skin" }, { shoes, "shoes" }, { other, "other" } };
+                foreach (var w in won) ReplaceChecks.Put(f.Game,w.Key,Encoding.UTF8.GetBytes(w.Value));
+                var preview = ModMigration.Scan(f.Engine,Library.Scan(new[] {lib},null),null);
+                ReplaceChecks.Require(preview.Rows.Count == 4 && preview.Rows.All(r => r.Problem == null),"joined fixture rows: " + String.Join(" | ",preview.Rows.Select(r => r.Name + ": " + r.Problem)));
+                preview.SaveHandoff(f.Engine,null);
+                File.Delete(ini); foreach (string path in won.Keys) File.Delete(f.Engine.GamePath(path));
+                ReplaceEngine.ReadJsonShared<ModMigration>(ModMigration.Pending(f.Engine)).Restore(f.Engine,null);
+                var state = f.Engine.LoadState();
+                Func<string,string> game = path => File.ReadAllText(f.Engine.GamePath(path));
+                ReplaceChecks.Require(won.All(w => game(w.Key) == w.Value),(apart ? "apart" : "joined") + ": a file changed winner: " + String.Join(", ",won.Select(w => game(w.Key))));
+                var pack = state.Mods.Where(m => m.SourcePath.EndsWith("Pack")).ToList();
+                if (apart)
+                {
+                    ReplaceChecks.Require(state.Mods.Count == 4 && pack.Count == 3 && pack.All(m => m.PresetLayer && m.SelectedIds.Count == 1),"options were joined though a mod between them wins a file: " +
+                        String.Join(", ",state.Mods.Select(m => m.Name + (m.PresetLayer ? " (layer)" : ""))));
+                    continue;
+                }
+                ReplaceChecks.Require(state.Mods.Count == 2 && pack.Count == 1 && !pack[0].PresetLayer && state.Mods[0] == pack[0] && pack[0].Name == PresetInstaller.CleanName(PackageReader.Load(pack[0].SourcePath,null).Name) &&
+                    new HashSet<string>(pack[0].SelectedIds).SetEquals(new[] { "Main files", "Oily skin", "Shoes" }) && !state.Mods[1].PresetLayer,
+                    "a download's options did not come over as one ordinary record on top: " + String.Join(", ",state.Mods.Select(m => m.Name + " [" + String.Join("+",m.SelectedIds) + "]" + (m.PresetLayer ? " (layer)" : ""))));
+                // The Mod library can now switch its options (Oily skin off): no ordered-preset block, the plain skin returns.
+                ModPackage package = PackageReader.Load(pack[0].SourcePath,null);
+                CompositionPlan plain = Composer.Plan(package,new[] { "Main files", "Shoes" },true);
+                ReplaceChecks.Require(ReplacePlanner.OrderedPresetBlock(state,plain,pack[0].Id) == null,"switching a joined record's options is still blocked");
+                ReplacePlan replaced;
+                ReplacePlanner.PrepareAndInstall(plain,null,f.Engine,"Pack",false,pack[0].Id,out replaced);
+                state = f.Engine.LoadState();
+                ReplaceChecks.Require(game(skin) == "plain skin" && game(shoes) == "shoes" && state.Mods.Count == 2 &&
+                    new HashSet<string>(state.Mods.Single(m => m.SourcePath.EndsWith("Pack")).SelectedIds).SetEquals(new[] { "Main files", "Shoes" }),"switching the joined record's options: " + game(skin));
+            }
+            // Review (17 Dec 2026): two options ship one texture under its current and its old ending. The installer keeps one
+            // copy of such a pair (Main files'), but the other manager put Alt skin's on top: these options stay apart.
+            {
+                var f = ReplaceChecks.Create(Path.Combine(root,"suffix"),true,ReplaceMethods.Loose);
+                File.WriteAllText(LooseLoader.ConfigPath(f.Game),LooseLoader.EnabledKey+"=true");
+                string setup = Path.Combine(f.Root,"External"), lib = Path.Combine(setup,"Mods"), ini = Path.Combine(setup,"installed.ini");
+                f.Engine.FluffyProvider = delegate { return FluffyInstalls.Load(new[] {setup}); };
+                string current = ReplaceChecks.V2, old = ReplaceChecks.V2.Replace(".tex.241101895",".tex.143230113");
+                byte[] mainTex = ReplaceChecks.Tex(128), altTex = ReplaceChecks.Tex(128);
+                altTex[altTex.Length - 1] ^= 0x5A;
+                ReplaceChecks.Put(lib,"Pack/Main files/modinfo.ini",Encoding.UTF8.GetBytes("name=Main files")); ReplaceChecks.Put(lib,"Pack/Main files/"+current,mainTex);
+                ReplaceChecks.Put(lib,"Pack/Alt skin/modinfo.ini",Encoding.UTF8.GetBytes("name=Alt skin")); ReplaceChecks.Put(lib,"Pack/Alt skin/"+old,altTex);
+                File.WriteAllText(ini,"[Main files]\r\nModName=Main files\r\ninstalltype=normal\r\nfile="+current+"\r\n[Alt skin]\r\nModName=Alt skin\r\ninstalltype=normal\r\nfile="+current+"\r\n");
+                ReplaceChecks.Put(f.Game,current,altTex);
+                var preview = ModMigration.Scan(f.Engine,Library.Scan(new[] {lib},null),null);
+                ReplaceChecks.Require(preview.Rows.Count == 2 && preview.Rows.All(r => r.Problem == null),"suffix fixture rows: " + String.Join(" | ",preview.Rows.Select(r => r.Name + ": " + r.Problem)));
+                preview.SaveHandoff(f.Engine,null);
+                File.Delete(ini); File.Delete(f.Engine.GamePath(current));
+                ReplaceEngine.ReadJsonShared<ModMigration>(ModMigration.Pending(f.Engine)).Restore(f.Engine,null);
+                var mods = f.Engine.LoadState().Mods;
+                ReplaceChecks.Require(mods.Count == 2 && mods.All(m => m.PresetLayer) && !File.ReadAllBytes(f.Engine.GamePath(current)).SequenceEqual(mainTex),
+                    "options with one texture under two endings were joined, or Main files' copy replaced the winner: " + String.Join(", ",mods.Select(m => m.Name + (m.PresetLayer ? " (layer)" : ""))));
+            }
+            // The user's test (17 Dec 2026, Marisa C1 Edits): the other manager installed two alternatives of a download (one
+            // mesh each), "Edit" then "Edit - No wraps". The game showed only the last: one record with that option.
+            {
+                var f = ReplaceChecks.Create(Path.Combine(root,"alternatives"),true,ReplaceMethods.Loose);
+                File.WriteAllText(LooseLoader.ConfigPath(f.Game),LooseLoader.EnabledKey+"=true");
+                string setup = Path.Combine(f.Root,"External"), lib = Path.Combine(setup,"Mods"), ini = Path.Combine(setup,"installed.ini");
+                f.Engine.FluffyProvider = delegate { return FluffyInstalls.Load(new[] {setup}); };
+                string mesh = ReplaceChecks.V5;
+                foreach (string option in new[] { "Edit", "Edit - No wraps", "Edit - No foot wraps" })
+                {
+                    // NameAsBundle, as in the user's download: one bundle of alternatives, guessed as a choose-one group.
+                    ReplaceChecks.Put(lib,"Edits/" + option + "/modinfo.ini",Encoding.UTF8.GetBytes("name=" + option + "\r\nNameAsBundle=Edits"));
+                    ReplaceChecks.Put(lib,"Edits/" + option + "/" + mesh,Encoding.UTF8.GetBytes(option + " mesh"));
+                }
+                File.WriteAllText(ini,"[Edit]\r\nModName=Edit\r\ninstalltype=invalidate\r\nfile="+mesh+"\r\n[Edit - No wraps]\r\nModName=Edit - No wraps\r\ninstalltype=invalidate\r\nfile="+mesh+"\r\n");
+                ReplaceChecks.Put(f.Game,mesh,Encoding.UTF8.GetBytes("Edit - No wraps mesh"));
+                var preview = ModMigration.Scan(f.Engine,Library.Scan(new[] {lib},null),null);
+                ReplaceChecks.Require(preview.Rows.Count == 2 && preview.Rows.All(r => r.Problem == null),"alternatives fixture rows: " + String.Join(" | ",preview.Rows.Select(r => r.Name + ": " + r.Problem)));
+                preview.SaveHandoff(f.Engine,null);
+                File.Delete(ini); File.Delete(f.Engine.GamePath(mesh));
+                ReplaceEngine.ReadJsonShared<ModMigration>(ModMigration.Pending(f.Engine)).Restore(f.Engine,null);
+                var mods = f.Engine.LoadState().Mods;
+                ReplaceChecks.Require(mods.Count == 1 && !mods[0].PresetLayer && mods[0].SelectedIds.SequenceEqual(new[] { "Edit - No wraps" }) &&
+                    File.ReadAllText(f.Engine.GamePath(mesh)) == "Edit - No wraps mesh","alternatives the other manager installed together did not come over as the last one: " +
+                    String.Join(", ",mods.Select(m => m.Name + " [" + String.Join("+",m.SelectedIds) + "]" + (m.PresetLayer ? " (layer)" : ""))) + " · " + File.ReadAllText(f.Engine.GamePath(mesh)));
+            }
+        }
+
         // 1.0.15 review: the other manager lists old suffixes under their current names and may have repaired a
         // file the way this Manager does; a path this Manager had let go of ("Keep current file") is taken back.
         internal static void Recorded(string root)
