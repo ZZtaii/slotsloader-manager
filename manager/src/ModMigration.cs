@@ -334,9 +334,17 @@ namespace SlotsInstaller
             var ids = at.Select(i => layers[i].Id).ToList();
             CompositionPlan joined = Composer.Plan(package,ids,true);
             if (!joined.CanInstall) return null;
-            // Checked in install order and in the planner's order, which the record keeps and Payload installs.
-            var stored = joined.Layers.Select(c => c.Id).ToList();
-            foreach (CompositionPlan plan in new[] { joined, Composer.Plan(package,stored,true) })
+            // The record keeps the options as saved (SavedOptionChoices). Several picks of one guessed choose-one group (the
+            // other manager installed alternatives one over another, e.g. "Edit" then "Edit - No wraps") are saved as the last
+            // pick: kept only when its files covered the others' entirely, so the game showed nothing else.
+            string note;
+            List<string> stored;
+            try { stored = Composer.RestoreSelection(package,joined.Layers.Select(c => c.Id),out note); }
+            catch (IOException) { return null; }
+            CompositionPlan kept = Composer.Plan(package,stored,true);
+            stored = kept.Layers.Select(c => c.Id).ToList();
+            // Checked in install order and in the order the record keeps and Payload installs.
+            foreach (CompositionPlan plan in new[] { joined, kept, Composer.Plan(package,stored,true) })
             {
                 if (!plan.CanInstall || plan.Files.Count != layered.Count) return null;
                 foreach (var f in plan.Files)
@@ -346,9 +354,8 @@ namespace SlotsInstaller
                         !String.Equals(was.Component.Id,f.Value.Component.Id,StringComparison.OrdinalIgnoreCase)) return null;
                 }
             }
-            // The record keeps these options as saved (SavedOptionChoices), so reopening them gives the same files.
-            string note;
-            try { if (!new HashSet<string>(Composer.RestoreSelection(package,stored,out note),StringComparer.OrdinalIgnoreCase).SetEquals(ids)) return null; }
+            // Reopening the saved options gives the same selection, so the same files.
+            try { if (!new HashSet<string>(Composer.RestoreSelection(package,stored,out note),StringComparer.OrdinalIgnoreCase).SetEquals(stored)) return null; }
             catch (IOException) { return null; }
             // The joined record sits where the last option did: no other mod's file may change winner by that.
             int last = at.Last();
@@ -369,7 +376,7 @@ namespace SlotsInstaller
                 foreach (var hash in Rows[k].PayloadHashes) row.PayloadHashes[hash.Key] = hash.Value;   // a later option's copy wins, as in the game
             }
             string name = PresetInstaller.CleanName(package.Name);
-            return new PresetLayer { Package=package, Joined=true, Ids=joined.Layers.Select(c => c.Id).ToList(), Row=row, Stamp=layers[last].Stamp,
+            return new PresetLayer { Package=package, Joined=true, Ids=stored, Row=row, Stamp=layers[last].Stamp,
                 Name=at.Count == 1 || name.Length == 0 ? layers[last].Name : name };
         }
 

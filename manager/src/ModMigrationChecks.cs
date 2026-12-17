@@ -213,6 +213,32 @@ namespace SlotsInstaller
                 ReplaceChecks.Require(mods.Count == 2 && mods.All(m => m.PresetLayer) && !File.ReadAllBytes(f.Engine.GamePath(current)).SequenceEqual(mainTex),
                     "options with one texture under two endings were joined, or Main files' copy replaced the winner: " + String.Join(", ",mods.Select(m => m.Name + (m.PresetLayer ? " (layer)" : ""))));
             }
+            // The user's test (17 Dec 2026, Marisa C1 Edits): the other manager installed two alternatives of a download (one
+            // mesh each), "Edit" then "Edit - No wraps". The game showed only the last: one record with that option.
+            {
+                var f = ReplaceChecks.Create(Path.Combine(root,"alternatives"),true,ReplaceMethods.Loose);
+                File.WriteAllText(LooseLoader.ConfigPath(f.Game),LooseLoader.EnabledKey+"=true");
+                string setup = Path.Combine(f.Root,"External"), lib = Path.Combine(setup,"Mods"), ini = Path.Combine(setup,"installed.ini");
+                f.Engine.FluffyProvider = delegate { return FluffyInstalls.Load(new[] {setup}); };
+                string mesh = ReplaceChecks.V5;
+                foreach (string option in new[] { "Edit", "Edit - No wraps", "Edit - No foot wraps" })
+                {
+                    // NameAsBundle, as in the user's download: one bundle of alternatives, guessed as a choose-one group.
+                    ReplaceChecks.Put(lib,"Edits/" + option + "/modinfo.ini",Encoding.UTF8.GetBytes("name=" + option + "\r\nNameAsBundle=Edits"));
+                    ReplaceChecks.Put(lib,"Edits/" + option + "/" + mesh,Encoding.UTF8.GetBytes(option + " mesh"));
+                }
+                File.WriteAllText(ini,"[Edit]\r\nModName=Edit\r\ninstalltype=invalidate\r\nfile="+mesh+"\r\n[Edit - No wraps]\r\nModName=Edit - No wraps\r\ninstalltype=invalidate\r\nfile="+mesh+"\r\n");
+                ReplaceChecks.Put(f.Game,mesh,Encoding.UTF8.GetBytes("Edit - No wraps mesh"));
+                var preview = ModMigration.Scan(f.Engine,Library.Scan(new[] {lib},null),null);
+                ReplaceChecks.Require(preview.Rows.Count == 2 && preview.Rows.All(r => r.Problem == null),"alternatives fixture rows: " + String.Join(" | ",preview.Rows.Select(r => r.Name + ": " + r.Problem)));
+                preview.SaveHandoff(f.Engine,null);
+                File.Delete(ini); File.Delete(f.Engine.GamePath(mesh));
+                ReplaceEngine.ReadJsonShared<ModMigration>(ModMigration.Pending(f.Engine)).Restore(f.Engine,null);
+                var mods = f.Engine.LoadState().Mods;
+                ReplaceChecks.Require(mods.Count == 1 && !mods[0].PresetLayer && mods[0].SelectedIds.SequenceEqual(new[] { "Edit - No wraps" }) &&
+                    File.ReadAllText(f.Engine.GamePath(mesh)) == "Edit - No wraps mesh","alternatives the other manager installed together did not come over as the last one: " +
+                    String.Join(", ",mods.Select(m => m.Name + " [" + String.Join("+",m.SelectedIds) + "]" + (m.PresetLayer ? " (layer)" : ""))) + " · " + File.ReadAllText(f.Engine.GamePath(mesh)));
+            }
         }
 
         // 1.0.15 review: the other manager lists old suffixes under their current names and may have repaired a
