@@ -1,4 +1,4 @@
-# Slotsloader Manager 1.3
+# Slotsloader Manager 1.4
 
 A Windows mod manager for Street Fighter 6. It installs mods from your ZIP, RAR, 7Z and folder libraries two ways:
 - as **extra outfits** through Slotsloader;
@@ -11,6 +11,10 @@ A Windows mod manager for Street Fighter 6. It installs mods from your ZIP, RAR,
 **Keep the `Data` folder** when you update: it holds your settings and the backups of replaced game files. The whole app folder can be moved or renamed; see [Move the app folder](#move-the-app-folder).
 
 ## What changed
+
+- 1.4:
+  - Works with the SF6 update of 17 December 2026. Mods made before it no longer get stuck loading: extra outfits and stage mods are fixed each time the game starts, and mods you installed with Replace original are fixed on install and by Reapply all.
+  - Comes with Slotsloader 1.42.0.1: Slotsloader 1.42.0 (Throw Knockdown, Throw Protection and Throw Distance rows, Parry Drive Rush Specials, Custom Room Test Rooms, voice mods as C1, C2... voice choices) with the update fix, and Install all variants makes one outfit per option when a mod's option groups are choices of one another. The first start after updating rebuilds mod outfits and stages once.
 
 - 1.3:
   - The Manager speaks Japanese, Simplified Chinese, French and Spanish, and picks the one your Windows display language uses. Choose another, or English, under the gear's Language menu; the choice stays through updates. The Help is translated too.
