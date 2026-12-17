@@ -20,7 +20,8 @@ namespace SlotsInstaller
         private readonly MigrationSteps steps;
         private readonly ListBox rows;
         private readonly NoteTextBox details;
-        private readonly FlatButton action, locate, folder, skip, forget, close;
+        private readonly FlatButton action, locate, folder, skip, skipAll, forget, close;
+        private readonly Panel skipAllHost;
         private readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer { Interval = 1800 };
         private ModMigration plan;
         // 18 Dec 2026: list position → index in plan.Rows. Mods that need attention come first, then skipped ones, each group in install order;
@@ -42,8 +43,15 @@ namespace SlotsInstaller
             AppBranding.Apply(this);
             steps = new MigrationSteps { Dock = DockStyle.Top, Height = 40, AccessibleName = "Migration steps" };
             title = new Label { Dock = DockStyle.Top, Height = 30, Font = Palette.Strong, UseMnemonic = false, TextAlign = ContentAlignment.MiddleLeft, Text = "Reading your other mod manager's setup…" };
-            status = new Label { Dock = DockStyle.Top, Height = 48, ForeColor = Palette.Muted, Font = Palette.Small, UseMnemonic = false, AutoEllipsis = true };
-            rows = new ListBox { Dock = DockStyle.Fill, BackColor = Palette.Background, ForeColor = Palette.Text,
+            status = new Label { Dock = DockStyle.Fill, ForeColor = Palette.Muted, Font = Palette.Small, UseMnemonic = false, AutoEllipsis = true };
+            // 18 Dec 2026 (user request): skip every mod that needs attention in one click, beside the line that counts them.
+            var statusHost = new Panel { Dock = DockStyle.Top, Height = 48 };
+            skipAllHost = new Panel { Dock = DockStyle.Right, Width = 200, Padding = new Padding(12,2,0,10), Visible = false };
+            skipAll = new FlatButton("Skip all with problems", false) { Dock = DockStyle.Fill, Font = Palette.Small };
+            skipAll.Click += delegate { SkipAll(); };
+            skipAllHost.Controls.Add(skipAll); statusHost.Controls.Add(status); statusHost.Controls.Add(skipAllHost);
+            // Shift-click and Ctrl-click select several mods to skip together.
+            rows = new ListBox { Dock = DockStyle.Fill, BackColor = Palette.Background, ForeColor = Palette.Text, SelectionMode = SelectionMode.MultiExtended,
                 Font = Palette.Normal, BorderStyle = BorderStyle.None, DrawMode = DrawMode.OwnerDrawFixed, IntegralHeight = false, AccessibleName = "Active mods in install order" };
             details = new NoteTextBox { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.None, WordWrap = true,
                 BorderStyle = BorderStyle.None, BackColor = Palette.Surface, ForeColor = Palette.Muted, Font = Palette.Small, AccessibleName = "Selected mod details", TabStop = false };
@@ -64,10 +72,10 @@ namespace SlotsInstaller
             close = AddButton(right,"Close",false,96,delegate { if (confirmingForget) ToggleForget(); else Close(); },new Padding(8,0,0,0));
             locate = AddButton(left,"Locate archive",false,132,delegate { Locate(false); },new Padding(0,0,8,0));
             folder = AddButton(left,"Locate folder",false,124,delegate { Locate(true); },new Padding(0,0,8,0));
-            skip = AddButton(left,"Skip this mod",false,124,ToggleSkip,new Padding(0,0,8,0));
+            skip = AddButton(left,"Skip this mod",false,150,ToggleSkip,new Padding(0,0,8,0));
             forget = AddButton(left,"Forget plan",false,118,ToggleForget,new Padding(0,0,8,0));
             bar.Controls.Add(left); bar.Controls.Add(right);
-            Controls.Add(rows); Controls.Add(detailsHost); Controls.Add(bar); Controls.Add(status); Controls.Add(title); Controls.Add(steps);
+            Controls.Add(rows); Controls.Add(detailsHost); Controls.Add(bar); Controls.Add(statusHost); Controls.Add(title); Controls.Add(steps);
             CancelButton = close;
             DarkTheme.Apply(this); ResumeLayout(true); PerformAutoScale();
             Buttons();
@@ -156,10 +164,16 @@ namespace SlotsInstaller
 
         private bool Fixable(MigrationRow r) { return ModMigration.Supports(r.Type) && !r.Files.Any(ReplaceEngine.IsModPak); }
 
-        private MigrationRow SelectedRow
+        private List<MigrationRow> SelectedRows
         {
-            get { int i = rows.SelectedIndex; return plan == null || i < 0 || i >= order.Count ? null : plan.Rows[order[i]]; }
+            get { return plan == null ? new List<MigrationRow>() : rows.SelectedIndices.Cast<int>().Where(i => i < order.Count).Select(i => plan.Rows[order[i]]).ToList(); }
         }
+
+        // The selected mod when exactly one is selected.
+        private MigrationRow SelectedRow { get { var selected = SelectedRows; return selected.Count == 1 ? selected[0] : null; } }
+
+        // The selected mods Skip changes: those with a problem, or skipped.
+        private List<MigrationRow> Skippable { get { return SelectedRows.Where(r => r.Problem != null || r.Skipped).ToList(); } }
 
         // The state shown at the right of a row, and its colour.
         private string RowState(MigrationRow r, out Color color)
@@ -189,10 +203,10 @@ namespace SlotsInstaller
             TextRenderer.DrawText(e.Graphics,r.Name,rows.Font,name,selected ? Palette.Accent : r.Skipped ? Palette.Muted : Palette.Text,flags | TextFormatFlags.EndEllipsis);
         }
 
-        // keepSelection: the same mod stays selected (after Locate or Skip, whose row may move in the list).
+        // keepSelection: the same mods stay selected (after Locate or Skip, whose rows may move in the list).
         private void RenderRows(bool keepSelection = false)
         {
-            MigrationRow selected = SelectedRow;
+            var selected = SelectedRows;
             int selectedIndex = rows.SelectedIndex;
             order = Enumerable.Range(0,plan.Rows.Count).OrderBy(i => plan.Rows[i].Skipped ? 1 : plan.Rows[i].Problem != null ? 0 : 2).ThenBy(i => i).ToList();
             rows.BeginUpdate(); rows.Items.Clear();
@@ -203,8 +217,9 @@ namespace SlotsInstaller
             }
             rows.EndUpdate();
             int unresolved = plan.Rows.Count(r => r.Problem != null && !r.Skipped), skipped = plan.Rows.Count(r => r.Skipped);
-            int keep = keepSelection && selected != null ? order.IndexOf(plan.Rows.IndexOf(selected)) : -1;
-            rows.SelectedIndex = plan.Rows.Count == 0 ? -1 : keep >= 0 ? keep : unresolved > 0 && !waiting ? order.FindIndex(i => plan.Rows[i].Problem != null && !plan.Rows[i].Skipped) :
+            var keep = keepSelection ? selected.Select(r => order.IndexOf(plan.Rows.IndexOf(r))).Where(i => i >= 0).OrderBy(i => i).ToList() : new List<int>();
+            if (keep.Count > 0) foreach (int i in keep) rows.SetSelected(i,true);
+            else rows.SelectedIndex = plan.Rows.Count == 0 ? -1 : unresolved > 0 && !waiting ? order.FindIndex(i => plan.Rows[i].Problem != null && !plan.Rows[i].Skipped) :
                 Math.Max(0,Math.Min(selectedIndex,plan.Rows.Count - 1));
             if (!waiting && !completed)
             {
@@ -220,8 +235,14 @@ namespace SlotsInstaller
 
         private void ShowDetails()
         {
+            var selected = SelectedRows;
+            if (selected.Count > 1)
+            {
+                details.Text = selected.Count + " mods selected: " + selected.Count(m => m.Problem != null && !m.Skipped) + " need attention, " + selected.Count(m => m.Skipped) + " skipped.";
+                FitDetailsScroll(); Buttons(); return;
+            }
             var r = SelectedRow;
-            if (r == null) { details.Text = ""; FitDetailsScroll(); return; }
+            if (r == null) { details.Text = ""; FitDetailsScroll(); Buttons(); return; }
             var lines = new List<string>();
             if (r.Skipped)
                 lines.Add(completed ? "Skipped: not installed here. Install it here yourself if you still want it." :
@@ -231,8 +252,11 @@ namespace SlotsInstaller
             {
                 lines.Add(r.Problem);
                 if (!waiting && !completed && !r.Skipped)
+                {
                     lines.Add(Fixable(r) ? "Use Locate archive or Locate folder to pick the download it was installed from, or Skip this mod to move the rest without it." :
                         "Skip this mod to move the rest without it.");
+                    if (plan.Rows.Count(m => m.Problem != null && !m.Skipped) > 1) lines.Add("Shift-click or Ctrl-click selects several to skip together.");
+                }
             }
             else
             {
@@ -261,9 +285,14 @@ namespace SlotsInstaller
             var row = SelectedRow;
             bool preview = plan != null && !waiting && !completed;
             locate.Visible = folder.Visible = preview && row != null && Fixable(row);
-            // A mod with a problem can be left out; a skipped one can be taken back.
-            skip.Visible = preview && row != null && (row.Problem != null || row.Skipped);
-            skip.Text = row != null && row.Skipped ? "Don't skip" : "Skip this mod";
+            // Mods with a problem can be left out; skipped ones can be taken back. Several selected change together.
+            var skippable = Skippable;
+            bool takeBack = skippable.Count > 0 && skippable.All(r => r.Skipped);
+            skip.Visible = preview && skippable.Count > 0;
+            skip.Text = SelectedRows.Count <= 1 ? (takeBack ? "Don't skip" : "Skip this mod") :
+                takeBack ? "Don't skip (" + skippable.Count + ")" : "Skip selected (" + skippable.Count(r => !r.Skipped) + ")";
+            skipAllHost.Visible = preview && plan.Rows.Any(r => r.Problem != null && !r.Skipped);
+            skipAll.Enabled = !working;
             forget.Visible = (waiting || unreadablePlan) && !completed && !confirmingForget;
             locate.Enabled = folder.Enabled = skip.Enabled = forget.Enabled = !working;
             close.Text = confirmingForget ? "Keep plan" : "Close";
@@ -293,9 +322,17 @@ namespace SlotsInstaller
 
         private void ToggleSkip()
         {
-            var row = SelectedRow;
-            if (working || row == null || waiting || completed || (row.Problem == null && !row.Skipped)) return;
-            row.Skipped = !row.Skipped;
+            var skippable = Skippable;
+            if (working || waiting || completed || skippable.Count == 0) return;
+            bool takeBack = skippable.All(r => r.Skipped);
+            foreach (var r in skippable) r.Skipped = !takeBack;
+            RenderRows(true);
+        }
+
+        private void SkipAll()
+        {
+            if (working || waiting || completed || plan == null) return;
+            foreach (var r in plan.Rows.Where(r => r.Problem != null)) r.Skipped = true;
             RenderRows(true);
         }
 

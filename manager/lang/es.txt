@@ -2746,7 +2746,7 @@ tr: Detenido
 #     title.Text = stopRequested ? "Stopped" : "Done";
 # e9b450d1  ConvertForm.cs:221  Text =
 #     title.Text = "Done";
-# e9b450d1  MigrationForm.cs:373  
+# e9b450d1  MigrationForm.cs:410  
 #     internal int Step { get { return step; } set { if (step == value) return; step = value; AccessibleDescription = value >= Names.Length ? "Done" : "S...
 en: Done
 tr: Listo
@@ -4631,21 +4631,21 @@ tr: sin ranuras
 
 # 00fc6766  HistoryUsage.cs:335  N()  | {0} = a number. English says "1 active mod", "2 active mods"
 #     History.Record(dataDir, new HistoryEvent { Utc = nowUtc, Kind = HistoryKinds.SessionStart, Via = "probe", Mods = mods, Start = gameStart, Detail = ...
-# 00fc6766  MigrationForm.cs:212  N()  | {0} = a number. English says "1 active mod", "2 active mods"
+# 00fc6766  MigrationForm.cs:227  N()  | {0} = a number. English says "1 active mod", "2 active mods"
 #     SetStatus(ReplacePlanner.N(plan.Rows.Count, "active mod") + " in install order, so later ones win shared files." +
 en: {0} active mod
 tr: {0} mod activo
 
 # bbcc7f55  HistoryUsage.cs:335  N()  | {0} = a number. English says "1 active mod", "2 active mods"
 #     History.Record(dataDir, new HistoryEvent { Utc = nowUtc, Kind = HistoryKinds.SessionStart, Via = "probe", Mods = mods, Start = gameStart, Detail = ...
-# bbcc7f55  MigrationForm.cs:212  N()  | {0} = a number. English says "1 active mod", "2 active mods"
+# bbcc7f55  MigrationForm.cs:227  N()  | {0} = a number. English says "1 active mod", "2 active mods"
 #     SetStatus(ReplacePlanner.N(plan.Rows.Count, "active mod") + " in install order, so later ones win shared files." +
 en: {0} active mods
 tr: {0} mods activos
 
 # c08bc564  HistoryUsage.cs:335  N()
 #     History.Record(dataDir, new HistoryEvent { Utc = nowUtc, Kind = HistoryKinds.SessionStart, Via = "probe", Mods = mods, Start = gameStart, Detail = ...
-# c08bc564  MigrationForm.cs:212  N()
+# c08bc564  MigrationForm.cs:227  N()
 #     SetStatus(ReplacePlanner.N(plan.Rows.Count, "active mod") + " in install order, so later ones win shared files." +
 en: active mod
 tr: mod activo
@@ -7203,7 +7203,7 @@ tr: Abrir un archivo comprimido de mod
 
 # aae7b6aa  MainForm.cs:3650  file dialog filter  | a file type in a file dialog
 #     using (OpenFileDialog dialog = new OpenFileDialog { Title = Lang.T("Open a mod archive"), Filter = Lang.Filter("Mod archives|*.zip;*.rar;*.7z|All f...
-# aae7b6aa  MigrationForm.cs:287  file dialog filter  | a file type in a file dialog
+# aae7b6aa  MigrationForm.cs:316  file dialog filter  | a file type in a file dialog
 #     else using (var d = new OpenFileDialog { Title = Lang.T("Locate the archive it was installed from"), Filter = Lang.Filter("Mod archives|*.zip;*.7z;...
 en: Mod archives
 tr: Archivos comprimidos de mods
@@ -7760,7 +7760,7 @@ tr: ✓ Eliminado
 
 # 5a000ad7  MainFormBatch.cs:79  Skipped =
 #     internal const string Waiting = "Waiting", Working = "Working…", Installed = "✓ Installed", Deleted = "✓ Deleted", Skipped = "Skipped", Failed = "F...
-# 5a000ad7  MigrationForm.cs:167  
+# 5a000ad7  MigrationForm.cs:181  
 #     if (r.Skipped) { color = Palette.Muted; return completed ? "Not moved" : "Skipped"; }
 en: Skipped
 tr: Omitido
@@ -12176,7 +12176,7 @@ tr: Incluir versiones de prueba
 
 # 2ce5dd0d  MainFormUpdates.cs:336  Button()
 #     settingsCheckUpdates = Button("Check now", false, 110, delegate { RunUpdateCheck(true); });
-# 2ce5dd0d  MigrationForm.cs:272  
+# 2ce5dd0d  MigrationForm.cs:301  
 #     action.Text = completed ? "View installed mods" : confirmingForget ? "Forget plan" : waiting ? (pollFailed ? "Retry migration" : "Check now") : pla...
 en: Check now
 tr: Buscar ahora
@@ -12453,293 +12453,318 @@ tr: Los ajustes de material se solapan en «{0}».
 en: The material file is too large.
 tr: El archivo de material es demasiado grande.
 
-# db1bc41b  MigrationForm.cs:39  Text =
+# db1bc41b  MigrationForm.cs:40  Text =
 #     Text = "Migrate from another mod manager"; StartPosition = FormStartPosition.CenterParent;
 en: Migrate from another mod manager
 tr: Migrar desde otro gestor de mods
 
-# 76816c37  MigrationForm.cs:44  Text =
+# 76816c37  MigrationForm.cs:45  Text =
 #     title = new Label { Dock = DockStyle.Top, Height = 30, Font = Palette.Strong, UseMnemonic = false, TextAlign = ContentAlignment.MiddleLeft, Text = ...
 en: Reading your other mod manager's setup…
 tr: Leyendo la configuración de tu otro gestor de mods…
 
-# 455b6d65  MigrationForm.cs:63  AddButton()
+# b2608ec8  MigrationForm.cs:50  FlatButton()
+#     skipAll = new FlatButton("Skip all with problems", false) { Dock = DockStyle.Fill, Font = Palette.Small };
+en: Skip all with problems
+tr: Omitir todos con problemas
+
+# 455b6d65  MigrationForm.cs:71  AddButton()
 #     action = AddButton(right,"Start migration",true,160,Advance,new Padding(8,0,0,0));
-# 455b6d65  MigrationForm.cs:272  
+# 455b6d65  MigrationForm.cs:301  
 #     action.Text = completed ? "View installed mods" : confirmingForget ? "Forget plan" : waiting ? (pollFailed ? "Retry migration" : "Check now") : pla...
 en: Start migration
 tr: Iniciar migración
 
-# 509c978a  MigrationForm.cs:65  AddButton()
+# 509c978a  MigrationForm.cs:73  AddButton()
 #     locate = AddButton(left,"Locate archive",false,132,delegate { Locate(false); },new Padding(0,0,8,0));
 en: Locate archive
 tr: Buscar comprimido
 
-# 9a08837b  MigrationForm.cs:66  AddButton()
+# 9a08837b  MigrationForm.cs:74  AddButton()
 #     folder = AddButton(left,"Locate folder",false,124,delegate { Locate(true); },new Padding(0,0,8,0));
 en: Locate folder
 tr: Buscar carpeta
 
-# b6ef4787  MigrationForm.cs:67  AddButton()
-#     skip = AddButton(left,"Skip this mod",false,124,ToggleSkip,new Padding(0,0,8,0));
-# b6ef4787  MigrationForm.cs:266  
-#     skip.Text = row != null && row.Skipped ? "Don't skip" : "Skip this mod";
+# b6ef4787  MigrationForm.cs:75  AddButton()
+#     skip = AddButton(left,"Skip this mod",false,150,ToggleSkip,new Padding(0,0,8,0));
+# b6ef4787  MigrationForm.cs:292  
+#     skip.Text = SelectedRows.Count <= 1 ? (takeBack ? "Don't skip" : "Skip this mod") :
 en: Skip this mod
 tr: Omitir este mod
 
-# 53f010ed  MigrationForm.cs:68  AddButton()
+# 53f010ed  MigrationForm.cs:76  AddButton()
 #     forget = AddButton(left,"Forget plan",false,118,ToggleForget,new Padding(0,0,8,0));
-# 53f010ed  MigrationForm.cs:272  
+# 53f010ed  MigrationForm.cs:301  
 #     action.Text = completed ? "View installed mods" : confirmingForget ? "Forget plan" : waiting ? (pollFailed ? "Retry migration" : "Check now") : pla...
 en: Forget plan
 tr: Olvidar plan
 
-# 89af68fa  MigrationForm.cs:91    | {0} = Math.Min(p.Completed + 1,p.Total); {1} = p.Total
+# 89af68fa  MigrationForm.cs:99    | {0} = Math.Min(p.Completed + 1,p.Total); {1} = p.Total
 #     (p.Total > 0 ? " · " + Math.Min(p.Completed + 1,p.Total) + " of " + p.Total : ""), false); });
 en: · {0} of {1}
 tr: · {0} de {1}
 
-# 70ae550a  MigrationForm.cs:113  Text =
+# 70ae550a  MigrationForm.cs:121  Text =
 #     if (unreadablePlan) title.Text = "Can't read the saved migration plan";
 en: Can't read the saved migration plan
 tr: No se puede leer el plan de migración guardado
 
-# ff385514  MigrationForm.cs:114  Text =
+# ff385514  MigrationForm.cs:122  Text =
 #     else if (plan == null) title.Text = "Can't read your other mod manager's setup";
 en: Can't read your other mod manager's setup
 tr: No se puede leer la configuración de tu otro gestor de mods
 
-# 919767aa  MigrationForm.cs:115  Text =
+# 919767aa  MigrationForm.cs:123  Text =
 #     else if (waiting) { pollFailed = true; title.Text = "Migration paused"; steps.Step = 1; }   // Retry waits for the other manager again
 en: Migration paused
 tr: Migración en pausa
 
-# 99b8c893  MigrationForm.cs:116  Text =
+# 99b8c893  MigrationForm.cs:124  Text =
 #     else title.Text = "Not ready to migrate yet";
 en: Not ready to migrate yet
 tr: Aún no está listo para migrar
 
-# 1b649053  MigrationForm.cs:141  IOException()
+# 1b649053  MigrationForm.cs:149  IOException()
 #     if (unreadablePlan) throw new IOException("The file is damaged or from another version. Forget it to start over. Mods you already uninstalled in yo...
 en: The file is damaged or from another version. Forget it to start over. Mods you already uninstalled in your other mod manager need installing again.
 tr: El archivo está dañado o es de otra versión. Olvídalo para empezar de cero. Los mods que ya desinstalaste en tu otro gestor de mods hay que volver a instalarlos.
 
-# cce8fb28  MigrationForm.cs:167  
+# cce8fb28  MigrationForm.cs:181  
 #     if (r.Skipped) { color = Palette.Muted; return completed ? "Not moved" : "Skipped"; }
 en: Not moved
 tr: No movido
 
-# a0c52e72  MigrationForm.cs:168  
+# a0c52e72  MigrationForm.cs:182  
 #     if (completed) { color = Palette.Green; return "✓ Moved"; }
 en: ✓ Moved
 tr: ✓ Movido
 
-# a126722e  MigrationForm.cs:169  
+# a126722e  MigrationForm.cs:183  
 #     if (r.Problem != null) { color = Fixable(r) ? Palette.Accent : Palette.Red; return Fixable(r) ? "Needs attention" : "Can't migrate"; }
 en: Needs attention
 tr: Requiere atención
 
-# c7054cbf  MigrationForm.cs:169  
+# c7054cbf  MigrationForm.cs:183  
 #     if (r.Problem != null) { color = Fixable(r) ? Palette.Accent : Palette.Red; return Fixable(r) ? "Needs attention" : "Can't migrate"; }
 en: Can't migrate
 tr: No se puede migrar
 
-# c0ae8f6e  MigrationForm.cs:170  
+# c0ae8f6e  MigrationForm.cs:184  
 #     if (waiting) { color = Palette.Muted; return "Saved"; }
 en: Saved
 tr: Guardado
 
-# 0a7d300a  MigrationForm.cs:211  Text =
+# 0a7d300a  MigrationForm.cs:226  Text =
 #     title.Text = "Review the mods to move here";
 en: Review the mods to move here
 tr: Revisa los mods que se van a mover aquí
 
-# f124a746  MigrationForm.cs:213  
+# f124a746  MigrationForm.cs:228  
 #     (unresolved == 0 ? (skipped == 0 ? " Everything is located: Start migration checks each one against the game." :
 en: Everything is located: Start migration checks each one against the game.
 tr: Todo está localizado: Iniciar migración comprueba cada uno con el juego.
 
-# b9290ae1  MigrationForm.cs:214    | {0} = skipped
+# b9290ae1  MigrationForm.cs:229    | {0} = skipped
 #     " " + skipped + " skipped, the rest located: Start migration checks each one against the game.") :
 en: {0} skipped, the rest located: Start migration checks each one against the game.
 tr: {0} omitido(s), el resto localizado: Iniciar migración comprueba cada uno con el juego.
 
-# 4eed28b2  MigrationForm.cs:215  
+# 4eed28b2  MigrationForm.cs:230  
 #     " " + unresolved + (unresolved == 1 ? " needs attention: locate its download or skip it." : " need attention, listed first: locate each download or...
 en: needs attention: locate its download or skip it.
 tr: requiere atención: busca su descarga u omítelo.
 
-# afe37722  MigrationForm.cs:215  
+# afe37722  MigrationForm.cs:230  
 #     " " + unresolved + (unresolved == 1 ? " needs attention: locate its download or skip it." : " need attention, listed first: locate each download or...
 en: need attention, listed first: locate each download or skip it.
 tr: requieren atención, al principio de la lista: busca cada descarga u omítelo.
 
-# 254e0e62  MigrationForm.cs:212  SetStatus()  | {0} = ReplacePlanner.N(plan.Rows.Count, "active mod"); {1} = (unresolved == 0 ? (skipped == 0 ? " Everything is located: Start migration chec
+# 254e0e62  MigrationForm.cs:227  SetStatus()  | {0} = ReplacePlanner.N(plan.Rows.Count, "active mod"); {1} = (unresolved == 0 ? (skipped == 0 ? " Everything is located: Start migration chec
 #     SetStatus(ReplacePlanner.N(plan.Rows.Count, "active mod") + " in install order, so later ones win shared files." +
 en: {0} in install order, so later ones win shared files.{1}
 tr: {0} en orden de instalación, así que los posteriores ganan en los archivos compartidos.{1}
 
-# 3fb0b045  MigrationForm.cs:227  Add()
+# 08ccc2a9  MigrationForm.cs:241  Text =  | {0} = selected.Count; {1} = selected.Count(m => m.Problem != null && !m.Skipped); {2} = selected.Count(m => m.Skipped)
+#     details.Text = selected.Count + " mods selected: " + selected.Count(m => m.Problem != null && !m.Skipped) + " need attention, " + selected.Count(m ...
+en: {0} mods selected: {1} need attention, {2} skipped.
+tr: {0} mods seleccionados: {1} requieren atención, {2} omitidos.
+
+# 3fb0b045  MigrationForm.cs:248  Add()
 #     lines.Add(completed ? "Skipped: not installed here. Install it here yourself if you still want it." :
 en: Skipped: not installed here. Install it here yourself if you still want it.
 tr: Omitido: no se instaló aquí. Instálalo tú aquí si aún lo quieres.
 
-# 28508a79  MigrationForm.cs:228  Add()
+# 28508a79  MigrationForm.cs:249  Add()
 #     "Skipped: it is uninstalled in your other mod manager with the rest and not installed here. Install it here yourself afterwards.");
 en: Skipped: it is uninstalled in your other mod manager with the rest and not installed here. Install it here yourself afterwards.
 tr: Omitido: se desinstala en tu otro gestor de mods con el resto y no se instala aquí. Instálalo tú aquí después.
 
-# a41b4a5c  MigrationForm.cs:229  Add()
+# a41b4a5c  MigrationForm.cs:250  Add()
 #     else if (completed) lines.Add("Installed here as a replacement. It is on the Installed page.");
 en: Installed here as a replacement. It is on the Installed page.
 tr: Instalado aquí como reemplazo. Está en la página Instalados.
 
-# 1fcd1c7c  MigrationForm.cs:234  Add()
+# 1fcd1c7c  MigrationForm.cs:256  Add()
 #     lines.Add(Fixable(r) ? "Use Locate archive or Locate folder to pick the download it was installed from, or Skip this mod to move the rest without i...
 en: Use Locate archive or Locate folder to pick the download it was installed from, or Skip this mod to move the rest without it.
 tr: Usa Buscar comprimido o Buscar carpeta para elegir la descarga desde la que se instaló, u Omitir este mod para mover el resto sin él.
 
-# c7f7f31f  MigrationForm.cs:235  Add()
+# c7f7f31f  MigrationForm.cs:257  Add()
 #     "Skip this mod to move the rest without it.");
 en: Skip this mod to move the rest without it.
 tr: Omitir este mod mueve el resto sin él.
 
-# 9c9882f8  MigrationForm.cs:239  Add()  | {0} = r.Source
+# bb8fe577  MigrationForm.cs:258  Add()
+#     if (plan.Rows.Count(m => m.Problem != null && !m.Skipped) > 1) lines.Add("Shift-click or Ctrl-click selects several to skip together.");
+en: Shift-click or Ctrl-click selects several to skip together.
+tr: Mayús+clic o Ctrl+clic selecciona varios para omitirlos juntos.
+
+# 9c9882f8  MigrationForm.cs:263  Add()  | {0} = r.Source
 #     lines.Add("Source: " + r.Source);
 en: Source: {0}
 tr: Origen: {0}
 
-# dc4b22fb  MigrationForm.cs:240  Add()  | {0} = r.Component
+# dc4b22fb  MigrationForm.cs:264  Add()  | {0} = r.Component
 #     if (!String.IsNullOrEmpty(r.Component)) lines.Add("Option: " + r.Component);
 en: Option: {0}
 tr: Opción: {0}
 
-# ced95504  MigrationForm.cs:243  Add()
+# ced95504  MigrationForm.cs:267  Add()
 #     if (shared.Length > 0) { lines.Add(""); lines.Add("Shared files and the mod that wins each:"); lines.Add(shared); }
 en: Shared files and the mod that wins each:
 tr: Archivos compartidos y el mod que gana en cada uno:
 
-# 05926520  MigrationForm.cs:266  
-#     skip.Text = row != null && row.Skipped ? "Don't skip" : "Skip this mod";
+# 05926520  MigrationForm.cs:292  
+#     skip.Text = SelectedRows.Count <= 1 ? (takeBack ? "Don't skip" : "Skip this mod") :
 en: Don't skip
 tr: No omitir
 
-# 40743043  MigrationForm.cs:269  
+# 09eed9e6  MigrationForm.cs:293    | {0} = skippable.Count
+#     takeBack ? "Don't skip (" + skippable.Count + ")" : "Skip selected (" + skippable.Count(r => !r.Skipped) + ")";
+en: Don't skip ({0})
+tr: No omitir ({0})
+
+# 53b8a495  MigrationForm.cs:293    | {0} = skippable.Count(r => !r.Skipped)
+#     takeBack ? "Don't skip (" + skippable.Count + ")" : "Skip selected (" + skippable.Count(r => !r.Skipped) + ")";
+en: Skip selected ({0})
+tr: Omitir selección ({0})
+
+# 40743043  MigrationForm.cs:298  
 #     close.Text = confirmingForget ? "Keep plan" : "Close";
 en: Keep plan
 tr: Conservar plan
 
-# a079aeaf  MigrationForm.cs:272  
+# a079aeaf  MigrationForm.cs:301  
 #     action.Text = completed ? "View installed mods" : confirmingForget ? "Forget plan" : waiting ? (pollFailed ? "Retry migration" : "Check now") : pla...
 en: View installed mods
 tr: Ver mods instalados
 
-# c6768899  MigrationForm.cs:272  
+# c6768899  MigrationForm.cs:301  
 #     action.Text = completed ? "View installed mods" : confirmingForget ? "Forget plan" : waiting ? (pollFailed ? "Retry migration" : "Check now") : pla...
 en: Retry migration
 tr: Reintentar migración
 
-# 042c862e  MigrationForm.cs:272  
+# 042c862e  MigrationForm.cs:301  
 #     action.Text = completed ? "View installed mods" : confirmingForget ? "Forget plan" : waiting ? (pollFailed ? "Retry migration" : "Check now") : pla...
 en: Try again
 tr: Reintentar
 
-# f6ab55dd  MigrationForm.cs:272  
+# f6ab55dd  MigrationForm.cs:301  
 #     action.Text = completed ? "View installed mods" : confirmingForget ? "Forget plan" : waiting ? (pollFailed ? "Retry migration" : "Check now") : pla...
 en: Scan again
 tr: Volver a analizar
 
-# b18b6272  MigrationForm.cs:284  T()
+# b18b6272  MigrationForm.cs:313  T()
 #     using (var d = new FolderBrowserDialog { Description = Lang.T("Choose the mod folder it was installed from") })
 en: Choose the mod folder it was installed from
 tr: Elige la carpeta del mod desde la que se instaló
 
-# a0a4cb91  MigrationForm.cs:287  T()
+# a0a4cb91  MigrationForm.cs:316  T()
 #     else using (var d = new OpenFileDialog { Title = Lang.T("Locate the archive it was installed from"), Filter = Lang.Filter("Mod archives|*.zip;*.7z;...
 en: Locate the archive it was installed from
 tr: Busca el archivo comprimido desde el que se instaló
 
-# 848689fa  MigrationForm.cs:289  SetStatus()  | {0} = Path.GetFileName(path)
+# 848689fa  MigrationForm.cs:318  SetStatus()  | {0} = Path.GetFileName(path)
 #     SetStatus("Reading " + Path.GetFileName(path) + "…", false);
 en: Reading {0}…
 tr: Leyendo {0}…
 
-# 6cace76f  MigrationForm.cs:314  Text =
+# 6cace76f  MigrationForm.cs:351  Text =
 #     title.Text = "Checking your mods";
 en: Checking your mods
 tr: Comprobando tus mods
 
-# 36f00a02  MigrationForm.cs:315  SetStatus()
+# 36f00a02  MigrationForm.cs:352  SetStatus()
 #     SetStatus("Comparing each source with the game files and saving your migration plan…", false);
 en: Comparing each source with the game files and saving your migration plan…
 tr: Comparando cada origen con los archivos del juego y guardando tu plan de migración…
 
-# 3b0b5a08  MigrationForm.cs:327  Text =
+# 3b0b5a08  MigrationForm.cs:364  Text =
 #     timer.Stop(); title.Text = "Forget this migration plan?";
 en: Forget this migration plan?
 tr: ¿Olvidar este plan de migración?
 
-# 5b9bfbb1  MigrationForm.cs:328  SetStatus()
+# 5b9bfbb1  MigrationForm.cs:365  SetStatus()
 #     SetStatus("The saved list of mods is deleted. If you already uninstalled them in your other mod manager, install them again yourself.", false);
 en: The saved list of mods is deleted. If you already uninstalled them in your other mod manager, install them again yourself.
 tr: Se elimina la lista de mods guardada. Si ya los desinstalaste en tu otro gestor de mods, vuelve a instalarlos tú.
 
-# 8b10466d  MigrationForm.cs:339  
+# 8b10466d  MigrationForm.cs:376  
 #     title.Text = plan.CompatibilityChecked ? "Your setup is saved" : "Checking the earlier migration plan";
 en: Your setup is saved
 tr: Tu configuración está guardada
 
-# 954715c6  MigrationForm.cs:339  
+# 954715c6  MigrationForm.cs:376  
 #     title.Text = plan.CompatibilityChecked ? "Your setup is saved" : "Checking the earlier migration plan";
 en: Checking the earlier migration plan
 tr: Comprobando el plan de migración anterior
 
-# f4efa8ac  MigrationForm.cs:340  SetStatus()
+# f4efa8ac  MigrationForm.cs:377  SetStatus()
 #     SetStatus(plan.CompatibilityChecked ? ModMigration.UninstallThere : "Keep any active mods installed while the Manager checks this plan.", false);
 en: Keep any active mods installed while the Manager checks this plan.
 tr: Deja instalados los mods activos mientras el Manager comprueba este plan.
 
-# a2b36eb7  MigrationForm.cs:353  Text =
+# a2b36eb7  MigrationForm.cs:390  Text =
 #     timer.Stop(); title.Text = "Installing your mods here"; steps.Step = 2;
 en: Installing your mods here
 tr: Instalando tus mods aquí
 
-# dcb9d439  MigrationForm.cs:354  SetStatus()
+# dcb9d439  MigrationForm.cs:391  SetStatus()
 #     SetStatus("Checking the original game files…", false);
 en: Checking the original game files…
 tr: Comprobando los archivos originales del juego…
 
-# 5920293d  MigrationForm.cs:356  Text =
+# 5920293d  MigrationForm.cs:393  Text =
 #     completed = true; waiting = false; steps.Step = 3; title.Text = "Migration complete";
 en: Migration complete
 tr: Migración completada
 
-# 8d14b323  MigrationForm.cs:359    | {0} = left
+# 8d14b323  MigrationForm.cs:396    | {0} = left
 #     (left == 0 ? "" : " " + left + " skipped, listed first: install them here yourself."), false);
 en: {0} skipped, listed first: install them here yourself.
 tr: {0} omitido(s), al principio de la lista: instálalos tú aquí.
 
-# 76efa3d2  MigrationForm.cs:358  SetStatus()  | {0} = ReplacePlanner.N(plan.Rows.Count - left,"mod"); {1} = (left == 0 ? "" : " " + left + " skipped, listed first: install them here yourse
+# 76efa3d2  MigrationForm.cs:395  SetStatus()  | {0} = ReplacePlanner.N(plan.Rows.Count - left,"mod"); {1} = (left == 0 ? "" : " " + left + " skipped, listed first: install them here yourse
 #     SetStatus(ReplacePlanner.N(plan.Rows.Count - left,"mod") + " moved here as replacements, in the same order. The last one in this list is on top of ...
 en: {0} moved here as replacements, in the same order. The last one in this list is on top of the Installed page.{1}
 tr: Pasados aquí como reemplazos, en el mismo orden: {0}. El último de esta lista queda arriba del todo en la página Instalados.{1}
 
-# e29a79fe  MigrationForm.cs:371  
+# e29a79fe  MigrationForm.cs:408  
 #     private static readonly string[] Names = { "Review", "Uninstall in your other manager", "Install here" };
 en: Review
 tr: Revisar
 
-# 9a710515  MigrationForm.cs:371  
+# 9a710515  MigrationForm.cs:408  
 #     private static readonly string[] Names = { "Review", "Uninstall in your other manager", "Install here" };
 en: Uninstall in your other manager
 tr: Desinstalar en tu otro gestor
 
-# 63cb7d18  MigrationForm.cs:371  
+# 63cb7d18  MigrationForm.cs:408  
 #     private static readonly string[] Names = { "Review", "Uninstall in your other manager", "Install here" };
 en: Install here
 tr: Instalar aquí
 
-# 1fb47e80  MigrationForm.cs:373    | {0} = (value + 1); {1} = Names[value]
+# 1fb47e80  MigrationForm.cs:410    | {0} = (value + 1); {1} = Names[value]
 #     internal int Step { get { return step; } set { if (step == value) return; step = value; AccessibleDescription = value >= Names.Length ? "Done" : "S...
 en: Step {0} of 3: {1}
 tr: Paso {0} de 3: {1}
