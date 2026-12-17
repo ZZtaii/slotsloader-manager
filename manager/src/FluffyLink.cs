@@ -161,9 +161,11 @@ namespace SlotsInstaller
             var utf8 = new UTF8Encoding(false);
             while (pos < bytes.Length)
             {
-                int nl = Array.IndexOf(bytes, (byte)'\n', pos);
-                int lineEnd = nl < 0 ? bytes.Length : nl + 1;
-                string line = utf8.GetString(bytes, pos, lineEnd - pos).Trim().Trim('﻿');
+                // Same lines as FluffyInstalls.Parse: CRLF, LF or a lone CR ends one.
+                int lineEnd = pos;
+                while (lineEnd < bytes.Length && bytes[lineEnd] != (byte)'\n' && bytes[lineEnd] != (byte)'\r') lineEnd++;
+                if (lineEnd < bytes.Length) lineEnd += bytes[lineEnd] == (byte)'\r' && lineEnd + 1 < bytes.Length && bytes[lineEnd + 1] == (byte)'\n' ? 2 : 1;
+                string line = utf8.GetString(bytes, pos, lineEnd - pos).Replace("﻿", "").Trim();
                 if (line.StartsWith("[") && line.EndsWith("]"))
                 {
                     string name = line.Substring(1, line.Length - 2);

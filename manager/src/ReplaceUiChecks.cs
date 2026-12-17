@@ -229,6 +229,85 @@ namespace SlotsInstaller
                 wait(delegate { return !File.Exists(ModMigration.Pending(f.Engine)); });
                 dialog.Close();
             }
+            // 18 Dec 2026 (user request): mods that need attention are listed first and can be skipped so the rest migrate.
+            var s = ReplaceChecks.Create(Path.Combine(root,"skip"),false,ReplaceMethods.Pak);
+            string skipSetup = Path.Combine(s.Root,"Games","SF6"), skipLib = Path.Combine(skipSetup,"Mods");
+            ReplaceChecks.Put(skipLib,"Example/modinfo.ini",Encoding.UTF8.GetBytes("name=Example"));
+            ReplaceChecks.Put(skipLib,"Example/"+file,Encoding.UTF8.GetBytes("-- example"));
+            ReplaceChecks.Put(s.Game,file,Encoding.UTF8.GetBytes("-- example"));
+            ReplaceChecks.Put(s.Game,"reframework/autorun/missing.lua",Encoding.UTF8.GetBytes("-- missing"));
+            File.WriteAllText(Path.Combine(skipSetup,"installed.ini"),"[Example]\nfile="+file+"\n[Missing]\nfile=reframework/autorun/missing.lua\n");
+            s.Engine.FluffyProvider = delegate { return FluffyInstalls.Load(new[] {skipSetup}); };
+            // A mod Start migration's checks refuse (its file in the game changed) is marked and moves to the top.
+            ReplaceChecks.Put(s.Game,file,Encoding.UTF8.GetBytes("-- changed"));
+            using (var dialog = new MigrationForm(s.Engine,Library.Scan(new[] {skipLib},null),null))
+            {
+                dialog.Opacity = 0; dialog.Show();
+                var list = Get<ListBox>(dialog,"rows"); var start = Get<FlatButton>(dialog,"action"); var skip = Get<FlatButton>(dialog,"skip");
+                wait(delegate { return list.Items.Count == 2 && skip.Visible; });
+                skip.PerformClick(); start.PerformClick();
+                wait(delegate { return Get<Label>(dialog,"title").Text == "Not ready to migrate yet" && skip.Enabled; });
+                Require(((string)list.Items[0]).StartsWith("1. Example") && ((string)list.Items[0]).EndsWith("Needs attention") && list.SelectedIndex == 0 &&
+                    !start.Enabled && skip.Visible && skip.Text == "Skip this mod" && Get<Label>(dialog,"status").Text.Contains("1 mod needs attention after checking"),
+                    "a mod refused at Start is not marked first: " + String.Join(" | ",list.Items.Cast<string>()) + "; " + Get<Label>(dialog,"status").Text);
+                dialog.Close();
+            }
+            ReplaceChecks.Put(s.Game,file,Encoding.UTF8.GetBytes("-- example"));
+            using (var dialog = new MigrationForm(s.Engine,Library.Scan(new[] {skipLib},null),null))
+            {
+                dialog.Opacity = 0; dialog.Show();
+                var list = Get<ListBox>(dialog,"rows"); var start = Get<FlatButton>(dialog,"action"); var skip = Get<FlatButton>(dialog,"skip");
+                wait(delegate { return list.Items.Count == 2 && !start.Text.StartsWith("Scan"); });
+                Require(((string)list.Items[0]).StartsWith("2. Missing") && list.SelectedIndex == 0 && !start.Enabled && skip.Visible && skip.Text == "Skip this mod",
+                    "the mod that needs attention is not first: " + String.Join(" | ",list.Items.Cast<string>()) + "; start " + start.Enabled + ", skip " + skip.Visible);
+                skip.PerformClick();
+                Require(start.Enabled && skip.Text == "Don't skip" && ((string)list.Items[0]).StartsWith("2. Missing") && ((string)list.Items[0]).EndsWith("Skipped") &&
+                    Get<Label>(dialog,"status").Text.Contains("1 skipped"),"skipping did not free Start migration: " + String.Join(" | ",list.Items.Cast<string>()));
+                skip.PerformClick();
+                Require(!start.Enabled && skip.Text == "Skip this mod","Don't skip did not take the mod back");
+                skip.PerformClick();
+                start.PerformClick();
+                wait(delegate { return start.Text == "Check now" && start.Enabled; });
+                var saved = ReplaceEngine.ReadJsonShared<ModMigration>(ModMigration.Pending(s.Engine));
+                Require(saved.Rows.Count == 2 && saved.Rows[1].Skipped && !skip.Visible,"the saved plan lost the skipped mod");
+                dialog.Close();
+            }
+            // 18 Dec 2026 (user request): Skip all with problems in one click; Shift/Ctrl selects several to skip or take back together.
+            var m = ReplaceChecks.Create(Path.Combine(root,"skip-many"),false,ReplaceMethods.Pak);
+            string manySetup = Path.Combine(m.Root,"Games","SF6"), manyLib = Path.Combine(manySetup,"Mods");
+            ReplaceChecks.Put(manyLib,"Example/modinfo.ini",Encoding.UTF8.GetBytes("name=Example"));
+            ReplaceChecks.Put(manyLib,"Example/"+file,Encoding.UTF8.GetBytes("-- example"));
+            ReplaceChecks.Put(m.Game,file,Encoding.UTF8.GetBytes("-- example"));
+            File.WriteAllText(Path.Combine(manySetup,"installed.ini"),"[Example]\nfile="+file+"\n[Missing One]\nfile=reframework/autorun/one.lua\n[Missing Two]\nfile=reframework/autorun/two.lua\n");
+            m.Engine.FluffyProvider = delegate { return FluffyInstalls.Load(new[] {manySetup}); };
+            using (var dialog = new MigrationForm(m.Engine,Library.Scan(new[] {manyLib},null),null))
+            {
+                dialog.Opacity = 0; dialog.Show();
+                var list = Get<ListBox>(dialog,"rows"); var start = Get<FlatButton>(dialog,"action"); var skip = Get<FlatButton>(dialog,"skip");
+                var skipAll = Get<FlatButton>(dialog,"skipAll"); var skipAllHost = Get<Panel>(dialog,"skipAllHost");
+                wait(delegate { return list.Items.Count == 3 && skip.Visible; });
+                Require(list.SelectionMode == SelectionMode.MultiExtended && skipAllHost.Visible && !start.Enabled,"skip all is not offered, or the list selects one only");
+                if (TestTier.Render)
+                using (var image = new Bitmap(dialog.Width,dialog.Height))
+                {
+                    dialog.DrawToBitmap(image,new Rectangle(0,0,image.Width,image.Height));
+                    image.Save(Path.Combine(root,"migration-skip-all.png"));
+                }
+                skipAll.PerformClick();
+                Func<string> rowsText = delegate { return String.Join(" | ",list.Items.Cast<string>()); };
+                Require(start.Enabled && !skipAllHost.Visible && list.Items.Cast<string>().Count(t => t.EndsWith("Skipped")) == 2,"Skip all with problems: " + rowsText());
+                list.ClearSelected(); list.SetSelected(0,true); list.SetSelected(1,true);
+                Require(skip.Visible && skip.Text == "Don't skip (2)" && !Get<FlatButton>(dialog,"locate").Visible,"two skipped selected: " + skip.Text);
+                skip.PerformClick();
+                Require(!start.Enabled && skipAllHost.Visible && list.SelectedIndices.Count == 2 && list.Items.Cast<string>().Count(t => t.EndsWith("Needs attention")) == 2,
+                    "Don't skip (2) did not take both back: " + rowsText());
+                list.SetSelected(2,true);   // the ready mod too: Skip leaves it alone
+                Require(skip.Text == "Skip selected (2)","three selected, two with problems: " + skip.Text);
+                skip.PerformClick();
+                Require(start.Enabled && list.Items.Cast<string>().Count(t => t.EndsWith("Skipped")) == 2 && list.Items.Cast<string>().Count(t => t.EndsWith("Ready")) == 1,
+                    "Skip selected changed the wrong mods: " + rowsText());
+                dialog.Close();
+            }
         }
 
         private static void Render(MainForm form, string file)

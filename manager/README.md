@@ -1,4 +1,4 @@
-# Slotsloader Manager 1.4.1
+# Slotsloader Manager 1.4.2
 
 A Windows mod manager for Street Fighter 6. It installs mods from your ZIP, RAR, 7Z and folder libraries two ways:
 - as **extra outfits** through Slotsloader;
@@ -11,6 +11,11 @@ A Windows mod manager for Street Fighter 6. It installs mods from your ZIP, RAR,
 **Keep the `Data` folder** when you update: it holds your settings and the backups of replaced game files. The whole app folder can be moved or renamed; see [Move the app folder](#move-the-app-folder).
 
 ## What changed
+
+- 1.4.2:
+  - Migrate installed mods works when your other mod manager keeps its game settings (the store and game folder) at the top of its installed mod list. Before, migration stopped and said the list was unreadable.
+  - Migrate installed mods works when your other mod manager's Mods folder keeps two copies of one mod, and when its list has entries with no files. It no longer waits forever on a save your other mod manager never finished.
+  - Migrate installed mods lists mods that need attention first, including every one Start migration finds a problem with. Skip one, several (Shift-click or Ctrl-click) or all of them, and the rest move: skipped mods are uninstalled in your other mod manager with the others, and you install them here yourself.
 
 - 1.4.1:
   - Migrate installed mods brings each mod over as one entry with all the options you had, so its Options tab shows them ticked and you can change them there. Before, every option came over as its own entry. Alternatives your other mod manager installed one over another come over as the one on top, the only one the game showed.
