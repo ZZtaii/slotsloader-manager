@@ -48,6 +48,7 @@ namespace SlotsInstaller
             try
             {
                 check("migration: verified handoff, saved plan, original priority, rollback and idempotent resume", delegate { ModMigrationChecks.Run(Path.Combine(run,"migration"),probe); });
+                check("migration (17 Dec 2026): one download's options (one entry each in the other manager) come over as one ordinary record on top, whose options switch from the Mod library; they stay apart as layers when another mod between them wins a shared file", delegate { ModMigrationChecks.Joined(Path.Combine(run,"migration-joined")); });
                 full("migration: compatibility before uninstall and restoring REFramework with loose outfits", delegate { ModMigrationChecks.Compatibility(Path.Combine(run,"migration-ready")); });
                 full("migration (1.0.15 review): renamed old suffixes and repaired files match their download; a kept path goes to the migrated winner", delegate { ModMigrationChecks.Recorded(Path.Combine(run,"migration-recorded")); });
                 full("loader contract (1.0.14): upstream contract 2+ accepted without an extension; missing, old or malformed contracts refused; fork unchanged", delegate { LoaderContractChecks.Run(Path.Combine(run, "loader-contract")); });
