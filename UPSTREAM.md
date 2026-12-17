@@ -12,14 +12,24 @@ the public repository and the source from the same tag in the private one.
 
 Synced to: `63694bda34653f5c40233293a76995e3c1a34121` (release `v1.73.5`).
 
-Until Wael3rd/SF6_ModSuite_Private#6 is in a suite release, this repository carries that pull request on top of the
-commit above (`costumes/loader/loader_core.cpp`, `plugin/src/rto_data.*`, `plugin/tests/rto_test.cpp`,
-`docs/MANAGER_CONTRACT.md`: the names given in the Manager are what the game shows), and the Manager's loader zip is
-the pre-release `slotsloader-v1.35.0-names`: Wael's 1.35.0 zip, slimmed, with `amd_ags_x64.dll` and
-`SF6_CostumeSlotsNative.dll` built from that source. The sync leaves this release alone (a carried build: its
-pre-release tag has a name after the version). The next suite release is synced as always, so Managers are offered it
-as a normal update once its pull request is merged; that pull request says the carried change may be gone, so check
-that the release has #6 before merging, or carry it again on that release.
+Until they are in a suite release, this repository carries two changes on top of the commit above, and the
+Manager's loader zip is the pre-release `slotsloader-v1.42.0.1-fixes` (Slots Loader 1.42.0.1): Wael's 1.42.0 zip,
+slimmed, with `amd_ags_x64.dll` built from that source (`SF6_CostumeSlotsNative.dll` is his, unchanged) and
+`modinfo.ini` saying 1.42.0.1:
+
+- Wael3rd/SF6_ModSuite_Private#12, alternative lists (`costumes/loader/loader_core.cpp`, `docs/RUNTIME_OPTIONS.md`,
+  `costumes/tools/alternative_lists_test/`): in Manager mode, option groups that replace one same file are one list,
+  one outfit per option, not one per pairing.
+- The game update of 17 Dec 2026 (branch `update-crc-20261217` of the private repository, its pull request not yet
+  opened): five type signatures changed without their fields; mod scenes, prefabs and user files made before it, and
+  stage mods' ones, are brought to the current signatures (`common/crc_migrations.hpp`, `costumes/loader/patch.*`,
+  `costumes/loader/loader_core.cpp`, `stages/loader/stage_loader.cpp`). The Manager does the same for replacements
+  (`manager/src/PakModFixes.cs`).
+
+The sync leaves this release alone (a carried build: its pre-release tag has a name after the version). The next suite
+release is synced as always, so Managers are offered it as a normal update once its pull request is merged; that pull
+request says the carried changes may be gone, so check that the release has both before merging, or carry them again
+on that release. (The earlier carried change, #6, the names given in the Manager, is in the suite since it was merged on 4 Dec 2026.)
 
 The paths in [.github/upstream-paths.txt](.github/upstream-paths.txt) are byte for byte that commit:
 

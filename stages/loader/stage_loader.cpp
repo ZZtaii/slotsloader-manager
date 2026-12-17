@@ -20,6 +20,7 @@
 #include "cache_dirs.hpp"
 #include "pak.hpp"
 #include "patch.hpp"          // texture_mip_check, shared with the costume loader
+#include "crc_migrations.hpp" // old type signatures of stage mods made before a game update, shared with the costume loader
 #include "preview_tex.hpp"
 #include "stage_classify.hpp"
 #include "stage_loader.hpp"
@@ -43,8 +44,9 @@ const char* COSTUME_MARKER = COSTUME_SLOTS_MARKER;
 // (its files go with the stage that uses them, "B" lines), the stages' root level scenes in the table ("L" lines). 9: a stage
 // mod's add-ons (music options) are looks of its variant (its redirects with theirs over them, no pictures of their own,
 // "look_of" in the table and the registry). 10: a music option is no look nor variation but an added track (music_slots.hpp
-// StageSong), its former look's key moved to its mod's variant ("M" lines, "moved" in the registry).
-const char* FORMAT_VERSION = "stageslots-10";
+// StageSong), its former look's key moved to its mod's variant ("M" lines, "moved" in the registry). 11: the mods' scenes,
+// prefabs and user files brought to the current type signatures (crc_migrations.hpp; a new row there bumps this too).
+const char* FORMAT_VERSION = "stageslots-11";
 // The game's menu pictures (stage select image and thumbnail, arcade images, their prefabs...)
 const char* GUI_PREFIX = "natives/stm/product/gui/";
 const char* TEX_SUFFIX = ".tex.241101895";
@@ -2480,6 +2482,34 @@ void run(const std::wstring& game_dir, std::vector<StageVariant>& out) {
     PakWriter writer;
     // the title packs' movies are hundreds of MB: big data waits in a scratch file instead of memory (deleted with the writer)
     writer.spill_to(ascii_path(data_dir + L"\\loader", L"stage_spill.tmp").c_str(), 1 << 20, 64ull << 20);
+    // A stage mod made before a game update: its scenes, prefabs and user files brought to the current type signatures, the
+    // rows this game confirms only (crc_migrations.hpp, as the costume loader does); the game refuses them as they are
+    // (a stage that never finishes loading). Every other file is copied as it is.
+    std::vector<CrcMigration> crc_ok, crc_no;
+    {
+        PakReader gbase;
+        std::vector<std::unique_ptr<PakReader>> gsubs;
+        if (open_game_paks(game_dir, gbase, gsubs)) confirm_crc_migrations(gbase, crc_ok, crc_no);
+        else for (auto& row : CRC_MIGRATIONS) crc_no.push_back(row.m);
+    }
+    std::set<std::string> crc_fixed;                       // "<mod>: <path>"
+    std::map<uint32_t, std::set<std::string>> crc_stale;   // a row the game does not confirm -> files left with its old signature
+    auto add_stage_file = [&](uint64_t moved, const OptFile& f, const Option& o, const std::string& path) {
+        auto has = [&](const char* suf) { const size_t n = strlen(suf); return path.size() >= n && path.compare(path.size() - n, n, suf) == 0; };
+        const bool rsz = path.empty() ? f.dsize > 0 && f.dsize <= (16 << 20) : has(".scn.20") || has(".pfb.17") || has(".user.2");
+        if (rsz) {
+            try {
+                const int comp = int(f.attrib & 0xFF);
+                std::vector<uint8_t> plain = comp ? pak_decompress(f.data, comp, f.dsize) : f.data;
+                std::unordered_set<uint32_t> stale;
+                const size_t n = migrate_rsz_crcs(plain, crc_ok, crc_no, &stale);
+                const std::string name = o.rel + ": " + (path.empty() ? hex16(f.hash) : path);
+                for (uint32_t t : stale) crc_stale[t].insert(name);
+                if (n) { crc_fixed.insert(name); writer.add_uncompressed(moved, std::move(plain)); return; }
+            } catch (const std::exception&) {}   // not one: copied as it is
+        }
+        writer.add_raw(moved, f.data, f.attrib, f.dsize);
+    };
 
     // A stage mod's add-ons (its music options, stage_classify.hpp stage_addon_parents): per option, the option it is an add-on
     // of (its variants become looks of that option's, below), -1 none, -2 not offered (its mod is not installed)
@@ -2671,7 +2701,7 @@ void run(const std::wstring& game_dir, std::vector<StageVariant>& out) {
             for (size_t i : all) {
                 const OptFile& f = opt.files[i];
                 uint64_t moved = pak_path_hash(std::string_view("natives/stm/_stageslots/" + v.key + "/" + hex16(f.hash)));
-                writer.add_raw(moved, f.data, f.attrib, f.dsize);
+                add_stage_file(moved, f, opt, path_of_file(f));
                 v.redirects.push_back({ f.hash, moved });
                 auto ip = index_paths.find(f.hash);
                 if (!f.path.empty()) kind_paths.push_back(lower_a(f.path));
@@ -2683,7 +2713,7 @@ void run(const std::wstring& game_dir, std::vector<StageVariant>& out) {
                 for (size_t i : by_ess[from]) {
                     const OptFile& f = opt.files[i];
                     uint64_t moved = pak_path_hash(std::string_view("natives/stm/_stageslots/" + v.key + "/" + hex16(f.hash)));
-                    writer.add_raw(moved, f.data, f.attrib, f.dsize);
+                    add_stage_file(moved, f, opt, path_of_file(f));
                     v.borrowed.push_back({ f.hash, moved });
                 }
             }
@@ -2925,6 +2955,16 @@ void run(const std::wstring& game_dir, std::vector<StageVariant>& out) {
     pic_prune(g_pic_ui);
     prune_archive_caches(game_dir);
     out = std::move(vars);
+    if (!crc_fixed.empty()) {
+        slog("  %zu stage mod scene, prefab and user file(s) brought to the current type signatures (made before a game update)", crc_fixed.size());
+        size_t k = 0;
+        for (auto& n : crc_fixed) { if (++k > 20) { slog("    ..."); break; } slog("    %s", n.c_str()); }
+    }
+    for (auto& [t, files] : crc_stale) {
+        const char* nm = crc_migration_name(t);
+        slog("  WARN %zu stage mod file(s) hold an old signature of %s that this game does not confirm: left as they are (e.g. %s)",
+             files.size(), nm ? nm : "a type", files.begin()->c_str());
+    }
     slog("built: %zu variant(s) from %zu option(s), %zu title pack file(s), %zu UI pack file(s), %zu added track(s), %zu sound mod file(s), %.1f ms",
          out.size(), options.size(), title_files + startup_files, ui_private + ui_real + ui_game, music_res.tracks, sound_files, ms());
 }
