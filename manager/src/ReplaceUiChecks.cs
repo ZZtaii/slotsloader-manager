@@ -238,6 +238,21 @@ namespace SlotsInstaller
             ReplaceChecks.Put(s.Game,"reframework/autorun/missing.lua",Encoding.UTF8.GetBytes("-- missing"));
             File.WriteAllText(Path.Combine(skipSetup,"installed.ini"),"[Example]\nfile="+file+"\n[Missing]\nfile=reframework/autorun/missing.lua\n");
             s.Engine.FluffyProvider = delegate { return FluffyInstalls.Load(new[] {skipSetup}); };
+            // A mod Start migration's checks refuse (its file in the game changed) is marked and moves to the top.
+            ReplaceChecks.Put(s.Game,file,Encoding.UTF8.GetBytes("-- changed"));
+            using (var dialog = new MigrationForm(s.Engine,Library.Scan(new[] {skipLib},null),null))
+            {
+                dialog.Opacity = 0; dialog.Show();
+                var list = Get<ListBox>(dialog,"rows"); var start = Get<FlatButton>(dialog,"action"); var skip = Get<FlatButton>(dialog,"skip");
+                wait(delegate { return list.Items.Count == 2 && skip.Visible; });
+                skip.PerformClick(); start.PerformClick();
+                wait(delegate { return Get<Label>(dialog,"title").Text == "Not ready to migrate yet" && skip.Enabled; });
+                Require(((string)list.Items[0]).StartsWith("1. Example") && ((string)list.Items[0]).EndsWith("Needs attention") && list.SelectedIndex == 0 &&
+                    !start.Enabled && skip.Visible && skip.Text == "Skip this mod" && Get<Label>(dialog,"status").Text.Contains("1 mod needs attention after checking"),
+                    "a mod refused at Start is not marked first: " + String.Join(" | ",list.Items.Cast<string>()) + "; " + Get<Label>(dialog,"status").Text);
+                dialog.Close();
+            }
+            ReplaceChecks.Put(s.Game,file,Encoding.UTF8.GetBytes("-- example"));
             using (var dialog = new MigrationForm(s.Engine,Library.Scan(new[] {skipLib},null),null))
             {
                 dialog.Opacity = 0; dialog.Show();

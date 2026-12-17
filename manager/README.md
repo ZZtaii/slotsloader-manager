@@ -15,7 +15,7 @@ A Windows mod manager for Street Fighter 6. It installs mods from your ZIP, RAR,
 - 1.4.2:
   - Migrate installed mods works when your other mod manager keeps its game settings (the store and game folder) at the top of its installed mod list. Before, migration stopped and said the list was unreadable.
   - Migrate installed mods works when your other mod manager's Mods folder keeps two copies of one mod, and when its list has entries with no files. It no longer waits forever on a save your other mod manager never finished.
-  - Migrate installed mods lists the mods that need attention first. Skip this mod leaves one out so the rest can move: it is uninstalled in your other mod manager with the others, and you install it here yourself afterwards.
+  - Migrate installed mods lists the mods that need attention first. Skip this mod leaves one out so the rest can move: it is uninstalled in your other mod manager with the others, and you install it here yourself afterwards. Mods that Start migration finds a problem with are marked the same way, all of them in one pass.
 
 - 1.4.1:
   - Migrate installed mods brings each mod over as one entry with all the options you had, so its Options tab shows them ticked and you can change them there. Before, every option came over as its own entry. Alternatives your other mod manager installed one over another come over as the one on top, the only one the game showed.

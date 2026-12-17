@@ -196,9 +196,10 @@ namespace SlotsInstaller
 
         // A winning loose file proves nothing about the version of a layer underneath it.
         // Resolve that layer independently in the external library, even after a manual Locate.
-        private void VerifyCoveredSources(string sevenZip)
+        // failed: collect each mod's problem and go on (Start migration), else the first one stops (Restore).
+        private void VerifyCoveredSources(string sevenZip, Dictionary<MigrationRow,string> failed = null)
         {
-            var covered = Active.Where(r => r.Files.Any(f => Winner(f) != r)).ToList();
+            var covered = Active.Where(r => (failed == null || !failed.ContainsKey(r)) && r.Files.Any(f => Winner(f) != r)).ToList();
             if (covered.Count == 0) return;
             var entries = covered.Select(r => new FluffyPresetEntry { Section=r.Section, ModName=r.Name }).ToList();
             var library = Library.Scan(new[] {Path.Combine(Root,"Mods")},sevenZip);
@@ -206,6 +207,8 @@ namespace SlotsInstaller
             for (int i=0; i<covered.Count; i++)
             {
                 var row = covered[i]; var match = matches[i];
+                try
+                {
                 // 17 Dec 2026 (review): several copies of one download in that folder (a "Test 1" beside a "Test 2") matched by
                 // name and were refused as missing. Each copy installing exactly the listed files is a candidate.
                 var candidates = new List<KeyValuePair<MigrationRow,ModPackage>>();
@@ -231,8 +234,13 @@ namespace SlotsInstaller
                 if (differs != null)
                     throw new IOException(row.Name + ": the download you picked differs from the one in your other mod manager's Mods folder (" + differs + "). Locate that one instead: " +
                         String.Join(" or ",candidates.Select(c => c.Key.Source)));
+                }
+                catch (Exception ex) { if (failed == null || !Recoverable(ex)) throw; failed[row] = ex.Message; }
             }
         }
+
+        // A problem with one mod's download or files: Start migration marks that mod and checks the rest.
+        private static bool Recoverable(Exception ex) { return ex is IOException || ex is InvalidDataException || ex is UnauthorizedAccessException; }
 
         // The first covered file whose bytes in the reference copy differ from the picked download's, or null when all match.
         private string CoveredDifference(MigrationRow row, MigrationRow reference, ModPackage package, string sevenZip)
@@ -285,7 +293,9 @@ namespace SlotsInstaller
             return method;
         }
 
-        private List<PresetLayer> LoadLayers(ReplaceEngine e,string sevenZip)
+        // One layer per Active row. failed: a row whose download can't be used gets its problem there and a null layer (Start
+        // migration); without it the first problem stops (Restore).
+        private List<PresetLayer> LoadLayers(ReplaceEngine e,string sevenZip,Dictionary<MigrationRow,string> failed = null)
         {
             if (!String.Equals(Game,e.GameRoot,StringComparison.OrdinalIgnoreCase)) throw new IOException("This migration is for the game in " + Game + ". Select that folder in Settings first.");
             var state = e.LoadState();
@@ -293,26 +303,32 @@ namespace SlotsInstaller
             var packages = new Dictionary<string,ModPackage>(StringComparer.OrdinalIgnoreCase);
             foreach (var r in Active)
             {
-                if (Within(r.Source,Game) || Within(Game,r.Source) || Within(r.Source,e.DataDir) || Within(r.Source,Path.Combine(Root,"Backup")) || Within(r.Source,e.StoreRoot(state)))
-                    throw new IOException("Choose a download outside the game, backups and Manager data: " + r.Source);
-                ModPackage p;
-                if (!packages.TryGetValue(r.Source,out p))
-                {
-                    if (String.IsNullOrEmpty(r.Stamp) || r.Stamp.StartsWith("unreadable:") || MainForm.SourceStamp(r.Source) != r.Stamp)
-                        throw new IOException("A download changed or went missing since the review: " + r.Source);
-                    packages[r.Source] = p = PackageReader.Load(r.Source,sevenZip);
-                }
-                var layer = new PresetLayer { Package=p, Name=r.Name, Id=r.Component, Order=layers.Count, Stamp=r.Stamp };
-                var payload = layer.Payload();
-                if (!RecordedNames(r.Files).SetEquals(RecordedNames(payload.Files.Keys)))
-                    throw new IOException(r.Name + ": the download no longer has the reviewed files.");
-                if (layers.Any(l => l.Package == p && l.Id == r.Component) || state.Mods.Any(m => ReplacePlanner.SameSource(m.SourcePath,r.Source)) ||
-                    (ReplacePlanner.IsLoaderComposition(payload) && (state.Mods.Any(LoaderCostumePak.IsLoaderMod) || layers.Any(l => ReplacePlanner.IsLoaderComposition(l.Payload())))) ||
-                    (ReplacePlanner.IsReFrameworkComposition(payload) && (ReplacePlanner.ReFrameworkUpdateTarget(state.Mods,payload.Files.Keys) != null || layers.Any(l => ReplacePlanner.IsReFrameworkComposition(l.Payload())))))
-                    throw new IOException(r.Name + " overlaps a mod or tool this Manager already has installed, or another mod in the list. Uninstall it here first.");
-                layers.Add(layer);
+                try { layers.Add(LoadLayer(e,sevenZip,state,r,layers.Where(l => l != null).ToList(),packages,layers.Count)); }
+                catch (Exception ex) { if (failed == null || !Recoverable(ex)) throw; failed[r] = ex.Message; layers.Add(null); }
             }
             return layers;
+        }
+
+        private PresetLayer LoadLayer(ReplaceEngine e, string sevenZip, ReplaceState state, MigrationRow r, List<PresetLayer> layers, Dictionary<string,ModPackage> packages, int order)
+        {
+            if (Within(r.Source,Game) || Within(Game,r.Source) || Within(r.Source,e.DataDir) || Within(r.Source,Path.Combine(Root,"Backup")) || Within(r.Source,e.StoreRoot(state)))
+                throw new IOException("Choose a download outside the game, backups and Manager data: " + r.Source);
+            ModPackage p;
+            if (!packages.TryGetValue(r.Source,out p))
+            {
+                if (String.IsNullOrEmpty(r.Stamp) || r.Stamp.StartsWith("unreadable:") || MainForm.SourceStamp(r.Source) != r.Stamp)
+                    throw new IOException("A download changed or went missing since the review: " + r.Source);
+                packages[r.Source] = p = PackageReader.Load(r.Source,sevenZip);
+            }
+            var layer = new PresetLayer { Package=p, Name=r.Name, Id=r.Component, Order=order, Stamp=r.Stamp };
+            var payload = layer.Payload();
+            if (!RecordedNames(r.Files).SetEquals(RecordedNames(payload.Files.Keys)))
+                throw new IOException(r.Name + ": the download no longer has the reviewed files.");
+            if (layers.Any(l => l.Package == p && l.Id == r.Component) || state.Mods.Any(m => ReplacePlanner.SameSource(m.SourcePath,r.Source)) ||
+                (ReplacePlanner.IsLoaderComposition(payload) && (state.Mods.Any(LoaderCostumePak.IsLoaderMod) || layers.Any(l => ReplacePlanner.IsLoaderComposition(l.Payload())))) ||
+                (ReplacePlanner.IsReFrameworkComposition(payload) && (ReplacePlanner.ReFrameworkUpdateTarget(state.Mods,payload.Files.Keys) != null || layers.Any(l => ReplacePlanner.IsReFrameworkComposition(l.Payload())))))
+                throw new IOException(r.Name + " overlaps a mod or tool this Manager already has installed, or another mod in the list. Uninstall it here first.");
+            return layer;
         }
 
         // 17 Dec 2026 (a user's report: a migrated mod's Options tab ticked none of the options in use, and they could not be
@@ -420,13 +436,18 @@ namespace SlotsInstaller
             if (Rows.Any(r => !r.Skipped && (r.Problem != null || r.Source == null))) throw new IOException("Resolve or skip every mod that needs attention before starting migration.");
             if (active.Count == 0) throw new IOException("Every mod is skipped, so there is nothing to move here.");
             RequireSnapshot(e);
-            var layers = LoadLayers(e,sevenZip);
+            // 18 Dec 2026 (user report): the first mod these checks refused stopped Start migration as an error line, and the mod
+            // wasn't marked in the list. Each refused mod now gets its problem (listed first, to locate or skip) and the rest
+            // are still checked, so one pass shows them all.
+            var failed = new Dictionary<MigrationRow,string>();
+            var layers = LoadLayers(e,sevenZip,failed);
             var state = e.LoadState();
             string method = InstallMethod(e,state);
             Originals.Clear();
             for (int i=0; i<layers.Count; i++)
             {
                 var layer = layers[i];
+                if (layer == null) continue;
                 OperationContext.Report("Checking " + layer.Name, i, layers.Count);
                 var scratch = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(),"slm-" + Guid.NewGuid().ToString("N"))).FullName;
                 try
@@ -461,13 +482,20 @@ namespace SlotsInstaller
                         Originals[key] = OriginalAfterUninstall(e,key);
                     }
                 }
+                catch (Exception ex) { if (!Recoverable(ex)) throw; failed[active[i]] = ex.Message; }
                 finally { Directory.Delete(scratch,true); }
             }
             // A file a skipped mod wins is that mod's copy in the game, so the mod moving here under it is checked against the
             // other manager's Mods folder (VerifyCoveredSources), and the file must be back to its original before installing.
             foreach (string key in active.SelectMany(r => r.Files).Where(k => Winner(k).Skipped && !Originals.ContainsKey(k)).Distinct(StringComparer.OrdinalIgnoreCase).ToList())
                 Originals[key] = OriginalAfterUninstall(e,key);
-            VerifyCoveredSources(sevenZip);
+            VerifyCoveredSources(sevenZip,failed);
+            if (failed.Count > 0)
+            {
+                foreach (var f in failed) f.Key.Problem = f.Value;
+                throw new IOException(failed.Count == 1 ? "1 mod needs attention after checking it against the game. It is listed first: locate its download or skip it, then start again." :
+                    failed.Count + " mods need attention after checking them against the game. They are listed first: locate each download or skip it, then start again.");
+            }
             using (e.Lock())
             {
                 if (File.Exists(Pending(e))) throw new IOException("A saved migration already exists. Reopen migration to resume it.");

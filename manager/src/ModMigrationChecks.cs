@@ -8,6 +8,17 @@ namespace SlotsInstaller
 {
     internal static class ModMigrationChecks
     {
+        // 18 Dec 2026: Start migration marks each mod its checks refuse (listed first, to locate or skip) and refuses as a
+        // whole; the mod's problem says why.
+        private static void NeedsAttention(ModMigration plan, ReplaceEngine e, int row, string contains)
+        {
+            ReplaceChecks.Refused(delegate { plan.SaveHandoff(e,null); },"attention after checking");
+            string problem = plan.Rows[row].Problem;
+            ReplaceChecks.Require(problem != null && problem.IndexOf(contains,StringComparison.OrdinalIgnoreCase) >= 0,
+                "mod " + (row + 1) + " was not marked (" + contains + "): " + String.Join(" | ",plan.Rows.Select(r => r.Name + ": " + r.Problem)));
+            ReplaceChecks.Require(!File.Exists(ModMigration.Pending(e)),"a plan with a refused mod was saved");
+        }
+
         internal static void Run(string root, FakeProcessProbe probe)
         {
             var f = ReplaceChecks.Create(root,false,ReplaceMethods.Pak);
@@ -50,14 +61,16 @@ namespace SlotsInstaller
             ModMigration.Match(preview.Rows[1],PackageReader.Load(Path.Combine(lib,"Beta"),null),null);
             ReplaceChecks.Require(preview.SharedDetails(preview.Rows[0]).Contains("Beta"),"lost conflict winner");
             put(f.Game,file,"drift");
-            ReplaceChecks.Refused(delegate { preview.SaveHandoff(f.Engine,null); },"doesn't match the file in the game");
+            NeedsAttention(preview,f.Engine,1,"doesn't match the file in the game");
+            ReplaceChecks.Require(preview.Rows[0].Problem == null,"the covered mod under it was marked too");
+            ReplaceChecks.Refused(delegate { preview.SaveHandoff(f.Engine,null); },"Resolve or skip every mod");
             put(f.Game,file,"final");
+            ModMigration.Match(preview.Rows[1],PackageReader.Load(Path.Combine(lib,"Beta"),null),null);
             string copy = Path.Combine(root,"other-copy");
             put(copy,"modinfo.ini","name=Alternative");
             put(copy,file,"different download");
             ModMigration.Match(preview.Rows[0],PackageReader.Load(copy,null),null);
-            ReplaceChecks.Refused(delegate { preview.SaveHandoff(f.Engine,null); },"Mods folder");
-            ReplaceChecks.Require(!File.Exists(ModMigration.Pending(f.Engine)),"saved a mismatched covered layer");
+            NeedsAttention(preview,f.Engine,0,"Mods folder");
             put(copy,file,"first");
             ModMigration.Match(preview.Rows[0],PackageReader.Load(copy,null),null);
             preview.SaveHandoff(f.Engine,null);
@@ -189,8 +202,7 @@ namespace SlotsInstaller
             };
             string elsewhere = Path.Combine(f.Root,"Elsewhere");
             put(elsewhere,"Alpha/modinfo.ini","name=Alpha"); put(elsewhere,"Alpha/" + shared,"alpha v3"); put(elsewhere,"Alpha/" + own,"alpha own");
-            ReplaceChecks.Refused(delegate { picked(elsewhere).SaveHandoff(f.Engine,null); },"differs from the one in your other mod manager's Mods folder");
-            ReplaceChecks.Require(!File.Exists(ModMigration.Pending(f.Engine)),"a mismatched copy was saved");
+            NeedsAttention(picked(elsewhere),f.Engine,0,"differs from the one in your other mod manager's Mods folder");
             put(elsewhere,"Alpha/" + shared,"alpha v1");
             var sameBytes = picked(elsewhere); sameBytes.SaveHandoff(f.Engine,null); sameBytes.Forget(f.Engine);
             picked(Path.Combine(lib,"Alpha Test 2")).SaveHandoff(f.Engine,null);
@@ -233,7 +245,14 @@ namespace SlotsInstaller
             string elsewhere = Path.Combine(f.Root,"Elsewhere");
             put(elsewhere,"Alpha/modinfo.ini","name=Alpha"); put(elsewhere,"Alpha/" + shared,"alpha edited");
             ModMigration.Match(preview.Rows[0],PackageReader.Load(Path.Combine(elsewhere,"Alpha"),null),null);
-            ReplaceChecks.Refused(delegate { preview.SaveHandoff(f.Engine,null); },"differs from the one in your other mod manager's Mods folder");
+            // Two refused at once (Gamma's file in the game changed too): one pass marks both, the order puts them first.
+            put(f.Game,own,"gamma changed");
+            ReplaceChecks.Refused(delegate { preview.SaveHandoff(f.Engine,null); },"2 mods need attention after checking");
+            ReplaceChecks.Require(preview.Rows[0].Problem != null && preview.Rows[0].Problem.Contains("differs") && preview.Rows[2].Problem != null &&
+                preview.Rows[2].Problem.Contains("doesn't match the file in the game"),"not both marked: " + String.Join(" | ",preview.Rows.Select(r => r.Name + ": " + r.Problem)));
+            put(f.Game,own,"gamma");
+            ModMigration.Match(preview.Rows[2],PackageReader.Load(Path.Combine(lib,"Gamma"),null),null);
+            ReplaceChecks.Refused(delegate { preview.SaveHandoff(f.Engine,null); },"Resolve or skip every mod");   // Alpha is still marked
             ModMigration.Match(preview.Rows[0],PackageReader.Load(Path.Combine(lib,"Alpha"),null),null);
             preview.SaveHandoff(f.Engine,null);
             var plan = ReplaceEngine.ReadJsonShared<ModMigration>(ModMigration.Pending(f.Engine));
@@ -268,7 +287,10 @@ namespace SlotsInstaller
                 string manifest = "["+name+"]\nfile="+file;
                 File.WriteAllText(ini,manifest);
                 var preview = ModMigration.Scan(f.Engine,Library.Scan(new[] {lib},null),null);
-                ReplaceChecks.Refused(delegate { preview.SaveHandoff(f.Engine,null); },error);
+                // Refused as a whole, or (18 Dec 2026) with the mod marked: the reason is in the message or the mod's problem.
+                string why = null;
+                try { preview.SaveHandoff(f.Engine,null); } catch (IOException ex) { why = ex.Message + " " + preview.Rows[0].Problem; }
+                ReplaceChecks.Require(why != null && why.IndexOf(error,StringComparison.OrdinalIgnoreCase) >= 0,name + " was not refused for '" + error + "': " + why);
                 ReplaceChecks.Require(!File.Exists(ModMigration.Pending(f.Engine)) && File.ReadAllText(ini) == manifest &&
                     File.ReadAllText(f.Engine.GamePath(file)) == "active" && f.Engine.LoadState().Mods.Count == 0,"failed preview changed the active setup");
             };

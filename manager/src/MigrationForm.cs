@@ -108,6 +108,8 @@ namespace SlotsInstaller
         private void ShowError(string message)
         {
             timer.Stop();
+            // Start migration marks each mod its checks refused: list them first, the first one selected.
+            if (plan != null && !waiting && !completed && !unreadablePlan) RenderRows();
             if (unreadablePlan) title.Text = "Can't read the saved migration plan";
             else if (plan == null) title.Text = "Can't read your other mod manager's setup";
             else if (waiting) { pollFailed = true; title.Text = "Migration paused"; steps.Step = 1; }   // Retry waits for the other manager again
@@ -116,7 +118,8 @@ namespace SlotsInstaller
             SetStatus(message, true);
             // The whole message, selectable, when the status line cuts it short.
             Size need = TextRenderer.MeasureText(message, status.Font, new Size(Math.Max(1, status.Width), Int32.MaxValue), TextFormatFlags.WordBreak);
-            if (need.Height > status.Height) { details.Text = message; FitDetailsScroll(); }
+            // (Not over a marked mod's own problem, which the details already show.)
+            if (need.Height > status.Height && (SelectedRow == null || SelectedRow.Problem == null)) { details.Text = message; FitDetailsScroll(); }
             Buttons();
         }
 

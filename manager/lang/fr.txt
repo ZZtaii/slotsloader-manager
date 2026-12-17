@@ -2746,7 +2746,7 @@ tr: Arrêté
 #     title.Text = stopRequested ? "Stopped" : "Done";
 # e9b450d1  ConvertForm.cs:221  Text =
 #     title.Text = "Done";
-# e9b450d1  MigrationForm.cs:370  
+# e9b450d1  MigrationForm.cs:373  
 #     internal int Step { get { return step; } set { if (step == value) return; step = value; AccessibleDescription = value >= Names.Length ? "Done" : "S...
 en: Done
 tr: Terminé
@@ -4631,21 +4631,21 @@ tr: aucun emplacement
 
 # 00fc6766  HistoryUsage.cs:335  N()  | {0} = a number. English says "1 active mod", "2 active mods"
 #     History.Record(dataDir, new HistoryEvent { Utc = nowUtc, Kind = HistoryKinds.SessionStart, Via = "probe", Mods = mods, Start = gameStart, Detail = ...
-# 00fc6766  MigrationForm.cs:209  N()  | {0} = a number. English says "1 active mod", "2 active mods"
+# 00fc6766  MigrationForm.cs:212  N()  | {0} = a number. English says "1 active mod", "2 active mods"
 #     SetStatus(ReplacePlanner.N(plan.Rows.Count, "active mod") + " in install order, so later ones win shared files." +
 en: {0} active mod
 tr: {0} mod actif
 
 # bbcc7f55  HistoryUsage.cs:335  N()  | {0} = a number. English says "1 active mod", "2 active mods"
 #     History.Record(dataDir, new HistoryEvent { Utc = nowUtc, Kind = HistoryKinds.SessionStart, Via = "probe", Mods = mods, Start = gameStart, Detail = ...
-# bbcc7f55  MigrationForm.cs:209  N()  | {0} = a number. English says "1 active mod", "2 active mods"
+# bbcc7f55  MigrationForm.cs:212  N()  | {0} = a number. English says "1 active mod", "2 active mods"
 #     SetStatus(ReplacePlanner.N(plan.Rows.Count, "active mod") + " in install order, so later ones win shared files." +
 en: {0} active mods
 tr: {0} mods actifs
 
 # c08bc564  HistoryUsage.cs:335  N()
 #     History.Record(dataDir, new HistoryEvent { Utc = nowUtc, Kind = HistoryKinds.SessionStart, Via = "probe", Mods = mods, Start = gameStart, Detail = ...
-# c08bc564  MigrationForm.cs:209  N()
+# c08bc564  MigrationForm.cs:212  N()
 #     SetStatus(ReplacePlanner.N(plan.Rows.Count, "active mod") + " in install order, so later ones win shared files." +
 en: active mod
 tr: mod actif
@@ -7203,7 +7203,7 @@ tr: Ouvrir une archive de mod
 
 # aae7b6aa  MainForm.cs:3650  file dialog filter  | a file type in a file dialog
 #     using (OpenFileDialog dialog = new OpenFileDialog { Title = Lang.T("Open a mod archive"), Filter = Lang.Filter("Mod archives|*.zip;*.rar;*.7z|All f...
-# aae7b6aa  MigrationForm.cs:284  file dialog filter  | a file type in a file dialog
+# aae7b6aa  MigrationForm.cs:287  file dialog filter  | a file type in a file dialog
 #     else using (var d = new OpenFileDialog { Title = Lang.T("Locate the archive it was installed from"), Filter = Lang.Filter("Mod archives|*.zip;*.7z;...
 en: Mod archives
 tr: Archives de mods
@@ -7760,7 +7760,7 @@ tr: ✓ Supprimé
 
 # 5a000ad7  MainFormBatch.cs:79  Skipped =
 #     internal const string Waiting = "Waiting", Working = "Working…", Installed = "✓ Installed", Deleted = "✓ Deleted", Skipped = "Skipped", Failed = "F...
-# 5a000ad7  MigrationForm.cs:164  
+# 5a000ad7  MigrationForm.cs:167  
 #     if (r.Skipped) { color = Palette.Muted; return completed ? "Not moved" : "Skipped"; }
 en: Skipped
 tr: Ignoré
@@ -12176,7 +12176,7 @@ tr: Inclure les versions de test
 
 # 2ce5dd0d  MainFormUpdates.cs:336  Button()
 #     settingsCheckUpdates = Button("Check now", false, 110, delegate { RunUpdateCheck(true); });
-# 2ce5dd0d  MigrationForm.cs:269  
+# 2ce5dd0d  MigrationForm.cs:272  
 #     action.Text = completed ? "View installed mods" : confirmingForget ? "Forget plan" : waiting ? (pollFailed ? "Retry migration" : "Check now") : pla...
 en: Check now
 tr: Vérifier
@@ -12465,7 +12465,7 @@ tr: Lecture de la configuration de votre autre gestionnaire de mods…
 
 # 455b6d65  MigrationForm.cs:63  AddButton()
 #     action = AddButton(right,"Start migration",true,160,Advance,new Padding(8,0,0,0));
-# 455b6d65  MigrationForm.cs:269  
+# 455b6d65  MigrationForm.cs:272  
 #     action.Text = completed ? "View installed mods" : confirmingForget ? "Forget plan" : waiting ? (pollFailed ? "Retry migration" : "Check now") : pla...
 en: Start migration
 tr: Lancer la migration
@@ -12482,14 +12482,14 @@ tr: Trouver le dossier
 
 # b6ef4787  MigrationForm.cs:67  AddButton()
 #     skip = AddButton(left,"Skip this mod",false,124,ToggleSkip,new Padding(0,0,8,0));
-# b6ef4787  MigrationForm.cs:263  
+# b6ef4787  MigrationForm.cs:266  
 #     skip.Text = row != null && row.Skipped ? "Don't skip" : "Skip this mod";
 en: Skip this mod
 tr: Ignorer ce mod
 
 # 53f010ed  MigrationForm.cs:68  AddButton()
 #     forget = AddButton(left,"Forget plan",false,118,ToggleForget,new Padding(0,0,8,0));
-# 53f010ed  MigrationForm.cs:269  
+# 53f010ed  MigrationForm.cs:272  
 #     action.Text = completed ? "View installed mods" : confirmingForget ? "Forget plan" : waiting ? (pollFailed ? "Retry migration" : "Check now") : pla...
 en: Forget plan
 tr: Oublier le plan
@@ -12499,247 +12499,247 @@ tr: Oublier le plan
 en: · {0} of {1}
 tr: · {0} sur {1}
 
-# 70ae550a  MigrationForm.cs:111  Text =
+# 70ae550a  MigrationForm.cs:113  Text =
 #     if (unreadablePlan) title.Text = "Can't read the saved migration plan";
 en: Can't read the saved migration plan
 tr: Impossible de lire le plan de migration enregistré
 
-# ff385514  MigrationForm.cs:112  Text =
+# ff385514  MigrationForm.cs:114  Text =
 #     else if (plan == null) title.Text = "Can't read your other mod manager's setup";
 en: Can't read your other mod manager's setup
 tr: Impossible de lire la configuration de votre autre gestionnaire de mods
 
-# 919767aa  MigrationForm.cs:113  Text =
+# 919767aa  MigrationForm.cs:115  Text =
 #     else if (waiting) { pollFailed = true; title.Text = "Migration paused"; steps.Step = 1; }   // Retry waits for the other manager again
 en: Migration paused
 tr: Migration en pause
 
-# 99b8c893  MigrationForm.cs:114  Text =
+# 99b8c893  MigrationForm.cs:116  Text =
 #     else title.Text = "Not ready to migrate yet";
 en: Not ready to migrate yet
 tr: Pas encore prêt pour la migration
 
-# 1b649053  MigrationForm.cs:138  IOException()
+# 1b649053  MigrationForm.cs:141  IOException()
 #     if (unreadablePlan) throw new IOException("The file is damaged or from another version. Forget it to start over. Mods you already uninstalled in yo...
 en: The file is damaged or from another version. Forget it to start over. Mods you already uninstalled in your other mod manager need installing again.
 tr: Le fichier est endommagé ou vient d'une autre version. Oubliez-le pour recommencer. Les mods déjà désinstallés dans votre autre gestionnaire de mods devront être réinstallés.
 
-# cce8fb28  MigrationForm.cs:164  
+# cce8fb28  MigrationForm.cs:167  
 #     if (r.Skipped) { color = Palette.Muted; return completed ? "Not moved" : "Skipped"; }
 en: Not moved
 tr: Non transféré
 
-# a0c52e72  MigrationForm.cs:165  
+# a0c52e72  MigrationForm.cs:168  
 #     if (completed) { color = Palette.Green; return "✓ Moved"; }
 en: ✓ Moved
 tr: ✓ Transféré
 
-# a126722e  MigrationForm.cs:166  
+# a126722e  MigrationForm.cs:169  
 #     if (r.Problem != null) { color = Fixable(r) ? Palette.Accent : Palette.Red; return Fixable(r) ? "Needs attention" : "Can't migrate"; }
 en: Needs attention
 tr: À vérifier
 
-# c7054cbf  MigrationForm.cs:166  
+# c7054cbf  MigrationForm.cs:169  
 #     if (r.Problem != null) { color = Fixable(r) ? Palette.Accent : Palette.Red; return Fixable(r) ? "Needs attention" : "Can't migrate"; }
 en: Can't migrate
 tr: Migration impossible
 
-# c0ae8f6e  MigrationForm.cs:167  
+# c0ae8f6e  MigrationForm.cs:170  
 #     if (waiting) { color = Palette.Muted; return "Saved"; }
 en: Saved
 tr: Enregistré
 
-# 0a7d300a  MigrationForm.cs:208  Text =
+# 0a7d300a  MigrationForm.cs:211  Text =
 #     title.Text = "Review the mods to move here";
 en: Review the mods to move here
 tr: Vérifiez les mods à transférer ici
 
-# f124a746  MigrationForm.cs:210  
+# f124a746  MigrationForm.cs:213  
 #     (unresolved == 0 ? (skipped == 0 ? " Everything is located: Start migration checks each one against the game." :
 en: Everything is located: Start migration checks each one against the game.
 tr: Tout est localisé : Lancer la migration vérifie chacun d'eux par rapport au jeu.
 
-# b9290ae1  MigrationForm.cs:211    | {0} = skipped
+# b9290ae1  MigrationForm.cs:214    | {0} = skipped
 #     " " + skipped + " skipped, the rest located: Start migration checks each one against the game.") :
 en: {0} skipped, the rest located: Start migration checks each one against the game.
 tr: {0} ignoré(s), le reste localisé : Lancer la migration vérifie chacun d'eux par rapport au jeu.
 
-# 4eed28b2  MigrationForm.cs:212  
+# 4eed28b2  MigrationForm.cs:215  
 #     " " + unresolved + (unresolved == 1 ? " needs attention: locate its download or skip it." : " need attention, listed first: locate each download or...
 en: needs attention: locate its download or skip it.
 tr: demande votre attention : trouvez son téléchargement ou ignorez-le.
 
-# afe37722  MigrationForm.cs:212  
+# afe37722  MigrationForm.cs:215  
 #     " " + unresolved + (unresolved == 1 ? " needs attention: locate its download or skip it." : " need attention, listed first: locate each download or...
 en: need attention, listed first: locate each download or skip it.
 tr: demandent votre attention, en tête de liste : trouvez chaque téléchargement ou ignorez-le.
 
-# 254e0e62  MigrationForm.cs:209  SetStatus()  | {0} = ReplacePlanner.N(plan.Rows.Count, "active mod"); {1} = (unresolved == 0 ? (skipped == 0 ? " Everything is located: Start migration chec
+# 254e0e62  MigrationForm.cs:212  SetStatus()  | {0} = ReplacePlanner.N(plan.Rows.Count, "active mod"); {1} = (unresolved == 0 ? (skipped == 0 ? " Everything is located: Start migration chec
 #     SetStatus(ReplacePlanner.N(plan.Rows.Count, "active mod") + " in install order, so later ones win shared files." +
 en: {0} in install order, so later ones win shared files.{1}
 tr: {0}, dans l'ordre d'installation : les derniers l'emportent sur les fichiers partagés.{1}
 
-# 3fb0b045  MigrationForm.cs:224  Add()
+# 3fb0b045  MigrationForm.cs:227  Add()
 #     lines.Add(completed ? "Skipped: not installed here. Install it here yourself if you still want it." :
 en: Skipped: not installed here. Install it here yourself if you still want it.
 tr: Ignoré : pas installé ici. Installez-le ici vous-même si vous le voulez encore.
 
-# 28508a79  MigrationForm.cs:225  Add()
+# 28508a79  MigrationForm.cs:228  Add()
 #     "Skipped: it is uninstalled in your other mod manager with the rest and not installed here. Install it here yourself afterwards.");
 en: Skipped: it is uninstalled in your other mod manager with the rest and not installed here. Install it here yourself afterwards.
 tr: Ignoré : il est désinstallé dans votre autre gestionnaire de mods avec le reste, mais pas installé ici. Installez-le ici vous-même ensuite.
 
-# a41b4a5c  MigrationForm.cs:226  Add()
+# a41b4a5c  MigrationForm.cs:229  Add()
 #     else if (completed) lines.Add("Installed here as a replacement. It is on the Installed page.");
 en: Installed here as a replacement. It is on the Installed page.
 tr: Installé ici comme remplacement. Il figure sur la page Installés.
 
-# 1fcd1c7c  MigrationForm.cs:231  Add()
+# 1fcd1c7c  MigrationForm.cs:234  Add()
 #     lines.Add(Fixable(r) ? "Use Locate archive or Locate folder to pick the download it was installed from, or Skip this mod to move the rest without i...
 en: Use Locate archive or Locate folder to pick the download it was installed from, or Skip this mod to move the rest without it.
 tr: Utilisez Trouver l'archive ou Trouver le dossier pour choisir le téléchargement d'où il a été installé, ou Ignorer ce mod pour transférer le reste sans lui.
 
-# c7f7f31f  MigrationForm.cs:232  Add()
+# c7f7f31f  MigrationForm.cs:235  Add()
 #     "Skip this mod to move the rest without it.");
 en: Skip this mod to move the rest without it.
 tr: Ignorer ce mod transfère le reste sans lui.
 
-# 9c9882f8  MigrationForm.cs:236  Add()  | {0} = r.Source
+# 9c9882f8  MigrationForm.cs:239  Add()  | {0} = r.Source
 #     lines.Add("Source: " + r.Source);
 en: Source: {0}
 tr: Source : {0}
 
-# dc4b22fb  MigrationForm.cs:237  Add()  | {0} = r.Component
+# dc4b22fb  MigrationForm.cs:240  Add()  | {0} = r.Component
 #     if (!String.IsNullOrEmpty(r.Component)) lines.Add("Option: " + r.Component);
 en: Option: {0}
 tr: Option : {0}
 
-# ced95504  MigrationForm.cs:240  Add()
+# ced95504  MigrationForm.cs:243  Add()
 #     if (shared.Length > 0) { lines.Add(""); lines.Add("Shared files and the mod that wins each:"); lines.Add(shared); }
 en: Shared files and the mod that wins each:
 tr: Fichiers partagés et le mod qui l'emporte pour chacun :
 
-# 05926520  MigrationForm.cs:263  
+# 05926520  MigrationForm.cs:266  
 #     skip.Text = row != null && row.Skipped ? "Don't skip" : "Skip this mod";
 en: Don't skip
 tr: Ne pas ignorer
 
-# 40743043  MigrationForm.cs:266  
+# 40743043  MigrationForm.cs:269  
 #     close.Text = confirmingForget ? "Keep plan" : "Close";
 en: Keep plan
 tr: Garder le plan
 
-# a079aeaf  MigrationForm.cs:269  
+# a079aeaf  MigrationForm.cs:272  
 #     action.Text = completed ? "View installed mods" : confirmingForget ? "Forget plan" : waiting ? (pollFailed ? "Retry migration" : "Check now") : pla...
 en: View installed mods
 tr: Voir les mods installés
 
-# c6768899  MigrationForm.cs:269  
+# c6768899  MigrationForm.cs:272  
 #     action.Text = completed ? "View installed mods" : confirmingForget ? "Forget plan" : waiting ? (pollFailed ? "Retry migration" : "Check now") : pla...
 en: Retry migration
 tr: Relancer la migration
 
-# 042c862e  MigrationForm.cs:269  
+# 042c862e  MigrationForm.cs:272  
 #     action.Text = completed ? "View installed mods" : confirmingForget ? "Forget plan" : waiting ? (pollFailed ? "Retry migration" : "Check now") : pla...
 en: Try again
 tr: Réessayer
 
-# f6ab55dd  MigrationForm.cs:269  
+# f6ab55dd  MigrationForm.cs:272  
 #     action.Text = completed ? "View installed mods" : confirmingForget ? "Forget plan" : waiting ? (pollFailed ? "Retry migration" : "Check now") : pla...
 en: Scan again
 tr: Analyser à nouveau
 
-# b18b6272  MigrationForm.cs:281  T()
+# b18b6272  MigrationForm.cs:284  T()
 #     using (var d = new FolderBrowserDialog { Description = Lang.T("Choose the mod folder it was installed from") })
 en: Choose the mod folder it was installed from
 tr: Choisissez le dossier de mod d'où il a été installé
 
-# a0a4cb91  MigrationForm.cs:284  T()
+# a0a4cb91  MigrationForm.cs:287  T()
 #     else using (var d = new OpenFileDialog { Title = Lang.T("Locate the archive it was installed from"), Filter = Lang.Filter("Mod archives|*.zip;*.7z;...
 en: Locate the archive it was installed from
 tr: Trouvez l'archive d'où il a été installé
 
-# 848689fa  MigrationForm.cs:286  SetStatus()  | {0} = Path.GetFileName(path)
+# 848689fa  MigrationForm.cs:289  SetStatus()  | {0} = Path.GetFileName(path)
 #     SetStatus("Reading " + Path.GetFileName(path) + "…", false);
 en: Reading {0}…
 tr: Lecture de {0}…
 
-# 6cace76f  MigrationForm.cs:311  Text =
+# 6cace76f  MigrationForm.cs:314  Text =
 #     title.Text = "Checking your mods";
 en: Checking your mods
 tr: Vérification de vos mods
 
-# 36f00a02  MigrationForm.cs:312  SetStatus()
+# 36f00a02  MigrationForm.cs:315  SetStatus()
 #     SetStatus("Comparing each source with the game files and saving your migration plan…", false);
 en: Comparing each source with the game files and saving your migration plan…
 tr: Comparaison de chaque source avec les fichiers du jeu et enregistrement de votre plan de migration…
 
-# 3b0b5a08  MigrationForm.cs:324  Text =
+# 3b0b5a08  MigrationForm.cs:327  Text =
 #     timer.Stop(); title.Text = "Forget this migration plan?";
 en: Forget this migration plan?
 tr: Oublier ce plan de migration ?
 
-# 5b9bfbb1  MigrationForm.cs:325  SetStatus()
+# 5b9bfbb1  MigrationForm.cs:328  SetStatus()
 #     SetStatus("The saved list of mods is deleted. If you already uninstalled them in your other mod manager, install them again yourself.", false);
 en: The saved list of mods is deleted. If you already uninstalled them in your other mod manager, install them again yourself.
 tr: La liste de mods enregistrée sera supprimée. Si vous les avez déjà désinstallés dans votre autre gestionnaire de mods, réinstallez-les vous-même.
 
-# 8b10466d  MigrationForm.cs:336  
+# 8b10466d  MigrationForm.cs:339  
 #     title.Text = plan.CompatibilityChecked ? "Your setup is saved" : "Checking the earlier migration plan";
 en: Your setup is saved
 tr: Votre configuration est enregistrée
 
-# 954715c6  MigrationForm.cs:336  
+# 954715c6  MigrationForm.cs:339  
 #     title.Text = plan.CompatibilityChecked ? "Your setup is saved" : "Checking the earlier migration plan";
 en: Checking the earlier migration plan
 tr: Vérification du plan de migration précédent
 
-# f4efa8ac  MigrationForm.cs:337  SetStatus()
+# f4efa8ac  MigrationForm.cs:340  SetStatus()
 #     SetStatus(plan.CompatibilityChecked ? ModMigration.UninstallThere : "Keep any active mods installed while the Manager checks this plan.", false);
 en: Keep any active mods installed while the Manager checks this plan.
 tr: Gardez les mods actifs installés pendant que le Manager vérifie ce plan.
 
-# a2b36eb7  MigrationForm.cs:350  Text =
+# a2b36eb7  MigrationForm.cs:353  Text =
 #     timer.Stop(); title.Text = "Installing your mods here"; steps.Step = 2;
 en: Installing your mods here
 tr: Installation de vos mods ici
 
-# dcb9d439  MigrationForm.cs:351  SetStatus()
+# dcb9d439  MigrationForm.cs:354  SetStatus()
 #     SetStatus("Checking the original game files…", false);
 en: Checking the original game files…
 tr: Vérification des fichiers d'origine du jeu…
 
-# 5920293d  MigrationForm.cs:353  Text =
+# 5920293d  MigrationForm.cs:356  Text =
 #     completed = true; waiting = false; steps.Step = 3; title.Text = "Migration complete";
 en: Migration complete
 tr: Migration terminée
 
-# 8d14b323  MigrationForm.cs:356    | {0} = left
+# 8d14b323  MigrationForm.cs:359    | {0} = left
 #     (left == 0 ? "" : " " + left + " skipped, listed first: install them here yourself."), false);
 en: {0} skipped, listed first: install them here yourself.
 tr: {0} ignoré(s), en tête de liste : installez-les ici vous-même.
 
-# 76efa3d2  MigrationForm.cs:355  SetStatus()  | {0} = ReplacePlanner.N(plan.Rows.Count - left,"mod"); {1} = (left == 0 ? "" : " " + left + " skipped, listed first: install them here yourse
+# 76efa3d2  MigrationForm.cs:358  SetStatus()  | {0} = ReplacePlanner.N(plan.Rows.Count - left,"mod"); {1} = (left == 0 ? "" : " " + left + " skipped, listed first: install them here yourse
 #     SetStatus(ReplacePlanner.N(plan.Rows.Count - left,"mod") + " moved here as replacements, in the same order. The last one in this list is on top of ...
 en: {0} moved here as replacements, in the same order. The last one in this list is on top of the Installed page.{1}
 tr: {0} transférés ici comme remplacements, dans le même ordre. Le dernier de cette liste est en haut de la page Installés.{1}
 
-# e29a79fe  MigrationForm.cs:368  
+# e29a79fe  MigrationForm.cs:371  
 #     private static readonly string[] Names = { "Review", "Uninstall in your other manager", "Install here" };
 en: Review
 tr: Vérifier
 
-# 9a710515  MigrationForm.cs:368  
+# 9a710515  MigrationForm.cs:371  
 #     private static readonly string[] Names = { "Review", "Uninstall in your other manager", "Install here" };
 en: Uninstall in your other manager
 tr: Désinstaller dans l'autre gestionnaire
 
-# 63cb7d18  MigrationForm.cs:368  
+# 63cb7d18  MigrationForm.cs:371  
 #     private static readonly string[] Names = { "Review", "Uninstall in your other manager", "Install here" };
 en: Install here
 tr: Installer ici
 
-# 1fb47e80  MigrationForm.cs:370    | {0} = (value + 1); {1} = Names[value]
+# 1fb47e80  MigrationForm.cs:373    | {0} = (value + 1); {1} = Names[value]
 #     internal int Step { get { return step; } set { if (step == value) return; step = value; AccessibleDescription = value >= Names.Length ? "Done" : "S...
 en: Step {0} of 3: {1}
 tr: Étape {0} sur 3 : {1}
@@ -13154,141 +13154,151 @@ tr: (ignoré)
 en: A later mod covers this one's copy, so the Manager checks it against your other mod manager's Mods folder instead of the game.
 tr: Un mod plus récent recouvre la copie de celui-ci : le Manager le compare donc au dossier Mods de votre autre gestionnaire de mods plutôt qu'au jeu.
 
-# 63fab2df  ModMigration.cs:222  IOException()  | {0} = row.Name
+# 63fab2df  ModMigration.cs:225  IOException()  | {0} = row.Name
 #     throw new IOException("Can't check " + row.Name + ": a later mod covers its files, and its download isn't in your other mod manager's Mods folder t...
 en: Can't check {0}: a later mod covers its files, and its download isn't in your other mod manager's Mods folder to compare with. Put it back there, then try again.
 tr: Impossible de vérifier {0} : un mod plus récent recouvre ses fichiers, et son téléchargement n'est pas dans le dossier Mods de votre autre gestionnaire de mods pour comparaison. Remettez-le là, puis réessayez.
 
-# d0c6f2de  ModMigration.cs:232  IOException()  | {0} = row.Name; {1} = differs; {2} = String.Join(" or ",candidates.Select(c => c.Key.Source))
+# d0c6f2de  ModMigration.cs:235  IOException()  | {0} = row.Name; {1} = differs; {2} = String.Join(" or ",candidates.Select(c => c.Key.Source))
 #     throw new IOException(row.Name + ": the download you picked differs from the one in your other mod manager's Mods folder (" + differs + "). Locate ...
 en: {0}: the download you picked differs from the one in your other mod manager's Mods folder ({1}). Locate that one instead: {2}
 tr: {0} : le téléchargement choisi diffère de celui du dossier Mods de votre autre gestionnaire de mods ({1}). Choisissez plutôt celui-ci : {2}
 
-# 86af79f2  ModMigration.cs:264  IOException()
+# 86af79f2  ModMigration.cs:272  IOException()
 #     throw new IOException("Your other mod manager's list of mods changed. Close this window and open it again to review the new list.");
 en: Your other mod manager's list of mods changed. Close this window and open it again to review the new list.
 tr: La liste de mods de votre autre gestionnaire a changé. Fermez cette fenêtre et rouvrez-la pour vérifier la nouvelle liste.
 
-# 4f7cc837  ModMigration.cs:284  IOException()
+# 4f7cc837  ModMigration.cs:292  IOException()
 #     throw new IOException("Enable the loose file loader or choose the PAK method in Game files & replacements before migrating.");
 en: Enable the loose file loader or choose the PAK method in Game files & replacements before migrating.
 tr: Activez le chargeur de fichiers libres ou choisissez la méthode PAK dans Fichiers du jeu et remplacements avant la migration.
 
-# 6cdf4c3f  ModMigration.cs:290  IOException()  | {0} = Game
+# 6cdf4c3f  ModMigration.cs:300  IOException()  | {0} = Game
 #     if (!String.Equals(Game,e.GameRoot,StringComparison.OrdinalIgnoreCase)) throw new IOException("This migration is for the game in " + Game + ". Sele...
 en: This migration is for the game in {0}. Select that folder in Settings first.
 tr: Cette migration concerne le jeu situé dans {0}. Sélectionnez d'abord ce dossier dans les Réglages.
 
-# 2b91eb9f  ModMigration.cs:297  IOException()  | {0} = r.Source
+# 2b91eb9f  ModMigration.cs:315  IOException()  | {0} = r.Source
 #     throw new IOException("Choose a download outside the game, backups and Manager data: " + r.Source);
 en: Choose a download outside the game, backups and Manager data: {0}
 tr: Choisissez un téléchargement hors du jeu, des sauvegardes et des données du Manager : {0}
 
-# b36e057a  ModMigration.cs:302  IOException()  | {0} = r.Source
+# b36e057a  ModMigration.cs:320  IOException()  | {0} = r.Source
 #     throw new IOException("A download changed or went missing since the review: " + r.Source);
 en: A download changed or went missing since the review: {0}
 tr: Un téléchargement a changé ou a disparu depuis la vérification : {0}
 
-# 1cfcaa84  ModMigration.cs:308  IOException()  | {0} = r.Name
+# 1cfcaa84  ModMigration.cs:326  IOException()  | {0} = r.Name
 #     throw new IOException(r.Name + ": the download no longer has the reviewed files.");
 en: {0}: the download no longer has the reviewed files.
 tr: {0} : le téléchargement n'a plus les fichiers vérifiés.
 
-# a9113fad  ModMigration.cs:312  IOException()  | {0} = r.Name
+# a9113fad  ModMigration.cs:330  IOException()  | {0} = r.Name
 #     throw new IOException(r.Name + " overlaps a mod or tool this Manager already has installed, or another mod in the list. Uninstall it here first.");
 en: {0} overlaps a mod or tool this Manager already has installed, or another mod in the list. Uninstall it here first.
 tr: {0} chevauche un mod ou un outil déjà installé par ce Manager, ou un autre mod de la liste. Désinstallez-le d'abord ici.
 
-# 9cb7828e  ModMigration.cs:420  IOException()
+# 9cb7828e  ModMigration.cs:436  IOException()
 #     if (Rows.Any(r => !r.Skipped && (r.Problem != null || r.Source == null))) throw new IOException("Resolve or skip every mod that needs attention bef...
 en: Resolve or skip every mod that needs attention before starting migration.
 tr: Réglez ou ignorez chaque mod qui demande votre attention avant de lancer la migration.
 
-# 222aba6e  ModMigration.cs:421  IOException()
+# 222aba6e  ModMigration.cs:437  IOException()
 #     if (active.Count == 0) throw new IOException("Every mod is skipped, so there is nothing to move here.");
 en: Every mod is skipped, so there is nothing to move here.
 tr: Tous les mods sont ignorés : il n'y a rien à transférer ici.
 
-# 6dac9262  ModMigration.cs:430  Report()  | {0} = layer.Name
+# 6dac9262  ModMigration.cs:451  Report()  | {0} = layer.Name
 #     OperationContext.Report("Checking " + layer.Name, i, layers.Count);
 # 6dac9262  ReplaceEngine.cs:1878  Report()  | {0} = Path.GetFileName(file.Path)
 #     OperationContext.Report("Checking " + Path.GetFileName(file.Path), done++, mod.Files.Count);
 en: Checking {0}
 tr: Vérification de {0}
 
-# 602945b4  ModMigration.cs:437  IOException()  | {0} = key
+# 602945b4  ModMigration.cs:458  IOException()  | {0} = key
 #     throw new IOException("This migration cannot verify the installed program or numbered PAK: " + key);
 en: This migration cannot verify the installed program or numbered PAK: {0}
 tr: Cette migration ne peut pas vérifier le programme installé ou le PAK numéroté : {0}
 
-# f64d60d6  ModMigration.cs:460  IOException()  | {0} = layer.Name; {1} = key
+# f64d60d6  ModMigration.cs:481  IOException()  | {0} = layer.Name; {1} = key
 #     throw new IOException(layer.Name + ": the download doesn't match the file in the game (" + key + "). Locate the one it was installed from.");
 en: {0}: the download doesn't match the file in the game ({1}). Locate the one it was installed from.
 tr: {0} : le téléchargement ne correspond pas au fichier du jeu ({1}). Choisissez celui d'où il a été installé.
 
-# cd737dda  ModMigration.cs:473  IOException()
+# aa1594c4  ModMigration.cs:496  IOException()
+#     throw new IOException(failed.Count == 1 ? "1 mod needs attention after checking it against the game. It is listed first: locate its download or ski...
+en: 1 mod needs attention after checking it against the game. It is listed first: locate its download or skip it, then start again.
+tr: Après vérification par rapport au jeu, 1 mod demande votre attention. Il est en tête de liste : trouvez son téléchargement ou ignorez-le, puis relancez.
+
+# 25d5f21b  ModMigration.cs:497  IOException()  | {0} = failed.Count
+#     failed.Count + " mods need attention after checking them against the game. They are listed first: locate each download or skip it, then start again...
+en: {0} mods need attention after checking them against the game. They are listed first: locate each download or skip it, then start again.
+tr: Après vérification par rapport au jeu, {0} mods demandent votre attention. Ils sont en tête de liste : trouvez chaque téléchargement ou ignorez-le, puis relancez.
+
+# cd737dda  ModMigration.cs:501  IOException()
 #     if (File.Exists(Pending(e))) throw new IOException("A saved migration already exists. Reopen migration to resume it.");
 en: A saved migration already exists. Reopen migration to resume it.
 tr: Une migration enregistrée existe déjà. Rouvrez la migration pour la reprendre.
 
-# c8d000ab  ModMigration.cs:494    | {0} = Game
+# c8d000ab  ModMigration.cs:522    | {0} = Game
 #     if (!String.Equals(Game,e.GameRoot,StringComparison.OrdinalIgnoreCase)) return "This migration is for the game in " + Game + ". Select that folder ...
-# c8d000ab  ModMigration.cs:537  IOException()  | {0} = Game
+# c8d000ab  ModMigration.cs:565  IOException()  | {0} = Game
 #     if (!String.Equals(Game,e.GameRoot,StringComparison.OrdinalIgnoreCase)) throw new IOException("This migration is for the game in " + Game + ". Sele...
 en: This migration is for the game in {0}. Select that folder in Settings to continue.
 tr: Cette migration concerne le jeu situé dans {0}. Sélectionnez ce dossier dans les Réglages pour continuer.
 
-# b5c54932  ModMigration.cs:495  
+# b5c54932  ModMigration.cs:523  
 #     if (GameProcesses.Probe.IsGameRunning()) return "Close Street Fighter 6 to continue.";
 en: Close Street Fighter 6 to continue.
 tr: Fermez Street Fighter 6 pour continuer.
 
-# 2fd67b14  ModMigration.cs:496    | {0} = Root
+# 2fd67b14  ModMigration.cs:524    | {0} = Root
 #     if (!Directory.Exists(Root)) return "Can't find your other mod manager's folder: " + Root + ". Reconnect its drive to continue.";
 en: Can't find your other mod manager's folder: {0}. Reconnect its drive to continue.
 tr: Dossier de votre autre gestionnaire de mods introuvable : {0}. Reconnectez son disque pour continuer.
 
-# 3e4ff15d  ModMigration.cs:501  
+# 3e4ff15d  ModMigration.cs:529  
 #     return "Waiting for your other mod manager to finish saving.";
 en: Waiting for your other mod manager to finish saving.
 tr: En attente de la fin de l'enregistrement de votre autre gestionnaire de mods.
 
-# 04803923  ModMigration.cs:506    | {0} = ex.Message
+# 04803923  ModMigration.cs:534    | {0} = ex.Message
 #     catch (Exception ex) { if (!(ex is IOException || ex is UnauthorizedAccessException)) throw; return "Waiting to read your other mod manager's list ...
 en: Waiting to read your other mod manager's list of mods: {0}
 tr: En attente de la lecture de la liste de mods de votre autre gestionnaire : {0}
 
-# 15533b25  ModMigration.cs:509  IOException()
+# 15533b25  ModMigration.cs:537  IOException()
 #     if (!CompatibilityChecked) throw new IOException("This plan predates the compatibility checks. Keep the remaining mods installed. Forget this plan ...
 en: This plan predates the compatibility checks. Keep the remaining mods installed. Forget this plan and review the full setup again before uninstalling.
 tr: Ce plan est antérieur aux contrôles de compatibilité. Gardez les mods restants installés. Oubliez ce plan et revérifiez toute la configuration avant de désinstaller.
 
-# 181ea8bb  ModMigration.cs:512  
+# 181ea8bb  ModMigration.cs:540  
 #     if (GameProcesses.Probe.IsFluffyRunning()) return "Close your other mod manager. This window continues on its own.";
 en: Close your other mod manager. This window continues on its own.
 tr: Fermez votre autre gestionnaire de mods. Cette fenêtre continue toute seule.
 
-# 24c9a985  ModMigration.cs:519  IOException()
+# 24c9a985  ModMigration.cs:547  IOException()
 #     throw new IOException("The saved migration has changed. Reopen migration.");
 en: The saved migration has changed. Reopen migration.
 tr: La migration enregistrée a changé. Rouvrez la migration.
 
-# a443e653  ModMigration.cs:540  RequireIdle()
+# a443e653  ModMigration.cs:568  RequireIdle()
 #     if (e.JournalPending) { GameProcesses.RequireIdle("resume migration"); e.Recover(); }
 en: resume migration
 tr: reprendre la migration
 
-# e00f4efe  ModMigration.cs:549  IOException()  | {0} = f.Key
+# e00f4efe  ModMigration.cs:577  IOException()  | {0} = f.Key
 #     throw new IOException("This game file isn't back to its original yet: " + f.Key + ". In your other mod manager, uninstall all mods again, then choo...
 en: This game file isn't back to its original yet: {0}. In your other mod manager, uninstall all mods again, then choose Retry migration.
 tr: Ce fichier du jeu n'est pas encore revenu à l'original : {0}. Dans votre autre gestionnaire de mods, désinstallez à nouveau tous les mods, puis choisissez Relancer la migration.
 
-# 4eb03494  ModMigration.cs:552  IOException()
+# 4eb03494  ModMigration.cs:580  IOException()
 #     if (e.OrphanedRows(out where) > 0) throw new IOException("Game archive entries still need repair. Review them on Installed, then resume migration.");
 en: Game archive entries still need repair. Review them on Installed, then resume migration.
 tr: Des entrées d'archive du jeu doivent encore être réparées. Vérifiez-les dans Installés, puis reprenez la migration.
 
-# 0f1049f2  ModMigration.cs:553  RequireIdle()
+# 0f1049f2  ModMigration.cs:581  RequireIdle()
 #     GameProcesses.RequireIdle("migrate mods");
 en: migrate mods
 tr: transférer les mods
