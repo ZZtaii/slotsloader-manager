@@ -1217,6 +1217,13 @@ typedef struct SF6CoreAPI {
      * was refused (logged once): no entry. See core/src/guide_entry.cpp. */
     SF6CoreStatus (SF6CORE_CALL *guide_entry)(SF6CoreClient* client, int32_t id, int32_t key, const char* word);
 
+    /* -- Core 0.9.75 (appended: probe with SF6CORE_HAS(api, guide_entry_at)) --
+     * guide_entry with a side: 0 = after the game's entries (guide_entry itself), 1 = at the bar's right end, right-aligned, as far
+     * from the screen's right edge as the game's first entry is from its left edge; a second side-1 entry goes to the left of the
+     * first. Same rules otherwise (ask it every frame; NULL or "" takes it away; one id per entry whatever its side).
+     * ERR_INVALID_ARG: another side. */
+    SF6CoreStatus (SF6CORE_CALL *guide_entry_at)(SF6CoreClient* client, int32_t id, int32_t key, const char* word, int32_t side);
+
 } SF6CoreAPI;
 
 #ifdef __cplusplus

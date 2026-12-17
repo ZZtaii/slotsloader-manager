@@ -95,6 +95,16 @@ extern "C" __declspec(dllexport) int SF6UISlots_Overrides(char* buf, int cap) {
     __try { return ui_slots_overrides(buf, cap); }
     __except (EXCEPTION_EXECUTE_HANDLER) { return -1; }
 }
+// The voice choices of reframework\sound_mods, "key\tfighter\tlang\tname\n" each (the plugin's voice_choice.cpp)
+extern "C" __declspec(dllexport) int SF6VoiceSlots_List(char* buf, int cap) {
+    __try { return voice_slots_list(buf, cap); }
+    __except (EXCEPTION_EXECUTE_HANDLER) { return -1; }
+}
+// The chosen voice slots' keys, comma-separated, the whole choice: served at once (stage_redirect.hpp)
+extern "C" __declspec(dllexport) int SF6VoiceSlots_Apply(const char* keys) {
+    __try { return voice_slots_apply(keys); }
+    __except (EXCEPTION_EXECUTE_HANDLER) { return -1; }
+}
 #endif
 
 // Appends one line to the loader log (same file as loader_core), so a chained module is visible
@@ -329,6 +339,7 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID reserved) {
         run_stage_loader();
         title_slots_set(stage_loader_titles());
         ui_slots_set(stage_loader_ui());
+        voice_slots_set(stage_loader_voice());
 #endif
 
         // ---- Costume loader: synchronous, SEH-wrapped. Never crash the game. ----

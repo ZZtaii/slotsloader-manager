@@ -8,7 +8,7 @@
 
 #include "texts.hpp"
 
-enum class Category { Unknown, Costume, Stage, UIPack, TitlePack, Colours, Music };
+enum class Category { Unknown, Costume, Stage, UIPack, TitlePack, Colours, Music, Sound };
 enum class ItemKind { Missing, Folder, Archive, Pak, ColourFile, Audio, Other };
 
 const char* category_key(Category c);          // "costume", "stage", "ui_pack", "title_pack", "colours", "music", "unknown"
@@ -41,6 +41,9 @@ struct Classification {
     std::string title;                 // a track or a music mod: its title in the game (UTF-8, common/music_title.hpp)
     int title_from = 0;                // where it comes from: music.hpp's TitleFrom (0 the name, 1 the name with its number cut,
                                        // 2 the file's tag, 3 modinfo.ini)
+    // Sound (reframework\sound_mods, the Slots Loader's sound_mods.hpp): its fighters' voice media banks (natives paths, lower case,
+    // sorted). Several mods of one voice are all installed: each is a choice in the game's Character-Specific Settings
+    std::vector<std::string> sound_banks;
 };
 
 // What classification needs, loaded once per game folder (the worker does it before the first item)
