@@ -27,6 +27,29 @@ namespace SlotsInstaller
                 Proof = new[] { "natives/stm/product/level/scene/wtc/wtc0400/control/area/wtc0400_48.scn.20",
                                 "natives/stm/product/level/scene/wtc/wtc0400/control/area/wtc0400_42.scn.20",
                                 "natives/stm/product/level/scene/wtc/wtc0100/control/area/wtc0100_00_night.scn.20" } },
+            // 17 Dec 2026 game update (Steam build 26450656): five types used by costume scenes, prefabs and model parts files
+            // changed only their signature. Every game file that holds one of them (2,884 scenes, prefabs and user files)
+            // reads end to end with the layout of the REasy dump of 8 Nov 2026, and every one shows the current signature.
+            new Migration { Type = 0x3F832FE5, Old = 0x893E9FE8, Current = 0xCC9959AF, Name = "app.battle.assets.FighterVisualHolder.SettingData",
+                Proof = new[] { "natives/stm/product/charparam/esf/esf000/esfcmn000.scn.20",
+                                "natives/stm/product/charparam/wnf/npc008/wnf008v00.scn.20",
+                                "natives/stm/product/charparam/wnf/npc202/wnf202v21.scn.20" } },
+            new Migration { Type = 0xC413D9AC, Old = 0xCABE6DEF, Current = 0x5F13DAA9, Name = "app.battle.assets.PartsContainer",
+                Proof = new[] { "natives/stm/product/charparam/gmnp/gmnp003/battle_ud/gmnp003v00_model_parts.user.2",
+                                "natives/stm/product/charparam/wtf/wtf018/battle_ud/wtf018v00_model_parts.user.2",
+                                "natives/stm/product/charparam/wnf/npc650/wnf650v00.scn.20" } },
+            new Migration { Type = 0x7B5E12C1, Old = 0x78DAECB8, Current = 0xBE765A4D, Name = "app.PlayerBehavior",
+                Proof = new[] { "natives/stm/product/charparam/gmnp/gmnp005/prefab/gmnp005v00.pfb.17",
+                                "natives/stm/product/charparam/gmnp/gmnp017/prefab/gmnp017v00.pfb.17",
+                                "natives/stm/product/charparam/esf/esf033/prefab/esf033v00.pfb.17" } },
+            new Migration { Type = 0x833D12F9, Old = 0xE0F1B24B, Current = 0xE1F72E6E, Name = "app.worldtour.WTNpcVisualAttachedData",
+                Proof = new[] { "natives/stm/product/model/npc/prefab/npc5 c/npc5196_00.pfb.17",
+                                "natives/stm/product/model/npc/prefab/npc5 c/npc5544_00.pfb.17",
+                                "natives/stm/product/model/npc/prefab/npc8 f/npc8068_00.pfb.17" } },
+            new Migration { Type = 0x019A4058, Old = 0x6ABFC452, Current = 0x41AB49E4, Name = "app.worldtour.WTAttachmentController",
+                Proof = new[] { "natives/stm/product/charparam/attachment/lhand_atc030/lhand_atc030.pfb.17",
+                                "natives/stm/product/charparam/attachment/rhand_atc021/rhand_atc021.pfb.17",
+                                "natives/stm/product/event/cutscene/cs01/cs01_0002_011/event/eventscene.scn.20" } },
         };
 
         internal const long PakReadLimit = 512L * 1024 * 1024;   // as PakIndex.ReadRaw
@@ -112,7 +135,9 @@ namespace SlotsInstaller
             var results = new List<FixResult>();
             foreach (var pair in done.OrderBy(p => p.Key.Name, StringComparer.Ordinal))
                 results.Add(new FixResult { Kind = "signature", Count = pair.Value, Changed = true,
-                    Message = "Outdated type signature updated (" + pair.Value + " instance" + (pair.Value == 1 ? "" : "s") + " of " + pair.Key.Name + (inPak ? ", in " + files + " file" + (files == 1 ? "" : "s") + " inside the PAK" : "") + ")" });
+                    Message = !inPak ? String.Format(pair.Value == 1 ? "Outdated type signature updated (1 instance of {1})" : "Outdated type signature updated ({0} instances of {1})", pair.Value, pair.Key.Name)
+                        : String.Format(pair.Value == 1 ? (files == 1 ? "Outdated type signature updated (1 instance of {1}, in 1 file inside the PAK)" : "Outdated type signature updated (1 instance of {1}, in {2} files inside the PAK)")
+                                                        : (files == 1 ? "Outdated type signature updated ({0} instances of {1}, in 1 file inside the PAK)" : "Outdated type signature updated ({0} instances of {1}, in {2} files inside the PAK)"), pair.Value, pair.Key.Name, files) });
             foreach (Migration m in needed.OrderBy(m => m.Name, StringComparer.Ordinal))
                 results.Add(new FixResult { Kind = "stale", Warning = true,
                     Message = "Older signature of " + m.Name + " left as it is (the game's current one could not be confirmed); the mod may not load" });

@@ -80,3 +80,15 @@ int ui_slots_apply(const char* choices_json);
 // in the archive's case). cap must hold the text and its terminating NUL: returns its length (0 when nothing differs), the
 // length needed when cap is too small (nothing written), -1 when not running. Exported as SF6UISlots_Overrides.
 int ui_slots_overrides(char* buf, int cap);
+
+// The voice choices (stage_loader_voice), before stage_slots_start. None is served until the plugin names the chosen ones (its
+// voice_choice.cpp, from settings.json "voice_choices" and the game's own settings): each chosen slot's copies in place of the
+// game's banks, from the next time the game asks for them (a fighter's pick, a battle's load).
+void voice_slots_set(const std::vector<sound_mods::VoiceSlot>& slots);
+// The chosen slots' keys, comma-separated ("" none), the whole choice: applied at once. Returns the number of files served from
+// copies now, -1 when the stage slots are not running. Exported by amd_ags_x64.dll as SF6VoiceSlots_Apply.
+int voice_slots_apply(const char* keys);
+// The voice choices, one per line: "key\tfighter\tlang\tname\n" (sound_mods::slots_text). cap must hold the text and its NUL:
+// returns its length, the length needed when cap is too small (nothing written), -1 when not running. Exported as
+// SF6VoiceSlots_List.
+int voice_slots_list(char* buf, int cap);

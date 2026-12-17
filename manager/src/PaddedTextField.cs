@@ -35,7 +35,7 @@ namespace SlotsInstaller
         internal int TextLength {get {return Editor.TextLength;}}
         internal void Clear() {Editor.Clear();}
         internal int TrailingSpace {get {return trailingSpace;} set {trailingSpace=Math.Max(0,value);LayoutEditor();}}
-        internal string PlaceholderText {get {return placeholderText;} set {placeholderText=value ?? "";ApplyPlaceholder();}}
+        internal string PlaceholderText {get {return placeholderText;} set {placeholderText=Lang.T(value ?? "");ApplyPlaceholder();}}   // 1.3: translated
         private void ApplyPlaceholder() {if(Editor!=null && Editor.IsHandleCreated)SendMessage(Editor.Handle,0x1501,IntPtr.Zero,placeholderText);}
         internal void LayoutEditor()
         {

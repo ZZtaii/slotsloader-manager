@@ -92,6 +92,16 @@ fork 1.9.7-custom, MIT).
   too), `base` with RuntimeOptions, and left out of the outfits' ids (each keeps its slot). Before, it was one more
   choice of the group: the outfit wore the mod's mesh over the game's material file (the dark checkerboard) or lost
   its textures (the part rebuilt from the game's).
+- **Groups that are one choice** (16/12, Manager mode only, fingerprint `;manager_mode12`): groups of two options or more (not
+  the main files) whose options with a mesh all ship one same mesh or material file of a costume part,
+  the same one as another such group's, are one list of alternatives for the outfits a build makes: one outfit per
+  option, in folder order, not one per pairing ("Ingrid C1 Bare Legs Bundle": "02 C1 Shoes Variants" and "03 Barefoot
+  Variants", every option the body mesh: 12 outfits, not 36 where the later group's mesh hid the other's). Groups whose
+  options ship other files (an outfit, shoes of their own) still multiply. An option of such a list without a mesh
+  ("Painted Nails": colour files only) is no outfit: left out of the outfits as an optional part is (an option of the
+  in-game menu). The groups stay as they are in `costume_options.json`. A guess from the files: the log names the list
+  ("groups A, B: alternatives of one another"), nothing is refused. The normal mode (an archive dropped by hand) crosses
+  the groups as before. Test: `costumes/tools/alternative_lists_test`.
 - **Option**: `id` (8 hex digits, a hash of the group key and the option's folder name: stable when the archive is
   updated or renamed; unchanged for mods without nested menus), `name` (from `modinfo.ini`), `folder`, its files,
   and a `mode`:

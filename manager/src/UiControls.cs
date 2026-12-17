@@ -30,10 +30,10 @@ namespace SlotsInstaller
         internal static readonly Color Selected = Color.FromArgb(43, 47, 55);
         internal static readonly Color Green = Color.FromArgb(134, 207, 166);
         internal static readonly Color Red = Color.FromArgb(244, 132, 133);
-        internal static readonly Font Normal = new Font(UiFonts.Family, 10F);
-        internal static readonly Font Small = new Font(UiFonts.Family, 9F);
-        internal static readonly Font Tiny = new Font(UiFonts.Family, 8F);
-        internal static readonly Font Strong = new Font(UiFonts.Family, 10F, FontStyle.Bold);
+        internal static readonly Font Normal = new Font(UiFonts.Ui, 10F);
+        internal static readonly Font Small = new Font(UiFonts.Ui, 9F);
+        internal static readonly Font Tiny = new Font(UiFonts.Ui, 8F);
+        internal static readonly Font Strong = new Font(UiFonts.Ui, 10F, FontStyle.Bold);
     }
 
     internal sealed class FlatButton : Button
@@ -88,7 +88,8 @@ namespace SlotsInstaller
             // 4 Dec 2026: a narrow button (four actions in a row) shows the label alone rather than a clipped key cap.
             if (total > Width - Padding.Horizontal)
             {
-                TextRenderer.DrawText(g, Text, Font, new Rectangle(Padding.Left, 0, Math.Max(0, Width - Padding.Horizontal), Height), foreground, flags | TextFormatFlags.HorizontalCenter | TextFormatFlags.EndEllipsis);
+                int room = Math.Max(0, Width - Padding.Horizontal);
+                TextRenderer.DrawText(g, Text, FitText.For(g, Text, Font, room, flags), new Rectangle(Padding.Left, 0, room, Height), foreground, flags | TextFormatFlags.HorizontalCenter | TextFormatFlags.EndEllipsis);
                 KeyHintBounds = Rectangle.Empty; return;
             }
             int x = Math.Max(Padding.Left, (Width - total) / 2), mid = Height / 2;
@@ -159,7 +160,8 @@ namespace SlotsInstaller
                 int icon = DpiMetrics.Px(this, 20), gap = DpiMetrics.Px(this, 3), top = Math.Max(0, (Height - icon - gap - labelHeight) / 2);
                 Glyphs.Draw(e.Graphics, Glyph, new Rectangle(0, top, Width, icon), foreground, DeviceDpi);
                 Color label = !Enabled ? DisabledText : Danger ? Palette.Red : hovering || Focused ? Palette.Text : Color.FromArgb(201, 204, 211);
-                TextRenderer.DrawText(e.Graphics, TileLabel ?? Text, Palette.Small, new Rectangle(DpiMetrics.Px(this, 2), top + icon + gap, Math.Max(0, Width - DpiMetrics.Px(this, 4)), labelHeight), label, labelFlags);
+                int tileRoom = Math.Max(0, Width - DpiMetrics.Px(this, 4));
+                TextRenderer.DrawText(e.Graphics, TileLabel ?? Text, FitText.For(e.Graphics, TileLabel ?? Text, Palette.Small, tileRoom, labelFlags), new Rectangle(DpiMetrics.Px(this, 2), top + icon + gap, tileRoom, labelHeight), label, labelFlags);
             }
             else if (Arrow != null)
             {
@@ -177,7 +179,9 @@ namespace SlotsInstaller
             else
             {
                 TextFormatFlags alignment = TextAlign == ContentAlignment.MiddleLeft ? TextFormatFlags.Left : TextFormatFlags.HorizontalCenter;
-                TextRenderer.DrawText(e.Graphics, Text, Font, new Rectangle(Padding.Left, DpiMetrics.Px(this, 2), Math.Max(0, Width - Padding.Horizontal), Height - DpiMetrics.Px(this, 4)), foreground, alignment | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+                const TextFormatFlags plain = TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix;
+                int room = Math.Max(0, Width - Padding.Horizontal);
+                TextRenderer.DrawText(e.Graphics, Text, FitText.For(e.Graphics, Text, Font, room, plain), new Rectangle(Padding.Left, DpiMetrics.Px(this, 2), room, Height - DpiMetrics.Px(this, 4)), foreground, alignment | plain);
             }
             if (Focused && ShowFocusCues)
             {

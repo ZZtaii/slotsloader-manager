@@ -456,7 +456,7 @@ namespace SlotsInstaller
             if (c.Kind == "files") text = c.Enabled ? (c.NewWins ? "Overrides " + ReplacePlanner.N(c.Shared, "file") + " from '" + c.ModName + "' (this install wins)" : "'" + c.ModName + "' keeps " + ReplacePlanner.N(c.Shared, "shared file") + " (higher in the list)") : "Shares " + ReplacePlanner.N(c.Shared, "file") + " with '" + c.ModName + "' (disabled)";
             else if (!c.Enabled) text = area + " also has '" + c.ModName + "' (disabled) · " + ReplacePlanner.N(c.Shared, "shared file");
             else if (!c.NewWins) text = area + " already has '" + c.ModName + "' · it keeps " + ReplacePlanner.N(c.Shared, "shared file") + " (higher in the list)";
-            else text = area + " already has '" + c.ModName + "' · overrides " + (rest == 0 ? ReplacePlanner.AllOfIts(c.TheirFiles) : c.Shared + " of its " + c.TheirFiles + " files; " + rest + (rest == 1 ? " stays" : " stay") + " active");
+            else text = area + " already has '" + c.ModName + "' · overrides " + (rest == 0 ? ReplacePlanner.AllOfIts(c.TheirFiles) : String.Format(rest == 1 ? "{0} of its {1} files; {2} stays active" : "{0} of its {1} files; {2} stay active", c.Shared, c.TheirFiles, rest));
             return text + (more > 0 ? " · +" + more + " more" : "");
         }
 

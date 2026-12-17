@@ -30,6 +30,61 @@ $help = Join-Path $taskRoot 'docs\HELP.md'
 # 7 Dec 2026: per master shader, game material files for the outdated-material repair (MaterialUpdate.cs).
 $materialRefs = Join-Path $taskRoot 'assets\material-references.txt'
 if (-not (Test-Path -LiteralPath $materialRefs)) { throw "assets\material-references.txt is missing: $materialRefs" }
+# 1.3: the interface languages (src\Lang.cs). lang\<code>.txt also holds the translators' notes; only the en:/tr: pairs
+# that have a translation go in, gzipped, as SlotsInstaller.Lang.<code>.txt.gz, and the translated Help lang\HELP.<code>.md
+# as SlotsInstaller.Help.<code>.md.gz. Inside the exe, because the updater accepts no new files in a release zip.
+# The app only: the command line stays English.
+function Write-Gzip([string]$Text, [string]$Path) {
+    $bytes = (New-Object Text.UTF8Encoding($false)).GetBytes($Text)
+    $file = [IO.File]::Create($Path)
+    try { $zip = New-Object IO.Compression.GZipStream($file, [IO.Compression.CompressionLevel]::Optimal); $zip.Write($bytes, 0, $bytes.Length); $zip.Dispose() } finally { $file.Dispose() }
+}
+$langDir = Join-Path $taskRoot 'lang'
+$langObj = Join-Path $taskRoot 'obj\lang'
+New-Item -ItemType Directory -Path $langObj -Force | Out-Null
+$langResources = @()
+# lang\languages.txt names them (code, name, English name, credits; tools/lang/catalogue.py import adds a line) and goes
+# in too, so the Language menu lists exactly what was built.
+$languageList = Join-Path $langDir 'languages.txt'
+$languageCodes = @()
+if (Test-Path -LiteralPath $languageList) {
+    foreach ($line in [IO.File]::ReadAllLines($languageList, [Text.Encoding]::UTF8)) {
+        if ($line.Trim().Length -eq 0 -or $line.StartsWith('#')) { continue }
+        $code = $line.Split("`t")[0].Trim()
+        if ($code -notmatch '^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$') { throw "lang\languages.txt: '$code' is not a language code" }
+        $languageCodes += $code
+    }
+    $langResources += "/resource:$languageList,SlotsInstaller.Lang.languages.txt"
+}
+foreach ($code in $languageCodes) {
+    $catalogue = Join-Path $langDir "$code.txt"
+    if (-not (Test-Path -LiteralPath $catalogue)) { continue }
+    $kept = New-Object Text.StringBuilder
+    $en = $null
+    foreach ($line in [IO.File]::ReadAllLines($catalogue, [Text.Encoding]::UTF8)) {
+        if ($line.StartsWith('# Obsolete')) { break }   # text the source no longer has: kept for the translators only
+        if ($line.StartsWith('en: ')) { $en = $line }
+        elseif ($null -ne $en -and $line.StartsWith('tr:')) { if ($line.Length -gt 4) { [void]$kept.Append($en).Append("`n").Append($line).Append("`n") }; $en = $null }
+    }
+    $packed = Join-Path $langObj "$code.txt.gz"
+    Write-Gzip $kept.ToString() $packed
+    $langResources += "/resource:$packed,SlotsInstaller.Lang.$code.txt.gz"
+    $helpText = Join-Path $langDir "HELP.$code.md"
+    if (Test-Path -LiteralPath $helpText) {
+        $packedHelp = Join-Path $langObj "HELP.$code.md.gz"
+        Write-Gzip ([IO.File]::ReadAllText($helpText, [Text.Encoding]::UTF8)) $packedHelp
+        $langResources += "/resource:$packedHelp,SlotsInstaller.Help.$code.md.gz"
+    }
+}
+# Check builds: every English text as the pseudo-language (SLOTSLOADER_LANG=qps), so a screenshot shows what is not
+# translated (plain English) and what may not fit (the pseudo text runs a third longer).
+if ($Checks -and (Test-Path -LiteralPath (Join-Path $langDir 'ja.txt'))) {
+    $all = New-Object Text.StringBuilder
+    foreach ($line in [IO.File]::ReadAllLines((Join-Path $langDir 'ja.txt'), [Text.Encoding]::UTF8)) { if ($line.StartsWith('en: ')) { [void]$all.Append($line).Append("`ntr:`n") } }
+    $packed = Join-Path $langObj 'qps.txt.gz'
+    Write-Gzip $all.ToString() $packed
+    $langResources += "/resource:$packed,SlotsInstaller.Lang.qps.txt.gz"
+}
 # 2.4.0: the Assistant's knowledge pack, generated from the user-facing docs (deterministic; fails on excluded text).
 $knowledge = Join-Path $taskRoot 'obj\assistant-knowledge.md'
 & (Join-Path $taskRoot 'tools\Build-AssistantKnowledge.ps1') -Project $taskRoot -Output $knowledge
@@ -49,7 +104,7 @@ $sources = @(Get-ChildItem -LiteralPath (Join-Path $taskRoot 'src') -Filter '*.c
 if (-not $Checks) { $sources = @($sources | Where-Object { $_.Name -notlike '*Checks.cs' -and $checkSources -notcontains $_.Name }) }
 $sourceFiles = @($previews) + @($sources | ForEach-Object { $_.FullName })
 $define = if ($Checks) { 'CHECKS' } else { 'RELEASED' }   # RELEASED is not read by any source; it keeps the two command lines the same shape
-& $compiler /nologo /target:winexe "/define:$define" /main:SlotsInstaller.Program /platform:x64 /optimize+ "/out:$target" "/win32manifest:$(Join-Path $taskRoot 'src\app.manifest')" "/win32icon:$appIcon" "/resource:$appIcon,SlotsInstaller.AppIcon" "/resource:$knowledge,SlotsInstaller.AssistantKnowledge.md" "/resource:$loaderPin,SlotsInstaller.Dependencies.json" "/resource:$brewedLogo,SlotsInstaller.BrewedVfx.png" "/resource:$help,SlotsInstaller.Help.md" "/resource:$materialRefs,SlotsInstaller.MaterialReferences.txt" /r:Accessibility.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll /r:System.Web.Extensions.dll /r:System.Net.Http.dll /r:System.Security.dll /r:Microsoft.VisualBasic.dll $sourceFiles
+& $compiler /nologo /target:winexe "/define:$define" /main:SlotsInstaller.Program /platform:x64 /optimize+ "/out:$target" "/win32manifest:$(Join-Path $taskRoot 'src\app.manifest')" "/win32icon:$appIcon" "/resource:$appIcon,SlotsInstaller.AppIcon" "/resource:$knowledge,SlotsInstaller.AssistantKnowledge.md" "/resource:$loaderPin,SlotsInstaller.Dependencies.json" "/resource:$brewedLogo,SlotsInstaller.BrewedVfx.png" "/resource:$help,SlotsInstaller.Help.md" "/resource:$materialRefs,SlotsInstaller.MaterialReferences.txt" $langResources /r:Accessibility.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll /r:System.Web.Extensions.dll /r:System.Net.Http.dll /r:System.Security.dll /r:Microsoft.VisualBasic.dll $sourceFiles
 if ($LASTEXITCODE -ne 0) { throw 'Compilation failed.' }
 Copy-Item -LiteralPath (Join-Path $taskRoot 'src\app.config') -Destination ($target + '.config') -Force
 Write-Output "Built $target"

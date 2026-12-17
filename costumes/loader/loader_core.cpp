@@ -6,6 +6,7 @@
 #endif
 #include "pak.hpp"
 #include "patch.hpp"
+#include "crc_migrations.hpp"
 #include "structural_scene.hpp"
 #include "structural_msg.hpp"
 #include "vanilla_inventory.hpp"
@@ -975,6 +976,30 @@ static const std::unordered_set<uint32_t> CRC_UPGRADABLE = {
 };
 static std::unordered_set<std::string> g_crc_upgraded_files;
 static std::unordered_map<uint32_t, std::unordered_set<std::string>> g_crc_stale_files;
+
+// Scene, prefab and user files made before a game update: CRC_MIGRATIONS (crc_migrations.hpp, shared with the stage loader)
+static std::vector<CrcMigration> g_crc_migrations, g_crc_unconfirmed;   // confirmed by this game / not
+static std::string g_rules_rsz = "rsz1";   // RULES_RSZ with the confirmed rows (load_current_crcs)
+static std::unordered_set<std::string> g_crc_migrated_files;
+static std::unordered_map<uint32_t, std::unordered_set<std::string>> g_crc_unconfirmed_files;
+
+// Which rows the game confirms (crc_migrations.hpp)
+static void confirm_crc_migrations(PakReader& base_pak) {
+    g_crc_migrated_files.clear(); g_crc_unconfirmed_files.clear();
+    const uint32_t mask = ::confirm_crc_migrations(base_pak, g_crc_migrations, g_crc_unconfirmed);
+    char tag[24];
+    snprintf(tag, sizeof tag, "rsz1-%x", mask);
+    g_rules_rsz = tag;
+}
+static const char* migration_name(uint32_t type) { return crc_migration_name(type); }
+// A scene, prefab or user file's old signatures brought to the current ones (CRC_MIGRATIONS); source names it in the log
+static size_t migrate_signatures(std::vector<uint8_t>& data, const std::string& source) {
+    std::unordered_set<uint32_t> stale;
+    const size_t n = migrate_rsz_crcs(data, g_crc_migrations, g_crc_unconfirmed, &stale);
+    if (n > 0) { g_crc_migrated_files.insert(source); bcache::effect('M', source); }
+    for (uint32_t t : stale) { g_crc_unconfirmed_files[t].insert(source); bcache::effect('N', std::to_string(t) + "|" + source); }
+    return n;
+}
 // Colour files of 2023 (Cloth without ClothFur_Color, e.g. KenSFV): converted to the current layout,
 // the fur block copied from this game colour file, where it is disabled.
 static std::vector<uint8_t> g_cmd_reference;
@@ -1049,6 +1074,7 @@ static std::unordered_map<uint32_t, uint32_t> cmd_signatures(const std::vector<u
 // not the 2023 layout template (its fur block may be another fighter's). From ZZtaii's Slotsloader fork
 // (1.10.8), MIT.
 static void load_current_crcs(PakReader& base_pak) {
+    confirm_crc_migrations(base_pak);
     g_swap_official = &base_pak; g_swap_donors.clear(); g_swap_reported.clear();
     g_current_crc.clear(); g_crc_upgraded_files.clear(); g_crc_stale_files.clear();
     g_cmd_reference.clear(); g_layout_upgraded_files.clear();
@@ -1101,18 +1127,19 @@ static size_t upgrade_mod_user(std::vector<uint8_t>& data, const std::string& so
         if (bad) { g_tex_bad_files.insert(source); bcache::effect('B', source); }
         return size_t(fixed);
     }
-    if (g_current_crc.empty() || data.size() < 4 || memcmp(data.data(), "USR\0", 4) != 0) return 0;
+    const size_t migrated = migrate_signatures(data, source);   // scenes, prefabs, user files (CRC_MIGRATIONS)
+    if (g_current_crc.empty() || data.size() < 4 || memcmp(data.data(), "USR\0", 4) != 0) return migrated;
     size_t garments = 0;
     if (upgrade_costume_material_layout(data, g_current_crc, g_cmd_reference, &garments)) {
         g_layout_upgraded_files.insert(source);
         bcache::effect('L', source);
-        return garments;
+        return garments + migrated;
     }
     std::unordered_set<uint32_t> stale;
     size_t n = upgrade_user_crcs(data, g_current_crc, CRC_UPGRADABLE, &stale);
     if (n > 0) { g_crc_upgraded_files.insert(source); bcache::effect('U', source); }
     for (uint32_t t : stale) { g_crc_stale_files[t].insert(source); bcache::effect('S', std::to_string(t) + "|" + source); }
-    return n;
+    return n + migrated;
 }
 
 // ============================================================================
@@ -1541,13 +1568,16 @@ static void bcache_pak_read(const PakReader* r) {
 static const char* RULES_TEX = "tex1";    // upgrade_mod_user: a texture's mip table (texture_mip_check)
 static const char* RULES_USER = "usr1";   // upgrade_mod_user: colour files' type signatures and 2023 layout
 static const char* RULES_SWAP = "swp1";   // repair_mod_swap (swap_repairs.cpp), only while the swap repairs are on
+// migrate_signatures (scenes, prefabs, user files): g_rules_rsz, "rsz1-<confirmed rows>"; change "rsz1" with CRC_MIGRATIONS' rows
 // The rules a file's path says can touch it, for its lasting key: "" when none
 static std::string read_rules_tag(const ModFileRef& mf) {
     const std::string p = str_lower(mf.pak_path.empty() ? mf.disk_path : mf.pak_path);
-    if (p.empty()) return std::string("|r=") + RULES_TEX + "," + RULES_USER + (g_swap_repairs ? std::string(",") + RULES_SWAP : "");
+    if (p.empty()) return std::string("|r=") + RULES_TEX + "," + RULES_USER + "," + g_rules_rsz + (g_swap_repairs ? std::string(",") + RULES_SWAP : "");
     std::string t;
     if (p.find(".tex.") != std::string::npos) t += std::string(",") + RULES_TEX;
     if (p.find(".user.") != std::string::npos) t += std::string(",") + RULES_USER;
+    if (p.find(".user.") != std::string::npos || p.find(".scn.") != std::string::npos || p.find(".pfb.") != std::string::npos)
+        t += "," + g_rules_rsz;
     if (g_swap_repairs && !mf.pak_path.empty() && (str_ends_with(p, ".scn.20") || p.find(".user.") != std::string::npos))
         t += std::string(",") + RULES_SWAP;
     return t.empty() ? t : "|r=" + t.substr(1);
@@ -1558,7 +1588,9 @@ static bool rules_cover(const std::string& lasting, const std::vector<uint8_t>& 
     if (lasting.empty() || d.size() < 4) return true;
     const size_t r = lasting.rfind("|r=");   // a path holds no '|'
     const char* need = memcmp(d.data(), "TEX\0", 4) == 0 ? RULES_TEX : memcmp(d.data(), "USR\0", 4) == 0 ? RULES_USER : nullptr;
-    return !need || (r != std::string::npos && lasting.find(need, r) != std::string::npos);
+    if (need && (r == std::string::npos || lasting.find(need, r) == std::string::npos)) return false;
+    const bool rsz = memcmp(d.data(), "USR\0", 4) == 0 || memcmp(d.data(), "SCN\0", 4) == 0 || memcmp(d.data(), "PFB\0", 4) == 0;
+    return !rsz || (r != std::string::npos && lasting.find(g_rules_rsz, r) != std::string::npos);
 }
 static std::string lasting_key(const char* how, const ModFileRef& mf) {
     if (mf.is_disk()) {
@@ -6249,11 +6281,18 @@ struct GameFiles {
         if (g_asked_pak) {
             const bool there = loose_file_there(p);
             ask_exists_loose(p, there);
-            return there ? read_file_long(loose_file_path(p)) : std::vector<uint8_t>{};
+            if (!there) return {};
+            const std::string lp = loose_file_path(p);
+            auto d = read_file_long(lp);
+            migrate_signatures(d, lp);   // a replacement made before a game update (CRC_MIGRATIONS)
+            return d;
         }
         probe_loose(p);
         std::string full = loose_game_path(p);
-        return full.empty() ? std::vector<uint8_t>{} : read_file_long(full);
+        if (full.empty()) return {};
+        auto d = read_file_long(full);
+        migrate_signatures(d, full);
+        return d;
     }
 };
 
@@ -8344,6 +8383,8 @@ static const std::string& replay(const Kept& k) {
             case 'B': g_tex_bad_files.insert(t); break;
             case 'L': g_layout_upgraded_files.insert(t); break;
             case 'U': g_crc_upgraded_files.insert(t); break;
+            case 'M': g_crc_migrated_files.insert(t); break;
+            case 'N': { const size_t bar = t.find('|'); g_crc_unconfirmed_files[uint32_t(strtoul(t.c_str(), nullptr, 10))].insert(t.substr(bar + 1)); break; }
             case 'S': { const size_t bar = t.find('|'); g_crc_stale_files[uint32_t(strtoul(t.c_str(), nullptr, 10))].insert(t.substr(bar + 1)); break; }
             case 'R': g_cache_read.insert(t); break;
             case 'F': g_fight_checked++; break;
@@ -10355,6 +10396,106 @@ static void build_modular(const std::vector<size_t>& tree, ScanOutputs& o,
             role[gi] = std::to_string(m.size()) + " texture options, the first one kept";
         }
     }
+    // Groups that are alternatives of one another (report 12/16, "Ingrid C1 Bare Legs Bundle": main files, then "02 C1 Shoes
+    // Variants" and "03 Barefoot Variants", two groups of the mod's root where the author means one choice, an outfit from
+    // either list; every option of both ships the body mesh, esf032/001/01). Crossed, each costume wore an option of each
+    // and the later group's mesh hid the other's: "C2 Hair - Full - Barefoot - Hood - Full - C1 Shoes" showed the hood, 36
+    // costumes for 12 outfits. Groups of two options or more (not the main files) whose options with a mesh all ship one
+    // same mesh or material file of a costume part, the same one as another such group's, are one list: one costume per
+    // option (folder order), not one per pairing. Groups whose options ship other files (an outfit, shoes of their own)
+    // still multiply. An option of such a list without a mesh ("Painted Nails": colour files only) adds to the outfit
+    // picked and is none: no costume of its own, left out as an optional part is (an option of the in-game menu). A guess
+    // from the files: it changes which costumes are made, and the log says so; it refuses nothing. Manager mode only (its
+    // "Install all variants" leaves such archives in costume_mods): the normal mode crosses the groups as before.
+    std::map<size_t, size_t> option_group;   // option of a group that varies -> its group (a list holds several groups)
+    for (auto& a : axes) for (auto i : a.second) option_group[i] = a.first;
+    if (g_manager_mode) {   // Manager mode only (the user): a mod dropped by hand in costume_mods is crossed as before
+        // the mesh and material files of costume parts an option ships ("<fd>/<folder>/<part> mesh")
+        auto part_files = [&](size_t i) {
+            std::set<std::string> out;
+            for (auto& [p, mf] : g_units[i].files) {
+                const std::string low = str_lower(p);
+                const char* kind = low.find(".mesh.") != std::string::npos ? " mesh"
+                                 : low.find(".mdf2.") != std::string::npos ? " mdf" : nullptr;
+                std::string fd, folder;
+                if (!kind || !parse_model_folder(low, fd, folder)) continue;
+                const std::string part = part_number(low);
+                if (!part.empty()) out.insert(fd + "/" + folder + "/" + part + kind);
+            }
+            return out;
+        };
+        // the groups that vary (a group of one option, always worn, is left as it is: what it ships may be what the
+        // others need), each with the files every one of its options with a mesh ships
+        struct Cand { size_t gi; std::vector<size_t> m; std::set<std::string> common; };
+        std::vector<Cand> cand;
+        for (auto& a : axes)
+            if (!groups[a.first].root && !groups[a.first].shared) cand.push_back({a.first, a.second, {}});
+        for (auto& c : cand) {
+            bool first = true;
+            for (auto i : c.m) {
+                if (!unit_has_mesh(g_units[i])) continue;
+                std::set<std::string> pf = part_files(i), both;
+                if (first) { c.common = std::move(pf); first = false; continue; }
+                for (auto& p : c.common) if (pf.count(p)) both.insert(p);
+                c.common = std::move(both);
+            }
+        }
+        // lists: groups that share such a file, and the groups joined to those
+        std::vector<size_t> up(cand.size());
+        for (size_t k = 0; k < cand.size(); ++k) up[k] = k;
+        std::function<size_t(size_t)> head = [&](size_t k) { return up[k] == k ? k : up[k] = head(up[k]); };
+        std::map<size_t, std::string> file_of;   // candidate -> a file it shares with another
+        for (size_t a = 0; a < cand.size(); ++a)
+            for (size_t b = a + 1; b < cand.size(); ++b)
+                for (auto& p : cand[a].common)
+                    if (cand[b].common.count(p)) {
+                        up[head(b)] = head(a);
+                        file_of.emplace(a, p);
+                        file_of.emplace(b, p);
+                        break;
+                    }
+        std::map<size_t, std::vector<size_t>> lists;
+        for (size_t k = 0; k < cand.size(); ++k) lists[head(k)].push_back(k);
+        std::set<size_t> joined;   // groups of a list
+        std::vector<std::pair<size_t, std::vector<size_t>>> list_axes;
+        for (auto& [h, ks] : lists) {
+            if (ks.size() < 2) continue;
+            std::vector<size_t> alts, addons;
+            std::string names, file;
+            size_t first_group = cand[ks[0]].gi;
+            for (auto k : ks) {
+                const auto& c = cand[k];
+                joined.insert(c.gi);
+                if (merge_rank[c.gi] < merge_rank[first_group]) first_group = c.gi;
+                names += (names.empty() ? "" : ", ") + group_name(groups[c.gi]);
+                for (auto i : c.m) {
+                    option_group[i] = c.gi;
+                    (unit_has_mesh(g_units[i]) ? alts : addons).push_back(i);
+                }
+                if (file.empty() && file_of.count(k)) file = file_of[k];
+            }
+            std::sort(alts.begin(), alts.end(), folder_order);
+            std::sort(addons.begin(), addons.end(), folder_order);
+            for (auto i : addons) {
+                optional_units.insert(i);
+                optional_left++;
+                optional_names.push_back(unit_label(g_units[i]));
+                notes.push_back(unit_label(g_units[i]) + ": no mesh, an add-on to the outfit picked from its list, "
+                                "not an outfit: no costume of its own (an optional part)");
+            }
+            notes.push_back("groups " + names + ": alternatives of one another (their outfits each ship " + file
+                            + "): one list, one costume per option (" + std::to_string(alts.size()) + "), not one per pairing");
+            for (auto k : ks)
+                role[cand[k].gi] = "one list of " + std::to_string(alts.size()) + " alternatives with " + names;
+            list_axes.push_back({first_group, alts});   // two groups that vary, each with an option with a mesh: 2 or more
+        }
+        if (!joined.empty()) {
+            auto in_list = [&](size_t gi) { return joined.count(gi) > 0; };
+            axes.erase(std::remove_if(axes.begin(), axes.end(), [&](auto& a) { return in_list(a.first); }), axes.end());
+            axes.insert(axes.end(), list_axes.begin(), list_axes.end());
+            std::stable_sort(axes.begin(), axes.end(), [](auto& a, auto& b) { return a.first < b.first; });   // group order
+        }
+    }
     // Manager mode: a mod with one menu level keeps the name the Manager's Slotsloader fork gave it (its path below costume_mods,
     // the fallback below), not the menu's: the Manager's variant_choices.json names a variant by that label, and a variant
     // turned off must stay off across the change of loader. Nested menus are named after the mod in both.
@@ -10407,7 +10548,7 @@ static void build_modular(const std::vector<size_t>& tree, ScanOutputs& o,
     if (total > MODULAR_MAX_COMBINATIONS && axes.size() > 1) {
         std::sort(axes.begin(), axes.end(), [](auto& a, auto& b) { return a.second.size() > b.second.size(); });
         for (size_t k = 1; k < axes.size(); ++k) {
-            fixed.push_back({axes[k].first, axes[k].second[0]});
+            fixed.push_back({option_group[axes[k].second[0]], axes[k].second[0]});
             frozen.push_back({group_name(groups[axes[k].first]),
                               "past the " + std::to_string(MODULAR_MAX_COMBINATIONS) + "-costume cap", axes[k].second[0],
                               std::vector<size_t>(axes[k].second.begin() + 1, axes[k].second.end())});
@@ -10429,7 +10570,7 @@ static void build_modular(const std::vector<size_t>& tree, ScanOutputs& o,
         printf("    varies: %s (%zu options)\n", group_name(groups[axes[0].first]).c_str(), axes[0].second.size());
     {   // which later group's files replace a frozen option's files (same path: the last group merged wins)
         std::vector<std::pair<size_t, size_t>> first = fixed;
-        for (auto& a : axes) first.push_back({a.first, a.second[0]});
+        for (auto& a : axes) first.push_back({option_group[a.second[0]], a.second[0]});
         std::stable_sort(first.begin(), first.end(), [&](auto& x, auto& y) { return merge_rank[x.first] < merge_rank[y.first]; });
         for (auto& f : frozen) {
             std::string names;
@@ -10479,7 +10620,7 @@ static void build_modular(const std::vector<size_t>& tree, ScanOutputs& o,
         c.label = root;
         for (size_t a = 0; a < axes.size(); ++a) {
             size_t i = axes[a].second[pick[a]];
-            parts.push_back({axes[a].first, i});
+            parts.push_back({option_group[i], i});   // its own group (a list of alternatives holds several)
             c.label += " - " + option_label(i);
         }
         std::stable_sort(parts.begin(), parts.end(), [](auto& x, auto& y) { return x.first < y.first; });
@@ -17241,7 +17382,10 @@ static int costume_loader_run_once(const wchar_t* game_dir_w, const wchar_t* bas
     // 11: an extra outfit that ships no weapon takes the game's weapon from under a replacement too (the weapon list the
     // scene names, battle_ud/<fd>vNN_model_parts.user, followed by detach_from_replacements): a pak built before that shows
     // the replacement's weapon. Only Manager mode builds again.
-    if (g_manager_mode) new_fp += ";manager_mode11";
+    // 12: groups of a modular mod whose outfits all replace one same mesh or material file are one list of alternatives,
+    // one outfit per option, not one per pairing (build_modular), an option of theirs without a mesh is no outfit: a pak
+    // built before that has the pairings. Only Manager mode builds again; LOADER_PAK_ID and LOADER_META_ID are kept.
+    if (g_manager_mode) new_fp += ";manager_mode12";
     if (!g_outfit_labels) new_fp += ";names=outfit";   // Manager mode's "menu_outfit_names": false: turning it on or off rebuilds
     if (g_swap_repairs) new_fp += "|swap_repairs";    // turning them on or off rebuilds
     if (nsfw_kw_set) {   // NsfwKeywords= changes which outfits are NSFW (the default list: part of LOADER_PAK_ID)
@@ -18030,6 +18174,15 @@ static int costume_loader_run_once(const wchar_t* game_dir_w, const wchar_t* bas
     if (!g_crc_upgraded_files.empty())
         printf("  %zu mod files brought to the current type signatures (colour files made before a game update)\n",
                g_crc_upgraded_files.size());
+    if (!g_crc_migrated_files.empty())
+        printf("  %zu mod scene, prefab and user files brought to the current type signatures (made before a game update)\n",
+               g_crc_migrated_files.size());
+    for (auto& [t, files] : g_crc_unconfirmed_files) {
+        const char* lbl = migration_name(t);
+        printf("  WARN: %zu mod files hold the older signature of %s, which this game could not confirm (no proof file): "
+               "left as they are, they may not load:\n", files.size(), lbl ? lbl : "a type");
+        for (auto& f : files) printf("        %s\n", f.c_str());
+    }
     if (!g_tex_repaired_files.empty())
         printf("  %zu mod textures with a wrong row pitch in their mip table, repaired\n", g_tex_repaired_files.size());
     for (auto& f : g_tex_bad_files)

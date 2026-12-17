@@ -365,7 +365,7 @@ namespace SlotsInstaller
                 // 1.0.11 (the user): the external-manager lockout gets its own heading and a line short enough to read whole.
                 string external = replacePlan.Errors.FirstOrDefault(ReplaceEngine.IsExternalLock);
                 planSummary.Text = external != null ? "Replace original is off" : "Cannot install"; planSummary.ForeColor = Palette.Red;
-                planDetails.Text = (external != null ? ReplaceEngine.ExternalLockShort(external) + " installed · uninstall them there" + (forcedReplaceReason != null ? " first" : " or use Extra outfit") : replacePlan.Errors.First()) + " · View report";
+                planDetails.Text = (external != null ? ReplaceEngine.ExternalLockLine(external, forcedReplaceReason != null) : replacePlan.Errors.First()) + " · View report";
                 tip = String.Join(Environment.NewLine, replacePlan.Errors);
             }
             else
@@ -925,8 +925,15 @@ namespace SlotsInstaller
             if (!String.IsNullOrWhiteSpace(m.Description)) { lines.Add(""); lines.Add(m.Description.Trim()); }
             List<string> options = (m.SelectedIds ?? new List<string>()).Select(id => (id ?? "").Replace('\\', '/').TrimEnd('/')).Select(id => id.Substring(id.LastIndexOf('/') + 1)).Where(n => n.Length > 0).Distinct().ToList();
             if (options.Count > 0) { lines.Add(""); lines.Add("Installed with: " + String.Join(", ", options) + "."); }
-            string ago = InstalledAgo(row); if (!String.IsNullOrEmpty(ago)) lines.Add(Char.ToUpperInvariant(ago[0]) + ago.Substring(1) + " as a " + row.KindLabel.ToLowerInvariant() + ".");
+            string ago = InstalledAgo(row); if (!String.IsNullOrEmpty(ago)) lines.Add(String.Format(InstalledAsKind(row.Kind), Char.ToUpperInvariant(ago[0]) + ago.Substring(1)));
             return String.Join(Environment.NewLine, lines);
+        }
+        // The Source tab's last line per kind, one whole sentence each ({0}: "Installed 3 days ago"); the words are
+        // GameModRow.KindLabel in lower case, as the line said before.
+        private static string InstalledAsKind(string kind)
+        {
+            return kind == "Fluffy" ? "{0} as a external mod manager." : kind == "Leftover" ? "{0} as a leftover pak." : kind == "Stage" ? "{0} as a extra stage." : kind == "Pak" ? "{0} as a pak mod."
+                : kind == "Tool" ? "{0} as a tool mod." : kind == "Mixed" ? "{0} as a tool mod + replacement." : "{0} as a replacement.";
         }
 
         // 2.4.0: the details card never shows a selection on its own: no select-all on keyboard focus (the edit
@@ -959,7 +966,7 @@ namespace SlotsInstaller
             GameModRow row = GetGameRowSelection();
             if (row == null || !row.HasConflicts) return;
             if (HasDetailTab(DetailTab.Shared)) PickDetailTab(DetailTab.Shared);   // 4 Dec 2026: the Shared files tab
-            int at = installedHelp.Text.IndexOf("SHARED FILES", StringComparison.Ordinal);
+            int at = installedHelp.Text.IndexOf(Lang.T("SHARED FILES"), StringComparison.Ordinal);
             if (at < 0) return;
             // 2.4.0: scroll the section heading to the top without selecting anything (no blue block, no focus).
             installedHelp.Select(0, 0);
@@ -1017,7 +1024,7 @@ namespace SlotsInstaller
             Work("Keeping the changed files…", delegate
             {
                 kept.AddRange(engine.KeepAllChanged());
-                return kept.Count == 0 ? "" : "Reapply leaves " + (kept.Count == 1 ? "it" : "them") + " alone: " + String.Join(", ", kept.Take(3).Select(Path.GetFileName)) + (kept.Count > 3 ? ", …" : "") + ".";
+                return kept.Count == 0 ? "" : String.Format(kept.Count == 1 ? "Reapply leaves it alone: {0}." : "Reapply leaves them alone: {0}.", String.Join(", ", kept.Take(3).Select(Path.GetFileName)) + (kept.Count > 3 ? ", …" : ""));
             }, delegate(string message)
             {
                 string done = kept.Count == 0 ? "No changed file to keep." : "Kept " + ReplacePlanner.N(kept.Count, "changed file") + ".";
@@ -1283,8 +1290,8 @@ namespace SlotsInstaller
                 LooseLoader.Write(config.GameRoot, LooseLoader.EnabledKey, enabled ? "true" : "false", engine.ConfigBackupDir);
                 if (enabled) { replaceSettings = ReplaceSettings.Load(); replaceSettings.LooseLoaderConsent = true; replaceSettings.Save(); }
                 LoadReplaceSettingsFields();
-                OfferUndo("Loose file loader " + (enabled ? "on" : "off"), delegate { SetLooseLoader(!enabled); });
-                RefreshInstalled("✓ Loose file loader " + (enabled ? "on" : "off"));
+                OfferUndo(enabled ? "Loose file loader on" : "Loose file loader off", delegate { SetLooseLoader(!enabled); });
+                RefreshInstalled(enabled ? "✓ Loose file loader on" : "✓ Loose file loader off");
             }
             catch (Exception ex) { Error(ex); }
         }
@@ -1377,7 +1384,7 @@ namespace SlotsInstaller
             var storeRow = new TableLayoutPanel { Height = 32, ColumnCount = 3, RowCount = 1, Margin = Padding.Empty };
             storeRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); storeRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 108)); storeRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 92)); storeRow.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             settingsStore = TextField(); settingsStore.Dock = DockStyle.Fill; settingsStore.Margin = new Padding(0, 0, 8, 0); settingsStore.AccessibleName = "Replacement store folder"; settingsStore.PlaceholderText = "Default: Data\\replace-store";
-            FlatButton browse = Button("Browse", false, 100, delegate { using (var d = new FolderBrowserDialog { Description = "Choose a folder for the replacement store" }) if (d.ShowDialog(this) == DialogResult.OK) settingsStore.Text = d.SelectedPath; });
+            FlatButton browse = Button("Browse", false, 100, delegate { using (var d = new FolderBrowserDialog { Description = Lang.T("Choose a folder for the replacement store") }) if (d.ShowDialog(this) == DialogResult.OK) settingsStore.Text = d.SelectedPath; });
             browse.Dock = DockStyle.Fill; browse.Margin = new Padding(0, 0, 8, 0); browse.Font = Palette.Small;
             FlatButton save = Button("Save", true, 84, delegate { SaveReplacePreferences(); }); save.Dock = DockStyle.Fill; save.Margin = Padding.Empty; save.Font = Palette.Small;
             save.AccessibleName = "Save the replacement store folder";
@@ -1482,7 +1489,7 @@ namespace SlotsInstaller
                     string basePath = Path.Combine(cfg.GameRoot, "re_chunk_000.pak");
                     if (File.Exists(basePath)) { PakIndex p = GamePaks.Cached(basePath); pak = "Base PAK: " + ReplacePlanner.N(p.Count, "entry") + ", " + p.CountZeroed() + " invalidated"; }
                     int backups = Directory.Exists(engine.PakBackupDir) ? Directory.GetFiles(engine.PakBackupDir, "*.toc").Length : 0;
-                    v.GameFiles = ReplacePlanner.N(state.Mods.Count, "replacement or tool mod").Replace("replacement or tool mods", "replacements and tool mods") + " (" + state.Mods.Count(m => m.Enabled) + " enabled) · " + ReplacePlanner.N(state.Deployed.Count, "file") + " deployed · " + ReplacePlanner.N(state.Deployed.Sum(d => d.Zeroed.Count), "PAK entry") + " held" + Environment.NewLine + pak + " · " + ReplacePlanner.N(backups, "TOC backup") + " kept" + Environment.NewLine + v.Tools.CrashReporterState;
+                    v.GameFiles = ReplacePlanner.ReplacementsAndToolMods(state.Mods.Count) + " (" + state.Mods.Count(m => m.Enabled) + " enabled) · " + ReplacePlanner.N(state.Deployed.Count, "file") + " deployed · " + ReplacePlanner.N(state.Deployed.Sum(d => d.Zeroed.Count), "PAK entry") + " held" + Environment.NewLine + pak + " · " + ReplacePlanner.N(backups, "TOC backup") + " kept" + Environment.NewLine + v.Tools.CrashReporterState;
                     // 2.4.2: installed copies and the removed copies (Undo, Recovery) with their keep rule; "(freed on
                     // uninstall)" was wrong since 2.0.1 (an uninstall keeps a copy in .removed).
                     string store = engine.StoreRoot(state);
@@ -1623,7 +1630,7 @@ namespace SlotsInstaller
             if (busy) return;
             ReplaceEngine engine = Engine();
             string file;
-            using (var d = new OpenFileDialog { Title = "Import external preset (.prt)", Filter = "Presets (.prt)|*.prt|All files|*.*" })
+            using (var d = new OpenFileDialog { Title = Lang.T("Import external preset (.prt)"), Filter = Lang.Filter("Presets (.prt)|*.prt|All files|*.*") })
             {
                 string dir = FluffyPresets.PresetFiles(engine.Fluffy().Roots).Select(Path.GetDirectoryName).FirstOrDefault();
                 if (dir != null) d.InitialDirectory = dir;

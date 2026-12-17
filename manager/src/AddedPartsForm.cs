@@ -49,7 +49,7 @@ namespace SlotsInstaller
             Text = "Added parts"; StartPosition = FormStartPosition.CenterParent; Name = "addedPartsForm";
             BackColor = Palette.Surface; ForeColor = Palette.Text; ShowInTaskbar = false; Padding = new Padding(18, 14, 18, 14); MaximizeBox = false; MinimizeBox = false; FormBorderStyle = FormBorderStyle.FixedDialog;
             AppBranding.Apply(this);
-            var title = new Label { UseMnemonic = false, Dock = DockStyle.Top, Height = 30, Font = new Font(UiFonts.Family, 12F, FontStyle.Bold), AutoEllipsis = true, Text = "Added to " + outfitName };
+            var title = new Label { UseMnemonic = false, Dock = DockStyle.Top, Height = 30, Font = new Font(UiFonts.Ui, 12F, FontStyle.Bold), AutoEllipsis = true, Text = "Added to " + outfitName };
             note = new Label { UseMnemonic = false, Dock = DockStyle.Top, Height = 44, ForeColor = Palette.Muted, Font = Palette.Small, Padding = new Padding(0, 2, 0, 0) };
             rows = new PartRows(rowHeight, sourceGone) { Dock = DockStyle.Top, Name = "addedPartsRows", AccessibleName = "Added parts, the winner first" };
             var shown = parts.ToList(); shown.Reverse();   // the last one applied wins: it is the top row

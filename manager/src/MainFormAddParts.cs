@@ -157,7 +157,7 @@ namespace SlotsInstaller
                 if (PartSourceGone(part)) { SetPageStatus(installedPage, "Can't turn " + Installer.GraftText(part) + " on again: its mod is no longer in the library.", Palette.Accent); return; }
                 wantOff.Remove(part); wantOn.Insert(Math.Max(0, Math.Min(part.Place < 0 ? wantOn.Count : part.Place, wantOn.Count)), part);
             }
-            SaveAddedParts(outfit, on, wantOn, off, wantOff, (isOn ? "Turned off " : "Turned on ") + Installer.GraftText(part) + " on " + outfit.Name);
+            SaveAddedParts(outfit, on, wantOn, off, wantOff, String.Format(isOn ? "Turned off {0} on {1}" : "Turned on {0} on {1}", Installer.GraftText(part), outfit.Name));
         }
         internal void RemoveAddedPart(int index)
         {
@@ -272,10 +272,10 @@ namespace SlotsInstaller
             Text = "Add to an installed outfit"; StartPosition = FormStartPosition.CenterParent;
             BackColor = Palette.Surface; ForeColor = Palette.Text; ShowInTaskbar = false; Padding = new Padding(18, 14, 18, 14); MaximizeBox = false; MinimizeBox = false; FormBorderStyle = FormBorderStyle.FixedDialog;
             AppBranding.Apply(this);
-            var title = new Label { UseMnemonic = false, Dock = DockStyle.Top, Height = 30, Font = new Font(UiFonts.Family, 12F, FontStyle.Bold), AutoEllipsis = true, Text = options };
+            var title = new Label { UseMnemonic = false, Dock = DockStyle.Top, Height = 30, Font = new Font(UiFonts.Ui, 12F, FontStyle.Bold), AutoEllipsis = true, Text = options };
             var source = new Label { UseMnemonic = false, Dock = DockStyle.Top, Height = 22, ForeColor = Palette.Muted, Font = Palette.Small, AutoEllipsis = true, Text = ReplacePlanner.N(fileCount, "file") + " from " + modName };
             var note = new Label { UseMnemonic = false, Dock = DockStyle.Top, Height = 44, ForeColor = Palette.Muted, Font = Palette.Small, Padding = new Padding(0, 6, 0, 0), Text = "Copied into the outfit you pick; its files with the same names are replaced. Edit options and reinstalls of that outfit keep them." };
-            var caption = new Label { UseMnemonic = false, Dock = DockStyle.Top, Height = 28, Font = new Font(UiFonts.Family, 8F, FontStyle.Bold), ForeColor = Palette.Muted, Text = character.ToUpperInvariant() + " OUTFITS", TextAlign = ContentAlignment.BottomLeft, Padding = new Padding(0, 0, 0, 4) };
+            var caption = new Label { UseMnemonic = false, Dock = DockStyle.Top, Height = 28, Font = new Font(UiFonts.Ui, 8F, FontStyle.Bold), ForeColor = Palette.Muted, Text = character.ToUpperInvariant() + " OUTFITS", TextAlign = ContentAlignment.BottomLeft, Padding = new Padding(0, 0, 0, 4) };
             rows = new OutfitRows(rowHeight) { Dock = DockStyle.Top, Name = "addPartsOutfits", AccessibleName = character + " outfits", Empty = "No " + character + " outfit installed by the Manager yet. Install one first." };
             foreach (InstalledOutfit o in outfits)
             {

@@ -36,6 +36,8 @@
 #include "perf.hpp"
 #include "random_logic.hpp"
 #include "replay_outfits.hpp"
+#include "throw_kd_logic.hpp"
+#include "raw_dr_logic.hpp"
 #include "true_owner.hpp"
 #include "words.hpp"
 #include "wjournal.hpp"
@@ -3266,6 +3268,15 @@ namespace {
 std::string g_title_pack;         // "" = the game's own, a pack key, or "random"
 bool g_skip_intro = false;
 bool g_online_damage = false;     // "online_damage": Options' Character Damage Online (replay_damage.cpp)
+int g_throw_kd = 0;               // "throw_kd": Options' Throw Knockdown, frames taken off (throw_kd.cpp): 0 (Off) .. 30
+int g_throw_kd_online = throwkd::kOnlineDefault;   // "throw_kd_online": Options' Throw Knockdown Online, 0 (Off) .. 30, missing: 10
+int g_throw_prot = 0, g_throw_prot_online = 0;     // "throw_prot" / "throw_prot_online": Options' Throw Protection (Online), 0 Game .. 15
+int g_throw_dist = 0, g_throw_dist_online = 0;     // "throw_dist" / "throw_dist_online": Options' Throw Distance (Online), cm, 0 Game .. 100
+int g_raw_dr = 0, g_raw_dr_online = 0;   // "raw_dr" / "raw_dr_online": Options' Parry Drive Rush Specials (Online) (raw_dr.cpp): 0 Game, 1 Blocked
+bool g_two_pc_diag = false;       // "two_pc_diag": the 2-PC Test Room match's sync log and probe (two_pc.cpp), off when missing
+bool g_two_pc_vanilla = false;    // "two_pc_vanilla": the 2-PC test's player without the mod (handshake.cpp), off when missing
+bool g_hs_offline_test = false;   // "hs_offline_test": the handshake run in an offline Versus, told, never applied (handshake.cpp)
+int g_test_room_slots = 0;        // "test_room_slots": the Custom Room slots last saved as a Test Room (throw_kd.cpp), 4 bits
 uint64_t g_title_stamp = 0;
 void read_title_settings() {
     const uint64_t st = settings_stamp();
@@ -3274,6 +3285,13 @@ void read_title_settings() {
     g_title_pack.clear();
     g_skip_intro = false;
     g_online_damage = false;
+    g_throw_kd = 0;
+    g_throw_kd_online = throwkd::kOnlineDefault;
+    g_throw_prot = g_throw_prot_online = 0;
+    g_throw_dist = g_throw_dist_online = 0;
+    g_raw_dr = g_raw_dr_online = 0;
+    g_two_pc_diag = g_two_pc_vanilla = g_hs_offline_test = false;
+    g_test_room_slots = 0;
     if (!st) return;
     std::string text = read_file(kSettings);
     if (text.compare(0, 3, "ï»¿") == 0) text.erase(0, 3);
@@ -3282,6 +3300,18 @@ void read_title_settings() {
     if (const Json* t = j.get("title_pack"); t && t->kind == Json::String) g_title_pack = t->s;
     if (const Json* k = j.get("skip_intro"); k && k->kind == Json::Bool) g_skip_intro = k->b;
     if (const Json* k = j.get("online_damage"); k && k->kind == Json::Bool) g_online_damage = k->b;
+    if (const Json* k = j.get("throw_kd"); k && k->kind == Json::Number) g_throw_kd = throwkd::sanitize(k->as_int());
+    if (const Json* k = j.get("throw_kd_online"); k && k->kind == Json::Number) g_throw_kd_online = throwkd::sanitize(k->as_int());
+    if (const Json* k = j.get("throw_prot"); k && k->kind == Json::Number) g_throw_prot = throwkd::sanitize_prot(k->as_int());
+    if (const Json* k = j.get("throw_prot_online"); k && k->kind == Json::Number) g_throw_prot_online = throwkd::sanitize_prot(k->as_int());
+    if (const Json* k = j.get("throw_dist"); k && k->kind == Json::Number) g_throw_dist = throwkd::sanitize_dist(k->as_int());
+    if (const Json* k = j.get("throw_dist_online"); k && k->kind == Json::Number) g_throw_dist_online = throwkd::sanitize_dist(k->as_int());
+    if (const Json* k = j.get("raw_dr"); k && k->kind == Json::Number) g_raw_dr = rawdr::sanitize(k->as_int());
+    if (const Json* k = j.get("raw_dr_online"); k && k->kind == Json::Number) g_raw_dr_online = rawdr::sanitize(k->as_int());
+    if (const Json* k = j.get("two_pc_diag"); k) g_two_pc_diag = (k->kind == Json::Bool && k->b) || (k->kind == Json::Number && k->as_int() == 1);
+    if (const Json* k = j.get("two_pc_vanilla"); k) g_two_pc_vanilla = (k->kind == Json::Bool && k->b) || (k->kind == Json::Number && k->as_int() == 1);
+    if (const Json* k = j.get("hs_offline_test"); k) g_hs_offline_test = (k->kind == Json::Bool && k->b) || (k->kind == Json::Number && k->as_int() == 1);
+    if (const Json* k = j.get("test_room_slots"); k && k->kind == Json::Number) g_test_room_slots = static_cast<int>(throwkd::sanitize_slots(k->as_int()));
 }
 void write_title_setting(const char* key, const Json& v) {
     CreateDirectoryA("reframework/data/SF6_CostumeSlots_data", nullptr);
@@ -3338,6 +3368,72 @@ void set_online_damage(bool on) {
     v.b = on;
     write_title_setting("online_damage", v);
 }
+int throw_kd() { read_title_settings(); return g_throw_kd; }
+void set_throw_kd(int frames) {
+    Json v;
+    v.kind = Json::Number;
+    v.num = throwkd::sanitize(frames);
+    write_title_setting("throw_kd", v);
+}
+int throw_kd_online() { read_title_settings(); return g_throw_kd_online; }
+void set_throw_kd_online(int frames) {
+    Json v;
+    v.kind = Json::Number;
+    v.num = throwkd::sanitize(frames);
+    write_title_setting("throw_kd_online", v);
+}
+int throw_prot() { read_title_settings(); return g_throw_prot; }
+void set_throw_prot(int frames) {
+    Json v;
+    v.kind = Json::Number;
+    v.num = throwkd::sanitize_prot(frames);
+    write_title_setting("throw_prot", v);
+}
+int throw_prot_online() { read_title_settings(); return g_throw_prot_online; }
+void set_throw_prot_online(int frames) {
+    Json v;
+    v.kind = Json::Number;
+    v.num = throwkd::sanitize_prot(frames);
+    write_title_setting("throw_prot_online", v);
+}
+int throw_dist() { read_title_settings(); return g_throw_dist; }
+void set_throw_dist(int cm) {
+    Json v;
+    v.kind = Json::Number;
+    v.num = throwkd::sanitize_dist(cm);
+    write_title_setting("throw_dist", v);
+}
+int throw_dist_online() { read_title_settings(); return g_throw_dist_online; }
+void set_throw_dist_online(int cm) {
+    Json v;
+    v.kind = Json::Number;
+    v.num = throwkd::sanitize_dist(cm);
+    write_title_setting("throw_dist_online", v);
+}
+int raw_dr() { read_title_settings(); return g_raw_dr; }
+void set_raw_dr(int v) {
+    Json j;
+    j.kind = Json::Number;
+    j.num = rawdr::sanitize(v);
+    write_title_setting("raw_dr", j);
+}
+int raw_dr_online() { read_title_settings(); return g_raw_dr_online; }
+void set_raw_dr_online(int v) {
+    Json j;
+    j.kind = Json::Number;
+    j.num = rawdr::sanitize(v);
+    write_title_setting("raw_dr_online", j);
+}
+int test_room_slots() { read_title_settings(); return g_test_room_slots; }
+bool two_pc_diag() { read_title_settings(); return g_two_pc_diag; }
+bool two_pc_vanilla() { read_title_settings(); return g_two_pc_vanilla; }
+bool hs_offline_test() { read_title_settings(); return g_hs_offline_test; }
+void set_test_room_slots(int slots) {
+    Json v;
+    v.kind = Json::Number;
+    v.num = throwkd::sanitize_slots(slots);
+    write_title_setting("test_room_slots", v);
+}
 void set_title_pack(const std::string& key) {
     Json v;
     v.kind = Json::String;
@@ -3366,6 +3462,24 @@ bool set_ui_choices(const Json& v) {
     if (ok) g_settings_stamp = settings_stamp();
     g_title_stamp = 0;
     logf("costumes: ui_choices changed (%zu pack(s) with a choice)%s", v.obj.size(), ok ? "" : ": settings.json NOT written");
+    return ok;
+}
+// "voice_choices" (voice_choice.cpp: a fighter's voice mod chosen in the game's Character-Specific Settings): as ui_choices
+Json voice_choices() {
+    std::string text = read_file(kSettings);
+    if (text.compare(0, 3, "\xEF\xBB\xBF") == 0) text.erase(0, 3);
+    Json j, out;
+    out.kind = Json::Object;
+    if (json_parse(text, j) && j.kind == Json::Object)
+        if (const Json* c = j.get("voice_choices"); c && c->kind == Json::Object) out = *c;
+    return out;
+}
+bool set_voice_choices(const Json& v) {
+    CreateDirectoryA("reframework/data/SF6_CostumeSlots_data", nullptr);
+    const bool ok = write_file(kSettings, settings_with("voice_choices", v));
+    if (ok) g_settings_stamp = settings_stamp();
+    g_title_stamp = 0;
+    logf("costumes: voice_choices changed (%zu fighter(s) with a voice mod)%s", v.obj.size(), ok ? "" : ": settings.json NOT written");
     return ok;
 }
 

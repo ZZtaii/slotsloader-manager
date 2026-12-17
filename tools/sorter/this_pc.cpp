@@ -201,6 +201,30 @@ bool pc_set_startup(bool on, std::string* why) {
     return make_link(p.startup_lnk, p.install_exe, L"--tray", why);
 }
 
+// The running exe cannot delete itself: a helper waits for this process to end (an event: Wait-Process), then deletes the path
+// (a file, or a folder with what it holds)
+bool pc_delete_after_exit(const std::wstring& path, unsigned long* helper_pid, std::string* why) {
+    std::wstring target = path;
+    for (size_t k = 0; (k = target.find(L'\'', k)) != std::wstring::npos; k += 2) target.insert(k, 1, L'\'');
+    wchar_t sys[MAX_PATH];
+    GetSystemDirectoryW(sys, MAX_PATH);
+    const std::wstring ps = std::wstring(sys) + L"\\WindowsPowerShell\\v1.0\\powershell.exe";
+    std::wstring cmd = L"\"" + ps + L"\" -NoProfile -NonInteractive -WindowStyle Hidden -Command \"Wait-Process -Id " +
+                       std::to_wstring(GetCurrentProcessId()) + L" -ErrorAction SilentlyContinue; Remove-Item -LiteralPath '" + target +
+                       L"' -Recurse -Force\"";
+    STARTUPINFOW si{};   // a hidden console of its own (PowerShell does nothing when DETACHED_PROCESS); it outlives this one
+    si.cb = sizeof si;
+    PROCESS_INFORMATION pi{};
+    if (!CreateProcessW(ps.c_str(), cmd.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, sys, &si, &pi)) {
+        if (why) *why = win_error(GetLastError());
+        return false;
+    }
+    if (helper_pid) *helper_pid = pi.dwProcessId;
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    return true;
+}
+
 PcRemove pc_remove() {
     PcRemove r;
     const PcPaths p = pc_paths();
@@ -208,26 +232,12 @@ PcRemove pc_remove() {
     delete_if_there(p.menu_lnk, &r.why);
     delete_if_there(p.startup_lnk, &r.why);
     if (pc_running_installed()) {
-        // the running exe cannot delete itself: a helper waits for this process to end (an event: Wait-Process), then deletes
-        // the folder
-        std::wstring dir = p.install_dir;
-        for (size_t k = 0; (k = dir.find(L'\'', k)) != std::wstring::npos; k += 2) dir.insert(k, 1, L'\'');
-        wchar_t sys[MAX_PATH];
-        GetSystemDirectoryW(sys, MAX_PATH);
-        const std::wstring ps = std::wstring(sys) + L"\\WindowsPowerShell\\v1.0\\powershell.exe";
-        std::wstring cmd = L"\"" + ps + L"\" -NoProfile -NonInteractive -WindowStyle Hidden -Command \"Wait-Process -Id " +
-                           std::to_wstring(GetCurrentProcessId()) + L" -ErrorAction SilentlyContinue; Remove-Item -LiteralPath '" + dir +
-                           L"' -Recurse -Force\"";
-        STARTUPINFOW si{};   // a hidden console of its own (PowerShell does nothing when DETACHED_PROCESS); it outlives this one
-        si.cb = sizeof si;
-        PROCESS_INFORMATION pi{};
-        if (!CreateProcessW(ps.c_str(), cmd.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, sys, &si, &pi)) {
-            if (r.why.empty()) r.why = "the copy's delete helper: " + win_error(GetLastError());
+        // the running exe cannot delete itself: the folder goes once this process has ended
+        std::string w;
+        if (!pc_delete_after_exit(p.install_dir, &r.helper_pid, &w)) {
+            if (r.why.empty()) r.why = "the copy's delete helper: " + w;
             return r;
         }
-        r.helper_pid = pi.dwProcessId;
-        CloseHandle(pi.hThread);
-        CloseHandle(pi.hProcess);
         r.deferred = true;
     } else if (exists(p.install_dir)) {
         delete_if_there(p.install_exe, &r.why);

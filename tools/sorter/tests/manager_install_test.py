@@ -9,6 +9,9 @@ Sorters' (found in the release folders) update into the Manager (--install-self,
 The exe is the Manager's TEST build (tools/sorter/build.bat links it beside the real one): its updater trusts the test keys only
 (updater/tests/test_keys.hpp). Every manifest written here is signed with the test active key (updater/tests/keys, through
 build/sf6sign.exe), its .sig beside it, as the released Manager reads a manifest file only with a valid signature by a release key.
+Part 3c: a dinput8.dll already there compared with the release's (--reframework ask|replace|keep): the very same bytes (nothing
+said, nothing replaced), an older and a newer build (PE build times), Replace (the player's kept as dinput8.dll.before_overdrive) and
+Keep, then the uninstall's REFramework Remove putting the player's back.
 Part 9: what the signature check refuses (a manifest changed after its signature, no .sig, a key nobody trusts, an older signed
 manifest after a newer one) and what it accepts (the standby key).
 
@@ -16,7 +19,7 @@ The release folders (a release's assets: its zips, the all-in-one, manifest.json
 again under --work by make_manifest.py (so that it has the "base" entry). Everything is written under --work. Settings of the exe:
 SF6_MODSORTER_SETTINGS=<work>/settings.
 """
-import argparse, hashlib, json, os, shutil, subprocess, sys, zipfile
+import argparse, hashlib, json, os, shutil, struct, subprocess, sys, time, zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(HERE)))
@@ -94,6 +97,19 @@ def run(a, game, *extra):
     p = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", timeout=600, env=a.env)
     lines = [l for l in p.stdout.splitlines() if l.startswith("{")]
     return p.returncode, [json.loads(l) for l in lines]
+
+
+def compared(out):
+    """the --reframework comparison's line ({} when there is none)"""
+    return next((l for l in out if "ref_compare" in l), {})
+
+
+def fake_pe(stamp, tail=b""):
+    """a stand-in dinput8.dll: an MZ header pointing at a PE header with that build time (TimeDateStamp)"""
+    head = bytearray(0x40)
+    head[0:2] = b"MZ"
+    struct.pack_into("<I", head, 0x3C, 0x40)
+    return bytes(head) + b"PE\0\0" + struct.pack("<HHI", 0x8664, 0, stamp) + b"\0" * 64 + tail
 
 
 def installed_ids(game):
@@ -184,6 +200,49 @@ def main():
     r = out[-1]
     check(rc == 0 and r["installed"] and r["left_out"] == ["reframework: the release has none"],
           "no REFramework anywhere: said left out (%s)" % "; ".join(r["left_out"]))
+
+    print("3c. a dinput8.dll there, compared with the release's (--reframework)")
+    with zipfile.ZipFile(refw) as z:
+        ours = z.read("dinput8.dll")
+    g = new_game(a.work, "ref_same")
+    open(os.path.join(g, "dinput8.dll"), "wb").write(ours)
+    rc, out = run(a, g, "--choose", "color_mod", "--reframework", "ask", *src)
+    check(compared(out).get("ref_compare") == "same" and out[-1].get("installed") and not out[-1].get("ref_replaced"),
+          "the same build: nothing asked, the install goes on (%s)" % compared(out))
+    check(open(os.path.join(g, "dinput8.dll"), "rb").read() == ours and not os.path.exists(os.path.join(g, "dinput8.dll.before_overdrive")),
+          "the same build: nothing replaced, no copy")
+    old = fake_pe(1577836800, b"an older build")        # 2020-01-01
+    g = new_game(a.work, "ref_older")
+    open(os.path.join(g, "dinput8.dll"), "wb").write(old)
+    rc, out = run(a, g, "--choose", "color_mod", "--reframework", "ask", *src)
+    c0 = compared(out)
+    check(out[-1] is c0 and c0.get("ref_compare") == "differs" and c0.get("order") == "theirs_older" and c0.get("theirs") == "2020-01-01"
+          and c0.get("ours", "") > "2020-01-01", "an older build: said older, by build dates (%s)" % c0)
+    check(installed_ids(g) == set() and open(os.path.join(g, "dinput8.dll"), "rb").read() == old, "ask: it stops there, nothing installed")
+    rc, out = run(a, g, "--choose", "color_mod", "--reframework", "replace", *src)
+    r = out[-1]
+    check(rc == 0 and r.get("installed") and r.get("ref_replaced") is True, "replace: installed, REFramework replaced (%s)" % r.get("why"))
+    check(open(os.path.join(g, "dinput8.dll"), "rb").read() == ours and open(os.path.join(g, "dinput8.dll.before_overdrive"), "rb").read() == old
+          and os.path.isfile(os.path.join(g, "REFramework_LICENSE.txt")) and not os.path.exists(os.path.join(g, "dinput8.dll.before_overdrive.tmp")),
+          "replace: the release's dinput8.dll and licence in, the player's kept as dinput8.dll.before_overdrive")
+    p = subprocess.run([a.exe, "--uninstall", g, "--suite", "--remove-reframework", "--running", "0"], capture_output=True, text=True,
+                       encoding="utf-8", timeout=300, env=a.env)
+    u = json.loads(p.stdout.strip().splitlines()[-1])
+    check(u.get("ok") is True and u.get("ref") == "restored" and open(os.path.join(g, "dinput8.dll"), "rb").read() == old
+          and not os.path.exists(os.path.join(g, "dinput8.dll.before_overdrive")), "then the uninstall's Remove puts the player's back (%s)" % u.get("ref"))
+    newer = fake_pe(int(time.time()) - 86400, b"a nightly")
+    g = new_game(a.work, "ref_newer")
+    open(os.path.join(g, "dinput8.dll"), "wb").write(newer)
+    rc, out = run(a, g, "--choose", "color_mod", "--reframework", "keep", *src)
+    check(compared(out).get("ref_compare") == "differs" and compared(out).get("order") == "theirs_newer", "a newer build: said newer (%s)" % compared(out))
+    check(rc == 0 and out[-1].get("installed") and not out[-1].get("ref_replaced") and open(os.path.join(g, "dinput8.dll"), "rb").read() == newer
+          and not os.path.exists(os.path.join(g, "dinput8.dll.before_overdrive")), "keep: installed, its dinput8.dll untouched, no copy")
+    odd = b"no PE at all" * 10
+    g = new_game(a.work, "ref_unknown")
+    open(os.path.join(g, "dinput8.dll"), "wb").write(odd)
+    rc, out = run(a, g, "--choose", "color_mod", "--reframework", "ask", *src)
+    check(compared(out).get("ref_compare") == "differs" and compared(out).get("order") == "unknown" and out[-1] is compared(out),
+          "no build time to read: cannot tell, nothing installed (%s)" % compared(out))
 
     print("4. an older install (every package of the old release, its REFramework): the update")
     g = new_game(a.work, "old_all")

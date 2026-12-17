@@ -442,7 +442,7 @@ namespace SlotsInstaller
             BackColor = Palette.Surface; ForeColor = Palette.Text; ShowInTaskbar = false; Padding = new Padding(18, 14, 18, 14); MaximizeBox = false; MinimizeBox = false; FormBorderStyle = FormBorderStyle.FixedDialog;
             AppBranding.Apply(this);
             ClientSize = new Size(1220, 640);
-            var title = titleLabel = new Label { UseMnemonic = false, Dock = DockStyle.Top, Height = 30, Font = new Font(UiFonts.Family, 12F, FontStyle.Bold), Text = "New outfit recipe" };
+            var title = titleLabel = new Label { UseMnemonic = false, Dock = DockStyle.Top, Height = 30, Font = new Font(UiFonts.Ui, 12F, FontStyle.Bold), Text = "New outfit recipe" };
             var top = new Panel { Dock = DockStyle.Top, Height = 42, Padding = new Padding(0, 4, 0, 8) };
             fighterButton = new PickerButton { Dock = DockStyle.Left, Width = 200, Name = "recipeFighter", AccessibleName = "Fighter" };
             nameBox = new PaddedTextField { Dock = DockStyle.Fill, Name = "recipeName", AccessibleName = "Recipe name", PlaceholderText = "Name of the outfit" };
@@ -452,7 +452,7 @@ namespace SlotsInstaller
             // Left: the fighter's mods in the library.
             var left = new Panel { Dock = DockStyle.Left, Width = 330, Padding = new Padding(0, 0, 14, 0) };
             var leftCaption = new Panel { Dock = DockStyle.Top, Height = 24, Padding = new Padding(0, 0, 0, 7) };
-            modsCaption = new Label { UseMnemonic = false, Dock = DockStyle.Fill, Font = new Font(UiFonts.Family, 8F, FontStyle.Bold), ForeColor = Palette.Muted, AutoEllipsis = true, Text = "MODS IN YOUR LIBRARY" };
+            modsCaption = new Label { UseMnemonic = false, Dock = DockStyle.Fill, Font = new Font(UiFonts.Ui, 8F, FontStyle.Bold), ForeColor = Palette.Muted, AutoEllipsis = true, Text = "MODS IN YOUR LIBRARY" };
             showAllButton = new FlatButton("Show all", false) { Dock = DockStyle.Right, Width = 92, Font = Palette.Tiny, Navigation = true, Visible = false, Name = "recipeShowAll", AccessibleName = "Show every mod of this fighter, or only the ones that fit the base" };
             leftCaption.Controls.Add(modsCaption); leftCaption.Controls.Add(showAllButton);
             searchBox = new PaddedTextField { Dock = DockStyle.Top, Height = 30, Name = "recipeSearch", AccessibleName = "Search this fighter's mods", PlaceholderText = "Search this fighter's mods" };
@@ -465,7 +465,7 @@ namespace SlotsInstaller
 
             // Middle: the image of what was clicked last (a mod in the list, the base or a part).
             previewColumn = new Panel { Dock = DockStyle.Left, Width = 380, Padding = new Padding(0, 0, 14, 0) };
-            var previewCaption = new Label { UseMnemonic = false, Dock = DockStyle.Top, Height = 24, Font = new Font(UiFonts.Family, 8F, FontStyle.Bold), ForeColor = Palette.Muted, Text = "PREVIEW" };
+            var previewCaption = new Label { UseMnemonic = false, Dock = DockStyle.Top, Height = 24, Font = new Font(UiFonts.Ui, 8F, FontStyle.Bold), ForeColor = Palette.Muted, Text = "PREVIEW" };
             previewDetail = new Label { UseMnemonic = false, Dock = DockStyle.Bottom, Height = 22, ForeColor = Palette.Muted, Font = Palette.Tiny, AutoEllipsis = true, Name = "recipePreviewDetail" };
             previewTitle = new Label { UseMnemonic = false, Dock = DockStyle.Bottom, Height = 30, ForeColor = Palette.Text, Font = Palette.Strong, AutoEllipsis = true, TextAlign = ContentAlignment.BottomLeft, Name = "recipePreviewTitle" };
             var previewFrame = new Panel { Dock = DockStyle.Fill, BackColor = Palette.Background };
@@ -478,7 +478,7 @@ namespace SlotsInstaller
             var right = new Panel { Dock = DockStyle.Fill };
             // The list is the whole recipe, in load order: every mod in it is a row of the same kind, the winner first.
             // Rows are dragged or moved with the buttons; Options changes what is ticked for the selected one.
-            var partsCaption = new Label { UseMnemonic = false, Dock = DockStyle.Top, Height = 24, Font = new Font(UiFonts.Family, 8F, FontStyle.Bold), ForeColor = Palette.Muted, Text = "THE RECIPE · THE TOP ONE WINS" };
+            var partsCaption = new Label { UseMnemonic = false, Dock = DockStyle.Top, Height = 24, Font = new Font(UiFonts.Ui, 8F, FontStyle.Bold), ForeColor = Palette.Muted, Text = "THE RECIPE · THE TOP ONE WINS" };
             rows = new PartRows(52, null) { Dock = DockStyle.Top, Name = "recipeParts", ModFirst = true, Empty = "Nothing in the recipe yet. Select a mod on the left and click Add to recipe.", AccessibleName = "The mods in the recipe, in load order, the winner first" };
             var listHost = new Panel { Dock = DockStyle.Top, Height = 52 * 5 + 2, AutoScroll = true, BackColor = Palette.Background };
             listHost.Controls.Add(rows);

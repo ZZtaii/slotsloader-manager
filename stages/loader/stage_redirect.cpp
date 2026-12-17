@@ -125,6 +125,11 @@ std::vector<std::string> g_visit_pool, g_cycle_pool;   // what Random draws from
 ui_slots::Tables g_ui;
 ui_slots::HashMap g_ui_served;                      // what the ticked options change now (ui_slots::serve)
 ui_slots::HashMap g_ui_published;                   // what the last publish served of them
+
+// The voice choices (voice_slots_set, voice_slots_apply), all under g_mx
+std::vector<sound_mods::VoiceSlot> g_voice;
+bool g_voice_on = false;                            // voice_slots_set was called (the loader ran)
+std::vector<std::pair<uint64_t, uint64_t>> g_voice_served, g_voice_published;
 HANDLE g_wake = nullptr;                            // set by the plugin's calls while the hook waits for its delay
 
 void apply_selection(bool has, const std::vector<std::string>& sel) {
@@ -570,13 +575,14 @@ void publish(const std::string& state, const std::vector<std::wstring>& traces) 
     const bool random = g_title_choice == "random";
     const std::string title_sel = title ? g_title_target + (random ? "*" : "") : std::string();
     const std::string sel = selection_text(state) + "|title=" + title_sel;
-    if (g_published && sel == g_last_state && traces == g_last_traces && g_ui_served == g_ui_published) return;
+    if (g_published && sel == g_last_state && traces == g_last_traces && g_ui_served == g_ui_published && g_voice_served == g_voice_published) return;
     const bool title_changed = !g_published || g_last_state.substr(g_last_state.find("|title=")) != "|title=" + title_sel;
     const bool ui_changed = !g_published || g_ui_served != g_ui_published;
     g_published = true;
     g_last_state = sel;
     g_last_traces = traces;
     g_ui_published = g_ui_served;
+    g_voice_published = g_voice_served;
     auto a = std::make_unique<Active>();
     a->traces = traces;
     g_marks_on.store(!traces.empty(), std::memory_order_relaxed);
@@ -602,6 +608,7 @@ void publish(const std::string& state, const std::vector<std::wstring>& traces) 
     if (on_variant) slog("selection: every other stage plain");
     // The UI packs' after the stages' (a stage variant never has GUI files), the title's last: the later wins a shared hash
     a->map.insert(a->map.end(), g_ui_served.begin(), g_ui_served.end());
+    a->map.insert(a->map.end(), g_voice_served.begin(), g_voice_served.end());   // a fighter's voice banks: no other table has them
     if (title) a->map.insert(a->map.end(), title->begin(), title->end());
     if (title_changed)
         slog("title: %s", title ? ("the copies of \"" + g_title_target + "\" served (" + std::to_string(title->size()) + " files)" + (random ? ", drawn again after each visit" : "")).c_str()
@@ -960,6 +967,48 @@ int ui_slots_apply(const char* choices_json) {
         publish(g_last_state_json, g_last_traces);
         follow_from_outside();
         return static_cast<int>(g_ui_served.size());
+    } catch (...) {
+        return -1;
+    }
+}
+
+void voice_slots_set(const std::vector<sound_mods::VoiceSlot>& slots) {
+    std::lock_guard<std::mutex> lk(g_mx);
+    g_voice = slots;
+    g_voice_on = true;
+    g_voice_served.clear();                                 // none chosen until the plugin says
+}
+
+int voice_slots_apply(const char* keys) {
+    if (!keys) return -1;
+    try {
+        std::lock_guard<std::mutex> lk(g_mx);
+        if (!g_voice_on || !g_variants) return -1;
+        std::vector<std::string> what;
+        auto served = sound_mods::serve(g_voice, sound_mods::parse_keys(keys), &what);
+        std::sort(served.begin(), served.end());
+        if (served != g_voice_served) {
+            std::string list;
+            for (auto& w : what) list += (list.empty() ? "" : ", ") + w;
+            slog("voice choices: %s", list.empty() ? "none chosen: every fighter's voice is the game's" : ("served: " + list).c_str());
+        }
+        g_voice_served = std::move(served);
+        publish(g_last_state_json, g_last_traces);
+        follow_from_outside();
+        return static_cast<int>(g_voice_served.size());
+    } catch (...) {
+        return -1;
+    }
+}
+
+int voice_slots_list(char* buf, int cap) {
+    try {
+        std::lock_guard<std::mutex> lk(g_mx);
+        if (!g_voice_on || !g_variants) return -1;
+        const std::string text = sound_mods::slots_text(g_voice);
+        if (!buf || cap <= 0 || text.size() + 1 > static_cast<size_t>(cap)) return static_cast<int>(text.size());
+        memcpy(buf, text.c_str(), text.size() + 1);
+        return static_cast<int>(text.size());
     } catch (...) {
         return -1;
     }

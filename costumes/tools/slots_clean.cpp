@@ -25,18 +25,13 @@
 #include <string>
 #include <vector>
 #include "pak.hpp"
-#include "hollow_file.hpp"
+#include "slots_clean_core.hpp"   // the steps, shared with SF6 OVERDRIVE MANAGER's Uninstall (tools/sorter/uninstall.cpp)
 
-struct PatchPak { int num; std::string name, path; PatchPakKind kind; uint32_t entries; };
+using slots_clean::PatchPak;
+using slots_clean::file_exists;
+using slots_clean::dir_exists;
 
 static const char* GAME_EXE = "StreetFighter6.exe";
-
-static bool file_exists(const std::string& p) { return GetFileAttributesA(p.c_str()) != INVALID_FILE_ATTRIBUTES; }
-
-static bool dir_exists(const std::string& p) {
-    DWORD a = GetFileAttributesA(p.c_str());
-    return a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_DIRECTORY);
-}
 
 static bool eq_nocase(const char* a, const char* b) { return _stricmp(a, b) == 0; }
 
@@ -73,92 +68,6 @@ static std::string exe_folder() {
     return sl == std::string::npos ? "." : s.substr(0, sl);
 }
 
-static std::vector<PatchPak> list_patch_paks(const std::string& dir) {
-    std::vector<PatchPak> out;
-    WIN32_FIND_DATAA fd;
-    HANDLE h = FindFirstFileA((dir + "\\re_chunk_000.pak.patch_*.pak").c_str(), &fd);
-    if (h == INVALID_HANDLE_VALUE) return out;
-    do {
-        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
-        std::string name = fd.cFileName;
-        size_t ps = name.find("patch_");
-        if (ps == std::string::npos) continue;
-        PatchPak p{ atoi(name.c_str() + ps + 6), name, dir + "\\" + name, PatchPakKind::Mod, 0 };
-        p.kind = classify_patch_pak(p.path.c_str(), &p.entries);
-        out.push_back(p);
-    } while (FindNextFileA(h, &fd));
-    FindClose(h);
-    std::sort(out.begin(), out.end(), [](const PatchPak& a, const PatchPak& b) { return a.num < b.num; });
-    return out;
-}
-
-static std::string read_first_line(const std::string& path) {
-    std::string s;
-    if (FILE* f = fopen(path.c_str(), "rb")) {
-        char buf[1024]; size_t n = fread(buf, 1, sizeof(buf) - 1, f); fclose(f);
-        s.assign(buf, n);
-    }
-    size_t e = s.find_first_of("\r\n");
-    if (e != std::string::npos) s.resize(e);
-    while (!s.empty() && (s.back() == ' ' || s.back() == '\t')) s.pop_back();
-    return s;
-}
-
-static std::wstring wide_path(const std::string& s) {
-    std::wstring w(s.begin(), s.end());
-    if (w.size() > 240 && w.compare(0, 4, L"\\\\?\\") != 0) w = L"\\\\?\\" + w;
-    return w;
-}
-
-static std::string read_whole(const std::string& path) {
-    std::string s;
-    if (FILE* f = fopen(path.c_str(), "rb")) {
-        char buf[8192]; size_t n;
-        while ((n = fread(buf, 1, sizeof(buf), f)) > 0) s.append(buf, n);
-        fclose(f);
-    }
-    return s;
-}
-
-// The archives the Manager installed that are emptied on the disk (the costume pak holds their files): from hollow_archives.txt
-// (a listed archive that is gone from its place counts: the Manager's Undo window) and from the sparse archives of
-// overdrive_installed.json whose bytes are zeros past their head
-static std::vector<std::string> hollow_installed_archives(const std::string& game, const std::string& costume_data) {
-    std::vector<std::string> out;
-    auto add = [&](const std::string& rel) {
-        for (auto& o : out) if (_stricmp(o.c_str(), rel.c_str()) == 0) return;
-        out.push_back(rel);
-    };
-    auto full_of = [&](std::string rel) { for (auto& c : rel) if (c == '/') c = '\\'; return game + "\\reframework\\" + rel; };
-    const std::string list = read_whole(costume_data + "\\hollow_archives.txt");
-    for (size_t a = 0; a < list.size();) {
-        size_t b = list.find('\n', a);
-        if (b == std::string::npos) b = list.size();
-        std::string l = list.substr(a, b - a);
-        a = b + 1;
-        while (!l.empty() && (l.back() == '\r' || l.back() == ' ')) l.pop_back();
-        const size_t bar = l.find('|');
-        if (bar == std::string::npos || bar == 0) continue;
-        const std::string rel = l.substr(0, bar), path = full_of(rel);
-        if (!file_exists(path) || hollow::tail_is_zero(wide_path(path))) add(rel);
-    }
-    const std::string js = read_whole(costume_data + "\\overdrive_installed.json");
-    for (size_t p = 0; (p = js.find("\"path\"", p)) != std::string::npos;) {
-        p += 6;
-        const size_t q1 = js.find('"', js.find(':', p));
-        if (q1 == std::string::npos) break;
-        const size_t q2 = js.find('"', q1 + 1);
-        if (q2 == std::string::npos) break;
-        std::string rel = js.substr(q1 + 1, q2 - q1 - 1);
-        p = q2;
-        for (auto& c : rel) if (c == '\\') c = '/';
-        const std::string path = full_of(rel);
-        uint64_t sz = 0;
-        if (file_exists(path) && hollow::is_sparse(wide_path(path), &sz) && sz > hollow::kKeepHead && hollow::tail_is_zero(wide_path(path))) add(rel);
-    }
-    return out;
-}
-
 int main(int argc, char** argv) {
     const bool wait = own_console();
     bool dry = false, confirmed = false;
@@ -188,7 +97,7 @@ int main(int argc, char** argv) {
     int errors = 0, deleted = 0, replaced = 0, kept = 0, state_removed = 0;
 
     // ---- 0. Installed archives that exist only in the costume pak ----
-    const std::vector<std::string> hollow_archives = hollow_installed_archives(game, game + "\\reframework\\data\\SF6_Costumes_Data");
+    const std::vector<std::string> hollow_archives = slots_clean::hollow_installed_archives(game, game + "\\reframework\\data\\SF6_Costumes_Data");
     if (!hollow_archives.empty()) {
         printf("WARNING: %zu archive(s) installed by the SF6 OVERDRIVE Manager are emptied on the disk: their files now exist only in\n"
                "the loader's costume pak (SF6_Costumes_Data\\hollow_archives.txt). Deleting that pak loses them for good; the loader\n"
@@ -208,52 +117,41 @@ int main(int argc, char** argv) {
     }
 
     // ---- 1. Patch paks of the loader, found by their marker, never by number ----
-    auto paks = list_patch_paks(game);
-    int top_foreign = 0;   // highest number of a pak that is not ours (an unreadable one counts as foreign)
-    for (auto& p : paks)
-        if (p.kind == PatchPakKind::Mod || p.kind == PatchPakKind::Unreadable) top_foreign = (std::max)(top_foreign, p.num);
+    auto paks = slots_clean::list_patch_paks(game);
+    const int top_foreign = slots_clean::top_foreign(paks);   // highest number of a pak that is not ours
     std::vector<std::string> our_names;
     printf("Patch paks:\n");
     for (auto& p : paks) {
-        if (p.kind != PatchPakKind::Costume && p.kind != PatchPakKind::Stage) {
+        if (!slots_clean::is_ours(p)) {
             printf("  %s: not ours, left as it is\n", p.name.c_str());
             continue;
         }
         const char* what = p.kind == PatchPakKind::Costume ? "costume slots" : "stage slots (stages, title and UI packs)";
         our_names.push_back(p.name);
-        if (p.num > top_foreign) {
+        const slots_clean::PakAction act = slots_clean::pak_action(p, top_foreign);
+        DWORD err = 0;
+        if (act == slots_clean::PakAction::Delete) {
             printf("  %s: %s pak, no pak of another mod above it -> %s\n", p.name.c_str(), what, dry ? "would delete" : "delete");
             if (dry) deleted++;
-            else if (DeleteFileA(p.path.c_str())) deleted++;
-            else { printf("    ERROR: cannot delete it (error %lu)\n", GetLastError()); errors++; }
-        } else if (p.entries == 1) {
+            else if (slots_clean::apply_pak_action(p, act, &err)) deleted++;
+            else { printf("    ERROR: cannot delete it (error %lu)\n", err); errors++; }
+        } else if (act == slots_clean::PakAction::KeepMarker) {
             printf("  %s: %s pak below a pak of another mod, already marker-only -> kept\n", p.name.c_str(), what);
             kept++;
         } else {
             printf("  %s: %s pak below a pak of another mod (patch_%03d) -> %s by a marker-only pak (keeps the row unbroken)\n",
                    p.name.c_str(), what, top_foreign, dry ? "would replace" : "replace");
             if (dry) { replaced++; continue; }
-            const std::string tmp = p.path + ".slotsclean.tmp";
-            if (write_marker_pak(tmp.c_str(), p.kind) && MoveFileExA(tmp.c_str(), p.path.c_str(), MOVEFILE_REPLACE_EXISTING)) replaced++;
-            else { printf("    ERROR: cannot replace it (error %lu)\n", GetLastError()); DeleteFileA(tmp.c_str()); errors++; }
+            if (slots_clean::apply_pak_action(p, act, &err)) replaced++;
+            else { printf("    ERROR: cannot replace it (error %lu)\n", err); errors++; }
         }
     }
     if (our_names.empty()) printf("  no pak of the loader found\n");
 
-    // ---- 2. Runtime state of the loaders. Shipped files (loader\), the mods' folders, the player's choices (state.json,
-    //      overdrive.json, shuffle.json, game_title.*), logs and other data stay. Each registry is written again at the next start. ----
-    const std::string costume_data = game + "\\reframework\\data\\SF6_Costumes_Data";
-    const std::string stage_data = game + "\\reframework\\data\\SF6_StageSlots_Data";
-    const std::string title_data = game + "\\reframework\\data\\SF6_TitleSlots_Data";
-    const std::string ui_data = game + "\\reframework\\data\\SF6_UISlots_Data";
-    const std::string state[] = {
-        costume_data + "\\registry.json", costume_data + "\\outfits.json", costume_data + "\\pak_sources.tsv",
-        costume_data + "\\pak_sources.prev.tsv", costume_data + "\\loose_probes.tsv", costume_data + "\\build_cache.bin",
-        stage_data + "\\registry.json", stage_data + "\\loader\\variants.tsv",
-        title_data + "\\registry.json", ui_data + "\\registry.json",
-    };
+    // ---- 2. Runtime state of the loaders (slots_clean::runtime_state_files). Shipped files (loader\), the mods' folders, the
+    //      player's choices, logs and other data stay. Each registry is written again at the next start. ----
     printf("\nRuntime state:\n");
-    for (auto& f : state) {
+    for (auto& f : slots_clean::runtime_state_files(game)) {
         if (!file_exists(f)) continue;
         printf("  %s -> %s\n", f.c_str() + game.size() + 1, dry ? "would delete" : "delete");
         if (dry || DeleteFileA(f.c_str())) state_removed++;
@@ -262,7 +160,7 @@ int main(int argc, char** argv) {
     if (!state_removed) printf("  none present\n");
 
     // ---- 3. Fluffy's ArchiveList.bin (read only) ----
-    const std::string fluffy = read_first_line(costume_data + "\\fluffy_location.txt");
+    const std::string fluffy = slots_clean::fluffy_folder(game);
     printf("\nFluffy Mod Manager:\n");
     if (fluffy.empty()) {
         printf("  its folder is not known (no fluffy_location.txt): if you use Fluffy, let it re-read the game\n"

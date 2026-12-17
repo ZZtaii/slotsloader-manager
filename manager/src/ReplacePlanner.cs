@@ -21,7 +21,7 @@ namespace SlotsInstaller
             var names = paths.Take(paths.Count > 3 ? 2 : 3).Select(p => Path.GetFileName(p)).ToList();
             string rest = paths.Count > 3 ? (paths.Count - 2) + " more" : names.Count > 1 ? names[names.Count - 1] : null;
             if (paths.Count <= 3 && names.Count > 1) names.RemoveAt(names.Count - 1);
-            return rest == null ? names[0] : String.Join(", ", names) + " and " + rest;
+            return rest == null ? names[0] : String.Join(Lang.ListComma, names) + " and " + rest;
         }
         // 2.4.1: "the same mod" = the same source archive or folder (full path, case-insensitive).
         internal static bool SameSource(string a, string b)
@@ -31,6 +31,8 @@ namespace SlotsInstaller
             catch (Exception ex) { if (ex is OutOfMemoryException) throw; return String.Equals(a, b, StringComparison.OrdinalIgnoreCase); }
         }
         // "all 3 of its files", or "its only file" for one.
+        // "1 replacement or tool mod", "3 replacements and tool mods" (whole phrases; N would say "replacement or tool mods").
+        internal static string ReplacementsAndToolMods(int n) { return n == 1 ? "1 replacement or tool mod" : String.Format("{0} replacements and tool mods", n); }
         internal static string AllOfIts(int files) { return files == 1 ? "its only file" : "all " + files + " of its files"; }
         internal static string Plural(string noun)
         {
@@ -146,7 +148,7 @@ namespace SlotsInstaller
                 if (skippedCore > 0) kinds.Add("Native Core's crash report tool and News text");
                 plan.Items.Add(new HealthItem("info", "Skipped " + N(skippedLoader + skippedCore, "file") + " the game doesn't need (" + String.Join("; ", kinds) + ")."));
             }
-            if (refusedLoader.Count > 0) plan.Items.Add(new HealthItem("info", "Skipped " + String.Join(", ", refusedLoader.Take(5)) + (refusedLoader.Count > 5 ? " and " + N(refusedLoader.Count - 5, "more file") : "") + ": the Manager doesn't install " + (refusedLoader.Count == 1 ? "this file" : "these files") + " into the game folder; the rest of Slotsloader installs."));
+            if (refusedLoader.Count > 0) plan.Items.Add(new HealthItem("info", String.Format(refusedLoader.Count == 1 ? "Skipped {0}: the Manager doesn't install this file into the game folder; the rest of Slotsloader installs." : "Skipped {0}: the Manager doesn't install these files into the game folder; the rest of Slotsloader installs.", String.Join(", ", refusedLoader.Take(5)) + (refusedLoader.Count > 5 ? " and " + N(refusedLoader.Count - 5, "more file") : ""))));
             // 2.5.6: each .pak becomes the next patch PAK, after every patch number in use (the game reads them in order).
             if (modPaks.Count > 0)
             {
@@ -251,8 +253,8 @@ namespace SlotsInstaller
                 string text = group.Key == "crc" ? N(group.Count(), "colour file") + " with an outdated type signature updated (colours now load)."
                     : group.Key == "layout" ? N(group.Count(), "colour file") + " from 2023 converted to the current layout."
                     : group.Key == "mip" ? N(group.Count(), "texture") + " with a wrong mip-table row pitch repaired."
-                    : group.Key == "badmip" ? N(group.Count(), "texture") + " " + (group.Count() == 1 ? "has" : "have") + " a broken mip table that could not be repaired (" + Path.GetFileName(first.File.Path) + (group.Count() > 1 ? " …" : "") + "); " + (group.Count() == 1 ? "it" : "they") + " may not load."
-                    : group.Key == "stale" ? first.Fix.Message + " (" + group.Count() + " file" + (group.Count() == 1 ? "" : "s") + ", e.g. " + Path.GetFileName(first.File.Path) + ")."
+                    : group.Key == "badmip" ? String.Format(group.Count() == 1 ? "{0} texture has a broken mip table that could not be repaired ({1}); it may not load." : "{0} textures have a broken mip table that could not be repaired ({1}); they may not load.", group.Count(), Path.GetFileName(first.File.Path) + (group.Count() > 1 ? " …" : ""))
+                    : group.Key == "stale" ? String.Format(group.Count() == 1 ? "{0} ({1} file, e.g. {2})." : "{0} ({1} files, e.g. {2}).", first.Fix.Message, group.Count(), Path.GetFileName(first.File.Path))
                     : group.Key == "swatch" ? N(group.Count(), "outdated colour swatch file") + " rebuilt for the current game (the mod's swatch colours kept)."   // 2.5.5
                     : group.Key == "swatch-stale" ? first.Fix.Message + " (" + Path.GetFileName(first.File.Path) + (group.Count() > 1 ? " …" : "") + ")."
                     // 7 Dec 2026 (MaterialUpdate.cs)
@@ -329,12 +331,11 @@ namespace SlotsInstaller
             // and the game folder, so it never blocks; what the game reads afterwards depends on the loader.
             if (inLoaderCache.Count > 0)
             {
-                string these = inLoaderCache.Count == 1 ? "this file" : "these files";
-                string also = FileList(inLoaderCache) + " " + (inLoaderCache.Count == 1 ? "is" : "are") + " also in Slotsloader's outfit PAK (" + loaderCache + "), from an extra outfit or its last build.";
+                string also = String.Format(inLoaderCache.Count == 1 ? "{0} is also in Slotsloader's outfit PAK ({1}), from an extra outfit or its last build." : "{0} are also in Slotsloader's outfit PAK ({1}), from an extra outfit or its last build.", FileList(inLoaderCache), loaderCache);
                 plan.Items.Add(plan.Method != ReplaceMethods.Pak
                     ? new HealthItem("info", also + " REFramework's loose file loader loads this mod's copy.")
                     : LoaderCostumePak.KeepsLooseFiles(engine.GameRoot, onDisk)
-                    ? new HealthItem("info", also + " Slotsloader builds that PAK again the next time SF6 starts and leaves " + these + " to this mod.")
+                    ? new HealthItem("info", also + " " + (inLoaderCache.Count == 1 ? "Slotsloader builds that PAK again the next time SF6 starts and leaves this file to this mod." : "Slotsloader builds that PAK again the next time SF6 starts and leaves these files to this mod."))
                     : new HealthItem("warn", also + " Until Slotsloader is updated to " + LoaderCostumePak.KeepsLooseFilesFrom + " or later, an extra outfit's copy there can win in game."));
             }
 
@@ -342,18 +343,20 @@ namespace SlotsInstaller
             var provided = new HashSet<string>(plan.Files.Select(f => f.Path), StringComparer.OrdinalIgnoreCase);
             var twins = plan.Files.Where(f => f.Native && f.Path.StartsWith("natives/stm/product/", StringComparison.OrdinalIgnoreCase) && f.Path.Contains(".tex."))
                 .Select(f => "natives/stm/streaming/" + f.Path.Substring("natives/stm/".Length)).Where(t => !provided.Contains(t) && IsVanilla(paks, state, t)).ToList();
-            if (twins.Count > 0) plan.Items.Add(new HealthItem("warn", N(twins.Count, "replaced texture") + " " + (twins.Count == 1 ? "has" : "have") + " a high-res streaming copy the mod doesn't ship (e.g. " + Path.GetFileName(twins[0]) + "); up close, SF6 may show the original texture."));
+            if (twins.Count > 0) plan.Items.Add(new HealthItem("warn", String.Format(twins.Count == 1 ? "{0} replaced texture has a high-res streaming copy the mod doesn't ship (e.g. {1}); up close, SF6 may show the original texture." : "{0} replaced textures have a high-res streaming copy the mod doesn't ship (e.g. {1}); up close, SF6 may show the original texture.", twins.Count, Path.GetFileName(twins[0]))));
 
             // Fluffy ownership, one line per Fluffy mod (named, so the footer shows which one).
             foreach (var group in plan.Files.Select(f => new { File = f, Owner = deployment(f.Path) == null ? fluffy.Owner(f.Path) : null }).Where(x => x.Owner != null).GroupBy(x => x.Owner.Name, StringComparer.OrdinalIgnoreCase))
             {
                 int count = group.Count();
-                plan.Items.Add(new HealthItem("error", (count == 1 ? "1 file belongs" : count + " files belong") + " to the mod '" + group.Key + "' (e.g. " + Path.GetFileName(group.First().File.Path) + "), installed by an external mod manager. Disable it there, then check again."));
+                plan.Items.Add(new HealthItem("error", count == 1 ? String.Format("1 file belongs to the mod '{0}' (e.g. {1}), installed by an external mod manager. Disable it there, then check again.", group.Key, Path.GetFileName(group.First().File.Path))
+                    : String.Format("{0} files belong to the mod '{1}' (e.g. {2}), installed by an external mod manager. Disable it there, then check again.", count, group.Key, Path.GetFileName(group.First().File.Path))));
             }
             // Loose files already in the game folder that neither this app nor Fluffy installed.
             plan.UnknownLoose = plan.Files.Where(f => f.Native && deployment(f.Path) == null && fluffy.Owner(f.Path) == null && File.Exists(engine.GamePath(f.Path))).Select(f => f.Path).ToList();
             if (plan.UnknownLoose.Count > 0)
-                plan.Items.Add(new HealthItem("info", (plan.UnknownLoose.Count == 1 ? "1 file is" : plan.UnknownLoose.Count + " files are") + " already in the game folder, not installed by the Manager (e.g. " + Path.GetFileName(plan.UnknownLoose[0]) + "): backed up now, put back on uninstall."));
+                plan.Items.Add(new HealthItem("info", plan.UnknownLoose.Count == 1 ? String.Format("1 file is already in the game folder, not installed by the Manager (e.g. {0}): backed up now, put back on uninstall.", Path.GetFileName(plan.UnknownLoose[0]))
+                    : String.Format("{0} files are already in the game folder, not installed by the Manager (e.g. {1}): backed up now, put back on uninstall.", plan.UnknownLoose.Count, Path.GetFileName(plan.UnknownLoose[0]))));
             // Other installed replacements: same files, same outfit or both.
             plan.ConflictList = AnalyzeConflicts(plan.Files.Select(f => f.Path), state, updateId, reference, plan.SourcePath, plan.SelectedIds);
             plan.Conflicts = plan.ConflictList.Where(x => x.Enabled).Sum(x => x.Shared);
@@ -369,7 +372,9 @@ namespace SlotsInstaller
             if (plan.RootFiles > 0)
             {
                 int existing = plan.Files.Count(f => !f.Native && File.Exists(engine.GamePath(f.Path)) && deployment(f.Path) == null);
-                plan.Items.Add(new HealthItem("info", (plan.RootFiles == 1 ? "1 file goes" : plan.RootFiles + " files go") + " to the game folder (" + String.Join(", ", plan.Files.Where(f => !f.Native).Select(f => f.Path.Split('/')[0]).Distinct(StringComparer.OrdinalIgnoreCase).Take(4)) + ")." + (existing > 0 ? " " + (existing == 1 ? "1 existing file is" : existing + " existing files are") + " backed up and restored on uninstall." : "")));
+                string rootFolders = String.Join(", ", plan.Files.Where(f => !f.Native).Select(f => f.Path.Split('/')[0]).Distinct(StringComparer.OrdinalIgnoreCase).Take(4));
+                plan.Items.Add(new HealthItem("info", (plan.RootFiles == 1 ? String.Format("1 file goes to the game folder ({0}).", rootFolders) : String.Format("{0} files go to the game folder ({1}).", plan.RootFiles, rootFolders))
+                    + (existing > 0 ? " " + (existing == 1 ? "1 existing file is backed up and restored on uninstall." : String.Format("{0} existing files are backed up and restored on uninstall.", existing)) : "")));
                 if (plan.Files.Any(f => f.Path.Equals("amd_ags_x64.dll", StringComparison.OrdinalIgnoreCase))) plan.Items.Add(new HealthItem("info", "Slotsloader: the game's own amd_ags_x64.dll is backed up and restored on uninstall."));
                 if (plan.Files.Any(f => f.Path.Equals("dinput8.dll", StringComparison.OrdinalIgnoreCase))) plan.Items.Add(new HealthItem("info", "REFramework: any existing dinput8.dll is backed up and restored on uninstall."));
             }
@@ -570,7 +575,8 @@ namespace SlotsInstaller
         {
             Match m = Regex.Match(key ?? "", @"^esf(\d{3})/(\d{3})$");
             if (m.Success) return (reference ?? GameReference.FromCmd(null)).DescribeFolder(m.Groups[1].Value, m.Groups[2].Value);
-            return key == "game folder" ? "the game folder" : key + " files";
+            if (key == "game folder") return "the game folder";
+            return Lang.IsEnglish ? key + " files" : Lang.T("files in {0}", key);   // 1.3: not the count "{0} files"
         }
         // "Cammy Outfit 2" from "Cammy Outfit 2 (esf009/002)".
         internal static string ShortArea(string label) { int at = (label ?? "").IndexOf(" ("); return at > 0 ? label.Substring(0, at) : label ?? ""; }
@@ -628,10 +634,12 @@ namespace SlotsInstaller
         // A few words for queued action titles: "overrides 1 of 2 files of 'Cammy Alt'".
         internal static string ConflictBrief(ReplaceConflict c)
         {
-            if (c.Kind == "stack") return "stacks with '" + c.ModName + "' (no shared files)";
-            if (!c.Enabled) return "shares " + N(c.Shared, "file") + " with disabled '" + c.ModName + "'";
-            if (!c.NewWins) return "'" + c.ModName + "' keeps " + N(c.Shared, "shared file");
-            return "overrides " + (c.TheirFiles == 1 ? "the only file" : (c.Shared == c.TheirFiles ? "all " + c.TheirFiles : c.Shared + " of " + c.TheirFiles) + " files") + " of '" + c.ModName + "'";
+            // 1.3: whole sentences, so each language words them (the English is as before).
+            if (c.Kind == "stack") return String.Format("stacks with '{0}' (no shared files)", c.ModName);
+            if (!c.Enabled) return String.Format(c.Shared == 1 ? "shares 1 file with disabled '{1}'" : "shares {0} files with disabled '{1}'", c.Shared, c.ModName);
+            if (!c.NewWins) return String.Format(c.Shared == 1 ? "'{1}' keeps 1 shared file" : "'{1}' keeps {0} shared files", c.Shared, c.ModName);
+            if (c.TheirFiles == 1) return String.Format("overrides the only file of '{0}'", c.ModName);
+            return c.Shared == c.TheirFiles ? String.Format("overrides all {0} files of '{1}'", c.TheirFiles, c.ModName) : String.Format("overrides {0} of {1} files of '{2}'", c.Shared, c.TheirFiles, c.ModName);
         }
 
         internal static string ConflictText(ReplaceConflict c)
@@ -650,10 +658,11 @@ namespace SlotsInstaller
                     : "'" + c.ModName + "' keeps " + N(c.Shared, "shared file") + " (higher in the list; change the order on the Installed page)" + where + ".";
             }
             if (!c.Enabled)
-                return area + " also has '" + c.ModName + "' (" + facts + ") · " + N(c.Shared, "shared file") + (rest > 0 ? "; if re-enabled, its other " + (rest == 1 ? "file" : rest + " files") + " would mix in." : "; it stays hidden below this one.");
+                return area + " also has '" + c.ModName + "' (" + facts + ") · " + N(c.Shared, "shared file") + (rest > 0 ? (rest == 1 ? "; if re-enabled, its other file would mix in." : String.Format("; if re-enabled, its other {0} files would mix in.", rest)) : "; it stays hidden below this one.");
             if (!c.NewWins)
                 return area + " already has '" + c.ModName + "' (" + facts + ") · it is higher in the list and keeps " + N(c.Shared, "shared file") + "; change the order on the Installed page.";
-            return area + " already has '" + c.ModName + "' (" + facts + ") · this install overrides " + (rest == 0 ? AllOfIts(c.TheirFiles) : c.Shared + " of its " + c.TheirFiles + " files; its other " + (rest == 1 ? "file stays" : rest + " stay") + " active (the outfit may mix both mods)") + ".";
+            return area + " already has '" + c.ModName + "' (" + facts + ") · this install overrides " + (rest == 0 ? AllOfIts(c.TheirFiles) : rest == 1 ? String.Format("{0} of its {1} files; its other file stays active (the outfit may mix both mods)", c.Shared, c.TheirFiles)
+                : String.Format("{0} of its {1} files; its other {2} stay active (the outfit may mix both mods)", c.Shared, c.TheirFiles, rest)) + ".";
         }
 
         // 1.0.8 (the user: easier to read, two paragraphs where the text is ours): the inspector's REPLACES note as a short
@@ -674,10 +683,11 @@ namespace SlotsInstaller
                     : new[] { name + " keeps " + N(c.Shared, "shared file") + ".", "It is higher in the list; change the order on the Installed page" + where + "." };
             }
             if (!c.Enabled)
-                return new[] { area + " also has " + name + ".", facts + " · " + N(c.Shared, "shared file") + ". " + (rest > 0 ? "If re-enabled, its other " + (rest == 1 ? "file" : rest + " files") + " would mix in." : "It stays hidden below this one.") };
+                return new[] { area + " also has " + name + ".", facts + " · " + N(c.Shared, "shared file") + ". " + (rest > 0 ? (rest == 1 ? "If re-enabled, its other file would mix in." : String.Format("If re-enabled, its other {0} files would mix in.", rest)) : "It stays hidden below this one.") };
             if (!c.NewWins)
                 return new[] { area + " already has " + name + ", higher in the list.", facts + ". It keeps " + N(c.Shared, "shared file") + "; change the order on the Installed page." };
-            return new[] { area + " already has " + name + ".", facts + ". This install overrides " + (rest == 0 ? AllOfIts(c.TheirFiles) + "." : c.Shared + " of them; the other " + (rest == 1 ? "one stays" : rest + " stay") + " active, so the outfit may mix both mods.") };
+            return new[] { area + " already has " + name + ".", facts + ". This install overrides " + (rest == 0 ? AllOfIts(c.TheirFiles) + "." : rest == 1 ? String.Format("{0} of them; the other one stays active, so the outfit may mix both mods.", c.Shared)
+                : String.Format("{0} of them; the other {1} stay active, so the outfit may mix both mods.", c.Shared, rest)) };
         }
 
         internal static string Report(ReplacePlan plan)

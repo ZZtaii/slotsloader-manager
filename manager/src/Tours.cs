@@ -34,8 +34,11 @@ namespace SlotsInstaller
     // control is, and an accent ring around the hole; the checks drive ShowStep directly and render it themselves.
     internal sealed class TourForm : Form
     {
-        // Linux: the app's own font (UiFonts: Inter under Wine, which has no Semibold, so titles and buttons are Bold).
-        private static readonly Font StepFont = new Font(UiFonts.Family, 9.5F, FontStyle.Bold), TitleFont = new Font(UiFonts.Family, 16F, FontStyle.Bold), BodyFont = new Font(UiFonts.Family, 12F), ButtonFont = new Font(UiFonts.Family, 11F, FontStyle.Bold);
+        // Windows: Segoe UI Semibold (or the language's font) for titles and buttons. Linux: the app's own font (UiFonts:
+        // Inter under Wine, which has no Semibold, so titles and buttons are Bold).
+        private static readonly Font StepFont = new Font(UiFonts.Ui, 9.5F, FontStyle.Bold), BodyFont = new Font(UiFonts.Ui, 12F),
+            TitleFont = UiFonts.Bundled ? new Font(UiFonts.Ui, 16F, FontStyle.Bold) : new Font(Lang.UiFontSemibold, 16F),
+            ButtonFont = UiFonts.Bundled ? new Font(UiFonts.Ui, 11F, FontStyle.Bold) : new Font(Lang.UiFontSemibold, 11F);
         private const TextFormatFlags Wrap = TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix | TextFormatFlags.TextBoxControl;
         private readonly MainForm host;
         private readonly List<TourStep> steps;

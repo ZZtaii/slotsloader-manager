@@ -140,6 +140,8 @@ namespace SlotsInstaller
         { Request("POST", "/open", new Dictionary<string, object> { { "url", url } }); }
         internal static void Launch() { Request("POST", "/launch", new Dictionary<string, object>()); }
         internal static void RequestUpdate() { Request("POST", "/update", new Dictionary<string, object>()); }
+        // The launcher opens the Manager again after this session closes (a second copy started here would be refused).
+        internal static void RequestRelaunch() { Request("POST", "/relaunch", new Dictionary<string, object>()); }
         internal static void Trash(string path)
         { Request("POST", "/trash", new Dictionary<string, object> { { "path", Path.GetFullPath(path) } }); }
 

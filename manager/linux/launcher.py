@@ -916,8 +916,12 @@ def main(argv=None):
                 finally:
                     hold_until_manager_stopped(dialog)
                 requested_update = bridge.update_requested
+                requested_relaunch = bridge.relaunch_requested
             if requested_update and code == 0:
                 raise Relaunch(root, ["--update"] + resume)
+            if requested_relaunch and code == 0:
+                # A new interface language shows after a restart; reopen without another update check.
+                raise Relaunch(root, ["--skip-update"] + resume)
             return code
     except Relaunch as restart:
         os.execv(sys.executable, [sys.executable, str(restart.root / "linux/launcher.py")] + restart.arguments)

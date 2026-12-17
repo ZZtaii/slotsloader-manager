@@ -39,7 +39,7 @@ namespace SlotsInstaller
             if (busy) { SetPageStatus(currentPage, "Another task is running. Click again when it finishes.", Palette.Accent); return; }
             if (gameRunning) { SetPageStatus(currentPage, "Close SF6 first: REFramework, Slotsloader and Native Core can't be installed while it runs.", Palette.Red); return; }
             SetupNeeds needs = SetupNeedsNow();
-            string off = needs.TurnedOff.Count == 0 ? "" : GameSetup.Join(needs.TurnedOff) + (needs.TurnedOff.Count == 1 ? " is" : " are") + " turned off on the Installed page: turn " + (needs.TurnedOff.Count == 1 ? "it" : "them") + " back on there.";
+            string off = needs.TurnedOff.Count == 0 ? "" : String.Format(needs.TurnedOff.Count == 1 ? "{0} is turned off on the Installed page: turn it back on there." : "{0} are turned off on the Installed page: turn them back on there.", GameSetup.Join(needs.TurnedOff));
             if (!needs.Any)
             {
                 if (off.Length > 0) SetPageStatus(currentPage, off, Palette.Accent);

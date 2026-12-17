@@ -126,7 +126,7 @@ namespace SlotsInstaller
             BackColor = Palette.Surface; ForeColor = Palette.Text; Font = Palette.Normal; ShowInTaskbar = false; Padding = new Padding(18, 14, 18, 14);
             MaximizeBox = false; MinimizeBox = false; FormBorderStyle = FormBorderStyle.FixedDialog; KeyPreview = true;
             AppBranding.Apply(this);
-            var title = new Label { UseMnemonic = false, Dock = DockStyle.Top, Height = 30, Font = new Font(UiFonts.Family, 12F, FontStyle.Bold), AutoEllipsis = true, Text = o.Character + " · " + o.Name };
+            var title = new Label { UseMnemonic = false, Dock = DockStyle.Top, Height = 30, Font = new Font(UiFonts.Ui, 12F, FontStyle.Bold), AutoEllipsis = true, Text = o.Character + " · " + o.Name };
             var about = new Label { UseMnemonic = false, Dock = DockStyle.Top, Height = 46, ForeColor = Palette.Muted, Font = Palette.Small, Padding = new Padding(0, 2, 0, 0),
                 Text = "What the game's costume lists and costume options show (with Mod names in the costume lists on). An empty box keeps the name in grey: the Manager's short name, else the mod's own." };
             var list = new Panel { Dock = DockStyle.Top, AutoScroll = true, BackColor = Palette.Surface, Name = "gameNamesList" };

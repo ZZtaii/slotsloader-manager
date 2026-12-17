@@ -9,6 +9,7 @@ using System.Linq;
 using System.Text;
 using System.Threading;
 using System.Windows.Forms;
+using WinText = System.Windows.Forms.TextRenderer;
 
 namespace SlotsInstaller
 {
@@ -160,7 +161,7 @@ namespace SlotsInstaller
                     Rectangle area = TextArea(e, width);
                     string text = e.Kind == TranscriptKind.Thinking && !e.Expanded ? FirstLine(e.Text) : e.Text;
                     TextFormatFlags flags = e.Kind == TranscriptKind.Thinking && !e.Expanded ? TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis : Wrap;
-                    int textHeight = TextRenderer.MeasureText(g, text.Length == 0 ? " " : text, FontFor(e.Kind), new Size(area.Width, 0), flags).Height;
+                    int textHeight = WinText.MeasureText(g, text.Length == 0 ? " " : Shown(e.Kind, text), FontFor(e.Kind), new Size(area.Width, 0), flags).Height;
                     int h = area.Top + textHeight;
                     if (e.Kind == TranscriptKind.User) h += Px(12);
                     if (e.Thumb != null) h += Px(8) + ThumbSize(e.Thumb).Height;
@@ -174,7 +175,14 @@ namespace SlotsInstaller
         private static string FirstLine(string text)
         {
             string line = (text ?? "").Replace("\r", "").Split('\n').FirstOrDefault(l => l.Trim().Length > 0) ?? "";
-            return "Thinking · " + line.Trim();
+            return Lang.T("Thinking · {0}", line.Trim());
+        }
+
+        // 1.3: what the person typed and what Claude wrote show as written (Claude answers in the app's language);
+        // the app's own lines are translated. The thinking line is translated where it is made (FirstLine).
+        private static string Shown(TranscriptKind kind, string text)
+        {
+            return kind == TranscriptKind.User || kind == TranscriptKind.Claude || kind == TranscriptKind.Thinking ? text : Lang.T(text);
         }
 
         protected override void OnResize(EventArgs e) { base.OnResize(e); Relayout(); Invalidate(); }
@@ -236,7 +244,7 @@ namespace SlotsInstaller
                     : e.Kind == TranscriptKind.Hint ? Palette.Accent : Palette.Muted;
                 TextFormatFlags flags = e.Kind == TranscriptKind.Thinking && !e.Expanded ? TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis : Wrap;
                 Font drawFont = e.Kind == TranscriptKind.Thinking ? ItalicSmall : font;
-                TextRenderer.DrawText(g, text, drawFont, new Rectangle(area.X, area.Y, area.Width, e.Height), color, flags);
+                WinText.DrawText(g, Shown(e.Kind, text), drawFont, new Rectangle(area.X, area.Y, area.Width, e.Height), color, flags);
                 if (e.Thumb != null)
                 {
                     Size size = ThumbSize(e.Thumb);
@@ -250,7 +258,7 @@ namespace SlotsInstaller
         }
 
         private static Font italicSmall;
-        private static Font ItalicSmall { get { return italicSmall ?? (italicSmall = new Font(UiFonts.Family, 9F, FontStyle.Italic)); } }
+        private static Font ItalicSmall { get { return italicSmall ?? (italicSmall = new Font(UiFonts.Ui, 9F, FontStyle.Italic)); } }
 
         private void DrawMarker(Graphics g, TranscriptKind kind, Point center)
         {
@@ -266,7 +274,7 @@ namespace SlotsInstaller
         {
             int width = Math.Min(Px(620), Math.Max(Px(200), ClientSize.Width - Pad * 4));
             int x = (ClientSize.Width - width) / 2, y = Math.Max(Pad, ClientSize.Height / 2 - Px(130));
-            using (var title = new Font(UiFonts.Family, 15F, FontStyle.Bold))
+            using (var title = new Font(UiFonts.Ui, 15F, FontStyle.Bold))
             {
                 int h = TextRenderer.MeasureText(g, EmptyTitle, title, new Size(width, 0), Wrap).Height;
                 TextRenderer.DrawText(g, EmptyTitle, title, new Rectangle(x, y, width, h), Palette.Text, Wrap | TextFormatFlags.HorizontalCenter);
@@ -493,7 +501,7 @@ namespace SlotsInstaller
 
             // Plan column, like the library inspector.
             planPanel = new Panel { Dock = DockStyle.Fill, BackColor = Palette.Surface, Padding = new Padding(16, 12, 16, 12) };
-            PlanCaption = new Label { UseMnemonic = false, Dock = DockStyle.Top, Height = 26, Font = new Font(UiFonts.Family, 8F, FontStyle.Bold), ForeColor = Palette.Muted, TextAlign = ContentAlignment.MiddleLeft, Text = "PLAN" };
+            PlanCaption = new Label { UseMnemonic = false, Dock = DockStyle.Top, Height = 26, Font = new Font(UiFonts.Ui, 8F, FontStyle.Bold), ForeColor = Palette.Muted, TextAlign = ContentAlignment.MiddleLeft, Text = "PLAN" };
             var listFrame = new Panel { Dock = DockStyle.Fill, BackColor = Palette.Background, Padding = new Padding(4) };
             ActionList = new ActionListBox { Dock = DockStyle.Fill };
             ActionList.SelectedIndexChanged += delegate { ShowActionDetail(); };
@@ -703,7 +711,7 @@ namespace SlotsInstaller
             if (host.Status != null)
             {
                 if (result == null) host.Status("The Assistant stopped with an error.", Palette.Red);
-                else if (result.Status == AssistantTurnStatus.Completed) host.Status(PendingCount() > 0 ? PendingCount() + " change" + (PendingCount() == 1 ? "" : "s") + " waiting for approval in the Plan" : "The Assistant replied · " + result.ModelCalls + " request" + (result.ModelCalls == 1 ? "" : "s"), PendingCount() > 0 ? Palette.Accent : Palette.Muted);
+                else if (result.Status == AssistantTurnStatus.Completed) host.Status(PendingCount() > 0 ? String.Format(PendingCount() == 1 ? "1 change waiting for approval in the Plan" : "{0} changes waiting for approval in the Plan", PendingCount()) : String.Format(result.ModelCalls == 1 ? "The Assistant replied · 1 request" : "The Assistant replied · {0} requests", result.ModelCalls), PendingCount() > 0 ? Palette.Accent : Palette.Muted);
                 else host.Status(result.Message, result.Status == AssistantTurnStatus.Cancelled ? Palette.Muted : Palette.Red);
             }
             if (!Program.Headless) Prompt.Editor.Focus();
@@ -791,7 +799,7 @@ namespace SlotsInstaller
             List<AssistantAction> chosen = CheckedPending();
             if (running || applying || chosen.Count == 0 || conversation == null) return;
             var cancel = new CancellationTokenSource();
-            string message = "Applying " + chosen.Count + " change" + (chosen.Count == 1 ? "" : "s") + "…";
+            string message = String.Format(chosen.Count == 1 ? "Applying 1 change…" : "Applying {0} changes…", chosen.Count);
             if (host.BeginWork != null && !host.BeginWork(message, cancel)) { cancel.Dispose(); ApplyStatus.Text = "Wait for the current task to finish, then apply again."; return; }
             applyCancel = cancel; applying = true;
             ApplyStatus.Text = message; ApplyStatus.ForeColor = Palette.Muted; CancelApplyButton.Enabled = true;
@@ -836,7 +844,7 @@ namespace SlotsInstaller
             if (running || applying || chosen.Count == 0 || conversation == null) return;
             conversation.Discard(chosen.Select(a => a.Number));
             RefreshPlan();
-            lastApplyText = "Discarded " + chosen.Count + " action" + (chosen.Count == 1 ? "" : "s") + ". The Assistant is told on your next message."; lastApplyColor = Palette.Muted;
+            lastApplyText = String.Format(chosen.Count == 1 ? "Discarded 1 action. The Assistant is told on your next message." : "Discarded {0} actions. The Assistant is told on your next message.", chosen.Count); lastApplyColor = Palette.Muted;
             ApplyStatus.Text = lastApplyText; ApplyStatus.ForeColor = lastApplyColor;
         }
 

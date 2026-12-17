@@ -77,7 +77,7 @@ namespace SlotsInstaller
             naming.Controls.Add(nameInput,0,0);naming.Controls.Add(scope,1,0);naming.Controls.Add(save,2,0);layout.Controls.Add(naming,0,1);
             rows=new ImageList {ImageSize=new Size(1,54),ColorDepth=ColorDepth.Depth32Bit};rows.Images.Add(new Bitmap(1,54));
             sets=new BufferedModList {Dock=DockStyle.Fill,LogicalRowHeight=54,RepaintAfterScroll=true,BackColor=Palette.Surface,ForeColor=Palette.Text,BorderStyle=BorderStyle.None,View=View.Details,HeaderStyle=ColumnHeaderStyle.None,FullRowSelect=true,HideSelection=false,MultiSelect=false,OwnerDraw=true,SmallImageList=rows,Margin=Padding.Empty,AccessibleName="Presets"};
-            sets.Columns.Add("Presets",700);sets.DrawItem+=delegate(object sender,DrawListViewItemEventArgs e){if(sets.View!=View.Details)e.DrawDefault=true;};
+            sets.Columns.Add(Lang.T("Presets"),700);sets.DrawItem+=delegate(object sender,DrawListViewItemEventArgs e){if(sets.View!=View.Details)e.DrawDefault=true;};
             sets.DrawSubItem+=DrawSet;sets.SelectedIndexChanged+=delegate {UpdateSelection();};sets.Resize+=delegate {FitList();};layout.Controls.Add(sets,0,2);
             details=new TextBox {Dock=DockStyle.Fill,AutoSize=false,Multiline=true,ReadOnly=true,ScrollBars=ScrollBars.Vertical,BorderStyle=BorderStyle.None,BackColor=Palette.Background,ForeColor=Palette.Muted,Font=Palette.Small,Margin=new Padding(0,Rhythm.Related,0,0),AccessibleName="Preset contents"};
             NativeDpiFont.Attach(details);layout.Controls.Add(details,0,3);

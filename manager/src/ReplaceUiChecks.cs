@@ -933,10 +933,10 @@ namespace SlotsInstaller
             Load(form, f, "modA"); WaitReview(form);
             Call(form, "InstallCurrent"); WaitReview(form);
             ReplaceMod mod = engine.LoadState().Mods.Single();
-            ListView list = Get<ListView>(form, "modList"); ContextMenuStrip menu = list.ContextMenuStrip;
+            ListView list = Get<ListView>(form, "modList"); System.Windows.Forms.ContextMenuStrip menu = list.ContextMenuStrip;
             // The uninstall items follow the menu's first separator (Open, Open in Explorer, Rename, Reorder bundle come before it).
             int uninstalls = menu.Items.IndexOf(menu.Items.OfType<ToolStripSeparator>().First()) + 1;
-            var outfitItem = (ToolStripMenuItem)menu.Items[uninstalls]; var replacementItem = (ToolStripMenuItem)menu.Items[uninstalls + 1];
+            var outfitItem = (System.Windows.Forms.ToolStripMenuItem)menu.Items[uninstalls]; var replacementItem = (System.Windows.Forms.ToolStripMenuItem)menu.Items[uninstalls + 1];
             FlatButton button = Get<FlatButton>(form, "libraryUninstallButton");
 
 
@@ -1519,7 +1519,7 @@ namespace SlotsInstaller
                 Load(form, f, "modC"); WaitReview(form);
                 // 1.0.11 (the user): its own heading and a short line; Extra outfit mode says it above the toggle before switching.
                 Label lockHint = Get<Label>(form, "modeLockHint");
-                Require(Summary(form) == "Replace original is off" && Details(form) == "The external mod manager has 1 mod installed · uninstall them there or use Extra outfit · View report" && !Get<FlatButton>(form, "installButton").Enabled, "Fluffy footer: " + Summary(form) + " / " + Details(form));
+                Require(Summary(form) == "Replace original is off" && Details(form) == "The external mod manager has 1 mod installed · uninstall it there or use Extra outfit · View report" && !Get<FlatButton>(form, "installButton").Enabled, "Fluffy footer: " + Summary(form) + " / " + Details(form));
                 Require(Get<Label>(form, "modeNotice").Text == "Off while the external mod manager has mods installed · use Extra outfit" && lockHint.Text == "", "Replace original strip: " + Get<Label>(form, "modeNotice").Text + " / hint " + lockHint.Text);
                 // 26 Nov 2026: and a banner across the top of the page, with Why? and Migrate mods here.
                 NoticeBanner managerBanner = Get<NoticeBanner>(form, "libraryManagerBanner");

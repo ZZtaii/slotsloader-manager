@@ -85,7 +85,7 @@ namespace SlotsInstaller
             AppBranding.Apply(this);
             var intro = new Label { UseMnemonic = false, Dock = DockStyle.Top, Height = 44, ForeColor = Palette.Muted, Font = Palette.Small, Text = "Each row is a preset entry, numbered in preset order; later entries win shared files. Selected replacements are enabled together at the top of Installed. Double-click an outfit row to install its archive as one extra outfit, or an ambiguous row to choose its archive." };
             list = new ListView { Dock = DockStyle.Fill, View = View.Details, CheckBoxes = true, FullRowSelect = true, BackColor = Palette.Background, ForeColor = Palette.Text, BorderStyle = BorderStyle.None, Font = Palette.Small, HideSelection = false };
-            list.Columns.Add("Preset entry", 230); list.Columns.Add("Mod and options", 360); list.Columns.Add("Kind", 80); list.Columns.Add("Install as", 140); list.Columns.Add("Character", 90);
+            list.Columns.Add(Lang.T("Preset entry"), 230); list.Columns.Add(Lang.T("Mod and options"), 360); list.Columns.Add(Lang.T("Kind"), 80); list.Columns.Add(Lang.T("Install as"), 140); list.Columns.Add(Lang.T("Character"), 90);
             list.OwnerDraw = true;
             list.DrawItem += delegate(object sender, DrawListViewItemEventArgs e) { e.DrawDefault = true; };
             list.DrawSubItem += delegate(object sender, DrawListViewSubItemEventArgs e) { e.DrawDefault = true; };

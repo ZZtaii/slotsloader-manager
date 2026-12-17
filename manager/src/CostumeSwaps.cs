@@ -81,13 +81,18 @@ namespace SlotsInstaller
         {
             List<int> numbers = copies.Select(CostumeOf).Where(k => k != null).Select(k => Int32.Parse(k.Substring(k.IndexOf('/') + 1))).Distinct().OrderBy(n => n).ToList();
             if (numbers.Count == 0) return "other outfits";
-            return (numbers.Count == 1 ? "Outfit " : "Outfits ") + (numbers.Count == 1 ? numbers[0].ToString() : String.Join(", ", numbers.Take(numbers.Count - 1)) + " and " + numbers[numbers.Count - 1]);
+            return numbers.Count == 1 ? String.Format("Outfit {0}", numbers[0]) : String.Format("Outfits {0} and {1}", String.Join(Lang.ListComma, numbers.Take(numbers.Count - 1)), numbers[numbers.Count - 1]);
         }
         // One line for the install ways and the result: what is left out and why
-        internal static string Note(IList<ModComponent> copies)
+        internal static string Note(IList<ModComponent> copies) { return Note(copies, false); }
+        // `inList`: the form for a list of notes ("left out …", no full stop). Whole sentences, so each language words them.
+        internal static string Note(IList<ModComponent> copies, bool inList)
         {
             if (copies == null || copies.Count == 0) return null;
-            return "Leaves out " + ReplacePlanner.N(copies.Count, "option") + (copies.Count == 1 ? " that only repeats" : " that only repeat") + " this look for " + Outfits(copies) + ".";
+            string format = copies.Count == 1
+                ? (inList ? "left out 1 option that only repeats this look for {1}" : "Leaves out 1 option that only repeats this look for {1}.")
+                : (inList ? "left out {0} options that only repeat this look for {1}" : "Leaves out {0} options that only repeat this look for {1}.");
+            return String.Format(format, copies.Count, Outfits(copies));
         }
     }
 }

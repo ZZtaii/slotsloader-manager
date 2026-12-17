@@ -642,6 +642,11 @@ namespace SlotsInstaller
         internal static string Date(DateTime utc, DateTime nowUtc)
         {
             DateTime local = utc.ToLocalTime(), today = nowUtc.ToLocalTime();
+            if (!Lang.IsEnglish)   // 1.3: the reader's month names and order ("12 décembre", "12月12日")
+            {
+                CultureInfo c = Lang.Culture;
+                return local.ToString(local.Year == today.Year ? c.DateTimeFormat.MonthDayPattern : c.DateTimeFormat.ShortDatePattern, c);
+            }
             return local.ToString(local.Year == today.Year ? "d MMM" : "d MMM yyyy", CultureInfo.InvariantCulture);
         }
         // The short muted text for rows: "played 3d ago", else "installed 12 Oct" while installed; null when there is

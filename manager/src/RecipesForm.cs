@@ -104,7 +104,7 @@ namespace SlotsInstaller
             return new Panel { Dock = DockStyle.Top, Height = 0, Visible = false, Name = "recipeStrip" };
         }
         private ContextMenuStrip recipeMenu;
-        internal List<string> RecipeMenuForTest { get { return recipeMenu.Items.Cast<ToolStripItem>().Where(i => i.Text != "Uninstall" || InstalledRecipe(recipeMenu.Tag as OutfitRecipe).Any).Select(i => i is ToolStripSeparator ? "-" : i.Text + (i.Enabled ? "" : " (off)")).ToList(); } }
+        internal List<string> RecipeMenuForTest { get { return recipeMenu.Items.Cast<ToolStripItem>().Where(i => i.Text != Lang.T("Uninstall") || InstalledRecipe(recipeMenu.Tag as OutfitRecipe).Any).Select(i => i is ToolStripSeparator ? "-" : i.Text + (i.Enabled ? "" : " (off)")).ToList(); } }
         // The user: "theres no context options on recipes in library, add appropriate ones on right click", and then
         // "The first two install options are not needed since you can install them from the main tab anyway."
         private ContextMenuStrip BuildRecipeMenu()
@@ -606,7 +606,7 @@ namespace SlotsInstaller
             bool replaces = Recipes().Any(r => String.Equals(r.Name, recipe.Name, StringComparison.OrdinalIgnoreCase) && String.Equals(r.Character, recipe.Character, StringComparison.OrdinalIgnoreCase));
             OutfitRecipes.Save(AppConfig.DataDir, recipe);
             RecipesChanged();
-            return (replaces ? "Updated the recipe " : "Saved the recipe ") + recipe.Name + " (" + recipe.Summary + ").";
+            return String.Format(replaces ? "Updated the recipe {0} ({1})." : "Saved the recipe {0} ({1}).", recipe.Name, recipe.Summary);
         }
 
         internal void ShowRecipes() { ShowRecipes(null); }
@@ -733,7 +733,7 @@ namespace SlotsInstaller
             Text = "Outfit recipes"; StartPosition = FormStartPosition.CenterParent; Name = "recipesForm";
             BackColor = Palette.Surface; ForeColor = Palette.Text; ShowInTaskbar = false; Padding = new Padding(18, 14, 18, 14); MaximizeBox = false; MinimizeBox = false; FormBorderStyle = FormBorderStyle.FixedDialog;
             AppBranding.Apply(this);
-            var title = new Label { UseMnemonic = false, Dock = DockStyle.Top, Height = 30, Font = new Font(UiFonts.Family, 12F, FontStyle.Bold), AutoEllipsis = true, Text = "Outfit recipes" };
+            var title = new Label { UseMnemonic = false, Dock = DockStyle.Top, Height = 30, Font = new Font(UiFonts.Ui, 12F, FontStyle.Bold), AutoEllipsis = true, Text = "Outfit recipes" };
             note = new Label { UseMnemonic = false, Dock = DockStyle.Top, Height = 44, ForeColor = Palette.Muted, Font = Palette.Small, Padding = new Padding(0, 2, 0, 0) };
             list = new ListBox { Dock = DockStyle.Top, Height = 52 * 6 + 4, DrawMode = DrawMode.OwnerDrawFixed, ItemHeight = 52, BorderStyle = BorderStyle.None, BackColor = Palette.Background, ForeColor = Palette.Text, IntegralHeight = false, Name = "recipesList", AccessibleName = "Saved outfit recipes" };
             list.DrawItem += DrawRecipe;
@@ -789,8 +789,8 @@ namespace SlotsInstaller
             List<string> missing = r == null ? new List<string>() : OutfitRecipes.Missing(r);
             install.Enabled = r != null && missing.Count == 0; delete.Enabled = r != null; editRecipe.Enabled = r != null;
             note.Text = said ?? (recipes.Count == 0 ? "No recipes yet. A recipe writes down one outfit: its mod, its options and the parts added on top, in order. New recipe starts one."
-                : missing.Count > 0 ? "Can't install this one: " + String.Join(", ", missing) + (missing.Count == 1 ? " is" : " are") + " no longer in the library."
-                : about != null && uses != null ? (recipes.Any(uses) ? ReplacePlanner.N(recipes.Count(uses), "recipe") + (recipes.Count(uses) == 1 ? " uses " : " use ") + about + ", listed first. " : "No recipe uses " + about + " yet. New recipe starts one with it. ") + "Installing a recipe makes a new extra outfit."
+                : missing.Count > 0 ? String.Format(missing.Count == 1 ? "Can't install this one: {0} is no longer in the library." : "Can't install this one: {0} are no longer in the library.", String.Join(", ", missing))
+                : about != null && uses != null ? (recipes.Any(uses) ? String.Format(recipes.Count(uses) == 1 ? "{0} recipe uses {1}, listed first. " : "{0} recipes use {1}, listed first. ", recipes.Count(uses), about) : "No recipe uses " + about + " yet. New recipe starts one with it. ") + "Installing a recipe makes a new extra outfit."
                 : "A recipe writes down one outfit: its mod, its options and the parts added on top, in order. Installing it makes a new extra outfit.");
             note.ForeColor = said == null && missing.Count > 0 ? Palette.Accent : Palette.Muted;
         }

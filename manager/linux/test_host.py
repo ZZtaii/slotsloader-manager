@@ -41,6 +41,18 @@ class NativeFixtures(unittest.TestCase):
         with self.assertRaises(HostError):
             self.bridge.dispatch("POST", "/update", {})
 
+    def test_relaunch_request_is_deferred_until_the_active_session_closes(self):
+        with self.assertRaises(HostError):
+            self.bridge.dispatch("POST", "/relaunch", {})
+        self.bridge.dispatch("POST", "/session", {"event": "started"})
+        self.bridge.dispatch("POST", "/relaunch", {})
+        self.assertTrue(self.bridge.relaunch_requested)
+        self.assertFalse(self.bridge.update_requested)
+        self.assertFalse(self.bridge.session_exited)
+        self.bridge.dispatch("POST", "/session", {"event": "exited", "exit_code": 0})
+        with self.assertRaises(HostError):
+            self.bridge.dispatch("POST", "/relaunch", {})
+
     def process(self, pid, name, args):
         folder = self.proc / str(pid)
         folder.mkdir(exist_ok=True)

@@ -33,6 +33,7 @@
 #include "pak.hpp"
 #include "probes.hpp"
 #include "sorter.hpp"
+#include "sound_mods.hpp"
 
 // ---------------------------------------------------------------------------------------------
 // Small helpers
@@ -145,6 +146,7 @@ const char* category_key(Category c) {
         case Category::TitlePack: return "title_pack";
         case Category::Colours: return "colours";
         case Category::Music: return "music";
+        case Category::Sound: return "sound";
         default: return "unknown";
     }
 }
@@ -157,6 +159,7 @@ TextId category_text(Category c) {
         case Category::TitlePack: return T_CAT_TITLE;
         case Category::Colours: return T_CAT_COLOURS;
         case Category::Music: return T_CAT_MUSIC;
+        case Category::Sound: return T_CAT_SOUND;
         default: return T_CAT_UNKNOWN;
     }
 }
@@ -316,6 +319,42 @@ MusicLook look_music(const std::vector<std::wstring>& names) {
     return m;
 }
 
+// ---- sound mods (the Slots Loader's sound_mods.hpp rules) ----
+// What an item's files say about the game's sounds: its natives files under product/sound, the fighters' voice banks among them
+struct SoundLook {
+    size_t natives = 0, sound = 0, other = 0;   // other: sound files that are not a fighter's voice media bank
+    std::set<int> fighters;
+    std::map<std::pair<int, std::string>, int> voices;   // (fighter, language) -> its media banks (battle, character select...)
+    std::vector<std::string> banks;                      // its voice media banks' natives paths (lower case, '/')
+};
+
+SoundLook look_sound(const std::vector<std::wstring>& names) {
+    SoundLook s;
+    for (auto& n : names) {
+        std::wstring l = lower_w(n);
+        for (auto& ch : l) if (ch == L'\\') ch = L'/';
+        size_t at = l.rfind(L"natives/", 0) == 0 ? 0 : l.find(L"/natives/");
+        if (at == std::wstring::npos) continue;
+        if (at) ++at;
+        ++s.natives;
+        const std::string np = to_utf8(l.substr(at));
+        if (!sound_mods::is_sound_path(np)) continue;
+        ++s.sound;
+        sound_mods::BankName bn;
+        const int f = sound_mods::fighter_of(np);
+        if (f >= 0) s.fighters.insert(f);
+        if (sound_mods::bank_name(np, bn) && bn.media && bn.fighter >= 0) {
+            s.voices[{bn.fighter, bn.lang}]++;
+            s.banks.push_back(np);
+        } else {
+            ++s.other;
+        }
+    }
+    std::sort(s.banks.begin(), s.banks.end());
+    s.banks.erase(std::unique(s.banks.begin(), s.banks.end()), s.banks.end());
+    return s;
+}
+
 // The logo the loader would take among a series' pictures: cover.*, else the first by name
 std::wstring logo_pick(std::vector<std::wstring> pics) {
     std::sort(pics.begin(), pics.end(), [](const std::wstring& a, const std::wstring& b) { return _wcsicmp(a.c_str(), b.c_str()) < 0; });
@@ -440,10 +479,12 @@ Classification classify(const std::wstring& path_in, const ClassifyContext& ctx,
 
     // ---- music first: a music mod's files are the game's sound files only, which no other loader takes; music files with no
     // natives tree are a series (music_slots.cpp's rules: they are read at the top of a folder of music_mods) ----
+    // every file of a folder or an archive, for the music and the sound rules
+    std::vector<std::wstring> names;
+    if (kind == 0) walk_names(root, L"", 0, names);
+    else if (kind == 1) names = archive_names;
+    const SoundLook sl = look_sound(names);
     if (kind == 0 || kind == 1) {
-        std::vector<std::wstring> names;
-        if (kind == 0) walk_names(root, L"", 0, names);
-        else names = archive_names;
         const MusicLook ml = look_music(names);
         const std::wstring ext = ext_of(c.name);
         auto whole = [&]() {
@@ -595,6 +636,8 @@ Classification classify(const std::wstring& path_in, const ClassifyContext& ctx,
         c.nsfw_options = cp.nsfw_options;
         if (!cp.nsfw && !cp.nsfw_options.empty())
             c.found.push_back({cp.nsfw_options.size() == 1 ? T_NSFW_OPTION_1 : T_NSFW_OPTIONS, {num(cp.nsfw_options.size())}});
+        // the costume loader makes outfits only: the game sounds it carries (a voice...) are not served (a second step, Wael 15/12)
+        if (sl.sound) c.found.push_back({sl.sound == 1 ? T_F_COSTUME_SOUNDS_1 : T_F_COSTUME_SOUNDS, {num(sl.sound)}});
         return c;
     }
     if (sp.title_files + sp.pak_title_files > 0) {
@@ -637,6 +680,25 @@ Classification classify(const std::wstring& path_in, const ClassifyContext& ctx,
         if (sp.gui_files) c.found.push_back({T_F_GUI_ONLY, {num(sp.gui_files)}});
         c.dest_dir = L"reframework\\ui_mods";
         c.dest_name = c.name;
+        return c;
+    }
+    if (kind != 2 && sl.sound > 0 && sl.sound == sl.natives) {
+        // ---- Sound ---- (the game's own sound files only: the Slots Loader fits a voice bank to the game's when it builds)
+        c.cat = Category::Sound;
+        for (int f : sl.fighters) { c.fighters.push_back(f); c.characters.push_back(fighter_folder(f, ctx)); }
+        for (auto& [k, n] : sl.voices) {
+            const TextId id = k.second == "jpn" ? T_F_VOICE_JPN : k.second == "eng" ? T_F_VOICE_ENG : T_F_VOICE_OTHER;
+            c.found.push_back({id, {fighter_folder(k.first, ctx), k.second}});
+        }
+        if (sl.other) c.found.push_back({sl.other == 1 ? T_F_SOUND_OTHER_1 : T_F_SOUND_OTHER, {num(sl.other)}});
+        // as the costumes: a character's folder (the Installed page groups them so); an archive for several or none at the top, a
+        // folder for several in its first character's (for none: all_chars)
+        std::wstring sub;
+        if (c.fighters.size() == 1 || (c.kind == ItemKind::Folder && !c.fighters.empty())) sub = L"\\" + from_utf8(c.characters[0]);
+        else if (c.kind == ItemKind::Folder) sub = L"\\all_chars";
+        c.dest_dir = L"reframework\\sound_mods" + sub;
+        c.dest_name = archive_name;
+        c.sound_banks = sl.banks;   // several mods of one voice live side by side: the game's Character-Specific Settings chooses
         return c;
     }
 
@@ -721,6 +783,11 @@ std::string classification_json(const Classification& c, const ClassifyContext&,
             j += ", \"title\": " + jstr(c.title) + ", \"title_from\": " + jstr(kFrom[c.title_from & 3]);
         }
         if (!c.copy_root.empty()) j += ", \"copied_from\": " + jstr(to_utf8(c.copy_root));
+    }
+    if (c.cat == Category::Sound) {
+        j += ", \"voice_banks\": [";
+        for (size_t i = 0; i < c.sound_banks.size(); ++i) j += (i ? ", " : "") + jstr(c.sound_banks[i]);
+        j += "]";
     }
     j += std::string(", \"nsfw_guess\": ") + (c.nsfw_guess ? "true" : "false");
     if (c.cat == Category::Costume) j += ", \"nsfw_reason\": " + jstr(tr_en(c.nsfw_why));

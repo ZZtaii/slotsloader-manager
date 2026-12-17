@@ -336,7 +336,7 @@ namespace SlotsInstaller
                 string what = options.Count == 1 ? "1 variant" : options.Count + " variants";
                 string fixNote = String.Concat(fixes.Where(x => x.Changed || x.Warning).Select(x => " " + x.Message.TrimEnd('.') + "."));
                 return new InstallResult { Folder = dest, FileCount = planned.Count, Bytes = bytes, PartsNote = fixNote.Trim(),
-                    Message = (previous != null ? "Updated " : "Installed ") + name + " as an extra stage (" + what + ")." + fixNote + " Restart SF6, then pick it with UP / DOWN on the stage select." };
+                    Message = String.Format(previous != null ? "Updated {0} as an extra stage ({1})." : "Installed {0} as an extra stage ({1}).", name, what) + fixNote + " Restart SF6, then pick it with UP / DOWN on the stage select." };
             }
             finally
             {

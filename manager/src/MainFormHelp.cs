@@ -115,7 +115,7 @@ namespace SlotsInstaller
         }
 
         // For the view settings: the topic and scroll position Help resumes at (logical pixels).
-        private string HelpResumeTopic { get { return helpArticle != null && helpArticle.Topic != null ? helpArticle.Topic.Title : viewPreferences != null ? viewPreferences.HelpTopic : ""; } }
+        private string HelpResumeTopic { get { return helpArticle != null && helpArticle.Topic != null ? helpArticle.Topic.Key : viewPreferences != null ? viewPreferences.HelpTopic : ""; } }
         private int HelpResumeOffset { get { return helpArticle != null && helpArticle.Topic != null ? (int)Math.Round(helpArticleScroll.Offset * 96.0 / DeviceDpi) : viewPreferences != null ? viewPreferences.HelpOffset : 0; } }
     }
 }

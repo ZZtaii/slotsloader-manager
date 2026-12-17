@@ -132,7 +132,7 @@ namespace SlotsInstaller
             Text = "Load order"; StartPosition = FormStartPosition.CenterParent; Name = "outfitOrderForm";
             BackColor = Palette.Surface; ForeColor = Palette.Text; ShowInTaskbar = false; Padding = new Padding(18, 14, 18, 14); MaximizeBox = false; MinimizeBox = false; FormBorderStyle = FormBorderStyle.FixedDialog;
             AppBranding.Apply(this);
-            var title = new Label { UseMnemonic = false, Dock = DockStyle.Top, Height = 30, Font = new Font(UiFonts.Family, 12F, FontStyle.Bold), AutoEllipsis = true, Text = "Load order of extra outfits" };
+            var title = new Label { UseMnemonic = false, Dock = DockStyle.Top, Height = 30, Font = new Font(UiFonts.Ui, 12F, FontStyle.Bold), AutoEllipsis = true, Text = "Load order of extra outfits" };
             var pickRow = new Panel { Dock = DockStyle.Top, Height = 40, Padding = new Padding(0, 4, 0, 6) };
             fighterButton = new PickerButton { Dock = DockStyle.Left, Width = 220, Name = "outfitOrderFighter", AccessibleName = "Fighter" };
             pickRow.Controls.Add(fighterButton);
@@ -210,7 +210,7 @@ namespace SlotsInstaller
             rows.SetSlots(slots, fighterName, game);
             rows.Height = DpiMetrics.Px(this, 60) * Math.Max(1, slots.Count);
             List<string> later = waiting == null || fighterName.Length == 0 ? new List<string>() : waiting(fighterName, slots);
-            waitingNote.Text = later.Count == 0 ? "" : ReplacePlanner.N(later.Count, "more outfit") + " get" + (later.Count == 1 ? "s" : "") + " a slot when SF6 has started once: " + String.Join(", ", later);
+            waitingNote.Text = later.Count == 0 ? "" : String.Format(later.Count == 1 ? "{0} more outfit gets a slot when SF6 has started once: {1}" : "{0} more outfits get a slot when SF6 has started once: {1}", later.Count, String.Join(", ", later));
             UpdateState();
         }
 

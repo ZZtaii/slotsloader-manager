@@ -57,16 +57,18 @@ namespace SlotsInstaller
             bool chosen = RandomListForm.Choose(this, game, start, GridFighters(), filterPanel.Grid.Cards, OutfitOrder.Counts(game), ReplacedOutfits, out plans, out names,
                 delegate(string shown) { if (!String.IsNullOrEmpty(shown) && shown != randomListFighter) { randomListFighter = shown; QueueViewSave(); } });
             if (!chosen) return;
-            string who = names.Count == 1 ? names[0] + "'s" : String.Join(", ", names.Take(names.Count - 1)) + " and " + names[names.Count - 1] + "'s";
+            // One whole sentence for one fighter ({0}: the name) and one for several ({0}: the names but the last, {1}: the last).
+            string lead = String.Join(", ", names.Take(names.Count - 1)), last = names[names.Count - 1];
+            Func<string, string, string> say = delegate(string one, string several) { return names.Count == 1 ? String.Format(one, last) : String.Format(several, lead, last); };
             string backups = System.IO.Path.Combine(AppConfig.DataDir, "random-list-undo");
-            Work("Saving " + who + " Random list" + (names.Count == 1 ? "" : "s") + "…", delegate { return RandomList.Save(game, plans, backups); }, delegate(string backup)
+            Work(say("Saving {0}'s Random list…", "Saving {0} and {1}'s Random lists…"), delegate { return RandomList.Save(game, plans, backups); }, delegate(string backup)
             {
                 if (backup == null) { SetPageStatus(installedPage, "The Random list is unchanged.", Palette.Muted); return; }
-                string done = names.Count == 1 && plans.Values.First() == null ? names[0] + "'s Random draws from every outfit again"
-                    : who + " Random list" + (names.Count == 1 ? "" : "s") + " saved";
+                string done = names.Count == 1 && plans.Values.First() == null ? String.Format("{0}'s Random draws from every outfit again", names[0])
+                    : say("{0}'s Random list saved", "{0} and {1}'s Random lists saved");
                 OfferUndo(done, delegate
                 {
-                    Work("Putting " + who + " Random list" + (names.Count == 1 ? "" : "s") + " back…", delegate { RandomList.Restore(game, backup); return true; },
+                    Work(say("Putting {0}'s Random list back…", "Putting {0} and {1}'s Random lists back…"), delegate { RandomList.Restore(game, backup); return true; },
                         delegate(bool ok) { RefreshInstalled("✓ Undone: " + done + "."); });
                 });
                 RefreshInstalled("✓ " + done + ". SF6 uses it at the next Random pick, also while it runs.");
@@ -191,7 +193,7 @@ namespace SlotsInstaller
         // 1.0.24 (the user: "have a little number for the color too. And for the additional colors, you could start it like EX1, 2, 3"):
         // the label under a colour box: Color 1-10 by number, the colours past them (a game outfit's Ex / Dx files) EX1, EX2...
         internal static string ChipLabel(int i) { return i < 10 ? (i + 1).ToString(CultureInfo.InvariantCulture) : "EX" + (i - 9).ToString(CultureInfo.InvariantCulture); }
-        private static readonly Font LabelFont = new Font(UiFonts.Family, 7F);
+        private static readonly Font LabelFont = new Font(UiFonts.Ui, 7F);
 
         // Text centred in a box without Windows' extra padding (it shifted the numbers unevenly)
         private const TextFormatFlags Centred = TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine;
@@ -335,7 +337,7 @@ namespace SlotsInstaller
             Text = "Random list"; StartPosition = FormStartPosition.CenterParent; Name = "randomListForm";
             BackColor = Palette.Surface; ForeColor = Palette.Text; ShowInTaskbar = false; Padding = new Padding(18, 14, 18, 14); MaximizeBox = false; MinimizeBox = false; FormBorderStyle = FormBorderStyle.FixedDialog;
             AppBranding.Apply(this);
-            var title = new Label { UseMnemonic = false, Dock = DockStyle.Top, Height = 30, Font = new Font(UiFonts.Family, 12F, FontStyle.Bold), AutoEllipsis = true, Text = "Random outfit list" };
+            var title = new Label { UseMnemonic = false, Dock = DockStyle.Top, Height = 30, Font = new Font(UiFonts.Ui, 12F, FontStyle.Bold), AutoEllipsis = true, Text = "Random outfit list" };
             var pickRow = new Panel { Dock = DockStyle.Top, Height = 44, Padding = new Padding(0, 4, 0, 6) };
             fighterButton = new PickerButton { Dock = DockStyle.Left, Width = 220, Name = "randomListFighter", AccessibleName = "Fighter" };
             modeShuffle = new FlatButton("Shuffled", false) { Dock = DockStyle.Right, Width = 104, Font = Palette.Small, Name = "randomListShuffle" };

@@ -152,7 +152,7 @@ namespace SlotsInstaller
         private ListView modList, installedList, fileList;
         private PaddedTextField search, outfitName, settingsGame, settingsSevenZip;
         private Action showSevenZipNote;   // 1.0.11
-        private TextBox installedHelp;
+        private NoteTextBox installedHelp;
         private Label installedSelectionCount;
         private FlatButton selectAllInstalledButton, clearInstalledSelectionButton, presetsButton;
         private bool fillingInstalled;
@@ -272,7 +272,7 @@ namespace SlotsInstaller
         internal void SetByline(IList<string> authors)
         {
             string text = Library.AuthorText(authors);
-            packageMeta.Text = text.Length == 0 ? "" : "by " + text;
+            packageMeta.Text = text.Length == 0 ? "" : Lang.T("by {0}", text);
             if (layoutInspectorInfo != null) layoutInspectorInfo();
         }
         // 1.0.5: the mod's version is its top option's version= (else the first one any option names).
@@ -522,6 +522,7 @@ namespace SlotsInstaller
             // 1.0.11 (the user): Help here (F1); no Welcome (Settings → General → Show welcome) and no About (Settings → About tab).
             toolsMenu.Items.Add(new ToolStripMenuItem("Help", null, delegate { RunShortcut(ShortcutAction.HelpPage); }) { ShortcutKeyDisplayString = Shortcuts.Display(ShortcutAction.HelpPage) });
             toolsMenu.Items.Add(BuildTourMenu());   // 1.0.15: the three tours again (MainFormTours.cs)
+            toolsMenu.Items.Add(BuildLanguageMenu());   // 1.3: Automatic or a language (MainFormLanguage.cs)
             RoomyMenu(toolsMenu); RoomyMenu(shortcutsMenu); RoomyMenu(restoreMenu);   // 1.0.1: larger text and taller rows (the user)
             toolsMenu.Opening+=delegate {if (assistantShortcutItem != null) assistantShortcutItem.Visible = assistantTabShown;};
             navSettings = Button("", false, 42, delegate { toolsMenu.Show(navSettings, new Point(0, navSettings.Height)); });
@@ -757,7 +758,7 @@ namespace SlotsInstaller
         private Panel BuildDetail()
         {
             Panel detail = new Panel { Dock = DockStyle.Fill, BackColor = Palette.Surface, Padding = new Padding(12) };
-            packageTitle = new Label { UseMnemonic=false, Text = "Choose a mod", Dock = DockStyle.Top, Height = 34, Font = new Font(UiFonts.Family, 15F, FontStyle.Bold), AutoEllipsis = true };
+            packageTitle = new Label { UseMnemonic=false, Text = "Choose a mod", Dock = DockStyle.Top, Height = 34, Font = new Font(UiFonts.Ui, 15F, FontStyle.Bold), AutoEllipsis = true };
             detail.Controls.Add(packageTitle);
 
             Panel footer = new Panel { Dock = DockStyle.Bottom, Height = 64, BackColor = Palette.Background, Padding = new Padding(10, 6, 8, 5) };
@@ -805,7 +806,7 @@ namespace SlotsInstaller
             // 1.0.19 (the user, 13 Nov 2026: "i preferred options and arrows being in line", then "yes no indent"): no
             // level is indented; every arrow is in one column at the left edge, the tick boxes a little to its right
             // (DrawComponentNode).
-            componentTree = new OptionTree { Dock = DockStyle.Fill, Indent = 0, ItemHeight = 32, BackColor = Palette.Surface, ForeColor = Palette.Text, Font = new Font(UiFonts.Family, 10.5F) };
+            componentTree = new OptionTree { Dock = DockStyle.Fill, Indent = 0, ItemHeight = 32, BackColor = Palette.Surface, ForeColor = Palette.Text, Font = new Font(UiFonts.Ui, 10.5F) };
             componentTree.EmptyText = NoModText;
             componentTree.DrawNode += DrawComponentNode;
             componentTree.ContextMenuStrip = BuildOptionMenu();   // 1.0.18: open the option's archive (an addon's own) in Explorer
@@ -870,7 +871,7 @@ namespace SlotsInstaller
             Panel info = new Panel { Dock = DockStyle.Fill, AutoScroll = false, Padding = new Padding(0) };
             Panel visual = new Panel { Dock = DockStyle.Top, Height = 154, BackColor = Palette.Background };
             preview = new PictureBox { Dock = DockStyle.Fill, SizeMode = PictureBoxSizeMode.Zoom, BackColor = Palette.Background };
-            noPreview = new Label { UseMnemonic=false, Text = "No preview", TextAlign = ContentAlignment.MiddleCenter, Dock = DockStyle.Fill, ForeColor = Palette.Border, Font = new Font(UiFonts.Family, 16F, FontStyle.Bold) };
+            noPreview = new Label { UseMnemonic=false, Text = "No preview", TextAlign = ContentAlignment.MiddleCenter, Dock = DockStyle.Fill, ForeColor = Palette.Border, Font = new Font(UiFonts.Ui, 16F, FontStyle.Bold) };
             preview.Cursor = Cursors.Hand; preview.Click += delegate { EnlargePreview(); };  visual.Controls.Add(preview); visual.Controls.Add(noPreview);
             Control leftOutLine = BuildNeedNotice(); visual.Controls.Add(leftOutLine); leftOutLine.SendToBack();   // 1.0.19: "May not work without …" under the picture (MainFormNeeds.cs)
             componentTitle = new Label { UseMnemonic=false, Text = "OPTION PREVIEW", Dock = DockStyle.Top, Height = 30, Font = Palette.Strong, AutoEllipsis = true, Padding = new Padding(0, 7, 0, 0) };
@@ -949,7 +950,7 @@ namespace SlotsInstaller
             // Detail hierarchy: wrapped title, chips, compact copyable path,
             // aligned actions, then the loader result/help card.
             Panel info = new Panel { Dock = DockStyle.Fill, BackColor = Palette.Surface, Padding = new Padding(20, 18, 20, 12) };
-            installedTitle = new ClampedLabel { MaxLines = 2, Text = "Choose outfits", Font = new Font(UiFonts.Family, 14F, FontStyle.Bold), Dock = DockStyle.Top, Height = 34 };
+            installedTitle = new ClampedLabel { MaxLines = 2, Text = "Choose outfits", Font = new Font(UiFonts.Ui, 14F, FontStyle.Bold), Dock = DockStyle.Top, Height = 34 };
             installedChips = new ChipStrip { Dock = DockStyle.Top, Height = 32, Padding = new Padding(0, 6, 0, 0) };
             // The "N shared files" chip opens the shared-files details in the card below.
             installedChips.Click += delegate { ShowSharedFilesDetails(); };
@@ -983,7 +984,7 @@ namespace SlotsInstaller
             installedActions.Resize += delegate { LayoutInstalledActions(); }; dpiLayouts.Add(LayoutInstalledActions);
             installedSectionCaption = Caption("ABOUT"); installedSectionCaption.Dock = DockStyle.Top; installedSectionCaption.Height = 34; installedSectionCaption.Padding = new Padding(0, 10, 0, 0); installedSectionCaption.AutoEllipsis = true;
             Panel helpCard = new Panel { Dock = DockStyle.Fill, BackColor = Palette.Background, Padding = new Padding(12, 10, 6, 10) }; detailHelpCard = helpCard;
-            installedHelp = new TextBox { Dock = DockStyle.Fill, AutoSize = false, Multiline = true, ReadOnly = true, BorderStyle = BorderStyle.None, BackColor = Palette.Background, ForeColor = Palette.Muted, ScrollBars = ScrollBars.Vertical, Font = Palette.Small, Text = "Select an outfit to see its details and available actions." };
+            installedHelp = new NoteTextBox { Dock = DockStyle.Fill, AutoSize = false, Multiline = true, ReadOnly = true, BorderStyle = BorderStyle.None, BackColor = Palette.Background, ForeColor = Palette.Muted, ScrollBars = ScrollBars.Vertical, Font = Palette.Small, Text = "Select an outfit to see its details and available actions." };
             NativeDpiFont.Attach(installedHelp); WireHelpSelection();
             helpCard.Controls.Add(installedHelp);
             refreshHint = new Label { UseMnemonic=false, Text = "Restart SF6 to see changes.", ForeColor = Palette.Accent, Dock = DockStyle.Bottom, Height = 30, Font = Palette.Small, TextAlign = ContentAlignment.BottomLeft };
@@ -1016,7 +1017,7 @@ namespace SlotsInstaller
             Label dest = new Label { UseMnemonic=false, Name = "settingsGameNote", Text = "", ForeColor = Palette.Muted, Font = Palette.Small, Dock = DockStyle.Fill, Padding = new Padding(0, Rhythm.Related, 0, 0), Margin = Padding.Empty, AutoEllipsis = true }; layout.Controls.Add(dest, 0, 2); layout.SetColumnSpan(dest, 2);
             Label sevenCaption = Caption("7-Zip (RAR and 7Z)"); sevenCaption.Dock = DockStyle.Fill; layout.Controls.Add(sevenCaption, 0, 4); layout.SetColumnSpan(sevenCaption, 2);
             settingsSevenZip = TextField(); settingsSevenZip.AccessibleName="7-Zip executable"; settingsSevenZip.PlaceholderText = "Automatic"; settingsSevenZip.Dock = DockStyle.Fill; settingsSevenZip.Margin = new Padding(0, 0, 10, 0); layout.Controls.Add(settingsSevenZip, 0, 5);
-            FlatButton browseSevenZip=Button("Browse", false, 108, delegate { using (OpenFileDialog d = new OpenFileDialog { Filter = "7-Zip executable|7z.exe|Executable|*.exe", FileName = settingsSevenZip.Text }) { if (d.ShowDialog(this) == DialogResult.OK) settingsSevenZip.Text = d.FileName; } }); browseSevenZip.Dock=DockStyle.Fill; browseSevenZip.Margin=Padding.Empty; layout.Controls.Add(browseSevenZip, 1, 5);
+            FlatButton browseSevenZip=Button("Browse", false, 108, delegate { using (OpenFileDialog d = new OpenFileDialog { Filter = Lang.Filter("7-Zip executable|7z.exe|Executable|*.exe"), FileName = settingsSevenZip.Text }) { if (d.ShowDialog(this) == DialogResult.OK) settingsSevenZip.Text = d.FileName; } }); browseSevenZip.Dock=DockStyle.Fill; browseSevenZip.Margin=Padding.Empty; layout.Controls.Add(browseSevenZip, 1, 5);
             Label sevenHint = new Label { UseMnemonic=false, Name = "settingsSevenZipNote", Text = "ZIP and folders work without 7-Zip.", ForeColor = Palette.Muted, Font = Palette.Small, Dock = DockStyle.Fill, Padding = new Padding(0, Rhythm.Related, 0, 0), Margin = Padding.Empty, AutoEllipsis = true }; layout.Controls.Add(sevenHint, 0, 6); layout.SetColumnSpan(sevenHint, 2);
             settingsGame.TextChanged += delegate { dest.Text = Directory.Exists(settingsGame.Text) ? "Found · extra outfits install to reframework\\costume_mods" : "Folder not found"; dest.ForeColor = Directory.Exists(settingsGame.Text) ? Palette.Green : Palette.Red; };
             // 1.0.11: empty = automatic (installed 7-Zip, else the copy beside the Manager); the note says which one runs.
@@ -1047,7 +1048,7 @@ namespace SlotsInstaller
             librariesFrame.Controls.Add(settingsLibraries);
             layout.Controls.Add(librariesFrame, 0, 10);
             Panel libActions = new Panel { Dock = DockStyle.Fill, Margin=Padding.Empty };
-            FlatButton addLibrary = Button("Add", false, 118, delegate { using (FolderBrowserDialog d = new FolderBrowserDialog { Description = "Choose a library folder, such as your mod manager's Mods folder" }) { if (d.ShowDialog(this) == DialogResult.OK && !settingsLibraries.Items.Cast<string>().Contains(d.SelectedPath, StringComparer.OrdinalIgnoreCase)) { libraryFolderStatus.Remove(d.SelectedPath); settingsLibraries.Items.Add(d.SelectedPath); settingsLibraries.SelectedIndex = settingsLibraries.Items.Count - 1; } } });
+            FlatButton addLibrary = Button("Add", false, 118, delegate { using (FolderBrowserDialog d = new FolderBrowserDialog { Description = Lang.T("Choose a library folder, such as your mod manager's Mods folder") }) { if (d.ShowDialog(this) == DialogResult.OK && !settingsLibraries.Items.Cast<string>().Contains(d.SelectedPath, StringComparer.OrdinalIgnoreCase)) { libraryFolderStatus.Remove(d.SelectedPath); settingsLibraries.Items.Add(d.SelectedPath); settingsLibraries.SelectedIndex = settingsLibraries.Items.Count - 1; } } });
             removeLibraryButton = Button("Remove", false, 118, delegate { if (settingsLibraries.SelectedIndex >= 0) { int index = settingsLibraries.SelectedIndex; settingsLibraries.Items.RemoveAt(index); if (settingsLibraries.Items.Count > 0) settingsLibraries.SelectedIndex = Math.Min(index, settingsLibraries.Items.Count - 1); } removeLibraryButton.Enabled = settingsLibraries.SelectedIndex >= 0; });
             removeLibraryButton.Enabled = false; addLibraryButton = addLibrary;
 
@@ -1314,7 +1315,7 @@ namespace SlotsInstaller
         }
 
         // 1.0.1: the gear menu and its Keyboard shortcuts submenu: 11 pt text, more room around each item.
-        internal static readonly Font MenuFont = new Font(UiFonts.Family, 11F);
+        internal static readonly Font MenuFont = new Font(UiFonts.Ui, 11F);
         private static void RoomyMenu(ToolStripDropDownMenu menu)
         {
             menu.Font = MenuFont; menu.Padding = new Padding(2, 6, 2, 6);
@@ -1339,8 +1340,8 @@ namespace SlotsInstaller
             return button;
         }
 
-        private static Label Caption(string text) { return new Label { UseMnemonic=false, Text = text, Font = new Font(UiFonts.Family, 8F, FontStyle.Bold), ForeColor = Palette.Muted, AutoSize = false, Height = 24, TextAlign = ContentAlignment.MiddleLeft }; }
-        private static Label Heading(string text) { return new Label { UseMnemonic=false, Text = text, Font = new Font(UiFonts.Family, 22F, FontStyle.Bold), Height = 45, AutoSize = false }; }
+        private static Label Caption(string text) { return new Label { UseMnemonic=false, Text = text, Font = new Font(UiFonts.Ui, 8F, FontStyle.Bold), ForeColor = Palette.Muted, AutoSize = false, Height = 24, TextAlign = ContentAlignment.MiddleLeft }; }
+        private static Label Heading(string text) { return new Label { UseMnemonic=false, Text = text, Font = new Font(UiFonts.Ui, 22F, FontStyle.Bold), Height = 45, AutoSize = false }; }
         private static PaddedTextField TextField() { return new PaddedTextField(); }
         internal static ComboBox Combo() { return new DarkCombo { DropDownStyle = ComboBoxStyle.DropDownList, FlatStyle = FlatStyle.Flat, BackColor = Palette.Raised, ForeColor = Palette.Text, Font = Palette.Small, IntegralHeight = false, DropDownHeight = 350 }; }
 
@@ -1567,7 +1568,7 @@ namespace SlotsInstaller
         private void SetSharedStatus(string text, Color color) { SetPageStatus(libraryPage, text, color); SetPageStatus(installedPage, text, color); }
         internal string DefaultStatus(Panel page)
         {
-            if (page == installedPage) return ReplacePlanner.N(installed.Count, "extra outfit") + (gameRows.Count(r => r.Mod != null) > 0 ? " · " + ReplacePlanner.N(gameRows.Count(r => r.Mod != null), "replacement or tool mod").Replace("replacement or tool mods", "replacements and tool mods") : "");
+            if (page == installedPage) return ReplacePlanner.N(installed.Count, "extra outfit") + (gameRows.Count(r => r.Mod != null) > 0 ? " · " + ReplacePlanner.ReplacementsAndToolMods(gameRows.Count(r => r.Mod != null)) : "");
             if (page == settingsPage) return "Change paths or libraries, then Save settings.";
             if (assistantPage != null && page == assistantPage) return assistantPage.Running ? "The Assistant is working…" : "Describe what you want · the Assistant's changes wait in the Plan for approval";
             if (package != null) return "Ready to compose " + package.Name;
@@ -1678,7 +1679,7 @@ namespace SlotsInstaller
             Work("Scanning libraries and installed outfits…", delegate { List<LibraryEntry> pending, names; List<LibraryEntry> entries = Library.ScanQuick(libraries, sevenZip, out pending, out names); return WithChangedSources(new ScanResult { Entries = entries, Pending = pending, NamesPending = names, Installed = Installer.ListInstalled(root), Game = LoadGameRows(true), Removed = ReadRemovedUsage(root) }); }, delegate(ScanResult result)
             {
                 // 1.0.6: LibraryNames.Apply gives the entries the names typed in the Name view.
-                library = result.Entries; LibraryNames.Apply(library); installed = result.Installed; UseRemovedUsage(result.Removed); changedSources = result.Changed ?? changedSources; ApplyGameRows(result.Game); UpdateModeUi();
+                library = result.Entries; LibraryNames.Apply(library); installed = result.Installed; KeepModWords(); UseRemovedUsage(result.Removed); changedSources = result.Changed ?? changedSources; ApplyGameRows(result.Game); UpdateModeUi();
                 quietFilters++; try { filterPanel.SetLibraries(libraries); } finally { quietFilters--; }   // a library removed in Settings loses its tile and selection
                 ApplyFilters(); FillInstalled(); UpdateLibraryUninstall();
                 libraryScanned = true; UpdateLibraryEmpty();   // 1.0.12 (23 Oct)
@@ -2107,7 +2108,7 @@ namespace SlotsInstaller
             HashSet<string> codeSelected = filterPanel.CodeSelected;
             string kinds = String.Join(" + ", new[] { filterPanel.ToolsOn ? (codeSelected.Count > 0 ? String.Join(", ", LibraryCode.Order.Where(codeSelected.Contains).Select(LibraryCode.Label)) : "REFramework and code") : null, filterPanel.MiscOn ? (filterPanel.MiscSelected.Count > 0 ? String.Join(", ", filterPanel.MiscSelected) : "misc") : null }.Where(s => s != null));
             // 2.4.1: no summary line in the FIGHTERS row; screen readers get it as the grid's description.
-            filterPanel.Grid.AccessibleDescription = (selected == 0 ? "All fighters" : ReplacePlanner.N(selected, "fighter") + " selected") + (kinds.Length > 0 ? " · only " + kinds : "");
+            filterPanel.Grid.AccessibleDescription = (selected == 0 ? "All fighters" : String.Format(selected == 1 ? "1 fighter selected" : "{0} fighters selected", selected)) + (kinds.Length > 0 ? " · only " + kinds : "");
         }
 
         // ---- Portraits (background) ----
@@ -2339,7 +2340,7 @@ namespace SlotsInstaller
             }, delegate(PackageResult result)
             {
                 if (reload == null) CollapseInspectorDetails();   // 1.0.8: another mod opens with compact details (1.0.12: when it shows)
-                package = result.Package; plan = null; replacePlan = null; packageStamp = result.Stamp; stageInfo = result.Stage;
+                package = result.Package; plan = null; replacePlan = null; packageStamp = result.Stamp; stageInfo = result.Stage; KeepModWords(package);
                 // 1.0.1 (the user): INSTALL AS is what you last clicked. A PAK-only or tool mod shows Replace original with
                 // Extra outfit faded, only while it is open (never remembered); Edit options opens in the edited outfit's
                 // own mode for that edit only. 25 Nov 2026: a stage mod shipped as a PAK may be an Extra stage too.
@@ -2659,7 +2660,7 @@ namespace SlotsInstaller
             return viewer;
         }
 
-        private void UpdateSelectedCount() { selectedLabel.Text = selectedOrder.Count + " selected"; UpdateResetOptions(); }
+        private void UpdateSelectedCount() { selectedLabel.Text = Lang.IsEnglish ? selectedOrder.Count + " selected" : Lang.T(selectedOrder.Count == 1 ? "1 option selected" : "{0} options selected", selectedOrder.Count); UpdateResetOptions(); }   // 1.3: a counter word in each language
 
         private void ShowCompositionReport()
         {
@@ -2806,7 +2807,7 @@ namespace SlotsInstaller
             node.Expand(); node.EnsureVisible();
             componentTree.TopNode = node;
             componentTree.SelectedNode = node; componentTree.Focus();
-            SetPageStatus(libraryPage, "Choose one option in “" + node.Text + "”" + (unresolvedChoices.Count > 1 ? " · " + (unresolvedChoices.Count - 1) + " more required" : ""), Palette.Accent);
+            SetPageStatus(libraryPage, String.Format("Choose one option in “{0}”", node.Text) + (unresolvedChoices.Count > 1 ? " · " + String.Format("{0} more required", unresolvedChoices.Count - 1) : ""), Palette.Accent);
         }
 
         private int MeasuredWidth(string text, Font font)
@@ -2930,7 +2931,7 @@ namespace SlotsInstaller
         {
             return delegate(ScanResult scan)
             {
-                installed = scan.Installed; ApplySuggestedName(); UseRemovedUsage(scan.Removed); changedSources = scan.Changed ?? changedSources; ApplyGameRows(scan.Game); FillInstalled(); ApplyFilters(); UpdateLibraryUninstall(); modList.Invalidate();
+                installed = scan.Installed; KeepModWords(); ApplySuggestedName(); UseRemovedUsage(scan.Removed); changedSources = scan.Changed ?? changedSources; ApplyGameRows(scan.Game); FillInstalled(); ApplyFilters(); UpdateLibraryUninstall(); modList.Invalidate();
                 if (completionStatus != null) SetSharedStatus(completionStatus, completionStatus.Contains("wasn't saved") || completionStatus.Contains("Not restored") || completionStatus.Contains("was not installed:") ? Palette.Accent : Palette.Green);   // 2.4.2: a warning is not a green success
                 else SetPageStatus(installedPage, ReplacePlanner.N(installed.Count, "extra outfit"));
                 ShowInstalledSelection();
@@ -3262,7 +3263,7 @@ namespace SlotsInstaller
         {
             if (b == openInstalledButton) return ButtonGlyph.Folder;
             if (b == editInstalledButton) return ButtonGlyph.Sliders;
-            if (b == toggleInstalledButton) return b.Text == "Report" ? ButtonGlyph.Report : ButtonGlyph.Play;
+            if (b == toggleInstalledButton) return b.Text == Lang.T("Report") ? ButtonGlyph.Report : ButtonGlyph.Play;
             if (b == disableInstalledButton) return ButtonGlyph.Pause;
             if (b == removePartButton) return ButtonGlyph.Parts;
             if (b == loadOrderButton) return ButtonGlyph.Order;
@@ -3445,7 +3446,9 @@ namespace SlotsInstaller
             // 2.4.1: no confirmation. 1.0.1: the selection is deleted (no source: Recycle Bin); no Undo.
             OutfitGroup group = GetGroupSelection();   // 2.5.0: a group row uninstalls all its slots
             OutfitGroup some = group == null ? SlotsOfOneGroup() : null;
-            RemoveOutfitsWithUndo(selected, "Uninstalled " + (some != null ? ReplacePlanner.N(selected.Count, "slot") + " of " + some.Name : group != null ? group.Name + " (" + ReplacePlanner.N(group.Slots.Count, "slot") + ")" : selected.Count == 1 ? selected[0].Name : ReplacePlanner.N(selected.Count, "outfit")));
+            RemoveOutfitsWithUndo(selected, some != null ? String.Format(selected.Count == 1 ? "Uninstalled 1 slot of {1}" : "Uninstalled {0} slots of {1}", selected.Count, some.Name)
+                : group != null ? String.Format(group.Slots.Count == 1 ? "Uninstalled {1} (1 slot)" : "Uninstalled {1} ({0} slots)", group.Slots.Count, group.Name)
+                : selected.Count == 1 ? "Uninstalled " + selected[0].Name : String.Format("Uninstalled {0} outfits", selected.Count));
         }
 
         private List<InstalledOutfit> LinkedOutfits(string sourcePath)
@@ -3628,7 +3631,7 @@ namespace SlotsInstaller
                 string missing = paths.FirstOrDefault(p => !Directory.Exists(p));
                 if (missing != null) throw new InvalidOperationException("Library folder not found: " + missing);
                 config.GameRoot = Path.GetFullPath(game); config.SevenZipPath = seven; config.Libraries = paths; config.Save(); SevenZipTool.ClearCache();
-                UpdateLocation(); UpdateDestination(); settingsStatus.Text = "Saved · " + paths.Count + (paths.Count == 1 ? " library" : " libraries"); settingsStatus.ForeColor = Palette.Green;
+                UpdateLocation(); UpdateDestination(); settingsStatus.Text = paths.Count == 1 ? "Saved · 1 library" : String.Format("Saved · {0} libraries", paths.Count); settingsStatus.ForeColor = Palette.Green;
                 RefreshLibrary();
             }
             catch (Exception e) { Error(e); }
@@ -3638,19 +3641,19 @@ namespace SlotsInstaller
 
         private void ChooseSettingFolder(PaddedTextField field)
         {
-            using (FolderBrowserDialog dialog = new FolderBrowserDialog { Description = "Choose the SF6 game folder", SelectedPath = Directory.Exists(field.Text) ? field.Text : "" }) if (dialog.ShowDialog(this) == DialogResult.OK) field.Text = dialog.SelectedPath;
+            using (FolderBrowserDialog dialog = new FolderBrowserDialog { Description = Lang.T("Choose the SF6 game folder"), SelectedPath = Directory.Exists(field.Text) ? field.Text : "" }) if (dialog.ShowDialog(this) == DialogResult.OK) field.Text = dialog.SelectedPath;
         }
 
         private void ChoosePackageFile()
         {
             if (busy) return;
-            using (OpenFileDialog dialog = new OpenFileDialog { Title = "Open a mod archive", Filter = "Mod archives|*.zip;*.rar;*.7z|All files|*.*", InitialDirectory = config.Libraries.FirstOrDefault(Directory.Exists) ?? "" }) if (dialog.ShowDialog(this) == DialogResult.OK) OpenSource(dialog.FileName);
+            using (OpenFileDialog dialog = new OpenFileDialog { Title = Lang.T("Open a mod archive"), Filter = Lang.Filter("Mod archives|*.zip;*.rar;*.7z|All files|*.*"), InitialDirectory = config.Libraries.FirstOrDefault(Directory.Exists) ?? "" }) if (dialog.ShowDialog(this) == DialogResult.OK) OpenSource(dialog.FileName);
         }
 
         private void ChoosePackageFolder()
         {
             if (busy) return;
-            using (FolderBrowserDialog dialog = new FolderBrowserDialog { Description = "Choose an extracted mod folder", SelectedPath = config.Libraries.FirstOrDefault(Directory.Exists) ?? "" }) if (dialog.ShowDialog(this) == DialogResult.OK) OpenSource(dialog.SelectedPath);
+            using (FolderBrowserDialog dialog = new FolderBrowserDialog { Description = Lang.T("Choose an extracted mod folder"), SelectedPath = config.Libraries.FirstOrDefault(Directory.Exists) ?? "" }) if (dialog.ShowDialog(this) == DialogResult.OK) OpenSource(dialog.SelectedPath);
         }
 
         // The single path used by Open archive, Open folder and drag and drop.
@@ -3842,6 +3845,15 @@ namespace SlotsInstaller
                     System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path) { UseShellExecute = true });
             }
             catch (Exception e) { Error(e); }
+        }
+
+        // 1.3: names and descriptions written by mod authors and users are shown as they are in every language (Lang.Keep).
+        private void KeepModWords(ModPackage shown = null)
+        {
+            if (Lang.IsEnglish) return;
+            Lang.Keep(library.SelectMany(e => new[] { e.Name, e.DisplayName, e.CustomName, Path.GetFileNameWithoutExtension(e.SourcePath ?? "") }.Concat(e.OptionNames).Concat(e.Authors)));
+            Lang.Keep(installed.SelectMany(o => new[] { o.Name, o.LoaderOutfitName }));
+            if (shown != null) Lang.Keep(new[] { shown.Name }.Concat(shown.Components.SelectMany(c => new[] { c.Name, c.Description, c.Author })));
         }
 
         private void Error(Exception exception)
