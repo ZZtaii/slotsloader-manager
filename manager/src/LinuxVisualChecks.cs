@@ -195,7 +195,7 @@ namespace SlotsInstaller
                             if (Environment.GetEnvironmentVariable("SLOTSLOADER_VISUAL_HANDOFF") == "language")
                             {
                                 // 1.4: Gear > Language restarts through the launcher (POST /relaunch), never a second copy.
-                                Call(form, "ChooseLanguage", "fr", false); Pump(100);
+                                Call(form, "ChooseLanguage", Lang.Current == "fr" ? "es" : "fr", false); Pump(100);   // another language than the one shown
                                 Require(form.IsDisposed, "Choosing a language did not close the idle window.");
                                 report.Add("PASS: choosing a language hands the restart to the authenticated native session and closes the idle app.");
                             }
