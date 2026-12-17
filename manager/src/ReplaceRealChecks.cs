@@ -79,6 +79,29 @@ namespace SlotsInstaller
                 if (compared == 0) throw new SkipException("sample archives not available");
                 return compared + " samples (CRC x3, 2023 layout, mip x2, unrepairable mip)" + (sameReference ? ", byte-identical to C++" : ", kinds only (game reference changed since the C++ outputs were recorded)");
             });
+            // 17 Dec 2026: migration reads installed.ini strictly, and no real check did, so a newer version's settings lines
+            // reached a player first. Every real installed.ini here is read as migration reads it and cut by section, read only.
+            check("real installed.ini files (FluffyRoots, FluffyInstalledSamples) read the way migration reads them; every section found by its byte range", delegate
+            {
+                var inis = FluffyRoots.Select(r => Path.Combine(r, "installed.ini"))
+                    .Concat(LocalTestConfig.Current.FluffyInstalledSamples ?? new List<string>()).Where(File.Exists).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                if (inis.Count == 0) throw new SkipException("no installed.ini in FluffyRoots or FluffyInstalledSamples");
+                var lines = new List<string>();
+                foreach (string ini in inis)
+                {
+                    byte[] bytes = FluffyInstalls.ReadShared(ini, true);
+                    var mods = FluffyInstalls.Parse(FluffyInstalls.DecodeIni(bytes), Path.GetDirectoryName(ini), true);
+                    foreach (FluffyMod mod in mods)
+                    {
+                        int start, end;
+                        ReplaceChecks.Require(ReplaceEngine.SectionRange(bytes, mod.Section, out start, out end), ini + ": [" + mod.Section + "] not found by its byte range");
+                    }
+                    string text = FluffyInstalls.DecodeIni(bytes);
+                    lines.Add(Path.GetFileName(Path.GetDirectoryName(ini)) + ": " + mods.Count + " mods, " + mods.Sum(m => m.Files.Count) + " files" +
+                        (text.StartsWith("GameInstall", StringComparison.OrdinalIgnoreCase) ? ", settings lines" : "") + (text.Contains("\r\n") ? ", CRLF" : ", LF"));
+                }
+                return String.Join("; ", lines);
+            });
             check("replace-plan dry run against the real game (read-only): rows to invalidate, fixes, no game write", delegate
             {
                 if (!File.Exists(pakPath) || !File.Exists(SmallReplacement)) throw new SkipException("game or sample mod not found");

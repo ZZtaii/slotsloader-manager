@@ -232,9 +232,10 @@ namespace SlotsInstaller
         internal static List<FluffyMod> Parse(string text, string root, bool strict = false)
         {
             var mods = new List<FluffyMod>(); FluffyMod current = null;
-            foreach (string raw in (text ?? "").Replace("\r", "").Split('\n'))
+            // Lines end in CRLF, LF or a lone CR; a byte order mark inside the text (a joined or re-saved file) is no character.
+            foreach (string raw in (text ?? "").Replace("\r\n", "\n").Replace('\r', '\n').Split('\n'))
             {
-                string line = raw.Trim();
+                string line = raw.Replace("﻿", "").Trim();
                 if (line.Length == 0 || line.StartsWith(";")) continue;
                 if (line.StartsWith("[") && line.EndsWith("]"))
                 {

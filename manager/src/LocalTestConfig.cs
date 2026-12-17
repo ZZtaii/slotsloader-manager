@@ -14,6 +14,8 @@ namespace SlotsInstaller
     {
         public string Workspace = "", GameRoot = "", SevenZip = @"C:\Program Files\7-Zip\7z.exe";
         public List<string> Libraries = new List<string>(), FluffyRoots = new List<string>();
+        // 17 Dec 2026: more installed.ini files to read the way migration does (another game's or another version's), read only.
+        public List<string> FluffyInstalledSamples = new List<string>();
         // Named archives the real checks open: juri, ingrid, viperHair, numericOutfit, smallReplacement.
         public Dictionary<string, string> Archives = new Dictionary<string, string>();
         // replace-real fix cases: [kind, archive, entry, expected SHA-256 after the fix].

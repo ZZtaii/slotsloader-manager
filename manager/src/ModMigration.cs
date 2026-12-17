@@ -94,7 +94,9 @@ namespace SlotsInstaller
             {
                 byte[] bytes = FluffyInstalls.ReadShared(Path.Combine(root,"installed.ini"),true);
                 if (bytes == null) continue;
-                var parsed = FluffyInstalls.Parse(FluffyInstalls.DecodeIni(bytes),root,true);
+                // An entry listing no file (the other manager's placeholder entries) has nothing in the game to move or
+                // uninstall: it neither blocks migration nor keeps it waiting.
+                var parsed = FluffyInstalls.Parse(FluffyInstalls.DecodeIni(bytes),root,true).Where(m => m.Files.Count > 0).ToList();
                 if (parsed.Count == 0) continue;
                 manifests.Add(root,ReplaceEngine.Sha(bytes));
                 mods.AddRange(parsed);
@@ -199,28 +201,53 @@ namespace SlotsInstaller
             for (int i=0; i<covered.Count; i++)
             {
                 var row = covered[i]; var match = matches[i];
-                var reference = new MigrationRow { Section=row.Section, Name=row.Name, Type=row.Type, Files=row.Files };
-                if (match.Package != null) Match(reference,match.Package,entries[i].ExplicitIds);
-                if (reference.Source == null || !SectionNames(row.Section,reference.Source,reference.Component))
-                    throw new IOException("Can't check " + row.Name + ": a later mod covers its files, and its download isn't in your other mod manager's Mods folder to compare with. Put it back there, then try again.");
-                if (ReplacePlanner.SameSource(row.Source,reference.Source) && row.Component == reference.Component) continue;
-                var original = new PresetLayer { Package=match.Package, Id=reference.Component, Name=row.Name };
-                var files = original.Payload().Files.Values.Where(f => Winner(f.Asset.DestinationPath) != row);
-                var selected = row.PayloadHashes.GroupBy(p => RecordedName(p.Key),StringComparer.OrdinalIgnoreCase)
-                    .ToDictionary(g => g.Key,g => new HashSet<string>(g.Select(p => p.Value)),StringComparer.OrdinalIgnoreCase);
-                string scratch = Safety.NewFolder(Path.GetTempPath(),"slm-");
-                try
+                // 17 Dec 2026 (review): several copies of one download in that folder (a "Test 1" beside a "Test 2") matched by
+                // name and were refused as missing. Each copy installing exactly the listed files is a candidate.
+                var candidates = new List<KeyValuePair<MigrationRow,ModPackage>>();
+                var mappings = match.Package != null ? new List<PresetMapping> { match } : match.Ambiguous ? match.Choices ?? new List<PresetMapping>() : new List<PresetMapping>();
+                foreach (PresetMapping mapping in mappings)
                 {
-                    using (var reader = new SourceReader(reference.Source,sevenZip))
-                        foreach (var file in reader.CopyFiles(files,Path.Combine(scratch,"files"),scratch))
-                        {
-                            HashSet<string> expected;
-                            if (!selected.TryGetValue(RecordedName(file.Key),out expected) || !expected.Contains(file.Value))
-                                throw new IOException(row.Name + ": the download you picked differs from the one in your other mod manager's Mods folder (" + file.Key + "). Locate that one instead: " + reference.Source);
-                        }
+                    if (mapping.Package == null) continue;
+                    var reference = new MigrationRow { Section=row.Section, Name=row.Name, Type=row.Type, Files=row.Files };
+                    Match(reference,mapping.Package,mapping == match ? entries[i].ExplicitIds : mapping.OptionIds);
+                    if (reference.Source != null && SectionNames(row.Section,reference.Source,reference.Component))
+                        candidates.Add(new KeyValuePair<MigrationRow,ModPackage>(reference,mapping.Package));
                 }
-                finally { Directory.Delete(scratch,true); }
+                if (candidates.Count == 0)
+                    throw new IOException("Can't check " + row.Name + ": a later mod covers its files, and its download isn't in your other mod manager's Mods folder to compare with. Put it back there, then try again.");
+                // The download picked is one of them, or a copy elsewhere with the same bytes as one of them.
+                if (candidates.Any(c => ReplacePlanner.SameSource(row.Source,c.Key.Source) && row.Component == c.Key.Component)) continue;
+                string differs = null;
+                foreach (var candidate in candidates)
+                {
+                    differs = CoveredDifference(row,candidate.Key,candidate.Value,sevenZip);
+                    if (differs == null) break;
+                }
+                if (differs != null)
+                    throw new IOException(row.Name + ": the download you picked differs from the one in your other mod manager's Mods folder (" + differs + "). Locate that one instead: " +
+                        String.Join(" or ",candidates.Select(c => c.Key.Source)));
             }
+        }
+
+        // The first covered file whose bytes in the reference copy differ from the picked download's, or null when all match.
+        private string CoveredDifference(MigrationRow row, MigrationRow reference, ModPackage package, string sevenZip)
+        {
+            var original = new PresetLayer { Package=package, Id=reference.Component, Name=row.Name };
+            var files = original.Payload().Files.Values.Where(f => Winner(f.Asset.DestinationPath) != row);
+            var selected = row.PayloadHashes.GroupBy(p => RecordedName(p.Key),StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key,g => new HashSet<string>(g.Select(p => p.Value)),StringComparer.OrdinalIgnoreCase);
+            string scratch = Safety.NewFolder(Path.GetTempPath(),"slm-");
+            try
+            {
+                using (var reader = new SourceReader(reference.Source,sevenZip))
+                    foreach (var file in reader.CopyFiles(files,Path.Combine(scratch,"files"),scratch))
+                    {
+                        HashSet<string> expected;
+                        if (!selected.TryGetValue(RecordedName(file.Key),out expected) || !expected.Contains(file.Value)) return file.Key;
+                    }
+            }
+            finally { Directory.Delete(scratch,true); }
+            return null;
         }
 
         private void RequireSnapshot(ReplaceEngine e)
@@ -439,12 +466,18 @@ namespace SlotsInstaller
             }
         }
 
+        internal static readonly TimeSpan UnfinishedSave = TimeSpan.FromSeconds(10);
+
         internal string Waiting(ReplaceEngine e)
         {
             if (!String.Equals(Game,e.GameRoot,StringComparison.OrdinalIgnoreCase)) return "This migration is for the game in " + Game + ". Select that folder in Settings to continue.";
             if (GameProcesses.Probe.IsGameRunning()) return "Close Street Fighter 6 to continue.";
             if (!Directory.Exists(Root)) return "Can't find your other mod manager's folder: " + Root + ". Reconnect its drive to continue.";
-            if (File.Exists(Path.Combine(Root,"installed.ini.new"))) return "Waiting for your other mod manager to finish saving.";
+            // A save in progress. A file left over from a save that never finished (the other manager closed, the file older
+            // than a few seconds) is ignored: installed.ini is read as it is, and Restore still checks every game file.
+            string saving = Path.Combine(Root,"installed.ini.new");
+            if (File.Exists(saving) && (GameProcesses.Probe.IsFluffyRunning() || DateTime.UtcNow - File.GetLastWriteTimeUtc(saving) < UnfinishedSave))
+                return "Waiting for your other mod manager to finish saving.";
             Dictionary<string,string> manifests;
             List<FluffyMod> active;
             // The other manager rewrites its list while it uninstalls: a read that fails now is retried at the next check.
