@@ -20,9 +20,12 @@ namespace SlotsInstaller
         private readonly MigrationSteps steps;
         private readonly ListBox rows;
         private readonly NoteTextBox details;
-        private readonly FlatButton action, locate, folder, forget, close;
+        private readonly FlatButton action, locate, folder, skip, forget, close;
         private readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer { Interval = 1800 };
         private ModMigration plan;
+        // 18 Dec 2026: list position → index in plan.Rows. Mods that need attention come first, then skipped ones, each group in install order;
+        // the number shown is still the install order.
+        private List<int> order = new List<int>();
         private bool confirmingForget;
         private bool working, waiting, completed, polling, pollFailed, unreadablePlan;
         internal bool Completed { get { return completed; } }
@@ -61,6 +64,7 @@ namespace SlotsInstaller
             close = AddButton(right,"Close",false,96,delegate { if (confirmingForget) ToggleForget(); else Close(); },new Padding(8,0,0,0));
             locate = AddButton(left,"Locate archive",false,132,delegate { Locate(false); },new Padding(0,0,8,0));
             folder = AddButton(left,"Locate folder",false,124,delegate { Locate(true); },new Padding(0,0,8,0));
+            skip = AddButton(left,"Skip this mod",false,124,ToggleSkip,new Padding(0,0,8,0));
             forget = AddButton(left,"Forget plan",false,118,ToggleForget,new Padding(0,0,8,0));
             bar.Controls.Add(left); bar.Controls.Add(right);
             Controls.Add(rows); Controls.Add(detailsHost); Controls.Add(bar); Controls.Add(status); Controls.Add(title); Controls.Add(steps);
@@ -149,9 +153,15 @@ namespace SlotsInstaller
 
         private bool Fixable(MigrationRow r) { return ModMigration.Supports(r.Type) && !r.Files.Any(ReplaceEngine.IsModPak); }
 
+        private MigrationRow SelectedRow
+        {
+            get { int i = rows.SelectedIndex; return plan == null || i < 0 || i >= order.Count ? null : plan.Rows[order[i]]; }
+        }
+
         // The state shown at the right of a row, and its colour.
         private string RowState(MigrationRow r, out Color color)
         {
+            if (r.Skipped) { color = Palette.Muted; return completed ? "Not moved" : "Skipped"; }
             if (completed) { color = Palette.Green; return "✓ Moved"; }
             if (r.Problem != null) { color = Fixable(r) ? Palette.Accent : Palette.Red; return Fixable(r) ? "Needs attention" : "Can't migrate"; }
             if (waiting) { color = Palette.Muted; return "Saved"; }
@@ -162,38 +172,44 @@ namespace SlotsInstaller
         {
             bool selected = (e.State & DrawItemState.Selected) != 0;
             using (var brush = new SolidBrush(selected ? Palette.Selected : Palette.Background)) e.Graphics.FillRectangle(brush,e.Bounds);
-            if (plan == null || e.Index < 0 || e.Index >= plan.Rows.Count) return;
-            var r = plan.Rows[e.Index];
+            if (plan == null || e.Index < 0 || e.Index >= order.Count) return;
+            var r = plan.Rows[order[e.Index]];
             Color stateColor; string state = RowState(r,out stateColor);
             const TextFormatFlags flags = TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix;
             var bounds = Rectangle.Inflate(e.Bounds,-DpiMetrics.Px(rows,12),0);
             int stateWidth = TextRenderer.MeasureText(e.Graphics,state,Palette.Small,new Size(Int32.MaxValue,bounds.Height),flags).Width;
             TextRenderer.DrawText(e.Graphics,state,Palette.Small,new Rectangle(bounds.Right - stateWidth,bounds.Top,stateWidth,bounds.Height),stateColor,flags);
-            string number = (e.Index + 1) + ".";
+            string number = (order[e.Index] + 1) + ".";
             int numberWidth = DpiMetrics.Px(rows,30);
             TextRenderer.DrawText(e.Graphics,number,rows.Font,new Rectangle(bounds.Left,bounds.Top,numberWidth,bounds.Height),Palette.Muted,flags);
             var name = new Rectangle(bounds.Left + numberWidth,bounds.Top,Math.Max(0,bounds.Width - numberWidth - stateWidth - DpiMetrics.Px(rows,16)),bounds.Height);
-            TextRenderer.DrawText(e.Graphics,r.Name,rows.Font,name,selected ? Palette.Accent : Palette.Text,flags | TextFormatFlags.EndEllipsis);
+            TextRenderer.DrawText(e.Graphics,r.Name,rows.Font,name,selected ? Palette.Accent : r.Skipped ? Palette.Muted : Palette.Text,flags | TextFormatFlags.EndEllipsis);
         }
 
-        private void RenderRows()
+        // keepSelection: the same mod stays selected (after Locate or Skip, whose row may move in the list).
+        private void RenderRows(bool keepSelection = false)
         {
-            int selected = rows.SelectedIndex;
+            MigrationRow selected = SelectedRow;
+            int selectedIndex = rows.SelectedIndex;
+            order = Enumerable.Range(0,plan.Rows.Count).OrderBy(i => plan.Rows[i].Skipped ? 1 : plan.Rows[i].Problem != null ? 0 : 2).ThenBy(i => i).ToList();
             rows.BeginUpdate(); rows.Items.Clear();
-            for (int i = 0; i < plan.Rows.Count; i++)
+            foreach (int i in order)
             {
                 Color unused; var r = plan.Rows[i];
                 rows.Items.Add((i + 1) + ". " + r.Name + ", " + RowState(r,out unused));   // the accessible text; DrawRow paints the row
             }
             rows.EndUpdate();
-            int unresolved = plan.Rows.Count(r => r.Problem != null);
-            rows.SelectedIndex = plan.Rows.Count == 0 ? -1 : unresolved > 0 && !waiting ? plan.Rows.FindIndex(r => r.Problem != null) : Math.Max(0,Math.Min(selected,plan.Rows.Count - 1));
+            int unresolved = plan.Rows.Count(r => r.Problem != null && !r.Skipped), skipped = plan.Rows.Count(r => r.Skipped);
+            int keep = keepSelection && selected != null ? order.IndexOf(plan.Rows.IndexOf(selected)) : -1;
+            rows.SelectedIndex = plan.Rows.Count == 0 ? -1 : keep >= 0 ? keep : unresolved > 0 && !waiting ? order.FindIndex(i => plan.Rows[i].Problem != null && !plan.Rows[i].Skipped) :
+                Math.Max(0,Math.Min(selectedIndex,plan.Rows.Count - 1));
             if (!waiting && !completed)
             {
                 title.Text = "Review the mods to move here";
                 SetStatus(ReplacePlanner.N(plan.Rows.Count, "active mod") + " in install order, so later ones win shared files." +
-                    (unresolved == 0 ? " Everything is located: Start migration checks each one against the game." :
-                    " " + unresolved + (unresolved == 1 ? " needs attention: select it to see why." : " need attention: select one to see why.")), false);
+                    (unresolved == 0 ? (skipped == 0 ? " Everything is located: Start migration checks each one against the game." :
+                        " " + skipped + " skipped, the rest located: Start migration checks each one against the game.") :
+                    " " + unresolved + (unresolved == 1 ? " needs attention: locate its download or skip it." : " need attention, listed first: locate each download or skip it.")), false);
             }
             steps.Step = completed ? 3 : waiting ? 1 : 0; steps.Visible = true;
             ShowDetails(); Buttons();
@@ -201,14 +217,19 @@ namespace SlotsInstaller
 
         private void ShowDetails()
         {
-            if (plan == null || rows.SelectedIndex < 0 || rows.SelectedIndex >= plan.Rows.Count) { details.Text = ""; FitDetailsScroll(); return; }
-            var r = plan.Rows[rows.SelectedIndex];
+            var r = SelectedRow;
+            if (r == null) { details.Text = ""; FitDetailsScroll(); return; }
             var lines = new List<string>();
-            if (completed) lines.Add("Installed here as a replacement. It is on the Installed page.");
+            if (r.Skipped)
+                lines.Add(completed ? "Skipped: not installed here. Install it here yourself if you still want it." :
+                    "Skipped: it is uninstalled in your other mod manager with the rest and not installed here. Install it here yourself afterwards.");
+            else if (completed) lines.Add("Installed here as a replacement. It is on the Installed page.");
             if (r.Problem != null)
             {
                 lines.Add(r.Problem);
-                if (Fixable(r) && !waiting) lines.Add("Use Locate archive or Locate folder to pick the download it was installed from.");
+                if (!waiting && !completed && !r.Skipped)
+                    lines.Add(Fixable(r) ? "Use Locate archive or Locate folder to pick the download it was installed from, or Skip this mod to move the rest without it." :
+                        "Skip this mod to move the rest without it.");
             }
             else
             {
@@ -234,22 +255,26 @@ namespace SlotsInstaller
         private void Buttons()
         {
             if (action == null) return;
-            var row = plan == null || rows.SelectedIndex < 0 || rows.SelectedIndex >= plan.Rows.Count ? null : plan.Rows[rows.SelectedIndex];
+            var row = SelectedRow;
             bool preview = plan != null && !waiting && !completed;
             locate.Visible = folder.Visible = preview && row != null && Fixable(row);
+            // A mod with a problem can be left out; a skipped one can be taken back.
+            skip.Visible = preview && row != null && (row.Problem != null || row.Skipped);
+            skip.Text = row != null && row.Skipped ? "Don't skip" : "Skip this mod";
             forget.Visible = (waiting || unreadablePlan) && !completed && !confirmingForget;
-            locate.Enabled = folder.Enabled = forget.Enabled = !working;
+            locate.Enabled = folder.Enabled = skip.Enabled = forget.Enabled = !working;
             close.Text = confirmingForget ? "Keep plan" : "Close";
             close.Enabled = !working;
             action.Primary = !confirmingForget; action.Danger = confirmingForget;
             action.Text = completed ? "View installed mods" : confirmingForget ? "Forget plan" : waiting ? (pollFailed ? "Retry migration" : "Check now") : plan == null ? (unreadablePlan ? "Try again" : "Scan again") : "Start migration";
-            action.Enabled = !working && (completed || waiting || plan == null || plan.Rows.All(r => r.Problem == null));
+            action.Enabled = !working && (completed || waiting || plan == null || (plan.Rows.All(r => r.Problem == null || r.Skipped) && plan.Rows.Any(r => !r.Skipped)));
             action.Invalidate();
         }
 
         private void Locate(bool directory)
         {
-            if (working || rows.SelectedIndex < 0) return;
+            var row = SelectedRow;
+            if (working || row == null) return;
             string path;
             if (directory)
             {
@@ -258,9 +283,17 @@ namespace SlotsInstaller
             }
             else using (var d = new OpenFileDialog { Title = Lang.T("Locate the archive it was installed from"), Filter = Lang.Filter("Mod archives|*.zip;*.7z;*.rar") })
             { if (d.ShowDialog(this) != DialogResult.OK) return; path = d.FileName; }
-            var row = plan.Rows[rows.SelectedIndex];
             SetStatus("Reading " + Path.GetFileName(path) + "…", false);
-            Run(delegate { ModMigration.Match(row,PackageReader.Load(path,sevenZip),null); }, RenderRows);
+            // A download located for a skipped mod takes it back into the migration.
+            Run(delegate { ModMigration.Match(row,PackageReader.Load(path,sevenZip),null); row.Skipped = false; }, delegate { RenderRows(true); });
+        }
+
+        private void ToggleSkip()
+        {
+            var row = SelectedRow;
+            if (working || row == null || waiting || completed || (row.Problem == null && !row.Skipped)) return;
+            row.Skipped = !row.Skipped;
+            RenderRows(true);
         }
 
         private void Advance()
@@ -318,7 +351,9 @@ namespace SlotsInstaller
                 SetStatus("Checking the original game files…", false);
                 Run(delegate { plan.Restore(engine,sevenZip); }, delegate {
                     completed = true; waiting = false; steps.Step = 3; title.Text = "Migration complete";
-                    SetStatus(ReplacePlanner.N(plan.Rows.Count,"mod") + " moved here as replacements, in the same order. The last one in this list is on top of the Installed page.", false);
+                    int left = plan.Rows.Count(r => r.Skipped);
+                    SetStatus(ReplacePlanner.N(plan.Rows.Count - left,"mod") + " moved here as replacements, in the same order. The last one in this list is on top of the Installed page." +
+                        (left == 0 ? "" : " " + left + " skipped, listed first: install them here yourself."), false);
                     RenderRows();
                 });
             }

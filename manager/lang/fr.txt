@@ -2746,7 +2746,7 @@ tr: Arrêté
 #     title.Text = stopRequested ? "Stopped" : "Done";
 # e9b450d1  ConvertForm.cs:221  Text =
 #     title.Text = "Done";
-# e9b450d1  MigrationForm.cs:335  
+# e9b450d1  MigrationForm.cs:370  
 #     internal int Step { get { return step; } set { if (step == value) return; step = value; AccessibleDescription = value >= Names.Length ? "Done" : "S...
 en: Done
 tr: Terminé
@@ -3742,61 +3742,61 @@ tr: un autre outil
 en: Close the external mod manager first: it rewrites installed.ini while open.
 tr: Fermez d'abord le gestionnaire de mods externe : il réécrit installed.ini tant qu'il est ouvert.
 
-# dba68736  FluffyLink.cs:241  RequireGameClosed()
+# dba68736  FluffyLink.cs:243  RequireGameClosed()
 #     GameProcesses.RequireGameClosed("uninstall it");
 en: uninstall it
 tr: le désinstaller
 
-# 06406dca  FluffyLink.cs:246  IOException()  | {0} = root
+# 06406dca  FluffyLink.cs:248  IOException()  | {0} = root
 #     if (bytes == null) throw new IOException("installed.ini was not found in " + root + ". Refresh the list.");
 en: installed.ini was not found in {0}. Refresh the list.
 tr: installed.ini est introuvable dans {0}. Actualisez la liste.
 
-# 143a5354  FluffyLink.cs:249  IOException()  | {0} = section
+# 143a5354  FluffyLink.cs:251  IOException()  | {0} = section
 #     if (target == null) throw new IOException("'" + section + "' is no longer installed (installed.ini changed). Refresh the list.");
 en: '{0}' is no longer installed (installed.ini changed). Refresh the list.
 tr: « {0} » n'est plus installé (installed.ini a changé). Actualisez la liste.
 
-# f1696002  FluffyLink.cs:252  IOException()  | {0} = section
+# f1696002  FluffyLink.cs:254  IOException()  | {0} = section
 #     if (!SectionRange(bytes, section, out start, out end)) throw new IOException("Could not find the [" + section + "] section in installed.ini.");
 en: Could not find the [{0}] section in installed.ini.
 tr: Section [{0}] introuvable dans installed.ini.
 
-# bcf5bd8c  FluffyLink.cs:271  IOException()  | {0} = target.Name; {1} = otherPak
+# bcf5bd8c  FluffyLink.cs:273  IOException()  | {0} = target.Name; {1} = otherPak
 #     if (otherPak != null) throw new IOException("'" + target.Name + "' lists " + otherPak + ", which the Manager doesn't remove. Uninstall it in the ex...
 en: '{0}' lists {1}, which the Manager doesn't remove. Uninstall it in the external mod manager instead.
 tr: « {0} » liste {1}, que le Manager ne retire pas. Désinstallez-le plutôt dans le gestionnaire de mods externe.
 
-# 79bd40e9  FluffyLink.cs:281  IOException()  | {0} = patch.Name
+# 79bd40e9  FluffyLink.cs:283  IOException()  | {0} = patch.Name
 #     if (Sha(Path.Combine(folder, "paks", patch.Stored)) != patch.ShaBefore) throw new IOException("Could not keep an exact copy of " + patch.Name + ".");
-# 79bd40e9  FluffyLink.cs:315  IOException()  | {0} = rel
+# 79bd40e9  FluffyLink.cs:317  IOException()  | {0} = rel
 #     if (Sha(Path.Combine(files, file.Stored)) != file.ShaBefore) throw new IOException("Could not keep an exact copy of " + rel + ".");
 # 79bd40e9  ReplaceEngine.cs:716  IOException()  | {0} = AgsRealPath
 #     if (Sha(copy) != realSha) throw new IOException("Could not keep an exact copy of " + AgsRealPath + ".");
 en: Could not keep an exact copy of {0}.
 tr: Impossible de garder une copie exacte de {0}.
 
-# 465da49c  FluffyLink.cs:381  IOException()
+# 465da49c  FluffyLink.cs:383  IOException()
 #     if (now == null || Sha(now) != record.IniShaBefore) throw new IOException("installed.ini changed during the uninstall (is the external mod manager ...
 en: installed.ini changed during the uninstall (is the external mod manager open?). Nothing was removed.
 tr: installed.ini a changé pendant la désinstallation (le gestionnaire de mods externe est-il ouvert ?). Rien n'a été retiré.
 
-# df7d878c  FluffyLink.cs:417    | {0} = String.Join(" ", problems); {1} = folder
+# df7d878c  FluffyLink.cs:419    | {0} = String.Join(" ", problems); {1} = folder
 #     throw new IOException("Couldn't uninstall '" + target.Name + "': " + ex.Message + (problems.Count > 0 ? " Some files could not be put back (" + Str...
 en: Some files could not be put back ({0}); the copies are kept in {1}.
 tr: Certains fichiers n'ont pas pu être rétablis ({0}) ; les copies sont conservées dans {1}.
 
-# 94e67ece  FluffyLink.cs:417  
+# 94e67ece  FluffyLink.cs:419  
 #     throw new IOException("Couldn't uninstall '" + target.Name + "': " + ex.Message + (problems.Count > 0 ? " Some files could not be put back (" + Str...
 en: Every file was put back.
 tr: Tous les fichiers ont été rétablis.
 
-# 83cd5394  FluffyLink.cs:417  IOException()  | {0} = target.Name; {1} = ex.Message + (problems.Count > 0 ? " Some files could not be put back (" + Strin
+# 83cd5394  FluffyLink.cs:419  IOException()  | {0} = target.Name; {1} = ex.Message + (problems.Count > 0 ? " Some files could not be put back (" + Strin
 #     throw new IOException("Couldn't uninstall '" + target.Name + "': " + ex.Message + (problems.Count > 0 ? " Some files could not be put back (" + Str...
 en: Couldn't uninstall '{0}': {1}
 tr: Impossible de désinstaller « {0} » : {1}
 
-# d56f2733  FluffyLink.cs:422  N()  | {0} = a number. English says "1 game entry", "2 game entries"
+# d56f2733  FluffyLink.cs:424  N()  | {0} = a number. English says "1 game entry", "2 game entries"
 #     string pakText = (record.Rows.Count > 0 ? ", " + ReplacePlanner.N(record.Rows.Count, "game entry") + " restored" : "") + (paks > 0 ? ", " + Replace...
 # d56f2733  PakRepair.cs:82  N()  | {0} = a number. English says "1 game entry", "2 game entries"
 #     internal static string OrphanText(int count) { return ReplacePlanner.N(count, "game entry") + " left invalidated by another tool"; }
@@ -3805,7 +3805,7 @@ tr: Impossible de désinstaller « {0} » : {1}
 en: {0} game entry
 tr: {0} entrée du jeu
 
-# 875fcbe2  FluffyLink.cs:422  N()  | {0} = a number. English says "1 game entry", "2 game entries"
+# 875fcbe2  FluffyLink.cs:424  N()  | {0} = a number. English says "1 game entry", "2 game entries"
 #     string pakText = (record.Rows.Count > 0 ? ", " + ReplacePlanner.N(record.Rows.Count, "game entry") + " restored" : "") + (paks > 0 ? ", " + Replace...
 # 875fcbe2  PakRepair.cs:82  N()  | {0} = a number. English says "1 game entry", "2 game entries"
 #     internal static string OrphanText(int count) { return ReplacePlanner.N(count, "game entry") + " left invalidated by another tool"; }
@@ -3814,7 +3814,7 @@ tr: {0} entrée du jeu
 en: {0} game entries
 tr: {0} entrées du jeu
 
-# 66faac71  FluffyLink.cs:422  N()
+# 66faac71  FluffyLink.cs:424  N()
 #     string pakText = (record.Rows.Count > 0 ? ", " + ReplacePlanner.N(record.Rows.Count, "game entry") + " restored" : "") + (paks > 0 ? ", " + Replace...
 # 66faac71  PakRepair.cs:82  N()
 #     internal static string OrphanText(int count) { return ReplacePlanner.N(count, "game entry") + " left invalidated by another tool"; }
@@ -3823,197 +3823,197 @@ tr: {0} entrées du jeu
 en: game entry
 tr: entrée du jeu
 
-# 2949ae81  FluffyLink.cs:422    | {0} = ReplacePlanner.N(record.Rows.Count, "game entry")
+# 2949ae81  FluffyLink.cs:424    | {0} = ReplacePlanner.N(record.Rows.Count, "game entry")
 #     string pakText = (record.Rows.Count > 0 ? ", " + ReplacePlanner.N(record.Rows.Count, "game entry") + " restored" : "") + (paks > 0 ? ", " + Replace...
 en: , {0} restored
 tr: , {0} restaurée(s)
 
-# b892a286  FluffyLink.cs:422  N()  | {0} = a number. English says "1 patch PAK", "2 patch PAKs"
+# b892a286  FluffyLink.cs:424  N()  | {0} = a number. English says "1 patch PAK", "2 patch PAKs"
 #     string pakText = (record.Rows.Count > 0 ? ", " + ReplacePlanner.N(record.Rows.Count, "game entry") + " restored" : "") + (paks > 0 ? ", " + Replace...
 # b892a286  ReplaceEngineVanilla.cs:68  N()  | {0} = a number. English says "1 patch PAK", "2 patch PAKs"
 #     if (paks > 0) done.Add("Deleted " + ReplacePlanner.N(paks, "patch PAK") + ".");
 en: {0} patch PAK
 tr: {0} PAK de patch
 
-# 264774d6  FluffyLink.cs:422  N()  | {0} = a number. English says "1 patch PAK", "2 patch PAKs"
+# 264774d6  FluffyLink.cs:424  N()  | {0} = a number. English says "1 patch PAK", "2 patch PAKs"
 #     string pakText = (record.Rows.Count > 0 ? ", " + ReplacePlanner.N(record.Rows.Count, "game entry") + " restored" : "") + (paks > 0 ? ", " + Replace...
 # 264774d6  ReplaceEngineVanilla.cs:68  N()  | {0} = a number. English says "1 patch PAK", "2 patch PAKs"
 #     if (paks > 0) done.Add("Deleted " + ReplacePlanner.N(paks, "patch PAK") + ".");
 en: {0} patch PAKs
 tr: {0} PAK de patch
 
-# a2322e2d  FluffyLink.cs:422  N()
+# a2322e2d  FluffyLink.cs:424  N()
 #     string pakText = (record.Rows.Count > 0 ? ", " + ReplacePlanner.N(record.Rows.Count, "game entry") + " restored" : "") + (paks > 0 ? ", " + Replace...
 # a2322e2d  ReplaceEngineVanilla.cs:68  N()
 #     if (paks > 0) done.Add("Deleted " + ReplacePlanner.N(paks, "patch PAK") + ".");
 en: patch PAK
 tr: PAK de patch
 
-# f4f3e9c8  FluffyLink.cs:422    | {0} = emptied
+# f4f3e9c8  FluffyLink.cs:424    | {0} = emptied
 #     string pakText = (record.Rows.Count > 0 ? ", " + ReplacePlanner.N(record.Rows.Count, "game entry") + " restored" : "") + (paks > 0 ? ", " + Replace...
 en: ({0} left as an empty placeholder)
 tr: ({0} laissé(s) comme PAK vide)
 
-# bb273cf7  FluffyLink.cs:422    | {0} = ReplacePlanner.N(paks, "patch PAK"); {1} = (emptied > 0 ? " (" + emptied + " left as an empty placeholder)" : "")
+# bb273cf7  FluffyLink.cs:424    | {0} = ReplacePlanner.N(paks, "patch PAK"); {1} = (emptied > 0 ? " (" + emptied + " left as an empty placeholder)" : "")
 #     string pakText = (record.Rows.Count > 0 ? ", " + ReplacePlanner.N(record.Rows.Count, "game entry") + " restored" : "") + (paks > 0 ? ", " + Replace...
 en: , {0} removed{1}
 tr: , {0} retiré(s){1}
 
-# 008513c9  FluffyLink.cs:422  N()  | {0} = a number. English says "1 empty placeholder PAK", "2 empty placeholder PAKs"
+# 008513c9  FluffyLink.cs:424  N()  | {0} = a number. English says "1 empty placeholder PAK", "2 empty placeholder PAKs"
 #     string pakText = (record.Rows.Count > 0 ? ", " + ReplacePlanner.N(record.Rows.Count, "game entry") + " restored" : "") + (paks > 0 ? ", " + Replace...
 en: {0} empty placeholder PAK
 tr: {0} PAK vide
 
-# 9365928a  FluffyLink.cs:422  N()  | {0} = a number. English says "1 empty placeholder PAK", "2 empty placeholder PAKs"
+# 9365928a  FluffyLink.cs:424  N()  | {0} = a number. English says "1 empty placeholder PAK", "2 empty placeholder PAKs"
 #     string pakText = (record.Rows.Count > 0 ? ", " + ReplacePlanner.N(record.Rows.Count, "game entry") + " restored" : "") + (paks > 0 ? ", " + Replace...
 en: {0} empty placeholder PAKs
 tr: {0} PAK vides
 
-# 1056a1bb  FluffyLink.cs:422  N()
+# 1056a1bb  FluffyLink.cs:424  N()
 #     string pakText = (record.Rows.Count > 0 ? ", " + ReplacePlanner.N(record.Rows.Count, "game entry") + " restored" : "") + (paks > 0 ? ", " + Replace...
 en: empty placeholder PAK
 tr: PAK vide
 
-# 8bfe8283  FluffyLink.cs:422    | {0} = ReplacePlanner.N(dummies, "empty placeholder PAK")
+# 8bfe8283  FluffyLink.cs:424    | {0} = ReplacePlanner.N(dummies, "empty placeholder PAK")
 #     string pakText = (record.Rows.Count > 0 ? ", " + ReplacePlanner.N(record.Rows.Count, "game entry") + " restored" : "") + (paks > 0 ? ", " + Replace...
-# 8bfe8283  FluffyLink.cs:424    | {0} = ReplacePlanner.N(record.RemovedDirs.Count, "empty folder")
+# 8bfe8283  FluffyLink.cs:426    | {0} = ReplacePlanner.N(record.RemovedDirs.Count, "empty folder")
 #     return "Removed '" + target.Name + "': " + ReplacePlanner.N(deleted, "file") + " deleted, " + restored + " restored" + pakText + (kept > 0 ? ", " +...
 en: , {0} removed
 tr: , {0} retiré(s)
 
-# 1d7186be  FluffyLink.cs:423  RecordFluffy()  | {0} = ReplacePlanner.N(deleted, "file"); {1} = restored; {2} = pakText
+# 1d7186be  FluffyLink.cs:425  RecordFluffy()  | {0} = ReplacePlanner.N(deleted, "file"); {1} = restored; {2} = pakText
 #     RecordFluffy(HistoryKinds.FluffyUninstall, record, ReplacePlanner.N(deleted, "file") + " deleted, " + restored + " restored" + pakText);   // 2.4.1...
 en: {0} deleted, {1} restored{2}
 tr: {0} supprimé(s), {1} restauré(s){2}
 
-# e7db5b81  FluffyLink.cs:424    | {0} = kept
+# e7db5b81  FluffyLink.cs:426    | {0} = kept
 #     return "Removed '" + target.Name + "': " + ReplacePlanner.N(deleted, "file") + " deleted, " + restored + " restored" + pakText + (kept > 0 ? ", " +...
 en: , {0} kept (still used by another mod)
 tr: , {0} conservé(s) (encore utilisé(s) par un autre mod)
 
-# e919a954  FluffyLink.cs:424  N()  | {0} = a number. English says "1 empty folder", "2 empty folders"
+# e919a954  FluffyLink.cs:426  N()  | {0} = a number. English says "1 empty folder", "2 empty folders"
 #     return "Removed '" + target.Name + "': " + ReplacePlanner.N(deleted, "file") + " deleted, " + restored + " restored" + pakText + (kept > 0 ? ", " +...
 en: {0} empty folder
 tr: {0} dossier vide
 
-# 6220d893  FluffyLink.cs:424  N()  | {0} = a number. English says "1 empty folder", "2 empty folders"
+# 6220d893  FluffyLink.cs:426  N()  | {0} = a number. English says "1 empty folder", "2 empty folders"
 #     return "Removed '" + target.Name + "': " + ReplacePlanner.N(deleted, "file") + " deleted, " + restored + " restored" + pakText + (kept > 0 ? ", " +...
 en: {0} empty folders
 tr: {0} dossiers vides
 
-# ccdb3a23  FluffyLink.cs:424  N()
+# ccdb3a23  FluffyLink.cs:426  N()
 #     return "Removed '" + target.Name + "': " + ReplacePlanner.N(deleted, "file") + " deleted, " + restored + " restored" + pakText + (kept > 0 ? ", " +...
 en: empty folder
 tr: dossier vide
 
-# b74fdfa9  FluffyLink.cs:424  
+# b74fdfa9  FluffyLink.cs:426  
 #     return "Removed '" + target.Name + "': " + ReplacePlanner.N(deleted, "file") + " deleted, " + restored + " restored" + pakText + (kept > 0 ? ", " +...
 en: , crash reporter restored
 tr: , outil de rapport de plantage restauré
 
-# 355470b4  FluffyLink.cs:424    | {0} = target.Name; {1} = ReplacePlanner.N(deleted, "file"); {2} = restored; {3} = pakText + (kept > 0 ? ", " + kept + " kept (still used by another mod)" : "") + 
+# 355470b4  FluffyLink.cs:426    | {0} = target.Name; {1} = ReplacePlanner.N(deleted, "file"); {2} = restored; {3} = pakText + (kept > 0 ? ", " + kept + " kept (still used by another mod)" : "") + 
 #     return "Removed '" + target.Name + "': " + ReplacePlanner.N(deleted, "file") + " deleted, " + restored + " restored" + pakText + (kept > 0 ? ", " +...
 en: Removed '{0}': {1} deleted, {2} restored{3}. A copy is kept in gear → Recover removed outfits.
 tr: « {0} » retiré : {1} supprimé(s), {2} restauré(s){3}. Une copie est conservée dans Engrenage → Récupérer les tenues retirées.
 
-# 8cdd7382  FluffyLink.cs:488  RequireGameClosed()
+# 8cdd7382  FluffyLink.cs:490  RequireGameClosed()
 #     GameProcesses.RequireGameClosed("restore it");
 en: restore it
 tr: le restaurer
 
-# 2294cce4  FluffyLink.cs:491  IOException()
+# 2294cce4  FluffyLink.cs:493  IOException()
 #     if (record == null || record.Format != "sf6-fluffy-removed-v1" || record.State != "done") throw new IOException("That removed mod is incomplete or ...
 en: That removed mod is incomplete or was already restored.
 tr: Ce mod retiré est incomplet ou a déjà été restauré.
 
-# 0f46d0d5  FluffyLink.cs:493  IOException()  | {0} = record.ModName; {1} = record.GameRoot
+# 0f46d0d5  FluffyLink.cs:495  IOException()  | {0} = record.ModName; {1} = record.GameRoot
 #     if (!String.Equals(Path.GetFullPath(record.GameRoot ?? "").TrimEnd('\\'), GameRoot, StringComparison.OrdinalIgnoreCase)) throw new IOException("'" ...
 # 0f46d0d5  ReplaceEngine.cs:1549  IOException()  | {0} = removed.Name; {1} = removed.Record.GameRoot
 #     if (!String.Equals(Path.GetFullPath(removed.Record.GameRoot ?? "").TrimEnd(Path.DirectorySeparatorChar), GameRoot, StringComparison.OrdinalIgnoreCa...
 en: '{0}' was removed from another game folder ({1}).
 tr: « {0} » a été retiré d'un autre dossier du jeu ({1}).
 
-# 86da9127  FluffyLink.cs:498  IOException()  | {0} = record.ModName
+# 86da9127  FluffyLink.cs:500  IOException()  | {0} = record.ModName
 #     throw new IOException("'" + record.ModName + "' is installed again; nothing was restored.");
 en: '{0}' is installed again; nothing was restored.
 tr: « {0} » est de nouveau installé ; rien n'a été restauré.
 
-# 3b984885  FluffyLink.cs:500  IOException()  | {0} = record.ModName; {1} = String.Join(", ", changed.Take(5)) + (changed.Count > 5 ? ", …" : "")
+# 3b984885  FluffyLink.cs:502  IOException()  | {0} = record.ModName; {1} = String.Join(", ", changed.Take(5)) + (changed.Count > 5 ? ", …" : "")
 #     if (changed.Count > 0) throw new IOException("Not restored: these files changed since '" + record.ModName + "' was uninstalled: " + String.Join(", ...
 en: Not restored: these files changed since '{0}' was uninstalled: {1}.
 tr: Non restauré : ces fichiers ont changé depuis la désinstallation de « {0} » : {1}.
 
-# d77b836b  FluffyLink.cs:504  IOException()  | {0} = String.Join(", ", paksChanged.Take(3)); {1} = record.ModName
+# d77b836b  FluffyLink.cs:506  IOException()  | {0} = String.Join(", ", paksChanged.Take(3)); {1} = record.ModName
 #     if (paksChanged.Count > 0) throw new IOException("Not restored: " + String.Join(", ", paksChanged.Take(3)) + " changed since '" + record.ModName + ...
 en: Not restored: {0} changed since '{1}' was uninstalled (another mod's PAK may use that number now). Nothing was changed.
 tr: Non restauré : {0} a changé depuis la désinstallation de « {1} » (le PAK d'un autre mod utilise peut-être ce numéro). Rien n'a été modifié.
 
-# 3c0eb76e  FluffyLink.cs:506  IOException()  | {0} = rowsChanged; {1} = record.ModName
+# 3c0eb76e  FluffyLink.cs:508  IOException()  | {0} = rowsChanged; {1} = record.ModName
 #     if (rowsChanged != null) throw new IOException("Not restored: " + rowsChanged + " since '" + record.ModName + "' was uninstalled. Nothing was chang...
 en: Not restored: {0} since '{1}' was uninstalled. Nothing was changed; reinstall it in the external mod manager instead.
 tr: Non restauré : {0} depuis la désinstallation de « {1} ». Rien n'a été modifié ; réinstallez-le plutôt dans le gestionnaire de mods externe.
 
-# 3482416b  FluffyLink.cs:538  RecordFluffy()
+# 3482416b  FluffyLink.cs:540  RecordFluffy()
 #     RecordFluffy(HistoryKinds.Recover, record, "files and installed.ini entry");   // 2.4.1 history
 en: files and installed.ini entry
 tr: fichiers et entrée installed.ini
 
-# 7fc1e4e6  FluffyLink.cs:540    | {0} = record.ModName
+# 7fc1e4e6  FluffyLink.cs:542    | {0} = record.ModName
 #     return "Restored '" + record.ModName + "' (files and installed.ini entry).";
 en: Restored '{0}' (files and installed.ini entry).
 tr: « {0} » restauré (fichiers et entrée installed.ini).
 
-# 7b93eaa3  FluffyLink.cs:547  IOException()  | {0} = folder
+# 7b93eaa3  FluffyLink.cs:549  IOException()  | {0} = folder
 #     if (!IsUnder(full, FluffyRemovedDir)) throw new IOException("Not a removed mod: " + folder);
 en: Not a removed mod: {0}
 tr: Ce n'est pas un mod retiré : {0}
 
-# df4463f4  FluffyLink.cs:558  IOException()  | {0} = path
+# df4463f4  FluffyLink.cs:560  IOException()  | {0} = path
 #     if (r == null) throw new IOException(path + " is not a kept file any more. Refresh the list.");
 en: {0} is not a kept file any more. Refresh the list.
 tr: {0} n'est plus un fichier conservé. Actualisez la liste.
 
-# 08714437  FluffyLink.cs:559  IOException()  | {0} = path
+# 08714437  FluffyLink.cs:561  IOException()  | {0} = path
 #     if (r.Original == null) throw new IOException(path + " didn't exist before the Manager installed it: there is no original to restore.");
 en: {0} didn't exist before the Manager installed it: there is no original to restore.
 tr: {0} n'existait pas avant que le Manager l'installe : il n'y a pas d'original à restaurer.
 
-# b42a7dba  FluffyLink.cs:561  IOException()  | {0} = owner.Name; {1} = path
+# b42a7dba  FluffyLink.cs:563  IOException()  | {0} = owner.Name; {1} = path
 #     if (owner != null) throw new IOException("'" + owner.Name + "' still installs " + path + ": uninstall it first (or Reapply to put its copy back).");
 en: '{0}' still installs {1}: uninstall it first (or Reapply to put its copy back).
 tr: « {0} » installe toujours {1} : désinstallez-le d'abord (ou Réappliquer pour remettre sa copie).
 
-# ffc145a6  FluffyLink.cs:562  Change()
+# ffc145a6  FluffyLink.cs:564  Change()
 #     return Change("Restore original game file", true, delegate(ReplaceState state) { return state; }, new ChangeOptions { Choice = DriftChoice.Refuse, ...
 en: Restore original game file
 tr: Restaurer le fichier d'origine du jeu
 
-# 0fc020e8  FluffyLink.cs:583  RequireGameClosed()
+# 0fc020e8  FluffyLink.cs:585  RequireGameClosed()
 #     GameProcesses.RequireGameClosed("put a kept file back");
 en: put a kept file back
 tr: remettre un fichier conservé
 
-# 93aa5259  FluffyLink.cs:586  IOException()
+# 93aa5259  FluffyLink.cs:588  IOException()
 #     if (c == null) throw new IOException("That kept file is no longer listed. Refresh the list.");
 en: That kept file is no longer listed. Refresh the list.
 tr: Ce fichier conservé n'est plus listé. Actualisez la liste.
 
-# 7f2c9ecc  FluffyLink.cs:587  IOException()  | {0} = c.Path
+# 7f2c9ecc  FluffyLink.cs:589  IOException()  | {0} = c.Path
 #     if (s.Deployment(c.Path) != null || s.Release(c.Path) != null) throw new IOException("The Manager tracks " + c.Path + " again: uninstall that repla...
 en: The Manager tracks {0} again: uninstall that replacement first.
 tr: Le Manager suit de nouveau {0} : désinstallez d'abord ce remplacement.
 
-# 0641ecfa  FluffyLink.cs:588  IOException()  | {0} = c.Path; {1} = c.Copy
+# 0641ecfa  FluffyLink.cs:590  IOException()  | {0} = c.Path; {1} = c.Copy
 #     if (!File.Exists(c.Copy) || Sha(c.Copy) != c.Sha256) throw new IOException("The kept copy of " + c.Path + " is missing or changed: " + c.Copy);
 en: The kept copy of {0} is missing or changed: {1}
 tr: La copie conservée de {0} est manquante ou modifiée : {1}
 
-# 5685bf25  FluffyLink.cs:596  Changer =
+# 5685bf25  FluffyLink.cs:598  Changer =
 #     s.ForeignCopies.Add(new ForeignCopy { Path = c.Path, Copy = keep, Sha256 = now, Size = new FileInfo(keep).Length, Changer = "the file in place befo...
 en: the file in place before a kept copy was put back
 tr: le fichier en place avant qu'une copie conservée soit remise
 
-# e7fba12b  FluffyLink.cs:601    | {0} = c.Path; {1} = c.Changer
+# e7fba12b  FluffyLink.cs:603    | {0} = c.Path; {1} = c.Changer
 #     return "Put " + c.Path + " back as " + c.Changer + " left it.";
 en: Put {0} back as {1} left it.
 tr: Remettre {0} tel que {1} l'a laissé.
@@ -4272,137 +4272,137 @@ tr: Désinstallez-le dans le gestionnaire de mods externe.
 en: Could not read {0}: {1}
 tr: Impossible de lire {0} : {1}
 
-# 6d89f3aa  GameEnvironment.cs:239  IOException()  | {0} = root
+# 6d89f3aa  GameEnvironment.cs:243  IOException()  | {0} = root
 #     if (strict && String.IsNullOrWhiteSpace(section)) throw new IOException("The installed mod list has an empty section in " + root + ".");
 en: The installed mod list has an empty section in {0}.
 tr: La liste des mods installés contient une section vide dans {0}.
 
-# ffb0fa3a  GameEnvironment.cs:246  IOException()  | {0} = root; {1} = line
+# ffb0fa3a  GameEnvironment.cs:254  IOException()  | {0} = root; {1} = line
 #     throw new IOException("The installed mod list is unreadable in " + root + ". Check this line before migrating: " + line);
 en: The installed mod list is unreadable in {0}. Check this line before migrating: {1}
 tr: La liste des mods installés est illisible dans {0}. Vérifiez cette ligne avant de migrer : {1}
 
-# 2ce229bf  GameEnvironment.cs:250  IOException()  | {0} = current.Section
+# 2ce229bf  GameEnvironment.cs:258  IOException()  | {0} = current.Section
 #     throw new IOException("The installed mod list has an empty file record in [" + current.Section + "].");
 en: The installed mod list has an empty file record in [{0}].
 tr: La liste des mods installés contient un fichier vide dans [{0}].
 
-# a7ea6b51  GameEnvironment.cs:288  
+# a7ea6b51  GameEnvironment.cs:296  
 #     string built = s.ReFrameworkBuild == null || !s.ReFrameworkBuild.BuildDate.HasValue ? "" : " · built " + s.ReFrameworkBuild.DateText + (s.ReFramewo...
 en: (upscaler build)
 tr: (version upscaler)
 
-# a797da54  GameEnvironment.cs:288    | {0} = s.ReFrameworkBuild.DateText + (s.ReFrameworkBuild.Upscaler ? " (upscaler build)"
+# a797da54  GameEnvironment.cs:296    | {0} = s.ReFrameworkBuild.DateText + (s.ReFrameworkBuild.Upscaler ? " (upscaler build)"
 #     string built = s.ReFrameworkBuild == null || !s.ReFrameworkBuild.BuildDate.HasValue ? "" : " · built " + s.ReFrameworkBuild.DateText + (s.ReFramewo...
 en: · built {0}
 tr: · compilé le {0}
 
-# 07f7b169  GameEnvironment.cs:289  
+# 07f7b169  GameEnvironment.cs:297  
 #     s.ReFrameworkDetail = !dinput ? "REFramework not installed: Slotsloader needs it, so extra outfits won't load"
 en: REFramework not installed: Slotsloader needs it, so extra outfits won't load
 tr: REFramework non installé : Slotsloader en a besoin, les tenues ajoutées ne se chargeront donc pas
 
-# a0d07646  GameEnvironment.cs:290  
+# a0d07646  GameEnvironment.cs:298  
 #     : !refDir ? "REFramework incomplete: no reframework folder yet (start SF6 once)"
 en: REFramework incomplete: no reframework folder yet (start SF6 once)
 tr: REFramework incomplet : pas encore de dossier reframework (lancez SF6 une fois)
 
-# 0fbfb4d1  GameEnvironment.cs:291    | {0} = built; {1} = pin.Label; {2} = pin.BuildDate.ToString("d MMM yyyy", System.Globalization.CultureInfo.InvariantC
+# 0fbfb4d1  GameEnvironment.cs:299    | {0} = built; {1} = pin.Label; {2} = pin.BuildDate.ToString("d MMM yyyy", System.Globalization.CultureInfo.InvariantC
 #     : s.ReFrameworkOutdated ? "REFramework out of date" + built + "; Slotsloader is tested with " + pin.Label + " (" + pin.BuildDate.ToString("d MMM yy...
 en: REFramework out of date{0}; Slotsloader is tested with {1} ({2})
 tr: REFramework obsolète{0} ; Slotsloader est testé avec {1} ({2})
 
-# b0716e33  GameEnvironment.cs:292    | {0} = built
+# b0716e33  GameEnvironment.cs:300    | {0} = built
 #     : "REFramework installed" + built;
 en: REFramework installed{0}
 tr: REFramework installé{0}
 
-# 3a04ad82  GameEnvironment.cs:293  ReFrameworkDetail +=
+# 3a04ad82  GameEnvironment.cs:301  ReFrameworkDetail +=
 #     if (s.ReFrameworkFluffy && (!dinput || s.ReFrameworkOutdated)) s.ReFrameworkDetail += " · installed by the external mod manager: update it there";
 en: · installed by the external mod manager: update it there
 tr: · installé par le gestionnaire de mods externe : mettez-le à jour là-bas
 
-# b8cc91b7  GameEnvironment.cs:299  
+# b8cc91b7  GameEnvironment.cs:307  
 #     s.SlotsLoaderDetail = s.SlotsLoader ? "Slotsloader installed" :
 en: Slotsloader installed
 tr: Slotsloader installé
 
-# e6ad9fd7  GameEnvironment.cs:300  
+# e6ad9fd7  GameEnvironment.cs:308  
 #     proxy || File.Exists(plugin) ? "Slotsloader incomplete (missing " + String.Join(", ", new[] { proxy ? null : "amd_ags_x64 proxy", File.Exists(plugi...
 en: amd_ags_x64 proxy
 tr: proxy amd_ags_x64
 
-# 8c3ff6dc  GameEnvironment.cs:300  
+# 8c3ff6dc  GameEnvironment.cs:308  
 #     proxy || File.Exists(plugin) ? "Slotsloader incomplete (missing " + String.Join(", ", new[] { proxy ? null : "amd_ags_x64 proxy", File.Exists(plugi...
 en: data folder
 tr: dossier de données
 
-# 91a36945  GameEnvironment.cs:300    | {0} = String.Join(", ", new[] { proxy ? null : "amd_ags_x64 proxy", File.Exists(plugin
+# 91a36945  GameEnvironment.cs:308    | {0} = String.Join(", ", new[] { proxy ? null : "amd_ags_x64 proxy", File.Exists(plugin
 #     proxy || File.Exists(plugin) ? "Slotsloader incomplete (missing " + String.Join(", ", new[] { proxy ? null : "amd_ags_x64 proxy", File.Exists(plugi...
 en: Slotsloader incomplete (missing {0})
 tr: Slotsloader incomplet (il manque {0})
 
-# e88664df  GameEnvironment.cs:301  
+# e88664df  GameEnvironment.cs:309  
 #     "Slotsloader not installed: extra outfits won't appear in game";
 en: Slotsloader not installed: extra outfits won't appear in game
 tr: Slotsloader non installé : les tenues ajoutées n'apparaîtront pas en jeu
 
-# a7ce483d  GameEnvironment.cs:303  
+# a7ce483d  GameEnvironment.cs:311  
 #     s.NativeCoreDetail = s.NativeCore ? "Native Core installed" : "Native Core not installed: stage pictures stay the game's own";
 en: Native Core installed
 tr: Native Core installé
 
-# 94121176  GameEnvironment.cs:303  
+# 94121176  GameEnvironment.cs:311  
 #     s.NativeCoreDetail = s.NativeCore ? "Native Core installed" : "Native Core not installed: stage pictures stay the game's own";
 en: Native Core not installed: stage pictures stay the game's own
 tr: Native Core non installé : les images des stages restent celles du jeu
 
-# 3fb49d5f  GameEnvironment.cs:305  
+# 3fb49d5f  GameEnvironment.cs:313  
 #     s.CrashReporterState = crash ? "Crash reporter active (CrashReport.exe)" : renamed ? "Crash reporter renamed to " + SlotsInstaller.CrashReporter.Re...
 en: Crash reporter active (CrashReport.exe)
 tr: Outil de rapport de plantage actif (CrashReport.exe)
 
-# 5d999af0  GameEnvironment.cs:305    | {0} = SlotsInstaller.CrashReporter.RenamedName
+# 5d999af0  GameEnvironment.cs:313    | {0} = SlotsInstaller.CrashReporter.RenamedName
 #     s.CrashReporterState = crash ? "Crash reporter active (CrashReport.exe)" : renamed ? "Crash reporter renamed to " + SlotsInstaller.CrashReporter.Re...
 en: Crash reporter renamed to {0} (as external mod managers do)
 tr: Outil de rapport de plantage renommé en {0} (comme le font les gestionnaires de mods externes)
 
-# 09bb61bc  GameEnvironment.cs:305  
+# 09bb61bc  GameEnvironment.cs:313  
 #     s.CrashReporterState = crash ? "Crash reporter active (CrashReport.exe)" : renamed ? "Crash reporter renamed to " + SlotsInstaller.CrashReporter.Re...
 en: Crash reporter not found
 tr: Outil de rapport de plantage introuvable
 
-# 6a236145  GameEnvironment.cs:349  detail =
+# 6a236145  GameEnvironment.cs:357  detail =
 #     if (!File.Exists(Path.Combine(gameRoot, "dinput8.dll"))) { detail = "REFramework not installed (no dinput8.dll)"; return LooseLoaderState.ReFramewo...
 en: REFramework not installed (no dinput8.dll)
 tr: REFramework non installé (pas de dinput8.dll)
 
-# 86393348  GameEnvironment.cs:353  detail =
+# 86393348  GameEnvironment.cs:361  detail =
 #     if (!File.Exists(config)) { detail = "Loose file loader off (no REFramework config yet)"; return LooseLoaderState.Disabled; }
 en: Loose file loader off (no REFramework config yet)
 tr: Chargeur de fichiers libres désactivé (pas encore de configuration REFramework)
 
-# 7c79d064  GameEnvironment.cs:356    | {0} = EnabledKey
+# 7c79d064  GameEnvironment.cs:364    | {0} = EnabledKey
 #     detail = on ? "Loose file loader on (" + EnabledKey + "=true)" : "Loose file loader off (" + EnabledKey + "=" + (value ?? "missing") + ")";
 en: Loose file loader on ({0}=true)
 tr: Chargeur de fichiers libres activé ({0}=true)
 
-# 62b884c1  GameEnvironment.cs:356    | {0} = EnabledKey; {1} = (value ?? "missing")
+# 62b884c1  GameEnvironment.cs:364    | {0} = EnabledKey; {1} = (value ?? "missing")
 #     detail = on ? "Loose file loader on (" + EnabledKey + "=true)" : "Loose file loader off (" + EnabledKey + "=" + (value ?? "missing") + ")";
 en: Loose file loader off ({0}={1})
 tr: Chargeur de fichiers libres désactivé ({0}={1})
 
-# e59d2210  GameEnvironment.cs:357  detail +=
+# e59d2210  GameEnvironment.cs:365  detail +=
 #     if (!tools.ReFramework) detail += " · reframework folder missing";
 en: · reframework folder missing
 tr: · dossier reframework manquant
 
-# ba97ad47  GameEnvironment.cs:360  detail =  | {0} = ex.Message
+# ba97ad47  GameEnvironment.cs:368  detail =  | {0} = ex.Message
 #     catch (Exception ex) { if (ex is OutOfMemoryException) throw; detail = "REFramework config unreadable: " + ex.Message; return LooseLoaderState.Unre...
 en: REFramework config unreadable: {0}
 tr: Configuration REFramework illisible : {0}
 
-# 33e65657  GameEnvironment.cs:380  RequireGameClosed()
+# 33e65657  GameEnvironment.cs:388  RequireGameClosed()
 #     GameProcesses.RequireGameClosed("change REFramework's config (it rewrites the file on exit)");
 en: change REFramework's config (it rewrites the file on exit)
 tr: modifier la configuration de REFramework (il réécrit le fichier en quittant)
@@ -4631,21 +4631,21 @@ tr: aucun emplacement
 
 # 00fc6766  HistoryUsage.cs:335  N()  | {0} = a number. English says "1 active mod", "2 active mods"
 #     History.Record(dataDir, new HistoryEvent { Utc = nowUtc, Kind = HistoryKinds.SessionStart, Via = "probe", Mods = mods, Start = gameStart, Detail = ...
-# 00fc6766  MigrationForm.cs:194  N()  | {0} = a number. English says "1 active mod", "2 active mods"
+# 00fc6766  MigrationForm.cs:209  N()  | {0} = a number. English says "1 active mod", "2 active mods"
 #     SetStatus(ReplacePlanner.N(plan.Rows.Count, "active mod") + " in install order, so later ones win shared files." +
 en: {0} active mod
 tr: {0} mod actif
 
 # bbcc7f55  HistoryUsage.cs:335  N()  | {0} = a number. English says "1 active mod", "2 active mods"
 #     History.Record(dataDir, new HistoryEvent { Utc = nowUtc, Kind = HistoryKinds.SessionStart, Via = "probe", Mods = mods, Start = gameStart, Detail = ...
-# bbcc7f55  MigrationForm.cs:194  N()  | {0} = a number. English says "1 active mod", "2 active mods"
+# bbcc7f55  MigrationForm.cs:209  N()  | {0} = a number. English says "1 active mod", "2 active mods"
 #     SetStatus(ReplacePlanner.N(plan.Rows.Count, "active mod") + " in install order, so later ones win shared files." +
 en: {0} active mods
 tr: {0} mods actifs
 
 # c08bc564  HistoryUsage.cs:335  N()
 #     History.Record(dataDir, new HistoryEvent { Utc = nowUtc, Kind = HistoryKinds.SessionStart, Via = "probe", Mods = mods, Start = gameStart, Detail = ...
-# c08bc564  MigrationForm.cs:194  N()
+# c08bc564  MigrationForm.cs:209  N()
 #     SetStatus(ReplacePlanner.N(plan.Rows.Count, "active mod") + " in install order, so later ones win shared files." +
 en: active mod
 tr: mod actif
@@ -7203,7 +7203,7 @@ tr: Ouvrir une archive de mod
 
 # aae7b6aa  MainForm.cs:3650  file dialog filter  | a file type in a file dialog
 #     using (OpenFileDialog dialog = new OpenFileDialog { Title = Lang.T("Open a mod archive"), Filter = Lang.Filter("Mod archives|*.zip;*.rar;*.7z|All f...
-# aae7b6aa  MigrationForm.cs:259  file dialog filter  | a file type in a file dialog
+# aae7b6aa  MigrationForm.cs:284  file dialog filter  | a file type in a file dialog
 #     else using (var d = new OpenFileDialog { Title = Lang.T("Locate the archive it was installed from"), Filter = Lang.Filter("Mod archives|*.zip;*.7z;...
 en: Mod archives
 tr: Archives de mods
@@ -7760,6 +7760,8 @@ tr: ✓ Supprimé
 
 # 5a000ad7  MainFormBatch.cs:79  Skipped =
 #     internal const string Waiting = "Waiting", Working = "Working…", Installed = "✓ Installed", Deleted = "✓ Deleted", Skipped = "Skipped", Failed = "F...
+# 5a000ad7  MigrationForm.cs:164  
+#     if (r.Skipped) { color = Palette.Muted; return completed ? "Not moved" : "Skipped"; }
 en: Skipped
 tr: Ignoré
 
@@ -9520,7 +9522,7 @@ tr: Le nom indiqué dans le modinfo.ini du mod (le nom du fichier s'il n'y en a 
 en: The archive or folder name. Shortcut: {0}
 tr: Le nom de l'archive ou du dossier. Raccourci : {0}
 
-# 810c067c  MainFormLibraryView.cs:101  HintText =
+# 810c067c  MainFormLibraryView.cs:107  HintText =
 #     private const string HintText = "Also searches option names and folders.";
 en: Also searches option names and folders.
 tr: Cherche aussi dans les noms d'options et les dossiers.
@@ -12174,7 +12176,7 @@ tr: Inclure les versions de test
 
 # 2ce5dd0d  MainFormUpdates.cs:336  Button()
 #     settingsCheckUpdates = Button("Check now", false, 110, delegate { RunUpdateCheck(true); });
-# 2ce5dd0d  MigrationForm.cs:245  
+# 2ce5dd0d  MigrationForm.cs:269  
 #     action.Text = completed ? "View installed mods" : confirmingForget ? "Forget plan" : waiting ? (pollFailed ? "Retry migration" : "Check now") : pla...
 en: Check now
 tr: Vérifier
@@ -12451,251 +12453,293 @@ tr: Des réglages de matériau se chevauchent dans « {0} ».
 en: The material file is too large.
 tr: Le fichier de matériau est trop volumineux.
 
-# db1bc41b  MigrationForm.cs:36  Text =
+# db1bc41b  MigrationForm.cs:39  Text =
 #     Text = "Migrate from another mod manager"; StartPosition = FormStartPosition.CenterParent;
 en: Migrate from another mod manager
 tr: Migrer depuis un autre gestionnaire de mods
 
-# 76816c37  MigrationForm.cs:41  Text =
+# 76816c37  MigrationForm.cs:44  Text =
 #     title = new Label { Dock = DockStyle.Top, Height = 30, Font = Palette.Strong, UseMnemonic = false, TextAlign = ContentAlignment.MiddleLeft, Text = ...
 en: Reading your other mod manager's setup…
 tr: Lecture de la configuration de votre autre gestionnaire de mods…
 
-# 455b6d65  MigrationForm.cs:60  AddButton()
+# 455b6d65  MigrationForm.cs:63  AddButton()
 #     action = AddButton(right,"Start migration",true,160,Advance,new Padding(8,0,0,0));
-# 455b6d65  MigrationForm.cs:245  
+# 455b6d65  MigrationForm.cs:269  
 #     action.Text = completed ? "View installed mods" : confirmingForget ? "Forget plan" : waiting ? (pollFailed ? "Retry migration" : "Check now") : pla...
 en: Start migration
 tr: Lancer la migration
 
-# 509c978a  MigrationForm.cs:62  AddButton()
+# 509c978a  MigrationForm.cs:65  AddButton()
 #     locate = AddButton(left,"Locate archive",false,132,delegate { Locate(false); },new Padding(0,0,8,0));
 en: Locate archive
 tr: Trouver l'archive
 
-# 9a08837b  MigrationForm.cs:63  AddButton()
+# 9a08837b  MigrationForm.cs:66  AddButton()
 #     folder = AddButton(left,"Locate folder",false,124,delegate { Locate(true); },new Padding(0,0,8,0));
 en: Locate folder
 tr: Trouver le dossier
 
-# 53f010ed  MigrationForm.cs:64  AddButton()
+# b6ef4787  MigrationForm.cs:67  AddButton()
+#     skip = AddButton(left,"Skip this mod",false,124,ToggleSkip,new Padding(0,0,8,0));
+# b6ef4787  MigrationForm.cs:263  
+#     skip.Text = row != null && row.Skipped ? "Don't skip" : "Skip this mod";
+en: Skip this mod
+tr: Ignorer ce mod
+
+# 53f010ed  MigrationForm.cs:68  AddButton()
 #     forget = AddButton(left,"Forget plan",false,118,ToggleForget,new Padding(0,0,8,0));
-# 53f010ed  MigrationForm.cs:245  
+# 53f010ed  MigrationForm.cs:269  
 #     action.Text = completed ? "View installed mods" : confirmingForget ? "Forget plan" : waiting ? (pollFailed ? "Retry migration" : "Check now") : pla...
 en: Forget plan
 tr: Oublier le plan
 
-# 89af68fa  MigrationForm.cs:87    | {0} = Math.Min(p.Completed + 1,p.Total); {1} = p.Total
+# 89af68fa  MigrationForm.cs:91    | {0} = Math.Min(p.Completed + 1,p.Total); {1} = p.Total
 #     (p.Total > 0 ? " · " + Math.Min(p.Completed + 1,p.Total) + " of " + p.Total : ""), false); });
 en: · {0} of {1}
 tr: · {0} sur {1}
 
-# 70ae550a  MigrationForm.cs:107  Text =
+# 70ae550a  MigrationForm.cs:111  Text =
 #     if (unreadablePlan) title.Text = "Can't read the saved migration plan";
 en: Can't read the saved migration plan
 tr: Impossible de lire le plan de migration enregistré
 
-# ff385514  MigrationForm.cs:108  Text =
+# ff385514  MigrationForm.cs:112  Text =
 #     else if (plan == null) title.Text = "Can't read your other mod manager's setup";
 en: Can't read your other mod manager's setup
 tr: Impossible de lire la configuration de votre autre gestionnaire de mods
 
-# 919767aa  MigrationForm.cs:109  Text =
+# 919767aa  MigrationForm.cs:113  Text =
 #     else if (waiting) { pollFailed = true; title.Text = "Migration paused"; steps.Step = 1; }   // Retry waits for the other manager again
 en: Migration paused
 tr: Migration en pause
 
-# 99b8c893  MigrationForm.cs:110  Text =
+# 99b8c893  MigrationForm.cs:114  Text =
 #     else title.Text = "Not ready to migrate yet";
 en: Not ready to migrate yet
 tr: Pas encore prêt pour la migration
 
-# 1b649053  MigrationForm.cs:134  IOException()
+# 1b649053  MigrationForm.cs:138  IOException()
 #     if (unreadablePlan) throw new IOException("The file is damaged or from another version. Forget it to start over. Mods you already uninstalled in yo...
 en: The file is damaged or from another version. Forget it to start over. Mods you already uninstalled in your other mod manager need installing again.
 tr: Le fichier est endommagé ou vient d'une autre version. Oubliez-le pour recommencer. Les mods déjà désinstallés dans votre autre gestionnaire de mods devront être réinstallés.
 
-# a0c52e72  MigrationForm.cs:155  
+# cce8fb28  MigrationForm.cs:164  
+#     if (r.Skipped) { color = Palette.Muted; return completed ? "Not moved" : "Skipped"; }
+en: Not moved
+tr: Non transféré
+
+# a0c52e72  MigrationForm.cs:165  
 #     if (completed) { color = Palette.Green; return "✓ Moved"; }
 en: ✓ Moved
 tr: ✓ Transféré
 
-# a126722e  MigrationForm.cs:156  
+# a126722e  MigrationForm.cs:166  
 #     if (r.Problem != null) { color = Fixable(r) ? Palette.Accent : Palette.Red; return Fixable(r) ? "Needs attention" : "Can't migrate"; }
 en: Needs attention
 tr: À vérifier
 
-# c7054cbf  MigrationForm.cs:156  
+# c7054cbf  MigrationForm.cs:166  
 #     if (r.Problem != null) { color = Fixable(r) ? Palette.Accent : Palette.Red; return Fixable(r) ? "Needs attention" : "Can't migrate"; }
 en: Can't migrate
 tr: Migration impossible
 
-# c0ae8f6e  MigrationForm.cs:157  
+# c0ae8f6e  MigrationForm.cs:167  
 #     if (waiting) { color = Palette.Muted; return "Saved"; }
 en: Saved
 tr: Enregistré
 
-# 0a7d300a  MigrationForm.cs:193  Text =
+# 0a7d300a  MigrationForm.cs:208  Text =
 #     title.Text = "Review the mods to move here";
 en: Review the mods to move here
 tr: Vérifiez les mods à transférer ici
 
-# f124a746  MigrationForm.cs:195  
-#     (unresolved == 0 ? " Everything is located: Start migration checks each one against the game." :
+# f124a746  MigrationForm.cs:210  
+#     (unresolved == 0 ? (skipped == 0 ? " Everything is located: Start migration checks each one against the game." :
 en: Everything is located: Start migration checks each one against the game.
 tr: Tout est localisé : Lancer la migration vérifie chacun d'eux par rapport au jeu.
 
-# 726be8c8  MigrationForm.cs:196  
-#     " " + unresolved + (unresolved == 1 ? " needs attention: select it to see why." : " need attention: select one to see why.")), false);
-en: needs attention: select it to see why.
-tr: demande votre attention : sélectionnez-le pour voir pourquoi.
+# b9290ae1  MigrationForm.cs:211    | {0} = skipped
+#     " " + skipped + " skipped, the rest located: Start migration checks each one against the game.") :
+en: {0} skipped, the rest located: Start migration checks each one against the game.
+tr: {0} ignoré(s), le reste localisé : Lancer la migration vérifie chacun d'eux par rapport au jeu.
 
-# 9685c87a  MigrationForm.cs:196  
-#     " " + unresolved + (unresolved == 1 ? " needs attention: select it to see why." : " need attention: select one to see why.")), false);
-en: need attention: select one to see why.
-tr: demandent votre attention : sélectionnez-en un pour voir pourquoi.
+# 4eed28b2  MigrationForm.cs:212  
+#     " " + unresolved + (unresolved == 1 ? " needs attention: locate its download or skip it." : " need attention, listed first: locate each download or...
+en: needs attention: locate its download or skip it.
+tr: demande votre attention : trouvez son téléchargement ou ignorez-le.
 
-# 254e0e62  MigrationForm.cs:194  SetStatus()  | {0} = ReplacePlanner.N(plan.Rows.Count, "active mod"); {1} = (unresolved == 0 ? " Everything is located: Start migration checks each one agai
+# afe37722  MigrationForm.cs:212  
+#     " " + unresolved + (unresolved == 1 ? " needs attention: locate its download or skip it." : " need attention, listed first: locate each download or...
+en: need attention, listed first: locate each download or skip it.
+tr: demandent votre attention, en tête de liste : trouvez chaque téléchargement ou ignorez-le.
+
+# 254e0e62  MigrationForm.cs:209  SetStatus()  | {0} = ReplacePlanner.N(plan.Rows.Count, "active mod"); {1} = (unresolved == 0 ? (skipped == 0 ? " Everything is located: Start migration chec
 #     SetStatus(ReplacePlanner.N(plan.Rows.Count, "active mod") + " in install order, so later ones win shared files." +
 en: {0} in install order, so later ones win shared files.{1}
 tr: {0}, dans l'ordre d'installation : les derniers l'emportent sur les fichiers partagés.{1}
 
-# a41b4a5c  MigrationForm.cs:207  Add()
-#     if (completed) lines.Add("Installed here as a replacement. It is on the Installed page.");
+# 3fb0b045  MigrationForm.cs:224  Add()
+#     lines.Add(completed ? "Skipped: not installed here. Install it here yourself if you still want it." :
+en: Skipped: not installed here. Install it here yourself if you still want it.
+tr: Ignoré : pas installé ici. Installez-le ici vous-même si vous le voulez encore.
+
+# 28508a79  MigrationForm.cs:225  Add()
+#     "Skipped: it is uninstalled in your other mod manager with the rest and not installed here. Install it here yourself afterwards.");
+en: Skipped: it is uninstalled in your other mod manager with the rest and not installed here. Install it here yourself afterwards.
+tr: Ignoré : il est désinstallé dans votre autre gestionnaire de mods avec le reste, mais pas installé ici. Installez-le ici vous-même ensuite.
+
+# a41b4a5c  MigrationForm.cs:226  Add()
+#     else if (completed) lines.Add("Installed here as a replacement. It is on the Installed page.");
 en: Installed here as a replacement. It is on the Installed page.
 tr: Installé ici comme remplacement. Il figure sur la page Installés.
 
-# 3b796f35  MigrationForm.cs:211  Add()
-#     if (Fixable(r) && !waiting) lines.Add("Use Locate archive or Locate folder to pick the download it was installed from.");
-en: Use Locate archive or Locate folder to pick the download it was installed from.
-tr: Utilisez Trouver l'archive ou Trouver le dossier pour choisir le téléchargement d'où il a été installé.
+# 1fcd1c7c  MigrationForm.cs:231  Add()
+#     lines.Add(Fixable(r) ? "Use Locate archive or Locate folder to pick the download it was installed from, or Skip this mod to move the rest without i...
+en: Use Locate archive or Locate folder to pick the download it was installed from, or Skip this mod to move the rest without it.
+tr: Utilisez Trouver l'archive ou Trouver le dossier pour choisir le téléchargement d'où il a été installé, ou Ignorer ce mod pour transférer le reste sans lui.
 
-# 9c9882f8  MigrationForm.cs:215  Add()  | {0} = r.Source
+# c7f7f31f  MigrationForm.cs:232  Add()
+#     "Skip this mod to move the rest without it.");
+en: Skip this mod to move the rest without it.
+tr: Ignorer ce mod transfère le reste sans lui.
+
+# 9c9882f8  MigrationForm.cs:236  Add()  | {0} = r.Source
 #     lines.Add("Source: " + r.Source);
 en: Source: {0}
 tr: Source : {0}
 
-# dc4b22fb  MigrationForm.cs:216  Add()  | {0} = r.Component
+# dc4b22fb  MigrationForm.cs:237  Add()  | {0} = r.Component
 #     if (!String.IsNullOrEmpty(r.Component)) lines.Add("Option: " + r.Component);
 en: Option: {0}
 tr: Option : {0}
 
-# ced95504  MigrationForm.cs:219  Add()
+# ced95504  MigrationForm.cs:240  Add()
 #     if (shared.Length > 0) { lines.Add(""); lines.Add("Shared files and the mod that wins each:"); lines.Add(shared); }
 en: Shared files and the mod that wins each:
 tr: Fichiers partagés et le mod qui l'emporte pour chacun :
 
-# 40743043  MigrationForm.cs:242  
+# 05926520  MigrationForm.cs:263  
+#     skip.Text = row != null && row.Skipped ? "Don't skip" : "Skip this mod";
+en: Don't skip
+tr: Ne pas ignorer
+
+# 40743043  MigrationForm.cs:266  
 #     close.Text = confirmingForget ? "Keep plan" : "Close";
 en: Keep plan
 tr: Garder le plan
 
-# a079aeaf  MigrationForm.cs:245  
+# a079aeaf  MigrationForm.cs:269  
 #     action.Text = completed ? "View installed mods" : confirmingForget ? "Forget plan" : waiting ? (pollFailed ? "Retry migration" : "Check now") : pla...
 en: View installed mods
 tr: Voir les mods installés
 
-# c6768899  MigrationForm.cs:245  
+# c6768899  MigrationForm.cs:269  
 #     action.Text = completed ? "View installed mods" : confirmingForget ? "Forget plan" : waiting ? (pollFailed ? "Retry migration" : "Check now") : pla...
 en: Retry migration
 tr: Relancer la migration
 
-# 042c862e  MigrationForm.cs:245  
+# 042c862e  MigrationForm.cs:269  
 #     action.Text = completed ? "View installed mods" : confirmingForget ? "Forget plan" : waiting ? (pollFailed ? "Retry migration" : "Check now") : pla...
 en: Try again
 tr: Réessayer
 
-# f6ab55dd  MigrationForm.cs:245  
+# f6ab55dd  MigrationForm.cs:269  
 #     action.Text = completed ? "View installed mods" : confirmingForget ? "Forget plan" : waiting ? (pollFailed ? "Retry migration" : "Check now") : pla...
 en: Scan again
 tr: Analyser à nouveau
 
-# b18b6272  MigrationForm.cs:256  T()
+# b18b6272  MigrationForm.cs:281  T()
 #     using (var d = new FolderBrowserDialog { Description = Lang.T("Choose the mod folder it was installed from") })
 en: Choose the mod folder it was installed from
 tr: Choisissez le dossier de mod d'où il a été installé
 
-# a0a4cb91  MigrationForm.cs:259  T()
+# a0a4cb91  MigrationForm.cs:284  T()
 #     else using (var d = new OpenFileDialog { Title = Lang.T("Locate the archive it was installed from"), Filter = Lang.Filter("Mod archives|*.zip;*.7z;...
 en: Locate the archive it was installed from
 tr: Trouvez l'archive d'où il a été installé
 
-# 848689fa  MigrationForm.cs:262  SetStatus()  | {0} = Path.GetFileName(path)
+# 848689fa  MigrationForm.cs:286  SetStatus()  | {0} = Path.GetFileName(path)
 #     SetStatus("Reading " + Path.GetFileName(path) + "…", false);
 en: Reading {0}…
 tr: Lecture de {0}…
 
-# 6cace76f  MigrationForm.cs:278  Text =
+# 6cace76f  MigrationForm.cs:311  Text =
 #     title.Text = "Checking your mods";
 en: Checking your mods
 tr: Vérification de vos mods
 
-# 36f00a02  MigrationForm.cs:279  SetStatus()
+# 36f00a02  MigrationForm.cs:312  SetStatus()
 #     SetStatus("Comparing each source with the game files and saving your migration plan…", false);
 en: Comparing each source with the game files and saving your migration plan…
 tr: Comparaison de chaque source avec les fichiers du jeu et enregistrement de votre plan de migration…
 
-# 3b0b5a08  MigrationForm.cs:291  Text =
+# 3b0b5a08  MigrationForm.cs:324  Text =
 #     timer.Stop(); title.Text = "Forget this migration plan?";
 en: Forget this migration plan?
 tr: Oublier ce plan de migration ?
 
-# 5b9bfbb1  MigrationForm.cs:292  SetStatus()
+# 5b9bfbb1  MigrationForm.cs:325  SetStatus()
 #     SetStatus("The saved list of mods is deleted. If you already uninstalled them in your other mod manager, install them again yourself.", false);
 en: The saved list of mods is deleted. If you already uninstalled them in your other mod manager, install them again yourself.
 tr: La liste de mods enregistrée sera supprimée. Si vous les avez déjà désinstallés dans votre autre gestionnaire de mods, réinstallez-les vous-même.
 
-# 8b10466d  MigrationForm.cs:303  
+# 8b10466d  MigrationForm.cs:336  
 #     title.Text = plan.CompatibilityChecked ? "Your setup is saved" : "Checking the earlier migration plan";
 en: Your setup is saved
 tr: Votre configuration est enregistrée
 
-# 954715c6  MigrationForm.cs:303  
+# 954715c6  MigrationForm.cs:336  
 #     title.Text = plan.CompatibilityChecked ? "Your setup is saved" : "Checking the earlier migration plan";
 en: Checking the earlier migration plan
 tr: Vérification du plan de migration précédent
 
-# f4efa8ac  MigrationForm.cs:304  SetStatus()
+# f4efa8ac  MigrationForm.cs:337  SetStatus()
 #     SetStatus(plan.CompatibilityChecked ? ModMigration.UninstallThere : "Keep any active mods installed while the Manager checks this plan.", false);
 en: Keep any active mods installed while the Manager checks this plan.
 tr: Gardez les mods actifs installés pendant que le Manager vérifie ce plan.
 
-# a2b36eb7  MigrationForm.cs:317  Text =
+# a2b36eb7  MigrationForm.cs:350  Text =
 #     timer.Stop(); title.Text = "Installing your mods here"; steps.Step = 2;
 en: Installing your mods here
 tr: Installation de vos mods ici
 
-# dcb9d439  MigrationForm.cs:318  SetStatus()
+# dcb9d439  MigrationForm.cs:351  SetStatus()
 #     SetStatus("Checking the original game files…", false);
 en: Checking the original game files…
 tr: Vérification des fichiers d'origine du jeu…
 
-# 5920293d  MigrationForm.cs:320  Text =
+# 5920293d  MigrationForm.cs:353  Text =
 #     completed = true; waiting = false; steps.Step = 3; title.Text = "Migration complete";
 en: Migration complete
 tr: Migration terminée
 
-# 5d4fdfb0  MigrationForm.cs:321  SetStatus()  | {0} = ReplacePlanner.N(plan.Rows.Count,"mod")
-#     SetStatus(ReplacePlanner.N(plan.Rows.Count,"mod") + " moved here as replacements, in the same order. The last one in this list is on top of the Ins...
-en: {0} moved here as replacements, in the same order. The last one in this list is on top of the Installed page.
-tr: {0} transférés ici comme remplacements, dans le même ordre. Le dernier de cette liste est en haut de la page Installés.
+# 8d14b323  MigrationForm.cs:356    | {0} = left
+#     (left == 0 ? "" : " " + left + " skipped, listed first: install them here yourself."), false);
+en: {0} skipped, listed first: install them here yourself.
+tr: {0} ignoré(s), en tête de liste : installez-les ici vous-même.
 
-# e29a79fe  MigrationForm.cs:333  
+# 76efa3d2  MigrationForm.cs:355  SetStatus()  | {0} = ReplacePlanner.N(plan.Rows.Count - left,"mod"); {1} = (left == 0 ? "" : " " + left + " skipped, listed first: install them here yourse
+#     SetStatus(ReplacePlanner.N(plan.Rows.Count - left,"mod") + " moved here as replacements, in the same order. The last one in this list is on top of ...
+en: {0} moved here as replacements, in the same order. The last one in this list is on top of the Installed page.{1}
+tr: {0} transférés ici comme remplacements, dans le même ordre. Le dernier de cette liste est en haut de la page Installés.{1}
+
+# e29a79fe  MigrationForm.cs:368  
 #     private static readonly string[] Names = { "Review", "Uninstall in your other manager", "Install here" };
 en: Review
 tr: Vérifier
 
-# 9a710515  MigrationForm.cs:333  
+# 9a710515  MigrationForm.cs:368  
 #     private static readonly string[] Names = { "Review", "Uninstall in your other manager", "Install here" };
 en: Uninstall in your other manager
 tr: Désinstaller dans l'autre gestionnaire
 
-# 63cb7d18  MigrationForm.cs:333  
+# 63cb7d18  MigrationForm.cs:368  
 #     private static readonly string[] Names = { "Review", "Uninstall in your other manager", "Install here" };
 en: Install here
 tr: Installer ici
 
-# 1fb47e80  MigrationForm.cs:335    | {0} = (value + 1); {1} = Names[value]
+# 1fb47e80  MigrationForm.cs:370    | {0} = (value + 1); {1} = Names[value]
 #     internal int Step { get { return step; } set { if (step == value) return; step = value; AccessibleDescription = value >= Names.Length ? "Done" : "S...
 en: Step {0} of 3: {1}
 tr: Étape {0} sur 3 : {1}
@@ -13055,186 +13099,196 @@ tr: {0} Tenue {1} ({2})
 en: {0} costume folder {1} ({2}, not a vanilla outfit)
 tr: {0} : dossier de tenue {1} ({2}, pas une tenue d'origine)
 
-# df1063fc  ModMigration.cs:43  IOException()  | {0} = Source
+# df1063fc  ModMigration.cs:46  IOException()  | {0} = Source
 #     throw new IOException("A download changed since the review: " + Source);
 en: A download changed since the review: {0}
 tr: Un téléchargement a changé depuis la vérification : {0}
 
-# a474f008  ModMigration.cs:65  UninstallThere =
+# a474f008  ModMigration.cs:70  UninstallThere =
 #     internal const string UninstallThere = "Open your other mod manager, choose Uninstall all mods for Street Fighter 6, then close it. This window con...
 en: Open your other mod manager, choose Uninstall all mods for Street Fighter 6, then close it. This window continues on its own.
 tr: Ouvrez votre autre gestionnaire de mods, choisissez de désinstaller tous les mods de Street Fighter 6, puis fermez-le. Cette fenêtre continue toute seule.
 
-# a511c98c  ModMigration.cs:109  IOException()
+# a511c98c  ModMigration.cs:116  IOException()
 #     if (manifests.Count != 1) throw new IOException(manifests.Count == 0 ? "Your other mod manager lists no active SF6 mods. If it has some, add its Mo...
 en: Your other mod manager lists no active SF6 mods. If it has some, add its Mods folder under Settings → General → Mod libraries.
 tr: Votre autre gestionnaire de mods n'indique aucun mod SF6 actif. S'il en a, ajoutez son dossier Mods dans Réglages → Général → Bibliothèques de mods.
 
-# 4962fcf6  ModMigration.cs:110  IOException()
+# 4962fcf6  ModMigration.cs:117  IOException()
 #     "Two mod manager folders list active mods, so their combined install order is unknown. Uninstall the mods in one of them first.");
 en: Two mod manager folders list active mods, so their combined install order is unknown. Uninstall the mods in one of them first.
 tr: Deux dossiers de gestionnaire de mods indiquent des mods actifs : leur ordre d'installation combiné est inconnu. Désinstallez d'abord les mods de l'un d'eux.
 
-# c64cb95b  ModMigration.cs:122  Problem =
+# c64cb95b  ModMigration.cs:129  Problem =
 #     row.Problem = "Installed as a numbered patch PAK, which can't be moved safely. Uninstall it in your other mod manager first, then install it here y...
 en: Installed as a numbered patch PAK, which can't be moved safely. Uninstall it in your other mod manager first, then install it here yourself.
 tr: Installé comme PAK de patch numéroté, qui ne peut pas être transféré sans risque. Désinstallez-le d'abord dans votre autre gestionnaire de mods, puis installez-le ici vous-même.
 
-# 59a0cf17  ModMigration.cs:123  Problem =  | {0} = row.Type
+# 59a0cf17  ModMigration.cs:130  Problem =  | {0} = row.Type
 #     else if (!Supports(row.Type)) row.Problem = "Installed with a method this Manager doesn't use (" + row.Type + "). Uninstall it in your other mod ma...
 en: Installed with a method this Manager doesn't use ({0}). Uninstall it in your other mod manager first, then install it here yourself.
 tr: Installé avec une méthode que ce Manager n'utilise pas ({0}). Désinstallez-le d'abord dans votre autre gestionnaire de mods, puis installez-le ici vous-même.
 
-# 43621641  ModMigration.cs:126  Problem =
+# 43621641  ModMigration.cs:133  Problem =
 #     else row.Problem = "Not found in your mod libraries.";
 en: Not found in your mod libraries.
 tr: Introuvable dans vos bibliothèques de mods.
 
-# fe615c2a  ModMigration.cs:144  Problem =
+# fe615c2a  ModMigration.cs:151  Problem =
 #     row.Problem = "Several downloads in your mod libraries match it.";
 en: Several downloads in your mod libraries match it.
 tr: Plusieurs téléchargements de vos bibliothèques de mods lui correspondent.
 
-# d51e1209  ModMigration.cs:158  
+# d51e1209  ModMigration.cs:165  
 #     row.Problem = choices.Count == 1 ? null : "No option of this download installs exactly the files your other mod manager installed for it.";
 en: No option of this download installs exactly the files your other mod manager installed for it.
 tr: Aucune option de ce téléchargement n'installe exactement les fichiers que votre autre gestionnaire de mods a installés pour lui.
 
-# 00a19f9b  ModMigration.cs:167  Add()
+# b7ce47f1  ModMigration.cs:172  
+#     var lines = row.Files.Where(p => Owners[RecordedName(p)].Count() > 1).Select(p => p + "  →  " + Winner(p).Name + (Winner(p).Skipped ? " (skipped)" ...
+en: (skipped)
+tr: (ignoré)
+
+# 00a19f9b  ModMigration.cs:174  Add()
 #     lines.Add("A later mod covers this one's copy, so the Manager checks it against your other mod manager's Mods folder instead of the game.");
 en: A later mod covers this one's copy, so the Manager checks it against your other mod manager's Mods folder instead of the game.
 tr: Un mod plus récent recouvre la copie de celui-ci : le Manager le compare donc au dossier Mods de votre autre gestionnaire de mods plutôt qu'au jeu.
 
-# 63fab2df  ModMigration.cs:205  IOException()  | {0} = row.Name
+# 63fab2df  ModMigration.cs:222  IOException()  | {0} = row.Name
 #     throw new IOException("Can't check " + row.Name + ": a later mod covers its files, and its download isn't in your other mod manager's Mods folder t...
 en: Can't check {0}: a later mod covers its files, and its download isn't in your other mod manager's Mods folder to compare with. Put it back there, then try again.
 tr: Impossible de vérifier {0} : un mod plus récent recouvre ses fichiers, et son téléchargement n'est pas dans le dossier Mods de votre autre gestionnaire de mods pour comparaison. Remettez-le là, puis réessayez.
 
-# d0c6f2de  ModMigration.cs:219  IOException()  | {0} = row.Name; {1} = file.Key; {2} = reference.Source
-#     throw new IOException(row.Name + ": the download you picked differs from the one in your other mod manager's Mods folder (" + file.Key + "). Locate...
+# d0c6f2de  ModMigration.cs:232  IOException()  | {0} = row.Name; {1} = differs; {2} = String.Join(" or ",candidates.Select(c => c.Key.Source))
+#     throw new IOException(row.Name + ": the download you picked differs from the one in your other mod manager's Mods folder (" + differs + "). Locate ...
 en: {0}: the download you picked differs from the one in your other mod manager's Mods folder ({1}). Locate that one instead: {2}
 tr: {0} : le téléchargement choisi diffère de celui du dossier Mods de votre autre gestionnaire de mods ({1}). Choisissez plutôt celui-ci : {2}
 
-# 86af79f2  ModMigration.cs:232  IOException()
+# 86af79f2  ModMigration.cs:264  IOException()
 #     throw new IOException("Your other mod manager's list of mods changed. Close this window and open it again to review the new list.");
 en: Your other mod manager's list of mods changed. Close this window and open it again to review the new list.
 tr: La liste de mods de votre autre gestionnaire a changé. Fermez cette fenêtre et rouvrez-la pour vérifier la nouvelle liste.
 
-# 4f7cc837  ModMigration.cs:251  IOException()
+# 4f7cc837  ModMigration.cs:284  IOException()
 #     throw new IOException("Enable the loose file loader or choose the PAK method in Game files & replacements before migrating.");
 en: Enable the loose file loader or choose the PAK method in Game files & replacements before migrating.
 tr: Activez le chargeur de fichiers libres ou choisissez la méthode PAK dans Fichiers du jeu et remplacements avant la migration.
 
-# 6cdf4c3f  ModMigration.cs:257  IOException()  | {0} = Game
+# 6cdf4c3f  ModMigration.cs:290  IOException()  | {0} = Game
 #     if (!String.Equals(Game,e.GameRoot,StringComparison.OrdinalIgnoreCase)) throw new IOException("This migration is for the game in " + Game + ". Sele...
 en: This migration is for the game in {0}. Select that folder in Settings first.
 tr: Cette migration concerne le jeu situé dans {0}. Sélectionnez d'abord ce dossier dans les Réglages.
 
-# 2b91eb9f  ModMigration.cs:264  IOException()  | {0} = r.Source
+# 2b91eb9f  ModMigration.cs:297  IOException()  | {0} = r.Source
 #     throw new IOException("Choose a download outside the game, backups and Manager data: " + r.Source);
 en: Choose a download outside the game, backups and Manager data: {0}
 tr: Choisissez un téléchargement hors du jeu, des sauvegardes et des données du Manager : {0}
 
-# b36e057a  ModMigration.cs:269  IOException()  | {0} = r.Source
+# b36e057a  ModMigration.cs:302  IOException()  | {0} = r.Source
 #     throw new IOException("A download changed or went missing since the review: " + r.Source);
 en: A download changed or went missing since the review: {0}
 tr: Un téléchargement a changé ou a disparu depuis la vérification : {0}
 
-# 1cfcaa84  ModMigration.cs:275  IOException()  | {0} = r.Name
+# 1cfcaa84  ModMigration.cs:308  IOException()  | {0} = r.Name
 #     throw new IOException(r.Name + ": the download no longer has the reviewed files.");
 en: {0}: the download no longer has the reviewed files.
 tr: {0} : le téléchargement n'a plus les fichiers vérifiés.
 
-# a9113fad  ModMigration.cs:279  IOException()  | {0} = r.Name
+# a9113fad  ModMigration.cs:312  IOException()  | {0} = r.Name
 #     throw new IOException(r.Name + " overlaps a mod or tool this Manager already has installed, or another mod in the list. Uninstall it here first.");
 en: {0} overlaps a mod or tool this Manager already has installed, or another mod in the list. Uninstall it here first.
 tr: {0} chevauche un mod ou un outil déjà installé par ce Manager, ou un autre mod de la liste. Désinstallez-le d'abord ici.
 
-# 31ab1799  ModMigration.cs:287  IOException()
-#     if (Rows.Count == 0 || Rows.Any(r => r.Problem != null || r.Source == null)) throw new IOException("Resolve every mod before starting migration.");
-en: Resolve every mod before starting migration.
-tr: Réglez le cas de chaque mod avant de lancer la migration.
+# 9cb7828e  ModMigration.cs:420  IOException()
+#     if (Rows.Any(r => !r.Skipped && (r.Problem != null || r.Source == null))) throw new IOException("Resolve or skip every mod that needs attention bef...
+en: Resolve or skip every mod that needs attention before starting migration.
+tr: Réglez ou ignorez chaque mod qui demande votre attention avant de lancer la migration.
 
-# 6dac9262  ModMigration.cs:296  Report()  | {0} = layer.Name
+# 222aba6e  ModMigration.cs:421  IOException()
+#     if (active.Count == 0) throw new IOException("Every mod is skipped, so there is nothing to move here.");
+en: Every mod is skipped, so there is nothing to move here.
+tr: Tous les mods sont ignorés : il n'y a rien à transférer ici.
+
+# 6dac9262  ModMigration.cs:430  Report()  | {0} = layer.Name
 #     OperationContext.Report("Checking " + layer.Name, i, layers.Count);
 # 6dac9262  ReplaceEngine.cs:1878  Report()  | {0} = Path.GetFileName(file.Path)
 #     OperationContext.Report("Checking " + Path.GetFileName(file.Path), done++, mod.Files.Count);
 en: Checking {0}
 tr: Vérification de {0}
 
-# 602945b4  ModMigration.cs:303  IOException()  | {0} = key
+# 602945b4  ModMigration.cs:437  IOException()  | {0} = key
 #     throw new IOException("This migration cannot verify the installed program or numbered PAK: " + key);
 en: This migration cannot verify the installed program or numbered PAK: {0}
 tr: Cette migration ne peut pas vérifier le programme installé ou le PAK numéroté : {0}
 
-# f64d60d6  ModMigration.cs:326  IOException()  | {0} = layer.Name; {1} = key
+# f64d60d6  ModMigration.cs:460  IOException()  | {0} = layer.Name; {1} = key
 #     throw new IOException(layer.Name + ": the download doesn't match the file in the game (" + key + "). Locate the one it was installed from.");
 en: {0}: the download doesn't match the file in the game ({1}). Locate the one it was installed from.
 tr: {0} : le téléchargement ne correspond pas au fichier du jeu ({1}). Choisissez celui d'où il a été installé.
 
-# cd737dda  ModMigration.cs:337  IOException()
+# cd737dda  ModMigration.cs:473  IOException()
 #     if (File.Exists(Pending(e))) throw new IOException("A saved migration already exists. Reopen migration to resume it.");
 en: A saved migration already exists. Reopen migration to resume it.
 tr: Une migration enregistrée existe déjà. Rouvrez la migration pour la reprendre.
 
-# c8d000ab  ModMigration.cs:346    | {0} = Game
+# c8d000ab  ModMigration.cs:494    | {0} = Game
 #     if (!String.Equals(Game,e.GameRoot,StringComparison.OrdinalIgnoreCase)) return "This migration is for the game in " + Game + ". Select that folder ...
-# c8d000ab  ModMigration.cs:385  IOException()  | {0} = Game
+# c8d000ab  ModMigration.cs:537  IOException()  | {0} = Game
 #     if (!String.Equals(Game,e.GameRoot,StringComparison.OrdinalIgnoreCase)) throw new IOException("This migration is for the game in " + Game + ". Sele...
 en: This migration is for the game in {0}. Select that folder in Settings to continue.
 tr: Cette migration concerne le jeu situé dans {0}. Sélectionnez ce dossier dans les Réglages pour continuer.
 
-# b5c54932  ModMigration.cs:347  
+# b5c54932  ModMigration.cs:495  
 #     if (GameProcesses.Probe.IsGameRunning()) return "Close Street Fighter 6 to continue.";
 en: Close Street Fighter 6 to continue.
 tr: Fermez Street Fighter 6 pour continuer.
 
-# 2fd67b14  ModMigration.cs:348    | {0} = Root
+# 2fd67b14  ModMigration.cs:496    | {0} = Root
 #     if (!Directory.Exists(Root)) return "Can't find your other mod manager's folder: " + Root + ". Reconnect its drive to continue.";
 en: Can't find your other mod manager's folder: {0}. Reconnect its drive to continue.
 tr: Dossier de votre autre gestionnaire de mods introuvable : {0}. Reconnectez son disque pour continuer.
 
-# 3e4ff15d  ModMigration.cs:349  
-#     if (File.Exists(Path.Combine(Root,"installed.ini.new"))) return "Waiting for your other mod manager to finish saving.";
+# 3e4ff15d  ModMigration.cs:501  
+#     return "Waiting for your other mod manager to finish saving.";
 en: Waiting for your other mod manager to finish saving.
 tr: En attente de la fin de l'enregistrement de votre autre gestionnaire de mods.
 
-# 04803923  ModMigration.cs:354    | {0} = ex.Message
+# 04803923  ModMigration.cs:506    | {0} = ex.Message
 #     catch (Exception ex) { if (!(ex is IOException || ex is UnauthorizedAccessException)) throw; return "Waiting to read your other mod manager's list ...
 en: Waiting to read your other mod manager's list of mods: {0}
 tr: En attente de la lecture de la liste de mods de votre autre gestionnaire : {0}
 
-# 15533b25  ModMigration.cs:357  IOException()
+# 15533b25  ModMigration.cs:509  IOException()
 #     if (!CompatibilityChecked) throw new IOException("This plan predates the compatibility checks. Keep the remaining mods installed. Forget this plan ...
 en: This plan predates the compatibility checks. Keep the remaining mods installed. Forget this plan and review the full setup again before uninstalling.
 tr: Ce plan est antérieur aux contrôles de compatibilité. Gardez les mods restants installés. Oubliez ce plan et revérifiez toute la configuration avant de désinstaller.
 
-# 181ea8bb  ModMigration.cs:360  
+# 181ea8bb  ModMigration.cs:512  
 #     if (GameProcesses.Probe.IsFluffyRunning()) return "Close your other mod manager. This window continues on its own.";
 en: Close your other mod manager. This window continues on its own.
 tr: Fermez votre autre gestionnaire de mods. Cette fenêtre continue toute seule.
 
-# 24c9a985  ModMigration.cs:367  IOException()
+# 24c9a985  ModMigration.cs:519  IOException()
 #     throw new IOException("The saved migration has changed. Reopen migration.");
 en: The saved migration has changed. Reopen migration.
 tr: La migration enregistrée a changé. Rouvrez la migration.
 
-# a443e653  ModMigration.cs:388  RequireIdle()
+# a443e653  ModMigration.cs:540  RequireIdle()
 #     if (e.JournalPending) { GameProcesses.RequireIdle("resume migration"); e.Recover(); }
 en: resume migration
 tr: reprendre la migration
 
-# e00f4efe  ModMigration.cs:397  IOException()  | {0} = f.Key
+# e00f4efe  ModMigration.cs:549  IOException()  | {0} = f.Key
 #     throw new IOException("This game file isn't back to its original yet: " + f.Key + ". In your other mod manager, uninstall all mods again, then choo...
 en: This game file isn't back to its original yet: {0}. In your other mod manager, uninstall all mods again, then choose Retry migration.
 tr: Ce fichier du jeu n'est pas encore revenu à l'original : {0}. Dans votre autre gestionnaire de mods, désinstallez à nouveau tous les mods, puis choisissez Relancer la migration.
 
-# 4eb03494  ModMigration.cs:400  IOException()
+# 4eb03494  ModMigration.cs:552  IOException()
 #     if (e.OrphanedRows(out where) > 0) throw new IOException("Game archive entries still need repair. Review them on Installed, then resume migration.");
 en: Game archive entries still need repair. Review them on Installed, then resume migration.
 tr: Des entrées d'archive du jeu doivent encore être réparées. Vérifiez-les dans Installés, puis reprenez la migration.
 
-# 0f1049f2  ModMigration.cs:401  RequireIdle()
+# 0f1049f2  ModMigration.cs:553  RequireIdle()
 #     GameProcesses.RequireIdle("migrate mods");
 en: migrate mods
 tr: transférer les mods
@@ -13396,62 +13450,67 @@ tr: Replier
 en: Expand
 tr: Déplier
 
-# 8b5187b1  OrderedPreset.cs:18  IOException()  | {0} = Name
+# 8b5187b1  OrderedPreset.cs:30  IOException()  | {0} = Name
 #     throw new IOException("The preset option '" + Name + "' is missing. Review the preset again.");
 en: The preset option '{0}' is missing. Review the preset again.
 tr: L'option de préréglage « {0} » est introuvable. Revérifiez le préréglage.
 
-# 4bac42de  OrderedPreset.cs:66  Change()
+# 669d221c  OrderedPreset.cs:72  InvalidOperationException()
+#     if (migration != null && layers.Any(u => u.Row == null)) throw new InvalidOperationException("Migration layers need their migration rows.");
+en: Migration layers need their migration rows.
+tr: 
+
+# 4bac42de  OrderedPreset.cs:80  Change()
 #     Change("Import ordered preset replacements", true, delegate(ReplaceState state)
 en: Import ordered preset replacements
 tr: Importer les remplacements du préréglage ordonné
 
-# 3c2f7c23  OrderedPreset.cs:68  RequireGameClosed()
+# 3c2f7c23  OrderedPreset.cs:82  RequireGameClosed()
 #     GameProcesses.RequireGameClosed("import preset replacements");
 en: import preset replacements
 tr: importer les remplacements du préréglage
 
-# b7a1d559  OrderedPreset.cs:69  IOException()
+# b7a1d559  OrderedPreset.cs:83  IOException()
 #     if (JournalPending) throw new IOException("Finish the interrupted change before importing a preset.");
 en: Finish the interrupted change before importing a preset.
 tr: Terminez la modification interrompue avant d'importer un préréglage.
 
-# 36b0ed28  OrderedPreset.cs:78  IOException()  | {0} = source.Key
+# 36b0ed28  OrderedPreset.cs:92  IOException()  | {0} = source.Key
 #     throw new IOException("The source changed. Review the preset again: " + source.Key);
 en: The source changed. Review the preset again: {0}
 tr: La source a changé. Revérifiez le préréglage : {0}
 
-# 779f6a60  OrderedPreset.cs:82  IOException()  | {0} = Path.GetFileName(source.Key)
+# 779f6a60  OrderedPreset.cs:96  IOException()  | {0} = Path.GetFileName(source.Key)
 #     throw new IOException("Different options from '" + Path.GetFileName(source.Key) + "' are installed. Uninstall that replacement or skip the archive ...
 en: Different options from '{0}' are installed. Uninstall that replacement or skip the archive in this preset.
 tr: D'autres options de « {0} » sont installées. Désinstallez ce remplacement ou ignorez l'archive dans ce préréglage.
 
-# 74fbb9b4  OrderedPreset.cs:102  Description =
+# 74fbb9b4  OrderedPreset.cs:116  Description =
 #     var prep = new ReplaceJournal { OperationId = preparationId, GameRoot = GameRoot, Description = "Prepare preset replacements",
 en: Prepare preset replacements
 tr: Préparer les remplacements du préréglage
 
-# beae3d90  OrderedPreset.cs:106  IOException()
+# beae3d90  OrderedPreset.cs:120  IOException()
 #     if (prep.CreatedPaths.Any(p => File.Exists(p) || Directory.Exists(p))) throw new IOException("The staging path already exists. Try again.");
 en: The staging path already exists. Try again.
 tr: Le chemin de préparation existe déjà. Réessayez.
 
-# 30008c7c  OrderedPreset.cs:113  Report()  | {0} = unit.Name
+# 30008c7c  OrderedPreset.cs:127  Report()  | {0} = unit.Name
 #     OperationContext.Report("Preparing " + unit.Name, i, layers.Count);
 en: Preparing {0}
 tr: Préparation de {0}
 
-# 0a0f1c9d  OrderedPreset.cs:118  IOException()  | {0} = unit.Name
+# 0a0f1c9d  OrderedPreset.cs:132  IOException()  | {0} = unit.Name
 #     if (matches.Count > 1) throw new IOException("Multiple installed records match '" + unit.Name + "'. Review them on the Installed page.");
 en: Multiple installed records match '{0}'. Review them on the Installed page.
 tr: Plusieurs enregistrements installés correspondent à « {0} ». Vérifiez-les sur la page Installés.
 
-# 54edca4f  OrderedPreset.cs:123  IOException()
+# 54edca4f  OrderedPreset.cs:137  IOException()
 #     if (old != null && imported.Contains(old)) throw new IOException("This preset selects multiple builds of the same tool. Select one.");
 en: This preset selects multiple builds of the same tool. Select one.
 tr: Ce préréglage sélectionne plusieurs versions du même outil. Choisissez-en une.
 
-# d106f940  OrderedPreset.cs:148  IOException()  | {0} = source.Key
+# d106f940  OrderedPreset.cs:162  IOException()  | {0} = source.Key
 #     if (MainForm.SourceStamp(source.Key) != source.First().Stamp) throw new IOException("The source changed during import: " + source.Key);
 en: The source changed during import: {0}
 tr: La source a changé pendant l'import : {0}
@@ -14700,37 +14759,52 @@ tr: La ligne {0} du PAK ne contient plus le hachage attendu ; écriture refusé
 en: PAK row {0} did not verify after writing: {1}
 tr: La ligne {0} du PAK n'a pas été validée après écriture : {1}
 
-# 20046503  PakModFixes.cs:115  Format()
+# 17f92ac3  PakModFixes.cs:46  
+#     Proof = new[] { "natives/stm/product/model/npc/prefab/npc5 c/npc5196_00.pfb.17",
+en: natives/stm/product/model/npc/prefab/npc5 c/npc5196_00.pfb.17
+tr: 
+
+# a20c2fb9  PakModFixes.cs:47  
+#     "natives/stm/product/model/npc/prefab/npc5 c/npc5544_00.pfb.17",
+en: natives/stm/product/model/npc/prefab/npc5 c/npc5544_00.pfb.17
+tr: 
+
+# bdca9bbb  PakModFixes.cs:48  
+#     "natives/stm/product/model/npc/prefab/npc8 f/npc8068_00.pfb.17" } },
+en: natives/stm/product/model/npc/prefab/npc8 f/npc8068_00.pfb.17
+tr: 
+
+# 20046503  PakModFixes.cs:138  Format()
 #     Message = !inPak ? String.Format(pair.Value == 1 ? "Outdated type signature updated (1 instance of {1})" : "Outdated type signature updated ({0} in...
 en: Outdated type signature updated (1 instance of {1})
 tr: Signature de type obsolète mise à jour (1 instance de {1})
 
-# 6f1dd61a  PakModFixes.cs:115  Format()
+# 6f1dd61a  PakModFixes.cs:138  Format()
 #     Message = !inPak ? String.Format(pair.Value == 1 ? "Outdated type signature updated (1 instance of {1})" : "Outdated type signature updated ({0} in...
 en: Outdated type signature updated ({0} instances of {1})
 tr: Signature de type obsolète mise à jour ({0} instances de {1})
 
-# 0f291d42  PakModFixes.cs:116  
+# 0f291d42  PakModFixes.cs:139  
 #     : String.Format(pair.Value == 1 ? (files == 1 ? "Outdated type signature updated (1 instance of {1}, in 1 file inside the PAK)" : "Outdated type si...
 en: Outdated type signature updated (1 instance of {1}, in 1 file inside the PAK)
 tr: Signature de type obsolète mise à jour (1 instance de {1}, dans 1 fichier du PAK)
 
-# 0b658918  PakModFixes.cs:116  
+# 0b658918  PakModFixes.cs:139  
 #     : String.Format(pair.Value == 1 ? (files == 1 ? "Outdated type signature updated (1 instance of {1}, in 1 file inside the PAK)" : "Outdated type si...
 en: Outdated type signature updated (1 instance of {1}, in {2} files inside the PAK)
 tr: Signature de type obsolète mise à jour (1 instance de {1}, dans {2} fichiers du PAK)
 
-# 9738cee4  PakModFixes.cs:117  
+# 9738cee4  PakModFixes.cs:140  
 #     : (files == 1 ? "Outdated type signature updated ({0} instances of {1}, in 1 file inside the PAK)" : "Outdated type signature updated ({0} instance...
 en: Outdated type signature updated ({0} instances of {1}, in 1 file inside the PAK)
 tr: Signature de type obsolète mise à jour ({0} instances de {1}, dans 1 fichier du PAK)
 
-# 25cf7f19  PakModFixes.cs:117  
+# 25cf7f19  PakModFixes.cs:140  
 #     : (files == 1 ? "Outdated type signature updated ({0} instances of {1}, in 1 file inside the PAK)" : "Outdated type signature updated ({0} instance...
 en: Outdated type signature updated ({0} instances of {1}, in {2} files inside the PAK)
 tr: Signature de type obsolète mise à jour ({0} instances de {1}, dans {2} fichiers du PAK)
 
-# 12adff70  PakModFixes.cs:120  Message =  | {0} = m.Name
+# 12adff70  PakModFixes.cs:143  Message =  | {0} = m.Name
 #     Message = "Older signature of " + m.Name + " left as it is (the game's current one could not be confirmed); the mod may not load" });
 en: Older signature of {0} left as it is (the game's current one could not be confirmed); the mod may not load
 tr: Ancienne signature de {0} laissée telle quelle (la signature actuelle du jeu n'a pas pu être confirmée) ; le mod risque de ne pas se charger
@@ -18997,6 +19071,21 @@ tr: Ce ZIP est invalide ou endommagé. Téléchargez-le ou recréez-le.
 
 # Obsolete: no longer in the source. Kept so the text is not lost; the build leaves this section out,
 # so delete an entry once you are sure it is not needed.
+
+en: needs attention: select it to see why.
+tr: demande votre attention : sélectionnez-le pour voir pourquoi.
+
+en: need attention: select one to see why.
+tr: demandent votre attention : sélectionnez-en un pour voir pourquoi.
+
+en: Use Locate archive or Locate folder to pick the download it was installed from.
+tr: Utilisez Trouver l'archive ou Trouver le dossier pour choisir le téléchargement d'où il a été installé.
+
+en: {0} moved here as replacements, in the same order. The last one in this list is on top of the Installed page.
+tr: {0} transférés ici comme remplacements, dans le même ordre. Le dernier de cette liste est en haut de la page Installés.
+
+en: Resolve every mod before starting migration.
+tr: Réglez le cas de chaque mod avant de lancer la migration.
 
 en: Loose file loader {0}
 tr: Chargeur de fichiers libres : {0}

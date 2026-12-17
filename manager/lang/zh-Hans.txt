@@ -2746,7 +2746,7 @@ tr: 已停止
 #     title.Text = stopRequested ? "Stopped" : "Done";
 # e9b450d1  ConvertForm.cs:221  Text =
 #     title.Text = "Done";
-# e9b450d1  MigrationForm.cs:335  
+# e9b450d1  MigrationForm.cs:370  
 #     internal int Step { get { return step; } set { if (step == value) return; step = value; AccessibleDescription = value >= Names.Length ? "Done" : "S...
 en: Done
 tr: 完成
@@ -3742,61 +3742,61 @@ tr: 其他工具
 en: Close the external mod manager first: it rewrites installed.ini while open.
 tr: 请先关闭外部MOD管理器：它打开时会改写installed.ini。
 
-# dba68736  FluffyLink.cs:241  RequireGameClosed()
+# dba68736  FluffyLink.cs:243  RequireGameClosed()
 #     GameProcesses.RequireGameClosed("uninstall it");
 en: uninstall it
 tr: 卸载
 
-# 06406dca  FluffyLink.cs:246  IOException()  | {0} = root
+# 06406dca  FluffyLink.cs:248  IOException()  | {0} = root
 #     if (bytes == null) throw new IOException("installed.ini was not found in " + root + ". Refresh the list.");
 en: installed.ini was not found in {0}. Refresh the list.
 tr: 在{0}中找不到installed.ini。请刷新列表。
 
-# 143a5354  FluffyLink.cs:249  IOException()  | {0} = section
+# 143a5354  FluffyLink.cs:251  IOException()  | {0} = section
 #     if (target == null) throw new IOException("'" + section + "' is no longer installed (installed.ini changed). Refresh the list.");
 en: '{0}' is no longer installed (installed.ini changed). Refresh the list.
 tr: “{0}”已不再安装（installed.ini已变化）。请刷新列表。
 
-# f1696002  FluffyLink.cs:252  IOException()  | {0} = section
+# f1696002  FluffyLink.cs:254  IOException()  | {0} = section
 #     if (!SectionRange(bytes, section, out start, out end)) throw new IOException("Could not find the [" + section + "] section in installed.ini.");
 en: Could not find the [{0}] section in installed.ini.
 tr: 在installed.ini中找不到[{0}]部分。
 
-# bcf5bd8c  FluffyLink.cs:271  IOException()  | {0} = target.Name; {1} = otherPak
+# bcf5bd8c  FluffyLink.cs:273  IOException()  | {0} = target.Name; {1} = otherPak
 #     if (otherPak != null) throw new IOException("'" + target.Name + "' lists " + otherPak + ", which the Manager doesn't remove. Uninstall it in the ex...
 en: '{0}' lists {1}, which the Manager doesn't remove. Uninstall it in the external mod manager instead.
 tr: “{0}”列出了{1}，管理器不会移除它。请改在外部MOD管理器中卸载。
 
-# 79bd40e9  FluffyLink.cs:281  IOException()  | {0} = patch.Name
+# 79bd40e9  FluffyLink.cs:283  IOException()  | {0} = patch.Name
 #     if (Sha(Path.Combine(folder, "paks", patch.Stored)) != patch.ShaBefore) throw new IOException("Could not keep an exact copy of " + patch.Name + ".");
-# 79bd40e9  FluffyLink.cs:315  IOException()  | {0} = rel
+# 79bd40e9  FluffyLink.cs:317  IOException()  | {0} = rel
 #     if (Sha(Path.Combine(files, file.Stored)) != file.ShaBefore) throw new IOException("Could not keep an exact copy of " + rel + ".");
 # 79bd40e9  ReplaceEngine.cs:716  IOException()  | {0} = AgsRealPath
 #     if (Sha(copy) != realSha) throw new IOException("Could not keep an exact copy of " + AgsRealPath + ".");
 en: Could not keep an exact copy of {0}.
 tr: 无法保留{0}的完整副本。
 
-# 465da49c  FluffyLink.cs:381  IOException()
+# 465da49c  FluffyLink.cs:383  IOException()
 #     if (now == null || Sha(now) != record.IniShaBefore) throw new IOException("installed.ini changed during the uninstall (is the external mod manager ...
 en: installed.ini changed during the uninstall (is the external mod manager open?). Nothing was removed.
 tr: 卸载期间installed.ini发生了变化（外部MOD管理器是否开着？）。未移除任何内容。
 
-# df7d878c  FluffyLink.cs:417    | {0} = String.Join(" ", problems); {1} = folder
+# df7d878c  FluffyLink.cs:419    | {0} = String.Join(" ", problems); {1} = folder
 #     throw new IOException("Couldn't uninstall '" + target.Name + "': " + ex.Message + (problems.Count > 0 ? " Some files could not be put back (" + Str...
 en: Some files could not be put back ({0}); the copies are kept in {1}.
 tr: 部分文件无法放回（{0}）；副本保存在{1}。
 
-# 94e67ece  FluffyLink.cs:417  
+# 94e67ece  FluffyLink.cs:419  
 #     throw new IOException("Couldn't uninstall '" + target.Name + "': " + ex.Message + (problems.Count > 0 ? " Some files could not be put back (" + Str...
 en: Every file was put back.
 tr: 所有文件都已放回。
 
-# 83cd5394  FluffyLink.cs:417  IOException()  | {0} = target.Name; {1} = ex.Message + (problems.Count > 0 ? " Some files could not be put back (" + Strin
+# 83cd5394  FluffyLink.cs:419  IOException()  | {0} = target.Name; {1} = ex.Message + (problems.Count > 0 ? " Some files could not be put back (" + Strin
 #     throw new IOException("Couldn't uninstall '" + target.Name + "': " + ex.Message + (problems.Count > 0 ? " Some files could not be put back (" + Str...
 en: Couldn't uninstall '{0}': {1}
 tr: 无法卸载“{0}”：{1}
 
-# d56f2733  FluffyLink.cs:422  N()  | {0} = a number. English says "1 game entry", "2 game entries"
+# d56f2733  FluffyLink.cs:424  N()  | {0} = a number. English says "1 game entry", "2 game entries"
 #     string pakText = (record.Rows.Count > 0 ? ", " + ReplacePlanner.N(record.Rows.Count, "game entry") + " restored" : "") + (paks > 0 ? ", " + Replace...
 # d56f2733  PakRepair.cs:82  N()  | {0} = a number. English says "1 game entry", "2 game entries"
 #     internal static string OrphanText(int count) { return ReplacePlanner.N(count, "game entry") + " left invalidated by another tool"; }
@@ -3805,7 +3805,7 @@ tr: 无法卸载“{0}”：{1}
 en: {0} game entry
 tr: {0}个游戏条目
 
-# 875fcbe2  FluffyLink.cs:422  N()  | {0} = a number. English says "1 game entry", "2 game entries"
+# 875fcbe2  FluffyLink.cs:424  N()  | {0} = a number. English says "1 game entry", "2 game entries"
 #     string pakText = (record.Rows.Count > 0 ? ", " + ReplacePlanner.N(record.Rows.Count, "game entry") + " restored" : "") + (paks > 0 ? ", " + Replace...
 # 875fcbe2  PakRepair.cs:82  N()  | {0} = a number. English says "1 game entry", "2 game entries"
 #     internal static string OrphanText(int count) { return ReplacePlanner.N(count, "game entry") + " left invalidated by another tool"; }
@@ -3814,7 +3814,7 @@ tr: {0}个游戏条目
 en: {0} game entries
 tr: {0}个游戏条目
 
-# 66faac71  FluffyLink.cs:422  N()
+# 66faac71  FluffyLink.cs:424  N()
 #     string pakText = (record.Rows.Count > 0 ? ", " + ReplacePlanner.N(record.Rows.Count, "game entry") + " restored" : "") + (paks > 0 ? ", " + Replace...
 # 66faac71  PakRepair.cs:82  N()
 #     internal static string OrphanText(int count) { return ReplacePlanner.N(count, "game entry") + " left invalidated by another tool"; }
@@ -3823,197 +3823,197 @@ tr: {0}个游戏条目
 en: game entry
 tr: 个游戏条目
 
-# 2949ae81  FluffyLink.cs:422    | {0} = ReplacePlanner.N(record.Rows.Count, "game entry")
+# 2949ae81  FluffyLink.cs:424    | {0} = ReplacePlanner.N(record.Rows.Count, "game entry")
 #     string pakText = (record.Rows.Count > 0 ? ", " + ReplacePlanner.N(record.Rows.Count, "game entry") + " restored" : "") + (paks > 0 ? ", " + Replace...
 en: , {0} restored
 tr: ，已恢复{0}
 
-# b892a286  FluffyLink.cs:422  N()  | {0} = a number. English says "1 patch PAK", "2 patch PAKs"
+# b892a286  FluffyLink.cs:424  N()  | {0} = a number. English says "1 patch PAK", "2 patch PAKs"
 #     string pakText = (record.Rows.Count > 0 ? ", " + ReplacePlanner.N(record.Rows.Count, "game entry") + " restored" : "") + (paks > 0 ? ", " + Replace...
 # b892a286  ReplaceEngineVanilla.cs:68  N()  | {0} = a number. English says "1 patch PAK", "2 patch PAKs"
 #     if (paks > 0) done.Add("Deleted " + ReplacePlanner.N(paks, "patch PAK") + ".");
 en: {0} patch PAK
 tr: {0}个补丁PAK
 
-# 264774d6  FluffyLink.cs:422  N()  | {0} = a number. English says "1 patch PAK", "2 patch PAKs"
+# 264774d6  FluffyLink.cs:424  N()  | {0} = a number. English says "1 patch PAK", "2 patch PAKs"
 #     string pakText = (record.Rows.Count > 0 ? ", " + ReplacePlanner.N(record.Rows.Count, "game entry") + " restored" : "") + (paks > 0 ? ", " + Replace...
 # 264774d6  ReplaceEngineVanilla.cs:68  N()  | {0} = a number. English says "1 patch PAK", "2 patch PAKs"
 #     if (paks > 0) done.Add("Deleted " + ReplacePlanner.N(paks, "patch PAK") + ".");
 en: {0} patch PAKs
 tr: {0}个补丁PAK
 
-# a2322e2d  FluffyLink.cs:422  N()
+# a2322e2d  FluffyLink.cs:424  N()
 #     string pakText = (record.Rows.Count > 0 ? ", " + ReplacePlanner.N(record.Rows.Count, "game entry") + " restored" : "") + (paks > 0 ? ", " + Replace...
 # a2322e2d  ReplaceEngineVanilla.cs:68  N()
 #     if (paks > 0) done.Add("Deleted " + ReplacePlanner.N(paks, "patch PAK") + ".");
 en: patch PAK
 tr: 个补丁PAK
 
-# f4f3e9c8  FluffyLink.cs:422    | {0} = emptied
+# f4f3e9c8  FluffyLink.cs:424    | {0} = emptied
 #     string pakText = (record.Rows.Count > 0 ? ", " + ReplacePlanner.N(record.Rows.Count, "game entry") + " restored" : "") + (paks > 0 ? ", " + Replace...
 en: ({0} left as an empty placeholder)
 tr: （{0}个保留为空的占位文件）
 
-# bb273cf7  FluffyLink.cs:422    | {0} = ReplacePlanner.N(paks, "patch PAK"); {1} = (emptied > 0 ? " (" + emptied + " left as an empty placeholder)" : "")
+# bb273cf7  FluffyLink.cs:424    | {0} = ReplacePlanner.N(paks, "patch PAK"); {1} = (emptied > 0 ? " (" + emptied + " left as an empty placeholder)" : "")
 #     string pakText = (record.Rows.Count > 0 ? ", " + ReplacePlanner.N(record.Rows.Count, "game entry") + " restored" : "") + (paks > 0 ? ", " + Replace...
 en: , {0} removed{1}
 tr: ，已移除{0}{1}
 
-# 008513c9  FluffyLink.cs:422  N()  | {0} = a number. English says "1 empty placeholder PAK", "2 empty placeholder PAKs"
+# 008513c9  FluffyLink.cs:424  N()  | {0} = a number. English says "1 empty placeholder PAK", "2 empty placeholder PAKs"
 #     string pakText = (record.Rows.Count > 0 ? ", " + ReplacePlanner.N(record.Rows.Count, "game entry") + " restored" : "") + (paks > 0 ? ", " + Replace...
 en: {0} empty placeholder PAK
 tr: {0}个空占位PAK
 
-# 9365928a  FluffyLink.cs:422  N()  | {0} = a number. English says "1 empty placeholder PAK", "2 empty placeholder PAKs"
+# 9365928a  FluffyLink.cs:424  N()  | {0} = a number. English says "1 empty placeholder PAK", "2 empty placeholder PAKs"
 #     string pakText = (record.Rows.Count > 0 ? ", " + ReplacePlanner.N(record.Rows.Count, "game entry") + " restored" : "") + (paks > 0 ? ", " + Replace...
 en: {0} empty placeholder PAKs
 tr: {0}个空占位PAK
 
-# 1056a1bb  FluffyLink.cs:422  N()
+# 1056a1bb  FluffyLink.cs:424  N()
 #     string pakText = (record.Rows.Count > 0 ? ", " + ReplacePlanner.N(record.Rows.Count, "game entry") + " restored" : "") + (paks > 0 ? ", " + Replace...
 en: empty placeholder PAK
 tr: 个空的占位PAK
 
-# 8bfe8283  FluffyLink.cs:422    | {0} = ReplacePlanner.N(dummies, "empty placeholder PAK")
+# 8bfe8283  FluffyLink.cs:424    | {0} = ReplacePlanner.N(dummies, "empty placeholder PAK")
 #     string pakText = (record.Rows.Count > 0 ? ", " + ReplacePlanner.N(record.Rows.Count, "game entry") + " restored" : "") + (paks > 0 ? ", " + Replace...
-# 8bfe8283  FluffyLink.cs:424    | {0} = ReplacePlanner.N(record.RemovedDirs.Count, "empty folder")
+# 8bfe8283  FluffyLink.cs:426    | {0} = ReplacePlanner.N(record.RemovedDirs.Count, "empty folder")
 #     return "Removed '" + target.Name + "': " + ReplacePlanner.N(deleted, "file") + " deleted, " + restored + " restored" + pakText + (kept > 0 ? ", " +...
 en: , {0} removed
 tr: ，已移除{0}
 
-# 1d7186be  FluffyLink.cs:423  RecordFluffy()  | {0} = ReplacePlanner.N(deleted, "file"); {1} = restored; {2} = pakText
+# 1d7186be  FluffyLink.cs:425  RecordFluffy()  | {0} = ReplacePlanner.N(deleted, "file"); {1} = restored; {2} = pakText
 #     RecordFluffy(HistoryKinds.FluffyUninstall, record, ReplacePlanner.N(deleted, "file") + " deleted, " + restored + " restored" + pakText);   // 2.4.1...
 en: {0} deleted, {1} restored{2}
 tr: 已删除{0}，已恢复{1}个{2}
 
-# e7db5b81  FluffyLink.cs:424    | {0} = kept
+# e7db5b81  FluffyLink.cs:426    | {0} = kept
 #     return "Removed '" + target.Name + "': " + ReplacePlanner.N(deleted, "file") + " deleted, " + restored + " restored" + pakText + (kept > 0 ? ", " +...
 en: , {0} kept (still used by another mod)
 tr: ，{0}个保留（仍被其他MOD使用）
 
-# e919a954  FluffyLink.cs:424  N()  | {0} = a number. English says "1 empty folder", "2 empty folders"
+# e919a954  FluffyLink.cs:426  N()  | {0} = a number. English says "1 empty folder", "2 empty folders"
 #     return "Removed '" + target.Name + "': " + ReplacePlanner.N(deleted, "file") + " deleted, " + restored + " restored" + pakText + (kept > 0 ? ", " +...
 en: {0} empty folder
 tr: {0}个空文件夹
 
-# 6220d893  FluffyLink.cs:424  N()  | {0} = a number. English says "1 empty folder", "2 empty folders"
+# 6220d893  FluffyLink.cs:426  N()  | {0} = a number. English says "1 empty folder", "2 empty folders"
 #     return "Removed '" + target.Name + "': " + ReplacePlanner.N(deleted, "file") + " deleted, " + restored + " restored" + pakText + (kept > 0 ? ", " +...
 en: {0} empty folders
 tr: {0}个空文件夹
 
-# ccdb3a23  FluffyLink.cs:424  N()
+# ccdb3a23  FluffyLink.cs:426  N()
 #     return "Removed '" + target.Name + "': " + ReplacePlanner.N(deleted, "file") + " deleted, " + restored + " restored" + pakText + (kept > 0 ? ", " +...
 en: empty folder
 tr: 个空文件夹
 
-# b74fdfa9  FluffyLink.cs:424  
+# b74fdfa9  FluffyLink.cs:426  
 #     return "Removed '" + target.Name + "': " + ReplacePlanner.N(deleted, "file") + " deleted, " + restored + " restored" + pakText + (kept > 0 ? ", " +...
 en: , crash reporter restored
 tr: ，已恢复崩溃报告程序
 
-# 355470b4  FluffyLink.cs:424    | {0} = target.Name; {1} = ReplacePlanner.N(deleted, "file"); {2} = restored; {3} = pakText + (kept > 0 ? ", " + kept + " kept (still used by another mod)" : "") + 
+# 355470b4  FluffyLink.cs:426    | {0} = target.Name; {1} = ReplacePlanner.N(deleted, "file"); {2} = restored; {3} = pakText + (kept > 0 ? ", " + kept + " kept (still used by another mod)" : "") + 
 #     return "Removed '" + target.Name + "': " + ReplacePlanner.N(deleted, "file") + " deleted, " + restored + " restored" + pakText + (kept > 0 ? ", " +...
 en: Removed '{0}': {1} deleted, {2} restored{3}. A copy is kept in gear → Recover removed outfits.
 tr: 已移除“{0}”：删除{1}，恢复{2}个{3}。副本保存在“齿轮菜单 → 恢复已移除的服装”中。
 
-# 8cdd7382  FluffyLink.cs:488  RequireGameClosed()
+# 8cdd7382  FluffyLink.cs:490  RequireGameClosed()
 #     GameProcesses.RequireGameClosed("restore it");
 en: restore it
 tr: 还原
 
-# 2294cce4  FluffyLink.cs:491  IOException()
+# 2294cce4  FluffyLink.cs:493  IOException()
 #     if (record == null || record.Format != "sf6-fluffy-removed-v1" || record.State != "done") throw new IOException("That removed mod is incomplete or ...
 en: That removed mod is incomplete or was already restored.
 tr: 那个已移除的MOD不完整，或已经还原过了。
 
-# 0f46d0d5  FluffyLink.cs:493  IOException()  | {0} = record.ModName; {1} = record.GameRoot
+# 0f46d0d5  FluffyLink.cs:495  IOException()  | {0} = record.ModName; {1} = record.GameRoot
 #     if (!String.Equals(Path.GetFullPath(record.GameRoot ?? "").TrimEnd('\\'), GameRoot, StringComparison.OrdinalIgnoreCase)) throw new IOException("'" ...
 # 0f46d0d5  ReplaceEngine.cs:1549  IOException()  | {0} = removed.Name; {1} = removed.Record.GameRoot
 #     if (!String.Equals(Path.GetFullPath(removed.Record.GameRoot ?? "").TrimEnd(Path.DirectorySeparatorChar), GameRoot, StringComparison.OrdinalIgnoreCa...
 en: '{0}' was removed from another game folder ({1}).
 tr: “{0}”是从另一个游戏文件夹（{1}）中移除的。
 
-# 86da9127  FluffyLink.cs:498  IOException()  | {0} = record.ModName
+# 86da9127  FluffyLink.cs:500  IOException()  | {0} = record.ModName
 #     throw new IOException("'" + record.ModName + "' is installed again; nothing was restored.");
 en: '{0}' is installed again; nothing was restored.
 tr: “{0}”已重新安装，未还原任何内容。
 
-# 3b984885  FluffyLink.cs:500  IOException()  | {0} = record.ModName; {1} = String.Join(", ", changed.Take(5)) + (changed.Count > 5 ? ", …" : "")
+# 3b984885  FluffyLink.cs:502  IOException()  | {0} = record.ModName; {1} = String.Join(", ", changed.Take(5)) + (changed.Count > 5 ? ", …" : "")
 #     if (changed.Count > 0) throw new IOException("Not restored: these files changed since '" + record.ModName + "' was uninstalled: " + String.Join(", ...
 en: Not restored: these files changed since '{0}' was uninstalled: {1}.
 tr: 未还原：卸载“{0}”之后，这些文件发生了变化：{1}。
 
-# d77b836b  FluffyLink.cs:504  IOException()  | {0} = String.Join(", ", paksChanged.Take(3)); {1} = record.ModName
+# d77b836b  FluffyLink.cs:506  IOException()  | {0} = String.Join(", ", paksChanged.Take(3)); {1} = record.ModName
 #     if (paksChanged.Count > 0) throw new IOException("Not restored: " + String.Join(", ", paksChanged.Take(3)) + " changed since '" + record.ModName + ...
 en: Not restored: {0} changed since '{1}' was uninstalled (another mod's PAK may use that number now). Nothing was changed.
 tr: 未还原：卸载“{1}”之后，{0}发生了变化（其他MOD的PAK可能已占用该编号）。未做任何更改。
 
-# 3c0eb76e  FluffyLink.cs:506  IOException()  | {0} = rowsChanged; {1} = record.ModName
+# 3c0eb76e  FluffyLink.cs:508  IOException()  | {0} = rowsChanged; {1} = record.ModName
 #     if (rowsChanged != null) throw new IOException("Not restored: " + rowsChanged + " since '" + record.ModName + "' was uninstalled. Nothing was chang...
 en: Not restored: {0} since '{1}' was uninstalled. Nothing was changed; reinstall it in the external mod manager instead.
 tr: 未还原：卸载“{1}”之后{0}。未做任何更改；请改在外部MOD管理器中重新安装。
 
-# 3482416b  FluffyLink.cs:538  RecordFluffy()
+# 3482416b  FluffyLink.cs:540  RecordFluffy()
 #     RecordFluffy(HistoryKinds.Recover, record, "files and installed.ini entry");   // 2.4.1 history
 en: files and installed.ini entry
 tr: 文件和installed.ini条目
 
-# 7fc1e4e6  FluffyLink.cs:540    | {0} = record.ModName
+# 7fc1e4e6  FluffyLink.cs:542    | {0} = record.ModName
 #     return "Restored '" + record.ModName + "' (files and installed.ini entry).";
 en: Restored '{0}' (files and installed.ini entry).
 tr: 已还原“{0}”（文件和installed.ini条目）。
 
-# 7b93eaa3  FluffyLink.cs:547  IOException()  | {0} = folder
+# 7b93eaa3  FluffyLink.cs:549  IOException()  | {0} = folder
 #     if (!IsUnder(full, FluffyRemovedDir)) throw new IOException("Not a removed mod: " + folder);
 en: Not a removed mod: {0}
 tr: 不是已移除的MOD：{0}
 
-# df4463f4  FluffyLink.cs:558  IOException()  | {0} = path
+# df4463f4  FluffyLink.cs:560  IOException()  | {0} = path
 #     if (r == null) throw new IOException(path + " is not a kept file any more. Refresh the list.");
 en: {0} is not a kept file any more. Refresh the list.
 tr: {0}已不再是保留的文件。请刷新列表。
 
-# 08714437  FluffyLink.cs:559  IOException()  | {0} = path
+# 08714437  FluffyLink.cs:561  IOException()  | {0} = path
 #     if (r.Original == null) throw new IOException(path + " didn't exist before the Manager installed it: there is no original to restore.");
 en: {0} didn't exist before the Manager installed it: there is no original to restore.
 tr: {0}在管理器安装之前并不存在：没有可还原的原始文件。
 
-# b42a7dba  FluffyLink.cs:561  IOException()  | {0} = owner.Name; {1} = path
+# b42a7dba  FluffyLink.cs:563  IOException()  | {0} = owner.Name; {1} = path
 #     if (owner != null) throw new IOException("'" + owner.Name + "' still installs " + path + ": uninstall it first (or Reapply to put its copy back).");
 en: '{0}' still installs {1}: uninstall it first (or Reapply to put its copy back).
 tr: “{0}”仍然会安装{1}：请先卸载它（或用“重新应用”放回它的副本）。
 
-# ffc145a6  FluffyLink.cs:562  Change()
+# ffc145a6  FluffyLink.cs:564  Change()
 #     return Change("Restore original game file", true, delegate(ReplaceState state) { return state; }, new ChangeOptions { Choice = DriftChoice.Refuse, ...
 en: Restore original game file
 tr: 恢复游戏原始文件
 
-# 0fc020e8  FluffyLink.cs:583  RequireGameClosed()
+# 0fc020e8  FluffyLink.cs:585  RequireGameClosed()
 #     GameProcesses.RequireGameClosed("put a kept file back");
 en: put a kept file back
 tr: 放回保留的文件
 
-# 93aa5259  FluffyLink.cs:586  IOException()
+# 93aa5259  FluffyLink.cs:588  IOException()
 #     if (c == null) throw new IOException("That kept file is no longer listed. Refresh the list.");
 en: That kept file is no longer listed. Refresh the list.
 tr: 那个保留的文件已不在列表中。请刷新列表。
 
-# 7f2c9ecc  FluffyLink.cs:587  IOException()  | {0} = c.Path
+# 7f2c9ecc  FluffyLink.cs:589  IOException()  | {0} = c.Path
 #     if (s.Deployment(c.Path) != null || s.Release(c.Path) != null) throw new IOException("The Manager tracks " + c.Path + " again: uninstall that repla...
 en: The Manager tracks {0} again: uninstall that replacement first.
 tr: 管理器重新开始跟踪{0}：请先卸载那个替换MOD。
 
-# 0641ecfa  FluffyLink.cs:588  IOException()  | {0} = c.Path; {1} = c.Copy
+# 0641ecfa  FluffyLink.cs:590  IOException()  | {0} = c.Path; {1} = c.Copy
 #     if (!File.Exists(c.Copy) || Sha(c.Copy) != c.Sha256) throw new IOException("The kept copy of " + c.Path + " is missing or changed: " + c.Copy);
 en: The kept copy of {0} is missing or changed: {1}
 tr: {0}的保留副本缺失或已变化：{1}
 
-# 5685bf25  FluffyLink.cs:596  Changer =
+# 5685bf25  FluffyLink.cs:598  Changer =
 #     s.ForeignCopies.Add(new ForeignCopy { Path = c.Path, Copy = keep, Sha256 = now, Size = new FileInfo(keep).Length, Changer = "the file in place befo...
 en: the file in place before a kept copy was put back
 tr: 放回保留副本之前就在那里的文件
 
-# e7fba12b  FluffyLink.cs:601    | {0} = c.Path; {1} = c.Changer
+# e7fba12b  FluffyLink.cs:603    | {0} = c.Path; {1} = c.Changer
 #     return "Put " + c.Path + " back as " + c.Changer + " left it.";
 en: Put {0} back as {1} left it.
 tr: 按{1}留下的样子放回{0}。
@@ -4272,137 +4272,137 @@ tr: 请在外部MOD管理器中卸载它。
 en: Could not read {0}: {1}
 tr: 无法读取{0}：{1}
 
-# 6d89f3aa  GameEnvironment.cs:239  IOException()  | {0} = root
+# 6d89f3aa  GameEnvironment.cs:243  IOException()  | {0} = root
 #     if (strict && String.IsNullOrWhiteSpace(section)) throw new IOException("The installed mod list has an empty section in " + root + ".");
 en: The installed mod list has an empty section in {0}.
 tr: {0}中的已安装MOD列表有空的部分。
 
-# ffb0fa3a  GameEnvironment.cs:246  IOException()  | {0} = root; {1} = line
+# ffb0fa3a  GameEnvironment.cs:254  IOException()  | {0} = root; {1} = line
 #     throw new IOException("The installed mod list is unreadable in " + root + ". Check this line before migrating: " + line);
 en: The installed mod list is unreadable in {0}. Check this line before migrating: {1}
 tr: 无法读取{0}中的已安装MOD列表。迁移前请检查这一行：{1}
 
-# 2ce229bf  GameEnvironment.cs:250  IOException()  | {0} = current.Section
+# 2ce229bf  GameEnvironment.cs:258  IOException()  | {0} = current.Section
 #     throw new IOException("The installed mod list has an empty file record in [" + current.Section + "].");
 en: The installed mod list has an empty file record in [{0}].
 tr: 已安装MOD列表的[{0}]中有空的文件记录。
 
-# a7ea6b51  GameEnvironment.cs:288  
+# a7ea6b51  GameEnvironment.cs:296  
 #     string built = s.ReFrameworkBuild == null || !s.ReFrameworkBuild.BuildDate.HasValue ? "" : " · built " + s.ReFrameworkBuild.DateText + (s.ReFramewo...
 en: (upscaler build)
 tr: （超分辨率版）
 
-# a797da54  GameEnvironment.cs:288    | {0} = s.ReFrameworkBuild.DateText + (s.ReFrameworkBuild.Upscaler ? " (upscaler build)"
+# a797da54  GameEnvironment.cs:296    | {0} = s.ReFrameworkBuild.DateText + (s.ReFrameworkBuild.Upscaler ? " (upscaler build)"
 #     string built = s.ReFrameworkBuild == null || !s.ReFrameworkBuild.BuildDate.HasValue ? "" : " · built " + s.ReFrameworkBuild.DateText + (s.ReFramewo...
 en: · built {0}
 tr: · 构建于{0}
 
-# 07f7b169  GameEnvironment.cs:289  
+# 07f7b169  GameEnvironment.cs:297  
 #     s.ReFrameworkDetail = !dinput ? "REFramework not installed: Slotsloader needs it, so extra outfits won't load"
 en: REFramework not installed: Slotsloader needs it, so extra outfits won't load
 tr: 未安装REFramework：Slotsloader需要它，否则额外服装无法加载
 
-# a0d07646  GameEnvironment.cs:290  
+# a0d07646  GameEnvironment.cs:298  
 #     : !refDir ? "REFramework incomplete: no reframework folder yet (start SF6 once)"
 en: REFramework incomplete: no reframework folder yet (start SF6 once)
 tr: REFramework不完整：还没有reframework文件夹（请先启动一次SF6）
 
-# 0fbfb4d1  GameEnvironment.cs:291    | {0} = built; {1} = pin.Label; {2} = pin.BuildDate.ToString("d MMM yyyy", System.Globalization.CultureInfo.InvariantC
+# 0fbfb4d1  GameEnvironment.cs:299    | {0} = built; {1} = pin.Label; {2} = pin.BuildDate.ToString("d MMM yyyy", System.Globalization.CultureInfo.InvariantC
 #     : s.ReFrameworkOutdated ? "REFramework out of date" + built + "; Slotsloader is tested with " + pin.Label + " (" + pin.BuildDate.ToString("d MMM yy...
 en: REFramework out of date{0}; Slotsloader is tested with {1} ({2})
 tr: REFramework版本过旧{0}；Slotsloader是用{1}（{2}）测试的
 
-# b0716e33  GameEnvironment.cs:292    | {0} = built
+# b0716e33  GameEnvironment.cs:300    | {0} = built
 #     : "REFramework installed" + built;
 en: REFramework installed{0}
 tr: 已安装REFramework{0}
 
-# 3a04ad82  GameEnvironment.cs:293  ReFrameworkDetail +=
+# 3a04ad82  GameEnvironment.cs:301  ReFrameworkDetail +=
 #     if (s.ReFrameworkFluffy && (!dinput || s.ReFrameworkOutdated)) s.ReFrameworkDetail += " · installed by the external mod manager: update it there";
 en: · installed by the external mod manager: update it there
 tr: · 由外部MOD管理器安装：请在那里更新
 
-# b8cc91b7  GameEnvironment.cs:299  
+# b8cc91b7  GameEnvironment.cs:307  
 #     s.SlotsLoaderDetail = s.SlotsLoader ? "Slotsloader installed" :
 en: Slotsloader installed
 tr: 已安装Slotsloader
 
-# e6ad9fd7  GameEnvironment.cs:300  
+# e6ad9fd7  GameEnvironment.cs:308  
 #     proxy || File.Exists(plugin) ? "Slotsloader incomplete (missing " + String.Join(", ", new[] { proxy ? null : "amd_ags_x64 proxy", File.Exists(plugi...
 en: amd_ags_x64 proxy
 tr: amd_ags_x64代理DLL
 
-# 8c3ff6dc  GameEnvironment.cs:300  
+# 8c3ff6dc  GameEnvironment.cs:308  
 #     proxy || File.Exists(plugin) ? "Slotsloader incomplete (missing " + String.Join(", ", new[] { proxy ? null : "amd_ags_x64 proxy", File.Exists(plugi...
 en: data folder
 tr: 数据文件夹
 
-# 91a36945  GameEnvironment.cs:300    | {0} = String.Join(", ", new[] { proxy ? null : "amd_ags_x64 proxy", File.Exists(plugin
+# 91a36945  GameEnvironment.cs:308    | {0} = String.Join(", ", new[] { proxy ? null : "amd_ags_x64 proxy", File.Exists(plugin
 #     proxy || File.Exists(plugin) ? "Slotsloader incomplete (missing " + String.Join(", ", new[] { proxy ? null : "amd_ags_x64 proxy", File.Exists(plugi...
 en: Slotsloader incomplete (missing {0})
 tr: Slotsloader不完整（缺少{0}）
 
-# e88664df  GameEnvironment.cs:301  
+# e88664df  GameEnvironment.cs:309  
 #     "Slotsloader not installed: extra outfits won't appear in game";
 en: Slotsloader not installed: extra outfits won't appear in game
 tr: 未安装Slotsloader：额外服装不会出现在游戏中
 
-# a7ce483d  GameEnvironment.cs:303  
+# a7ce483d  GameEnvironment.cs:311  
 #     s.NativeCoreDetail = s.NativeCore ? "Native Core installed" : "Native Core not installed: stage pictures stay the game's own";
 en: Native Core installed
 tr: 已安装Native Core
 
-# 94121176  GameEnvironment.cs:303  
+# 94121176  GameEnvironment.cs:311  
 #     s.NativeCoreDetail = s.NativeCore ? "Native Core installed" : "Native Core not installed: stage pictures stay the game's own";
 en: Native Core not installed: stage pictures stay the game's own
 tr: 未安装Native Core：场景图片仍是游戏自带的
 
-# 3fb49d5f  GameEnvironment.cs:305  
+# 3fb49d5f  GameEnvironment.cs:313  
 #     s.CrashReporterState = crash ? "Crash reporter active (CrashReport.exe)" : renamed ? "Crash reporter renamed to " + SlotsInstaller.CrashReporter.Re...
 en: Crash reporter active (CrashReport.exe)
 tr: 崩溃报告程序已启用（CrashReport.exe）
 
-# 5d999af0  GameEnvironment.cs:305    | {0} = SlotsInstaller.CrashReporter.RenamedName
+# 5d999af0  GameEnvironment.cs:313    | {0} = SlotsInstaller.CrashReporter.RenamedName
 #     s.CrashReporterState = crash ? "Crash reporter active (CrashReport.exe)" : renamed ? "Crash reporter renamed to " + SlotsInstaller.CrashReporter.Re...
 en: Crash reporter renamed to {0} (as external mod managers do)
 tr: 崩溃报告程序已改名为{0}（和外部MOD管理器的做法一样）
 
-# 09bb61bc  GameEnvironment.cs:305  
+# 09bb61bc  GameEnvironment.cs:313  
 #     s.CrashReporterState = crash ? "Crash reporter active (CrashReport.exe)" : renamed ? "Crash reporter renamed to " + SlotsInstaller.CrashReporter.Re...
 en: Crash reporter not found
 tr: 未找到崩溃报告程序
 
-# 6a236145  GameEnvironment.cs:349  detail =
+# 6a236145  GameEnvironment.cs:357  detail =
 #     if (!File.Exists(Path.Combine(gameRoot, "dinput8.dll"))) { detail = "REFramework not installed (no dinput8.dll)"; return LooseLoaderState.ReFramewo...
 en: REFramework not installed (no dinput8.dll)
 tr: 未安装REFramework（没有dinput8.dll）
 
-# 86393348  GameEnvironment.cs:353  detail =
+# 86393348  GameEnvironment.cs:361  detail =
 #     if (!File.Exists(config)) { detail = "Loose file loader off (no REFramework config yet)"; return LooseLoaderState.Disabled; }
 en: Loose file loader off (no REFramework config yet)
 tr: 松散文件加载器已关闭（还没有REFramework配置）
 
-# 7c79d064  GameEnvironment.cs:356    | {0} = EnabledKey
+# 7c79d064  GameEnvironment.cs:364    | {0} = EnabledKey
 #     detail = on ? "Loose file loader on (" + EnabledKey + "=true)" : "Loose file loader off (" + EnabledKey + "=" + (value ?? "missing") + ")";
 en: Loose file loader on ({0}=true)
 tr: 松散文件加载器已开启（{0}=true）
 
-# 62b884c1  GameEnvironment.cs:356    | {0} = EnabledKey; {1} = (value ?? "missing")
+# 62b884c1  GameEnvironment.cs:364    | {0} = EnabledKey; {1} = (value ?? "missing")
 #     detail = on ? "Loose file loader on (" + EnabledKey + "=true)" : "Loose file loader off (" + EnabledKey + "=" + (value ?? "missing") + ")";
 en: Loose file loader off ({0}={1})
 tr: 松散文件加载器已关闭（{0}={1}）
 
-# e59d2210  GameEnvironment.cs:357  detail +=
+# e59d2210  GameEnvironment.cs:365  detail +=
 #     if (!tools.ReFramework) detail += " · reframework folder missing";
 en: · reframework folder missing
 tr: · 缺少reframework文件夹
 
-# ba97ad47  GameEnvironment.cs:360  detail =  | {0} = ex.Message
+# ba97ad47  GameEnvironment.cs:368  detail =  | {0} = ex.Message
 #     catch (Exception ex) { if (ex is OutOfMemoryException) throw; detail = "REFramework config unreadable: " + ex.Message; return LooseLoaderState.Unre...
 en: REFramework config unreadable: {0}
 tr: 无法读取REFramework配置：{0}
 
-# 33e65657  GameEnvironment.cs:380  RequireGameClosed()
+# 33e65657  GameEnvironment.cs:388  RequireGameClosed()
 #     GameProcesses.RequireGameClosed("change REFramework's config (it rewrites the file on exit)");
 en: change REFramework's config (it rewrites the file on exit)
 tr: 更改REFramework的配置（它退出时会重写该文件）
@@ -4631,21 +4631,21 @@ tr: 没有槽位
 
 # 00fc6766  HistoryUsage.cs:335  N()  | {0} = a number. English says "1 active mod", "2 active mods"
 #     History.Record(dataDir, new HistoryEvent { Utc = nowUtc, Kind = HistoryKinds.SessionStart, Via = "probe", Mods = mods, Start = gameStart, Detail = ...
-# 00fc6766  MigrationForm.cs:194  N()  | {0} = a number. English says "1 active mod", "2 active mods"
+# 00fc6766  MigrationForm.cs:209  N()  | {0} = a number. English says "1 active mod", "2 active mods"
 #     SetStatus(ReplacePlanner.N(plan.Rows.Count, "active mod") + " in install order, so later ones win shared files." +
 en: {0} active mod
 tr: {0}个已启用的MOD
 
 # bbcc7f55  HistoryUsage.cs:335  N()  | {0} = a number. English says "1 active mod", "2 active mods"
 #     History.Record(dataDir, new HistoryEvent { Utc = nowUtc, Kind = HistoryKinds.SessionStart, Via = "probe", Mods = mods, Start = gameStart, Detail = ...
-# bbcc7f55  MigrationForm.cs:194  N()  | {0} = a number. English says "1 active mod", "2 active mods"
+# bbcc7f55  MigrationForm.cs:209  N()  | {0} = a number. English says "1 active mod", "2 active mods"
 #     SetStatus(ReplacePlanner.N(plan.Rows.Count, "active mod") + " in install order, so later ones win shared files." +
 en: {0} active mods
 tr: {0}个已启用的MOD
 
 # c08bc564  HistoryUsage.cs:335  N()
 #     History.Record(dataDir, new HistoryEvent { Utc = nowUtc, Kind = HistoryKinds.SessionStart, Via = "probe", Mods = mods, Start = gameStart, Detail = ...
-# c08bc564  MigrationForm.cs:194  N()
+# c08bc564  MigrationForm.cs:209  N()
 #     SetStatus(ReplacePlanner.N(plan.Rows.Count, "active mod") + " in install order, so later ones win shared files." +
 en: active mod
 tr: 个启用的MOD
@@ -7203,7 +7203,7 @@ tr: 打开MOD压缩包
 
 # aae7b6aa  MainForm.cs:3650  file dialog filter  | a file type in a file dialog
 #     using (OpenFileDialog dialog = new OpenFileDialog { Title = Lang.T("Open a mod archive"), Filter = Lang.Filter("Mod archives|*.zip;*.rar;*.7z|All f...
-# aae7b6aa  MigrationForm.cs:259  file dialog filter  | a file type in a file dialog
+# aae7b6aa  MigrationForm.cs:284  file dialog filter  | a file type in a file dialog
 #     else using (var d = new OpenFileDialog { Title = Lang.T("Locate the archive it was installed from"), Filter = Lang.Filter("Mod archives|*.zip;*.7z;...
 en: Mod archives
 tr: MOD压缩包
@@ -7760,6 +7760,8 @@ tr: ✓ 已删除
 
 # 5a000ad7  MainFormBatch.cs:79  Skipped =
 #     internal const string Waiting = "Waiting", Working = "Working…", Installed = "✓ Installed", Deleted = "✓ Deleted", Skipped = "Skipped", Failed = "F...
+# 5a000ad7  MigrationForm.cs:164  
+#     if (r.Skipped) { color = Palette.Muted; return completed ? "Not moved" : "Skipped"; }
 en: Skipped
 tr: 已跳过
 
@@ -9520,7 +9522,7 @@ tr: MOD的modinfo.ini中的名称（没有时使用文件名）
 en: The archive or folder name. Shortcut: {0}
 tr: 压缩包或文件夹的名称。快捷键：{0}
 
-# 810c067c  MainFormLibraryView.cs:101  HintText =
+# 810c067c  MainFormLibraryView.cs:107  HintText =
 #     private const string HintText = "Also searches option names and folders.";
 en: Also searches option names and folders.
 tr: 同时搜索选项名称和文件夹。
@@ -12174,7 +12176,7 @@ tr: 包括测试版
 
 # 2ce5dd0d  MainFormUpdates.cs:336  Button()
 #     settingsCheckUpdates = Button("Check now", false, 110, delegate { RunUpdateCheck(true); });
-# 2ce5dd0d  MigrationForm.cs:245  
+# 2ce5dd0d  MigrationForm.cs:269  
 #     action.Text = completed ? "View installed mods" : confirmingForget ? "Forget plan" : waiting ? (pollFailed ? "Retry migration" : "Check now") : pla...
 en: Check now
 tr: 立即检查
@@ -12451,251 +12453,293 @@ tr: “{0}”中的材质设置重叠。
 en: The material file is too large.
 tr: 材质文件太大。
 
-# db1bc41b  MigrationForm.cs:36  Text =
+# db1bc41b  MigrationForm.cs:39  Text =
 #     Text = "Migrate from another mod manager"; StartPosition = FormStartPosition.CenterParent;
 en: Migrate from another mod manager
 tr: 从其他MOD管理器迁移
 
-# 76816c37  MigrationForm.cs:41  Text =
+# 76816c37  MigrationForm.cs:44  Text =
 #     title = new Label { Dock = DockStyle.Top, Height = 30, Font = Palette.Strong, UseMnemonic = false, TextAlign = ContentAlignment.MiddleLeft, Text = ...
 en: Reading your other mod manager's setup…
 tr: 正在读取你其他MOD管理器的配置…
 
-# 455b6d65  MigrationForm.cs:60  AddButton()
+# 455b6d65  MigrationForm.cs:63  AddButton()
 #     action = AddButton(right,"Start migration",true,160,Advance,new Padding(8,0,0,0));
-# 455b6d65  MigrationForm.cs:245  
+# 455b6d65  MigrationForm.cs:269  
 #     action.Text = completed ? "View installed mods" : confirmingForget ? "Forget plan" : waiting ? (pollFailed ? "Retry migration" : "Check now") : pla...
 en: Start migration
 tr: 开始迁移
 
-# 509c978a  MigrationForm.cs:62  AddButton()
+# 509c978a  MigrationForm.cs:65  AddButton()
 #     locate = AddButton(left,"Locate archive",false,132,delegate { Locate(false); },new Padding(0,0,8,0));
 en: Locate archive
 tr: 指定压缩包
 
-# 9a08837b  MigrationForm.cs:63  AddButton()
+# 9a08837b  MigrationForm.cs:66  AddButton()
 #     folder = AddButton(left,"Locate folder",false,124,delegate { Locate(true); },new Padding(0,0,8,0));
 en: Locate folder
 tr: 指定文件夹
 
-# 53f010ed  MigrationForm.cs:64  AddButton()
+# b6ef4787  MigrationForm.cs:67  AddButton()
+#     skip = AddButton(left,"Skip this mod",false,124,ToggleSkip,new Padding(0,0,8,0));
+# b6ef4787  MigrationForm.cs:263  
+#     skip.Text = row != null && row.Skipped ? "Don't skip" : "Skip this mod";
+en: Skip this mod
+tr: 跳过此MOD
+
+# 53f010ed  MigrationForm.cs:68  AddButton()
 #     forget = AddButton(left,"Forget plan",false,118,ToggleForget,new Padding(0,0,8,0));
-# 53f010ed  MigrationForm.cs:245  
+# 53f010ed  MigrationForm.cs:269  
 #     action.Text = completed ? "View installed mods" : confirmingForget ? "Forget plan" : waiting ? (pollFailed ? "Retry migration" : "Check now") : pla...
 en: Forget plan
 tr: 放弃计划
 
-# 89af68fa  MigrationForm.cs:87    | {0} = Math.Min(p.Completed + 1,p.Total); {1} = p.Total
+# 89af68fa  MigrationForm.cs:91    | {0} = Math.Min(p.Completed + 1,p.Total); {1} = p.Total
 #     (p.Total > 0 ? " · " + Math.Min(p.Completed + 1,p.Total) + " of " + p.Total : ""), false); });
 en: · {0} of {1}
 tr: · {0}/{1}
 
-# 70ae550a  MigrationForm.cs:107  Text =
+# 70ae550a  MigrationForm.cs:111  Text =
 #     if (unreadablePlan) title.Text = "Can't read the saved migration plan";
 en: Can't read the saved migration plan
 tr: 无法读取已保存的迁移计划
 
-# ff385514  MigrationForm.cs:108  Text =
+# ff385514  MigrationForm.cs:112  Text =
 #     else if (plan == null) title.Text = "Can't read your other mod manager's setup";
 en: Can't read your other mod manager's setup
 tr: 无法读取你其他MOD管理器的配置
 
-# 919767aa  MigrationForm.cs:109  Text =
+# 919767aa  MigrationForm.cs:113  Text =
 #     else if (waiting) { pollFailed = true; title.Text = "Migration paused"; steps.Step = 1; }   // Retry waits for the other manager again
 en: Migration paused
 tr: 迁移已暂停
 
-# 99b8c893  MigrationForm.cs:110  Text =
+# 99b8c893  MigrationForm.cs:114  Text =
 #     else title.Text = "Not ready to migrate yet";
 en: Not ready to migrate yet
 tr: 还不能迁移
 
-# 1b649053  MigrationForm.cs:134  IOException()
+# 1b649053  MigrationForm.cs:138  IOException()
 #     if (unreadablePlan) throw new IOException("The file is damaged or from another version. Forget it to start over. Mods you already uninstalled in yo...
 en: The file is damaged or from another version. Forget it to start over. Mods you already uninstalled in your other mod manager need installing again.
 tr: 文件已损坏或来自其他版本。放弃它即可重新开始。你已在其他MOD管理器中卸载的MOD需要重新安装。
 
-# a0c52e72  MigrationForm.cs:155  
+# cce8fb28  MigrationForm.cs:164  
+#     if (r.Skipped) { color = Palette.Muted; return completed ? "Not moved" : "Skipped"; }
+en: Not moved
+tr: 未迁移
+
+# a0c52e72  MigrationForm.cs:165  
 #     if (completed) { color = Palette.Green; return "✓ Moved"; }
 en: ✓ Moved
 tr: ✓ 已迁移
 
-# a126722e  MigrationForm.cs:156  
+# a126722e  MigrationForm.cs:166  
 #     if (r.Problem != null) { color = Fixable(r) ? Palette.Accent : Palette.Red; return Fixable(r) ? "Needs attention" : "Can't migrate"; }
 en: Needs attention
 tr: 需要处理
 
-# c7054cbf  MigrationForm.cs:156  
+# c7054cbf  MigrationForm.cs:166  
 #     if (r.Problem != null) { color = Fixable(r) ? Palette.Accent : Palette.Red; return Fixable(r) ? "Needs attention" : "Can't migrate"; }
 en: Can't migrate
 tr: 无法迁移
 
-# c0ae8f6e  MigrationForm.cs:157  
+# c0ae8f6e  MigrationForm.cs:167  
 #     if (waiting) { color = Palette.Muted; return "Saved"; }
 en: Saved
 tr: 已保存
 
-# 0a7d300a  MigrationForm.cs:193  Text =
+# 0a7d300a  MigrationForm.cs:208  Text =
 #     title.Text = "Review the mods to move here";
 en: Review the mods to move here
 tr: 检查要迁移过来的MOD
 
-# f124a746  MigrationForm.cs:195  
-#     (unresolved == 0 ? " Everything is located: Start migration checks each one against the game." :
+# f124a746  MigrationForm.cs:210  
+#     (unresolved == 0 ? (skipped == 0 ? " Everything is located: Start migration checks each one against the game." :
 en: Everything is located: Start migration checks each one against the game.
 tr: 全部都已找到：“开始迁移”会逐个与游戏核对。
 
-# 726be8c8  MigrationForm.cs:196  
-#     " " + unresolved + (unresolved == 1 ? " needs attention: select it to see why." : " need attention: select one to see why.")), false);
-en: needs attention: select it to see why.
-tr: 个需要处理：选中它即可查看原因。
+# b9290ae1  MigrationForm.cs:211    | {0} = skipped
+#     " " + skipped + " skipped, the rest located: Start migration checks each one against the game.") :
+en: {0} skipped, the rest located: Start migration checks each one against the game.
+tr: 已跳过{0}个，其余都已找到：“开始迁移”会逐个与游戏核对。
 
-# 9685c87a  MigrationForm.cs:196  
-#     " " + unresolved + (unresolved == 1 ? " needs attention: select it to see why." : " need attention: select one to see why.")), false);
-en: need attention: select one to see why.
-tr: 个需要处理：选中其中一个即可查看原因。
+# 4eed28b2  MigrationForm.cs:212  
+#     " " + unresolved + (unresolved == 1 ? " needs attention: locate its download or skip it." : " need attention, listed first: locate each download or...
+en: needs attention: locate its download or skip it.
+tr: 个需要处理：请指定它的下载文件，或跳过它。
 
-# 254e0e62  MigrationForm.cs:194  SetStatus()  | {0} = ReplacePlanner.N(plan.Rows.Count, "active mod"); {1} = (unresolved == 0 ? " Everything is located: Start migration checks each one agai
+# afe37722  MigrationForm.cs:212  
+#     " " + unresolved + (unresolved == 1 ? " needs attention: locate its download or skip it." : " need attention, listed first: locate each download or...
+en: need attention, listed first: locate each download or skip it.
+tr: 个需要处理（列在最前面）：请逐个指定下载文件，或跳过。
+
+# 254e0e62  MigrationForm.cs:209  SetStatus()  | {0} = ReplacePlanner.N(plan.Rows.Count, "active mod"); {1} = (unresolved == 0 ? (skipped == 0 ? " Everything is located: Start migration chec
 #     SetStatus(ReplacePlanner.N(plan.Rows.Count, "active mod") + " in install order, so later ones win shared files." +
 en: {0} in install order, so later ones win shared files.{1}
 tr: {0}，按安装顺序排列，因此靠后的在共用文件上优先。{1}
 
-# a41b4a5c  MigrationForm.cs:207  Add()
-#     if (completed) lines.Add("Installed here as a replacement. It is on the Installed page.");
+# 3fb0b045  MigrationForm.cs:224  Add()
+#     lines.Add(completed ? "Skipped: not installed here. Install it here yourself if you still want it." :
+en: Skipped: not installed here. Install it here yourself if you still want it.
+tr: 已跳过：没有安装在这里。如果还需要，请自己在这里安装。
+
+# 28508a79  MigrationForm.cs:225  Add()
+#     "Skipped: it is uninstalled in your other mod manager with the rest and not installed here. Install it here yourself afterwards.");
+en: Skipped: it is uninstalled in your other mod manager with the rest and not installed here. Install it here yourself afterwards.
+tr: 将跳过：它会和其他MOD一起在你的其他MOD管理器中卸载，但不会安装到这里。之后请自己在这里安装。
+
+# a41b4a5c  MigrationForm.cs:226  Add()
+#     else if (completed) lines.Add("Installed here as a replacement. It is on the Installed page.");
 en: Installed here as a replacement. It is on the Installed page.
 tr: 已作为替换MOD安装在这里。它在“已安装”页面中。
 
-# 3b796f35  MigrationForm.cs:211  Add()
-#     if (Fixable(r) && !waiting) lines.Add("Use Locate archive or Locate folder to pick the download it was installed from.");
-en: Use Locate archive or Locate folder to pick the download it was installed from.
-tr: 请用“指定压缩包”或“指定文件夹”选择安装它时用的下载文件。
+# 1fcd1c7c  MigrationForm.cs:231  Add()
+#     lines.Add(Fixable(r) ? "Use Locate archive or Locate folder to pick the download it was installed from, or Skip this mod to move the rest without i...
+en: Use Locate archive or Locate folder to pick the download it was installed from, or Skip this mod to move the rest without it.
+tr: 请用“指定压缩包”或“指定文件夹”选择安装它时用的下载文件，或用“跳过此MOD”只迁移其余的。
 
-# 9c9882f8  MigrationForm.cs:215  Add()  | {0} = r.Source
+# c7f7f31f  MigrationForm.cs:232  Add()
+#     "Skip this mod to move the rest without it.");
+en: Skip this mod to move the rest without it.
+tr: 用“跳过此MOD”可以只迁移其余的。
+
+# 9c9882f8  MigrationForm.cs:236  Add()  | {0} = r.Source
 #     lines.Add("Source: " + r.Source);
 en: Source: {0}
 tr: 来源：{0}
 
-# dc4b22fb  MigrationForm.cs:216  Add()  | {0} = r.Component
+# dc4b22fb  MigrationForm.cs:237  Add()  | {0} = r.Component
 #     if (!String.IsNullOrEmpty(r.Component)) lines.Add("Option: " + r.Component);
 en: Option: {0}
 tr: 选项：{0}
 
-# ced95504  MigrationForm.cs:219  Add()
+# ced95504  MigrationForm.cs:240  Add()
 #     if (shared.Length > 0) { lines.Add(""); lines.Add("Shared files and the mod that wins each:"); lines.Add(shared); }
 en: Shared files and the mod that wins each:
 tr: 共用文件，以及每个文件以哪个MOD为准：
 
-# 40743043  MigrationForm.cs:242  
+# 05926520  MigrationForm.cs:263  
+#     skip.Text = row != null && row.Skipped ? "Don't skip" : "Skip this mod";
+en: Don't skip
+tr: 不跳过
+
+# 40743043  MigrationForm.cs:266  
 #     close.Text = confirmingForget ? "Keep plan" : "Close";
 en: Keep plan
 tr: 保留计划
 
-# a079aeaf  MigrationForm.cs:245  
+# a079aeaf  MigrationForm.cs:269  
 #     action.Text = completed ? "View installed mods" : confirmingForget ? "Forget plan" : waiting ? (pollFailed ? "Retry migration" : "Check now") : pla...
 en: View installed mods
 tr: 查看已安装的MOD
 
-# c6768899  MigrationForm.cs:245  
+# c6768899  MigrationForm.cs:269  
 #     action.Text = completed ? "View installed mods" : confirmingForget ? "Forget plan" : waiting ? (pollFailed ? "Retry migration" : "Check now") : pla...
 en: Retry migration
 tr: 重试迁移
 
-# 042c862e  MigrationForm.cs:245  
+# 042c862e  MigrationForm.cs:269  
 #     action.Text = completed ? "View installed mods" : confirmingForget ? "Forget plan" : waiting ? (pollFailed ? "Retry migration" : "Check now") : pla...
 en: Try again
 tr: 重试
 
-# f6ab55dd  MigrationForm.cs:245  
+# f6ab55dd  MigrationForm.cs:269  
 #     action.Text = completed ? "View installed mods" : confirmingForget ? "Forget plan" : waiting ? (pollFailed ? "Retry migration" : "Check now") : pla...
 en: Scan again
 tr: 重新扫描
 
-# b18b6272  MigrationForm.cs:256  T()
+# b18b6272  MigrationForm.cs:281  T()
 #     using (var d = new FolderBrowserDialog { Description = Lang.T("Choose the mod folder it was installed from") })
 en: Choose the mod folder it was installed from
 tr: 选择安装它时用的MOD文件夹
 
-# a0a4cb91  MigrationForm.cs:259  T()
+# a0a4cb91  MigrationForm.cs:284  T()
 #     else using (var d = new OpenFileDialog { Title = Lang.T("Locate the archive it was installed from"), Filter = Lang.Filter("Mod archives|*.zip;*.7z;...
 en: Locate the archive it was installed from
 tr: 指定安装它时用的压缩包
 
-# 848689fa  MigrationForm.cs:262  SetStatus()  | {0} = Path.GetFileName(path)
+# 848689fa  MigrationForm.cs:286  SetStatus()  | {0} = Path.GetFileName(path)
 #     SetStatus("Reading " + Path.GetFileName(path) + "…", false);
 en: Reading {0}…
 tr: 正在读取“{0}”…
 
-# 6cace76f  MigrationForm.cs:278  Text =
+# 6cace76f  MigrationForm.cs:311  Text =
 #     title.Text = "Checking your mods";
 en: Checking your mods
 tr: 正在检查你的MOD
 
-# 36f00a02  MigrationForm.cs:279  SetStatus()
+# 36f00a02  MigrationForm.cs:312  SetStatus()
 #     SetStatus("Comparing each source with the game files and saving your migration plan…", false);
 en: Comparing each source with the game files and saving your migration plan…
 tr: 正在把每个来源与游戏文件比对，并保存迁移计划…
 
-# 3b0b5a08  MigrationForm.cs:291  Text =
+# 3b0b5a08  MigrationForm.cs:324  Text =
 #     timer.Stop(); title.Text = "Forget this migration plan?";
 en: Forget this migration plan?
 tr: 放弃这个迁移计划？
 
-# 5b9bfbb1  MigrationForm.cs:292  SetStatus()
+# 5b9bfbb1  MigrationForm.cs:325  SetStatus()
 #     SetStatus("The saved list of mods is deleted. If you already uninstalled them in your other mod manager, install them again yourself.", false);
 en: The saved list of mods is deleted. If you already uninstalled them in your other mod manager, install them again yourself.
 tr: 保存的MOD列表会被删除。如果你已在其他MOD管理器中卸载了它们，需要自己重新安装。
 
-# 8b10466d  MigrationForm.cs:303  
+# 8b10466d  MigrationForm.cs:336  
 #     title.Text = plan.CompatibilityChecked ? "Your setup is saved" : "Checking the earlier migration plan";
 en: Your setup is saved
 tr: 你的配置已保存
 
-# 954715c6  MigrationForm.cs:303  
+# 954715c6  MigrationForm.cs:336  
 #     title.Text = plan.CompatibilityChecked ? "Your setup is saved" : "Checking the earlier migration plan";
 en: Checking the earlier migration plan
 tr: 正在检查之前的迁移计划
 
-# f4efa8ac  MigrationForm.cs:304  SetStatus()
+# f4efa8ac  MigrationForm.cs:337  SetStatus()
 #     SetStatus(plan.CompatibilityChecked ? ModMigration.UninstallThere : "Keep any active mods installed while the Manager checks this plan.", false);
 en: Keep any active mods installed while the Manager checks this plan.
 tr: 管理器检查这个计划期间，请保持已启用的MOD处于安装状态。
 
-# a2b36eb7  MigrationForm.cs:317  Text =
+# a2b36eb7  MigrationForm.cs:350  Text =
 #     timer.Stop(); title.Text = "Installing your mods here"; steps.Step = 2;
 en: Installing your mods here
 tr: 正在这里安装你的MOD
 
-# dcb9d439  MigrationForm.cs:318  SetStatus()
+# dcb9d439  MigrationForm.cs:351  SetStatus()
 #     SetStatus("Checking the original game files…", false);
 en: Checking the original game files…
 tr: 正在检查游戏原始文件…
 
-# 5920293d  MigrationForm.cs:320  Text =
+# 5920293d  MigrationForm.cs:353  Text =
 #     completed = true; waiting = false; steps.Step = 3; title.Text = "Migration complete";
 en: Migration complete
 tr: 迁移完成
 
-# 5d4fdfb0  MigrationForm.cs:321  SetStatus()  | {0} = ReplacePlanner.N(plan.Rows.Count,"mod")
-#     SetStatus(ReplacePlanner.N(plan.Rows.Count,"mod") + " moved here as replacements, in the same order. The last one in this list is on top of the Ins...
-en: {0} moved here as replacements, in the same order. The last one in this list is on top of the Installed page.
-tr: {0}已作为替换MOD迁移过来，顺序不变。列表中的最后一个位于“已安装”页面的最上方。
+# 8d14b323  MigrationForm.cs:356    | {0} = left
+#     (left == 0 ? "" : " " + left + " skipped, listed first: install them here yourself."), false);
+en: {0} skipped, listed first: install them here yourself.
+tr: 已跳过{0}个（列在最前面）：请自己在这里安装。
 
-# e29a79fe  MigrationForm.cs:333  
+# 76efa3d2  MigrationForm.cs:355  SetStatus()  | {0} = ReplacePlanner.N(plan.Rows.Count - left,"mod"); {1} = (left == 0 ? "" : " " + left + " skipped, listed first: install them here yourse
+#     SetStatus(ReplacePlanner.N(plan.Rows.Count - left,"mod") + " moved here as replacements, in the same order. The last one in this list is on top of ...
+en: {0} moved here as replacements, in the same order. The last one in this list is on top of the Installed page.{1}
+tr: {0}已作为替换MOD迁移过来，顺序不变。列表中的最后一个位于“已安装”页面的最上方。{1}
+
+# e29a79fe  MigrationForm.cs:368  
 #     private static readonly string[] Names = { "Review", "Uninstall in your other manager", "Install here" };
 en: Review
 tr: 检查
 
-# 9a710515  MigrationForm.cs:333  
+# 9a710515  MigrationForm.cs:368  
 #     private static readonly string[] Names = { "Review", "Uninstall in your other manager", "Install here" };
 en: Uninstall in your other manager
 tr: 在其他管理器中卸载
 
-# 63cb7d18  MigrationForm.cs:333  
+# 63cb7d18  MigrationForm.cs:368  
 #     private static readonly string[] Names = { "Review", "Uninstall in your other manager", "Install here" };
 en: Install here
 tr: 在这里安装
 
-# 1fb47e80  MigrationForm.cs:335    | {0} = (value + 1); {1} = Names[value]
+# 1fb47e80  MigrationForm.cs:370    | {0} = (value + 1); {1} = Names[value]
 #     internal int Step { get { return step; } set { if (step == value) return; step = value; AccessibleDescription = value >= Names.Length ? "Done" : "S...
 en: Step {0} of 3: {1}
 tr: 第{0}步，共3步：{1}
@@ -13055,186 +13099,196 @@ tr: {0}服装{1}（{2}）
 en: {0} costume folder {1} ({2}, not a vanilla outfit)
 tr: {0}服装文件夹{1}（{2}，不是原版服装）
 
-# df1063fc  ModMigration.cs:43  IOException()  | {0} = Source
+# df1063fc  ModMigration.cs:46  IOException()  | {0} = Source
 #     throw new IOException("A download changed since the review: " + Source);
 en: A download changed since the review: {0}
 tr: 检查之后某个下载文件发生了变化：{0}
 
-# a474f008  ModMigration.cs:65  UninstallThere =
+# a474f008  ModMigration.cs:70  UninstallThere =
 #     internal const string UninstallThere = "Open your other mod manager, choose Uninstall all mods for Street Fighter 6, then close it. This window con...
 en: Open your other mod manager, choose Uninstall all mods for Street Fighter 6, then close it. This window continues on its own.
 tr: 打开你的其他MOD管理器，选择为Street Fighter 6卸载所有MOD，然后关闭它。这个窗口会自动继续。
 
-# a511c98c  ModMigration.cs:109  IOException()
+# a511c98c  ModMigration.cs:116  IOException()
 #     if (manifests.Count != 1) throw new IOException(manifests.Count == 0 ? "Your other mod manager lists no active SF6 mods. If it has some, add its Mo...
 en: Your other mod manager lists no active SF6 mods. If it has some, add its Mods folder under Settings → General → Mod libraries.
 tr: 你的其他MOD管理器中没有已启用的SF6 MOD。如果有，请在“设置 → 常规 → MOD库”中添加它的Mods文件夹。
 
-# 4962fcf6  ModMigration.cs:110  IOException()
+# 4962fcf6  ModMigration.cs:117  IOException()
 #     "Two mod manager folders list active mods, so their combined install order is unknown. Uninstall the mods in one of them first.");
 en: Two mod manager folders list active mods, so their combined install order is unknown. Uninstall the mods in one of them first.
 tr: 有两个MOD管理器文件夹都列有已启用的MOD，因此无法得知它们合在一起的安装顺序。请先在其中一个里卸载MOD。
 
-# c64cb95b  ModMigration.cs:122  Problem =
+# c64cb95b  ModMigration.cs:129  Problem =
 #     row.Problem = "Installed as a numbered patch PAK, which can't be moved safely. Uninstall it in your other mod manager first, then install it here y...
 en: Installed as a numbered patch PAK, which can't be moved safely. Uninstall it in your other mod manager first, then install it here yourself.
 tr: 以编号补丁PAK的方式安装，无法安全迁移。请先在你的其他MOD管理器中卸载它，再自己在这里安装。
 
-# 59a0cf17  ModMigration.cs:123  Problem =  | {0} = row.Type
+# 59a0cf17  ModMigration.cs:130  Problem =  | {0} = row.Type
 #     else if (!Supports(row.Type)) row.Problem = "Installed with a method this Manager doesn't use (" + row.Type + "). Uninstall it in your other mod ma...
 en: Installed with a method this Manager doesn't use ({0}). Uninstall it in your other mod manager first, then install it here yourself.
 tr: 使用了本管理器不用的安装方式（{0}）。请先在你的其他MOD管理器中卸载它，再自己在这里安装。
 
-# 43621641  ModMigration.cs:126  Problem =
+# 43621641  ModMigration.cs:133  Problem =
 #     else row.Problem = "Not found in your mod libraries.";
 en: Not found in your mod libraries.
 tr: 在你的MOD库中找不到。
 
-# fe615c2a  ModMigration.cs:144  Problem =
+# fe615c2a  ModMigration.cs:151  Problem =
 #     row.Problem = "Several downloads in your mod libraries match it.";
 en: Several downloads in your mod libraries match it.
 tr: 你的MOD库中有多个下载文件与它匹配。
 
-# d51e1209  ModMigration.cs:158  
+# d51e1209  ModMigration.cs:165  
 #     row.Problem = choices.Count == 1 ? null : "No option of this download installs exactly the files your other mod manager installed for it.";
 en: No option of this download installs exactly the files your other mod manager installed for it.
 tr: 这个下载文件中没有任何选项安装的文件与你的其他MOD管理器为它安装的完全一致。
 
-# 00a19f9b  ModMigration.cs:167  Add()
+# b7ce47f1  ModMigration.cs:172  
+#     var lines = row.Files.Where(p => Owners[RecordedName(p)].Count() > 1).Select(p => p + "  →  " + Winner(p).Name + (Winner(p).Skipped ? " (skipped)" ...
+en: (skipped)
+tr: （已跳过）
+
+# 00a19f9b  ModMigration.cs:174  Add()
 #     lines.Add("A later mod covers this one's copy, so the Manager checks it against your other mod manager's Mods folder instead of the game.");
 en: A later mod covers this one's copy, so the Manager checks it against your other mod manager's Mods folder instead of the game.
 tr: 后面的某个MOD覆盖了这个MOD的副本，因此管理器会改为与你其他MOD管理器的Mods文件夹核对，而不是与游戏核对。
 
-# 63fab2df  ModMigration.cs:205  IOException()  | {0} = row.Name
+# 63fab2df  ModMigration.cs:222  IOException()  | {0} = row.Name
 #     throw new IOException("Can't check " + row.Name + ": a later mod covers its files, and its download isn't in your other mod manager's Mods folder t...
 en: Can't check {0}: a later mod covers its files, and its download isn't in your other mod manager's Mods folder to compare with. Put it back there, then try again.
 tr: 无法检查“{0}”：后面的某个MOD覆盖了它的文件，而你其他MOD管理器的Mods文件夹中没有它的下载文件可供比对。请把它放回那里，然后重试。
 
-# d0c6f2de  ModMigration.cs:219  IOException()  | {0} = row.Name; {1} = file.Key; {2} = reference.Source
-#     throw new IOException(row.Name + ": the download you picked differs from the one in your other mod manager's Mods folder (" + file.Key + "). Locate...
+# d0c6f2de  ModMigration.cs:232  IOException()  | {0} = row.Name; {1} = differs; {2} = String.Join(" or ",candidates.Select(c => c.Key.Source))
+#     throw new IOException(row.Name + ": the download you picked differs from the one in your other mod manager's Mods folder (" + differs + "). Locate ...
 en: {0}: the download you picked differs from the one in your other mod manager's Mods folder ({1}). Locate that one instead: {2}
 tr: {0}：你选择的下载文件与你其他MOD管理器的Mods文件夹中的不同（{1}）。请改为指定那个：{2}
 
-# 86af79f2  ModMigration.cs:232  IOException()
+# 86af79f2  ModMigration.cs:264  IOException()
 #     throw new IOException("Your other mod manager's list of mods changed. Close this window and open it again to review the new list.");
 en: Your other mod manager's list of mods changed. Close this window and open it again to review the new list.
 tr: 你的其他MOD管理器的MOD列表已变化。请关闭这个窗口后重新打开，检查新的列表。
 
-# 4f7cc837  ModMigration.cs:251  IOException()
+# 4f7cc837  ModMigration.cs:284  IOException()
 #     throw new IOException("Enable the loose file loader or choose the PAK method in Game files & replacements before migrating.");
 en: Enable the loose file loader or choose the PAK method in Game files & replacements before migrating.
 tr: 迁移前，请在“游戏文件与替换”中启用松散文件加载器，或选择PAK方式。
 
-# 6cdf4c3f  ModMigration.cs:257  IOException()  | {0} = Game
+# 6cdf4c3f  ModMigration.cs:290  IOException()  | {0} = Game
 #     if (!String.Equals(Game,e.GameRoot,StringComparison.OrdinalIgnoreCase)) throw new IOException("This migration is for the game in " + Game + ". Sele...
 en: This migration is for the game in {0}. Select that folder in Settings first.
 tr: 这次迁移针对的是{0}中的游戏。请先在设置中选择那个文件夹。
 
-# 2b91eb9f  ModMigration.cs:264  IOException()  | {0} = r.Source
+# 2b91eb9f  ModMigration.cs:297  IOException()  | {0} = r.Source
 #     throw new IOException("Choose a download outside the game, backups and Manager data: " + r.Source);
 en: Choose a download outside the game, backups and Manager data: {0}
 tr: 请选择游戏、备份和管理器数据之外的下载文件：{0}
 
-# b36e057a  ModMigration.cs:269  IOException()  | {0} = r.Source
+# b36e057a  ModMigration.cs:302  IOException()  | {0} = r.Source
 #     throw new IOException("A download changed or went missing since the review: " + r.Source);
 en: A download changed or went missing since the review: {0}
 tr: 检查之后某个下载文件发生了变化或已丢失：{0}
 
-# 1cfcaa84  ModMigration.cs:275  IOException()  | {0} = r.Name
+# 1cfcaa84  ModMigration.cs:308  IOException()  | {0} = r.Name
 #     throw new IOException(r.Name + ": the download no longer has the reviewed files.");
 en: {0}: the download no longer has the reviewed files.
 tr: {0}：下载文件中已没有检查过的那些文件。
 
-# a9113fad  ModMigration.cs:279  IOException()  | {0} = r.Name
+# a9113fad  ModMigration.cs:312  IOException()  | {0} = r.Name
 #     throw new IOException(r.Name + " overlaps a mod or tool this Manager already has installed, or another mod in the list. Uninstall it here first.");
 en: {0} overlaps a mod or tool this Manager already has installed, or another mod in the list. Uninstall it here first.
 tr: “{0}”与本管理器已安装的某个MOD或工具、或列表中的另一个MOD有重叠。请先在这里卸载它。
 
-# 31ab1799  ModMigration.cs:287  IOException()
-#     if (Rows.Count == 0 || Rows.Any(r => r.Problem != null || r.Source == null)) throw new IOException("Resolve every mod before starting migration.");
-en: Resolve every mod before starting migration.
-tr: 开始迁移前，请先处理好每个MOD。
+# 9cb7828e  ModMigration.cs:420  IOException()
+#     if (Rows.Any(r => !r.Skipped && (r.Problem != null || r.Source == null))) throw new IOException("Resolve or skip every mod that needs attention bef...
+en: Resolve or skip every mod that needs attention before starting migration.
+tr: 开始迁移前，请先处理或跳过每个需要处理的MOD。
 
-# 6dac9262  ModMigration.cs:296  Report()  | {0} = layer.Name
+# 222aba6e  ModMigration.cs:421  IOException()
+#     if (active.Count == 0) throw new IOException("Every mod is skipped, so there is nothing to move here.");
+en: Every mod is skipped, so there is nothing to move here.
+tr: 所有MOD都已跳过，没有可迁移到这里的内容。
+
+# 6dac9262  ModMigration.cs:430  Report()  | {0} = layer.Name
 #     OperationContext.Report("Checking " + layer.Name, i, layers.Count);
 # 6dac9262  ReplaceEngine.cs:1878  Report()  | {0} = Path.GetFileName(file.Path)
 #     OperationContext.Report("Checking " + Path.GetFileName(file.Path), done++, mod.Files.Count);
 en: Checking {0}
 tr: 正在检查“{0}”
 
-# 602945b4  ModMigration.cs:303  IOException()  | {0} = key
+# 602945b4  ModMigration.cs:437  IOException()  | {0} = key
 #     throw new IOException("This migration cannot verify the installed program or numbered PAK: " + key);
 en: This migration cannot verify the installed program or numbered PAK: {0}
 tr: 这次迁移无法核实已安装的程序或编号PAK：{0}
 
-# f64d60d6  ModMigration.cs:326  IOException()  | {0} = layer.Name; {1} = key
+# f64d60d6  ModMigration.cs:460  IOException()  | {0} = layer.Name; {1} = key
 #     throw new IOException(layer.Name + ": the download doesn't match the file in the game (" + key + "). Locate the one it was installed from.");
 en: {0}: the download doesn't match the file in the game ({1}). Locate the one it was installed from.
 tr: {0}：下载文件与游戏中的文件不一致（{1}）。请指定安装它时用的那个。
 
-# cd737dda  ModMigration.cs:337  IOException()
+# cd737dda  ModMigration.cs:473  IOException()
 #     if (File.Exists(Pending(e))) throw new IOException("A saved migration already exists. Reopen migration to resume it.");
 en: A saved migration already exists. Reopen migration to resume it.
 tr: 已存在一个保存的迁移。请重新打开迁移以继续。
 
-# c8d000ab  ModMigration.cs:346    | {0} = Game
+# c8d000ab  ModMigration.cs:494    | {0} = Game
 #     if (!String.Equals(Game,e.GameRoot,StringComparison.OrdinalIgnoreCase)) return "This migration is for the game in " + Game + ". Select that folder ...
-# c8d000ab  ModMigration.cs:385  IOException()  | {0} = Game
+# c8d000ab  ModMigration.cs:537  IOException()  | {0} = Game
 #     if (!String.Equals(Game,e.GameRoot,StringComparison.OrdinalIgnoreCase)) throw new IOException("This migration is for the game in " + Game + ". Sele...
 en: This migration is for the game in {0}. Select that folder in Settings to continue.
 tr: 这次迁移针对的是{0}中的游戏。请在设置中选择那个文件夹以继续。
 
-# b5c54932  ModMigration.cs:347  
+# b5c54932  ModMigration.cs:495  
 #     if (GameProcesses.Probe.IsGameRunning()) return "Close Street Fighter 6 to continue.";
 en: Close Street Fighter 6 to continue.
 tr: 请关闭Street Fighter 6以继续。
 
-# 2fd67b14  ModMigration.cs:348    | {0} = Root
+# 2fd67b14  ModMigration.cs:496    | {0} = Root
 #     if (!Directory.Exists(Root)) return "Can't find your other mod manager's folder: " + Root + ". Reconnect its drive to continue.";
 en: Can't find your other mod manager's folder: {0}. Reconnect its drive to continue.
 tr: 找不到你其他MOD管理器的文件夹：{0}。请重新连接它所在的驱动器以继续。
 
-# 3e4ff15d  ModMigration.cs:349  
-#     if (File.Exists(Path.Combine(Root,"installed.ini.new"))) return "Waiting for your other mod manager to finish saving.";
+# 3e4ff15d  ModMigration.cs:501  
+#     return "Waiting for your other mod manager to finish saving.";
 en: Waiting for your other mod manager to finish saving.
 tr: 正在等待你的其他MOD管理器完成保存。
 
-# 04803923  ModMigration.cs:354    | {0} = ex.Message
+# 04803923  ModMigration.cs:506    | {0} = ex.Message
 #     catch (Exception ex) { if (!(ex is IOException || ex is UnauthorizedAccessException)) throw; return "Waiting to read your other mod manager's list ...
 en: Waiting to read your other mod manager's list of mods: {0}
 tr: 正在等待读取你其他MOD管理器的MOD列表：{0}
 
-# 15533b25  ModMigration.cs:357  IOException()
+# 15533b25  ModMigration.cs:509  IOException()
 #     if (!CompatibilityChecked) throw new IOException("This plan predates the compatibility checks. Keep the remaining mods installed. Forget this plan ...
 en: This plan predates the compatibility checks. Keep the remaining mods installed. Forget this plan and review the full setup again before uninstalling.
 tr: 这个计划早于兼容性检查功能。请保持剩余的MOD处于安装状态。在卸载之前，先放弃这个计划，重新检查完整配置。
 
-# 181ea8bb  ModMigration.cs:360  
+# 181ea8bb  ModMigration.cs:512  
 #     if (GameProcesses.Probe.IsFluffyRunning()) return "Close your other mod manager. This window continues on its own.";
 en: Close your other mod manager. This window continues on its own.
 tr: 请关闭你的其他MOD管理器。这个窗口会自动继续。
 
-# 24c9a985  ModMigration.cs:367  IOException()
+# 24c9a985  ModMigration.cs:519  IOException()
 #     throw new IOException("The saved migration has changed. Reopen migration.");
 en: The saved migration has changed. Reopen migration.
 tr: 保存的迁移已变化。请重新打开迁移。
 
-# a443e653  ModMigration.cs:388  RequireIdle()
+# a443e653  ModMigration.cs:540  RequireIdle()
 #     if (e.JournalPending) { GameProcesses.RequireIdle("resume migration"); e.Recover(); }
 en: resume migration
 tr: 继续迁移
 
-# e00f4efe  ModMigration.cs:397  IOException()  | {0} = f.Key
+# e00f4efe  ModMigration.cs:549  IOException()  | {0} = f.Key
 #     throw new IOException("This game file isn't back to its original yet: " + f.Key + ". In your other mod manager, uninstall all mods again, then choo...
 en: This game file isn't back to its original yet: {0}. In your other mod manager, uninstall all mods again, then choose Retry migration.
 tr: 这个游戏文件还没有恢复为原始文件：{0}。请在你的其他MOD管理器中再次卸载所有MOD，然后选择“重试迁移”。
 
-# 4eb03494  ModMigration.cs:400  IOException()
+# 4eb03494  ModMigration.cs:552  IOException()
 #     if (e.OrphanedRows(out where) > 0) throw new IOException("Game archive entries still need repair. Review them on Installed, then resume migration.");
 en: Game archive entries still need repair. Review them on Installed, then resume migration.
 tr: 游戏压缩包条目仍需修复。请在“已安装”页面查看，然后继续迁移。
 
-# 0f1049f2  ModMigration.cs:401  RequireIdle()
+# 0f1049f2  ModMigration.cs:553  RequireIdle()
 #     GameProcesses.RequireIdle("migrate mods");
 en: migrate mods
 tr: 迁移MOD
@@ -13396,62 +13450,67 @@ tr: 收起
 en: Expand
 tr: 展开
 
-# 8b5187b1  OrderedPreset.cs:18  IOException()  | {0} = Name
+# 8b5187b1  OrderedPreset.cs:30  IOException()  | {0} = Name
 #     throw new IOException("The preset option '" + Name + "' is missing. Review the preset again.");
 en: The preset option '{0}' is missing. Review the preset again.
 tr: 缺少预设选项“{0}”。请重新检查预设。
 
-# 4bac42de  OrderedPreset.cs:66  Change()
+# 669d221c  OrderedPreset.cs:72  InvalidOperationException()
+#     if (migration != null && layers.Any(u => u.Row == null)) throw new InvalidOperationException("Migration layers need their migration rows.");
+en: Migration layers need their migration rows.
+tr: 
+
+# 4bac42de  OrderedPreset.cs:80  Change()
 #     Change("Import ordered preset replacements", true, delegate(ReplaceState state)
 en: Import ordered preset replacements
 tr: 导入有序预设中的替换MOD
 
-# 3c2f7c23  OrderedPreset.cs:68  RequireGameClosed()
+# 3c2f7c23  OrderedPreset.cs:82  RequireGameClosed()
 #     GameProcesses.RequireGameClosed("import preset replacements");
 en: import preset replacements
 tr: 导入预设中的替换MOD
 
-# b7a1d559  OrderedPreset.cs:69  IOException()
+# b7a1d559  OrderedPreset.cs:83  IOException()
 #     if (JournalPending) throw new IOException("Finish the interrupted change before importing a preset.");
 en: Finish the interrupted change before importing a preset.
 tr: 导入预设前，请先完成被中断的更改。
 
-# 36b0ed28  OrderedPreset.cs:78  IOException()  | {0} = source.Key
+# 36b0ed28  OrderedPreset.cs:92  IOException()  | {0} = source.Key
 #     throw new IOException("The source changed. Review the preset again: " + source.Key);
 en: The source changed. Review the preset again: {0}
 tr: 来源已变化。请重新检查预设：{0}
 
-# 779f6a60  OrderedPreset.cs:82  IOException()  | {0} = Path.GetFileName(source.Key)
+# 779f6a60  OrderedPreset.cs:96  IOException()  | {0} = Path.GetFileName(source.Key)
 #     throw new IOException("Different options from '" + Path.GetFileName(source.Key) + "' are installed. Uninstall that replacement or skip the archive ...
 en: Different options from '{0}' are installed. Uninstall that replacement or skip the archive in this preset.
 tr: 已安装了“{0}”的另一组选项。请卸载那个替换MOD，或在这个预设中跳过该压缩包。
 
-# 74fbb9b4  OrderedPreset.cs:102  Description =
+# 74fbb9b4  OrderedPreset.cs:116  Description =
 #     var prep = new ReplaceJournal { OperationId = preparationId, GameRoot = GameRoot, Description = "Prepare preset replacements",
 en: Prepare preset replacements
 tr: 准备预设中的替换MOD
 
-# beae3d90  OrderedPreset.cs:106  IOException()
+# beae3d90  OrderedPreset.cs:120  IOException()
 #     if (prep.CreatedPaths.Any(p => File.Exists(p) || Directory.Exists(p))) throw new IOException("The staging path already exists. Try again.");
 en: The staging path already exists. Try again.
 tr: 暂存路径已存在。请重试。
 
-# 30008c7c  OrderedPreset.cs:113  Report()  | {0} = unit.Name
+# 30008c7c  OrderedPreset.cs:127  Report()  | {0} = unit.Name
 #     OperationContext.Report("Preparing " + unit.Name, i, layers.Count);
 en: Preparing {0}
 tr: 正在准备“{0}”
 
-# 0a0f1c9d  OrderedPreset.cs:118  IOException()  | {0} = unit.Name
+# 0a0f1c9d  OrderedPreset.cs:132  IOException()  | {0} = unit.Name
 #     if (matches.Count > 1) throw new IOException("Multiple installed records match '" + unit.Name + "'. Review them on the Installed page.");
 en: Multiple installed records match '{0}'. Review them on the Installed page.
 tr: 有多条安装记录与“{0}”匹配。请在“已安装”页面查看。
 
-# 54edca4f  OrderedPreset.cs:123  IOException()
+# 54edca4f  OrderedPreset.cs:137  IOException()
 #     if (old != null && imported.Contains(old)) throw new IOException("This preset selects multiple builds of the same tool. Select one.");
 en: This preset selects multiple builds of the same tool. Select one.
 tr: 这个预设选择了同一工具的多个版本。请只选一个。
 
-# d106f940  OrderedPreset.cs:148  IOException()  | {0} = source.Key
+# d106f940  OrderedPreset.cs:162  IOException()  | {0} = source.Key
 #     if (MainForm.SourceStamp(source.Key) != source.First().Stamp) throw new IOException("The source changed during import: " + source.Key);
 en: The source changed during import: {0}
 tr: 导入期间来源发生了变化：{0}
@@ -14700,37 +14759,52 @@ tr: PAK第{0}行的哈希已不是预期值；拒绝写入：{1}
 en: PAK row {0} did not verify after writing: {1}
 tr: PAK第{0}行写入后校验失败：{1}
 
-# 20046503  PakModFixes.cs:115  Format()
+# 17f92ac3  PakModFixes.cs:46  
+#     Proof = new[] { "natives/stm/product/model/npc/prefab/npc5 c/npc5196_00.pfb.17",
+en: natives/stm/product/model/npc/prefab/npc5 c/npc5196_00.pfb.17
+tr: 
+
+# a20c2fb9  PakModFixes.cs:47  
+#     "natives/stm/product/model/npc/prefab/npc5 c/npc5544_00.pfb.17",
+en: natives/stm/product/model/npc/prefab/npc5 c/npc5544_00.pfb.17
+tr: 
+
+# bdca9bbb  PakModFixes.cs:48  
+#     "natives/stm/product/model/npc/prefab/npc8 f/npc8068_00.pfb.17" } },
+en: natives/stm/product/model/npc/prefab/npc8 f/npc8068_00.pfb.17
+tr: 
+
+# 20046503  PakModFixes.cs:138  Format()
 #     Message = !inPak ? String.Format(pair.Value == 1 ? "Outdated type signature updated (1 instance of {1})" : "Outdated type signature updated ({0} in...
 en: Outdated type signature updated (1 instance of {1})
 tr: 过时的类型签名已更新（{1}的1个实例）
 
-# 6f1dd61a  PakModFixes.cs:115  Format()
+# 6f1dd61a  PakModFixes.cs:138  Format()
 #     Message = !inPak ? String.Format(pair.Value == 1 ? "Outdated type signature updated (1 instance of {1})" : "Outdated type signature updated ({0} in...
 en: Outdated type signature updated ({0} instances of {1})
 tr: 过时的类型签名已更新（{1}的{0}个实例）
 
-# 0f291d42  PakModFixes.cs:116  
+# 0f291d42  PakModFixes.cs:139  
 #     : String.Format(pair.Value == 1 ? (files == 1 ? "Outdated type signature updated (1 instance of {1}, in 1 file inside the PAK)" : "Outdated type si...
 en: Outdated type signature updated (1 instance of {1}, in 1 file inside the PAK)
 tr: 过时的类型签名已更新（{1}的1个实例，位于PAK内的1个文件中）
 
-# 0b658918  PakModFixes.cs:116  
+# 0b658918  PakModFixes.cs:139  
 #     : String.Format(pair.Value == 1 ? (files == 1 ? "Outdated type signature updated (1 instance of {1}, in 1 file inside the PAK)" : "Outdated type si...
 en: Outdated type signature updated (1 instance of {1}, in {2} files inside the PAK)
 tr: 过时的类型签名已更新（{1}的1个实例，位于PAK内的{2}个文件中）
 
-# 9738cee4  PakModFixes.cs:117  
+# 9738cee4  PakModFixes.cs:140  
 #     : (files == 1 ? "Outdated type signature updated ({0} instances of {1}, in 1 file inside the PAK)" : "Outdated type signature updated ({0} instance...
 en: Outdated type signature updated ({0} instances of {1}, in 1 file inside the PAK)
 tr: 过时的类型签名已更新（{1}的{0}个实例，位于PAK内的1个文件中）
 
-# 25cf7f19  PakModFixes.cs:117  
+# 25cf7f19  PakModFixes.cs:140  
 #     : (files == 1 ? "Outdated type signature updated ({0} instances of {1}, in 1 file inside the PAK)" : "Outdated type signature updated ({0} instance...
 en: Outdated type signature updated ({0} instances of {1}, in {2} files inside the PAK)
 tr: 过时的类型签名已更新（{1}的{0}个实例，位于PAK内的{2}个文件中）
 
-# 12adff70  PakModFixes.cs:120  Message =  | {0} = m.Name
+# 12adff70  PakModFixes.cs:143  Message =  | {0} = m.Name
 #     Message = "Older signature of " + m.Name + " left as it is (the game's current one could not be confirmed); the mod may not load" });
 en: Older signature of {0} left as it is (the game's current one could not be confirmed); the mod may not load
 tr: {0}的旧版签名保持原样（无法确认游戏当前的签名）；这个MOD可能无法加载
@@ -18997,6 +19071,21 @@ tr: 这个ZIP无效或已损坏。请重新下载或重新制作。
 
 # Obsolete: no longer in the source. Kept so the text is not lost; the build leaves this section out,
 # so delete an entry once you are sure it is not needed.
+
+en: needs attention: select it to see why.
+tr: 个需要处理：选中它即可查看原因。
+
+en: need attention: select one to see why.
+tr: 个需要处理：选中其中一个即可查看原因。
+
+en: Use Locate archive or Locate folder to pick the download it was installed from.
+tr: 请用“指定压缩包”或“指定文件夹”选择安装它时用的下载文件。
+
+en: {0} moved here as replacements, in the same order. The last one in this list is on top of the Installed page.
+tr: {0}已作为替换MOD迁移过来，顺序不变。列表中的最后一个位于“已安装”页面的最上方。
+
+en: Resolve every mod before starting migration.
+tr: 开始迁移前，请先处理好每个MOD。
 
 en: Loose file loader {0}
 tr: 松散文件加载器{0}

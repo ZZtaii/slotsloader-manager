@@ -8,6 +8,9 @@ namespace SlotsInstaller
     public sealed class MigrationRow
     {
         public string Name, Section, Type, Source, Component, Stamp, Problem;
+        // 18 Dec 2026: a mod the user left out of the migration. It is uninstalled in the other manager with the rest and
+        // not installed here. It stays in Rows: until that uninstall its files are in the game, so it still decides winners.
+        public bool Skipped;
         public List<string> Files = new List<string>();
         public Dictionary<string,string> PayloadHashes = new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
 
@@ -61,6 +64,8 @@ namespace SlotsInstaller
             }
         }
         private MigrationRow Winner(string path) { return Owners[RecordedName(path)].LastOrDefault(); }
+        // The rows that move here, in install order; LoadLayers returns one layer for each.
+        internal List<MigrationRow> Active { get { return Rows.Where(r => !r.Skipped).ToList(); } }
 
         internal const string UninstallThere = "Open your other mod manager, choose Uninstall all mods for Street Fighter 6, then close it. This window continues on its own.";
 
@@ -164,7 +169,7 @@ namespace SlotsInstaller
 
         internal string SharedDetails(MigrationRow row, bool beforeMove = true)
         {
-            var lines = row.Files.Where(p => Owners[RecordedName(p)].Count() > 1).Select(p => p + "  →  " + Winner(p).Name).ToList();
+            var lines = row.Files.Where(p => Owners[RecordedName(p)].Count() > 1).Select(p => p + "  →  " + Winner(p).Name + (Winner(p).Skipped ? " (skipped)" : "")).ToList();
             if (beforeMove && row.Files.Any(p => Winner(p) != row))
                 lines.Add("A later mod covers this one's copy, so the Manager checks it against your other mod manager's Mods folder instead of the game.");
             return String.Join(Environment.NewLine,lines);
@@ -193,7 +198,7 @@ namespace SlotsInstaller
         // Resolve that layer independently in the external library, even after a manual Locate.
         private void VerifyCoveredSources(string sevenZip)
         {
-            var covered = Rows.Where(r => r.Files.Any(f => Winner(f) != r)).ToList();
+            var covered = Active.Where(r => r.Files.Any(f => Winner(f) != r)).ToList();
             if (covered.Count == 0) return;
             var entries = covered.Select(r => new FluffyPresetEntry { Section=r.Section, ModName=r.Name }).ToList();
             var library = Library.Scan(new[] {Path.Combine(Root,"Mods")},sevenZip);
@@ -268,10 +273,11 @@ namespace SlotsInstaller
         internal string InstallMethod(ReplaceEngine e, ReplaceState state)
         {
             string method = e.CurrentMethod(state);
-            if (!Rows.Any(r => r.Files.Any(f => f.StartsWith("natives/",StringComparison.OrdinalIgnoreCase)))) return method;
+            var active = Active;
+            if (!active.Any(r => r.Files.Any(f => f.StartsWith("natives/",StringComparison.OrdinalIgnoreCase)))) return method;
             bool automatic = String.IsNullOrEmpty(e.Settings.Method) && state.Mods.Count == 0 && state.Deployed.Count == 0;
             // External uninstall can temporarily remove the DLL while its enabled config remains.
-            if ((automatic || method == ReplaceMethods.Loose) && Rows.Any(r => r.Files.Contains("dinput8.dll",StringComparer.OrdinalIgnoreCase)) &&
+            if ((automatic || method == ReplaceMethods.Loose) && active.Any(r => r.Files.Contains("dinput8.dll",StringComparer.OrdinalIgnoreCase)) &&
                 String.Equals(LooseLoader.Read(Game,LooseLoader.EnabledKey),"true",StringComparison.OrdinalIgnoreCase))
                 return ReplaceMethods.Loose;
             if (e.LooseLoaderOffFor(true))
@@ -285,7 +291,7 @@ namespace SlotsInstaller
             var state = e.LoadState();
             var layers = new List<PresetLayer>();
             var packages = new Dictionary<string,ModPackage>(StringComparer.OrdinalIgnoreCase);
-            foreach (var r in Rows)
+            foreach (var r in Active)
             {
                 if (Within(r.Source,Game) || Within(Game,r.Source) || Within(r.Source,e.DataDir) || Within(r.Source,Path.Combine(Root,"Backup")) || Within(r.Source,e.StoreRoot(state)))
                     throw new IOException("Choose a download outside the game, backups and Manager data: " + r.Source);
@@ -314,15 +320,16 @@ namespace SlotsInstaller
         // option. A download's options now join into one ordinary record, as the Mod library installs them, at the place of
         // its last option, when that is the same install: the joined selection installs exactly the files the layers did,
         // and every file the other manager listed keeps its winner. Otherwise the download's layers stay apart, as before.
-        // Layers and Rows are parallel (LoadLayers); each returned layer carries its migration row.
+        // Layers and Active are parallel (LoadLayers); each returned layer carries its migration row.
         internal List<PresetLayer> JoinOptions(List<PresetLayer> layers)
         {
+            var active = Active;
             var joinedAt = new Dictionary<int,PresetLayer>();
             var members = new HashSet<int>();
             foreach (var group in Enumerable.Range(0,layers.Count).GroupBy(i => layers[i].Package.SourcePath,StringComparer.OrdinalIgnoreCase))
             {
                 var at = group.ToList();
-                PresetLayer joined = Join(layers,at);
+                PresetLayer joined = Join(layers,at,active);
                 if (joined == null) continue;
                 joinedAt[at.Last()] = joined;
                 members.UnionWith(at);
@@ -332,7 +339,7 @@ namespace SlotsInstaller
             {
                 PresetLayer joined;
                 if (joinedAt.TryGetValue(i,out joined)) { joined.Order = result.Count; result.Add(joined); }
-                else if (!members.Contains(i)) { layers[i].Row = Rows[i]; layers[i].Order = result.Count; result.Add(layers[i]); }
+                else if (!members.Contains(i)) { layers[i].Row = active[i]; layers[i].Order = result.Count; result.Add(layers[i]); }
             }
             return result;
         }
@@ -345,7 +352,7 @@ namespace SlotsInstaller
             return dot > p.LastIndexOf('/') && dot + 1 < p.Length && p.Substring(dot + 1).All(Char.IsDigit) ? p.Substring(0,dot) : p;
         }
 
-        private PresetLayer Join(List<PresetLayer> layers, List<int> at)
+        private PresetLayer Join(List<PresetLayer> layers, List<int> at, List<MigrationRow> rows)
         {
             ModPackage package = layers[at[0]].Package;
             var payloads = at.Select(i => layers[i].Payload()).ToList();
@@ -390,17 +397,17 @@ namespace SlotsInstaller
             Func<IEnumerable<int>,Dictionary<string,int>> winners = order =>
             {
                 var won = new Dictionary<string,int>(StringComparer.OrdinalIgnoreCase);
-                foreach (int k in order) foreach (string file in Rows[k].Files) won[RecordedName(file)] = k;
+                foreach (int k in order) foreach (string file in rows[k].Files) won[RecordedName(file)] = k;
                 return won;
             };
-            var before = winners(Enumerable.Range(0,Rows.Count));
-            var after = winners(Enumerable.Range(0,Rows.Count).OrderBy(k => joinedRows.Contains(k) ? last : k).ThenBy(k => k));
+            var before = winners(Enumerable.Range(0,rows.Count));
+            var after = winners(Enumerable.Range(0,rows.Count).OrderBy(k => joinedRows.Contains(k) ? last : k).ThenBy(k => k));
             if (before.Any(w => after[w.Key] != w.Value)) return null;
-            var row = new MigrationRow { Name=Rows[last].Name, Section=Rows[at[0]].Section, Type=Rows[last].Type, Source=Rows[last].Source, Stamp=Rows[last].Stamp };
+            var row = new MigrationRow { Name=rows[last].Name, Section=rows[at[0]].Section, Type=rows[last].Type, Source=rows[last].Source, Stamp=rows[last].Stamp };
             foreach (int k in at)
             {
-                foreach (string file in Rows[k].Files) if (!row.Files.Contains(file,StringComparer.OrdinalIgnoreCase)) row.Files.Add(file);
-                foreach (var hash in Rows[k].PayloadHashes) row.PayloadHashes[hash.Key] = hash.Value;   // a later option's copy wins, as in the game
+                foreach (string file in rows[k].Files) if (!row.Files.Contains(file,StringComparer.OrdinalIgnoreCase)) row.Files.Add(file);
+                foreach (var hash in rows[k].PayloadHashes) row.PayloadHashes[hash.Key] = hash.Value;   // a later option's copy wins, as in the game
             }
             string name = PresetInstaller.CleanName(package.Name);
             return new PresetLayer { Package=package, Joined=true, Ids=stored, Row=row, Stamp=layers[last].Stamp,
@@ -409,7 +416,9 @@ namespace SlotsInstaller
 
         internal void SaveHandoff(ReplaceEngine e,string sevenZip)
         {
-            if (Rows.Count == 0 || Rows.Any(r => r.Problem != null || r.Source == null)) throw new IOException("Resolve every mod before starting migration.");
+            var active = Active;
+            if (Rows.Any(r => !r.Skipped && (r.Problem != null || r.Source == null))) throw new IOException("Resolve or skip every mod that needs attention before starting migration.");
+            if (active.Count == 0) throw new IOException("Every mod is skipped, so there is nothing to move here.");
             RequireSnapshot(e);
             var layers = LoadLayers(e,sevenZip);
             var state = e.LoadState();
@@ -422,13 +431,13 @@ namespace SlotsInstaller
                 var scratch = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(),"slm-" + Guid.NewGuid().ToString("N"))).FullName;
                 try
                 {
-                    foreach (string key in Rows[i].Files)
+                    foreach (string key in active[i].Files)
                     {
                         if (ReplaceEngine.SkippedProgram(key,e.GameRoot) || ReplaceEngine.IsModPak(key))
                             throw new IOException("This migration cannot verify the installed program or numbered PAK: " + key);
                         ReplaceEngine.ValidateDestination(key);
                     }
-                    var check = ReplacePlanner.PrepareCore(layer.Payload(),sevenZip,e,scratch,null,null,state,null,Rows[i],method,true);
+                    var check = ReplacePlanner.PrepareCore(layer.Payload(),sevenZip,e,scratch,null,null,state,null,active[i],method,true);
                     if (!check.CanInstall) throw new IOException(layer.Name + ": " + String.Join(" ",check.Errors));
                     foreach (var deployed in check.Files.Where(f => !Owners.Contains(RecordedName(f.Path)) && !Originals.ContainsKey(f.Path)))
                     {
@@ -438,24 +447,26 @@ namespace SlotsInstaller
                     }
                     // The other manager may have installed the raw file or repaired it as this Manager does: either matches.
                     var repaired = check.Files.GroupBy(f => RecordedName(f.Path),StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key,g => g.First().Sha256,StringComparer.OrdinalIgnoreCase);
-                    var installed = Rows[i].Files.GroupBy(RecordedName,StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key,g => g.First(),StringComparer.OrdinalIgnoreCase);
-                    foreach (var group in Rows[i].PayloadHashes.GroupBy(p => RecordedName(p.Key),StringComparer.OrdinalIgnoreCase))
+                    var installed = active[i].Files.GroupBy(RecordedName,StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key,g => g.First(),StringComparer.OrdinalIgnoreCase);
+                    foreach (var group in active[i].PayloadHashes.GroupBy(p => RecordedName(p.Key),StringComparer.OrdinalIgnoreCase))
                     {
                         string key, fixedSha;
-                        if (!installed.TryGetValue(group.Key,out key) || Winner(key) != Rows[i]) continue;
+                        if (!installed.TryGetValue(group.Key,out key) || Winner(key) != active[i]) continue;
                         var accepted = new HashSet<string>(group.Select(p => p.Value));
                         if (repaired.TryGetValue(group.Key,out fixedSha)) accepted.Add(fixedSha);
                         string live = e.GamePath(key);
                         Safety.NoReparseChain(live);
                         if (!File.Exists(live) || !accepted.Contains(ReplaceEngine.Sha(live)))
                             throw new IOException(layer.Name + ": the download doesn't match the file in the game (" + key + "). Locate the one it was installed from.");
-                        string backup = Safety.Under(Path.Combine(Root,"Backup"),key);
-                        string sibling = Path.Combine(Path.GetDirectoryName(live),Path.GetFileNameWithoutExtension(live) + "_FMMBACKUP" + Path.GetExtension(live));
-                        Originals[key] = File.Exists(backup) ? ReplaceEngine.Sha(backup) : File.Exists(sibling) ? ReplaceEngine.Sha(sibling) : null;
+                        Originals[key] = OriginalAfterUninstall(e,key);
                     }
                 }
                 finally { Directory.Delete(scratch,true); }
             }
+            // A file a skipped mod wins is that mod's copy in the game, so the mod moving here under it is checked against the
+            // other manager's Mods folder (VerifyCoveredSources), and the file must be back to its original before installing.
+            foreach (string key in active.SelectMany(r => r.Files).Where(k => Winner(k).Skipped && !Originals.ContainsKey(k)).Distinct(StringComparer.OrdinalIgnoreCase).ToList())
+                Originals[key] = OriginalAfterUninstall(e,key);
             VerifyCoveredSources(sevenZip);
             using (e.Lock())
             {
@@ -464,6 +475,16 @@ namespace SlotsInstaller
                 CompatibilityChecked = true;
                 Directory.CreateDirectory(e.DataDir); DurableFile.WriteJson(Pending(e),this);
             }
+        }
+
+        // What the other manager puts back when it uninstalls: its backup of the file, else none (it added the file).
+        private string OriginalAfterUninstall(ReplaceEngine e, string key)
+        {
+            string live = e.GamePath(key);
+            Safety.NoReparseChain(live);
+            string backup = Safety.Under(Path.Combine(Root,"Backup"),key);
+            string sibling = Path.Combine(Path.GetDirectoryName(live),Path.GetFileNameWithoutExtension(live) + "_FMMBACKUP" + Path.GetExtension(live));
+            return File.Exists(backup) ? ReplaceEngine.Sha(backup) : File.Exists(sibling) ? ReplaceEngine.Sha(sibling) : null;
         }
 
         internal static readonly TimeSpan UnfinishedSave = TimeSpan.FromSeconds(10);

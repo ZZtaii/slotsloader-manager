@@ -46,7 +46,7 @@ namespace SlotsInstaller
             File.WriteAllText(ini,manifest);
             var preview = ModMigration.Scan(f.Engine,entries.Where(e => !e.SourcePath.EndsWith("Beta")).ToList(),null);
             ReplaceChecks.Require(preview.Rows[1].Problem != null,"missing archive reported ready");
-            ReplaceChecks.Refused(delegate { preview.SaveHandoff(f.Engine,null); },"Resolve every mod");
+            ReplaceChecks.Refused(delegate { preview.SaveHandoff(f.Engine,null); },"Resolve or skip every mod");
             ModMigration.Match(preview.Rows[1],PackageReader.Load(Path.Combine(lib,"Beta"),null),null);
             ReplaceChecks.Require(preview.SharedDetails(preview.Rows[0]).Contains("Beta"),"lost conflict winner");
             put(f.Game,file,"drift");
@@ -201,6 +201,57 @@ namespace SlotsInstaller
                 File.ReadAllText(f.Engine.GamePath(own)) == "alpha own","two copies: wrong migration: " + String.Join(", ",state.Mods.Select(m => m.Name + " " + m.SourcePath)));
             f.Engine.UninstallForGood(state.Mods[0].Id,DriftChoice.Refuse,null);
             ReplaceChecks.Require(File.ReadAllText(f.Engine.GamePath(shared)) == "alpha v2","the picked copy is not the layer under Beta");
+        }
+
+        // 18 Dec 2026 (user request): a mod that needs attention can be skipped so the rest migrate. A skipped mod is uninstalled
+        // in the other manager with the rest and not installed here. Its files are in the game until then, so a mod under it is
+        // checked against the other manager's Mods folder, and the file it won must be back to its original before installing.
+        internal static void Skipped(string root)
+        {
+            const string shared = "reframework/autorun/shared.lua", own = "reframework/autorun/gamma.lua";
+            var f = ReplaceChecks.Create(Path.Combine(root,"skip"),false,ReplaceMethods.Pak);
+            string setup = Path.Combine(f.Root,"External"), lib = Path.Combine(setup,"Mods"), ini = Path.Combine(setup,"installed.ini");
+            f.Engine.FluffyProvider = delegate { return FluffyInstalls.Load(new[] {setup}); };
+            Action<string,string,string> put = (dir,path,text) => ReplaceChecks.Put(dir,path,Encoding.UTF8.GetBytes(text));
+            put(lib,"Alpha/modinfo.ini","name=Alpha"); put(lib,"Alpha/" + shared,"alpha");
+            put(lib,"Gamma/modinfo.ini","name=Gamma"); put(lib,"Gamma/" + own,"gamma");
+            put(setup,"Backup/" + shared,"stock");
+            put(f.Game,shared,"beta"); put(f.Game,own,"gamma");
+            // Beta won the shared file and its download is gone.
+            File.WriteAllText(ini,"[Alpha]\r\nModName=Alpha\r\ninstalltype=normal\r\nfile=" + shared + "\r\n[Beta]\r\nModName=Beta\r\ninstalltype=normal\r\nfile=" + shared +
+                "\r\n[Gamma]\r\nModName=Gamma\r\ninstalltype=normal\r\nfile=" + own + "\r\n");
+            var library = Library.Scan(new[] {lib},null);
+            var preview = ModMigration.Scan(f.Engine,library,null);
+            ReplaceChecks.Require(preview.Rows.Count == 3 && preview.Rows[1].Problem != null && preview.Rows[0].Problem == null && preview.Rows[2].Problem == null,
+                "fixture: " + String.Join(" | ",preview.Rows.Select(r => r.Name + ": " + r.Problem)));
+            ReplaceChecks.Refused(delegate { preview.SaveHandoff(f.Engine,null); },"Resolve or skip every mod");
+            foreach (var r in preview.Rows) r.Skipped = true;
+            ReplaceChecks.Refused(delegate { preview.SaveHandoff(f.Engine,null); },"nothing to move here");
+            preview.Rows[0].Skipped = preview.Rows[2].Skipped = false;
+            ReplaceChecks.Require(preview.SharedDetails(preview.Rows[0]).Contains("Beta (skipped)"),"shared details don't say the winner is skipped");
+            // Alpha is now covered by a skipped mod: a picked copy with other bytes is refused, as under any later mod.
+            string elsewhere = Path.Combine(f.Root,"Elsewhere");
+            put(elsewhere,"Alpha/modinfo.ini","name=Alpha"); put(elsewhere,"Alpha/" + shared,"alpha edited");
+            ModMigration.Match(preview.Rows[0],PackageReader.Load(Path.Combine(elsewhere,"Alpha"),null),null);
+            ReplaceChecks.Refused(delegate { preview.SaveHandoff(f.Engine,null); },"differs from the one in your other mod manager's Mods folder");
+            ModMigration.Match(preview.Rows[0],PackageReader.Load(Path.Combine(lib,"Alpha"),null),null);
+            preview.SaveHandoff(f.Engine,null);
+            var plan = ReplaceEngine.ReadJsonShared<ModMigration>(ModMigration.Pending(f.Engine));
+            ReplaceChecks.Require(plan.Rows.Count == 3 && plan.Rows[1].Skipped && !plan.Rows[0].Skipped && plan.Active.Count == 2,"the saved plan lost the skipped mod");
+            string original;
+            ReplaceChecks.Require(plan.Originals.TryGetValue(shared,out original) && original == ReplaceEngine.Sha(Path.Combine(setup,"Backup",shared)) &&
+                plan.Originals.TryGetValue(own,out original) && original == null,"originals: " + String.Join(", ",plan.Originals.Select(o => o.Key + "=" + o.Value)));
+            // The other manager uninstalled everything but left the skipped mod's copy: not installed over it.
+            File.WriteAllText(ini,""); File.Delete(f.Engine.GamePath(own));
+            ReplaceChecks.Refused(delegate { plan.Restore(f.Engine,null); },"back to its original");
+            put(f.Game,shared,"stock");
+            plan.Restore(f.Engine,null);
+            var state = f.Engine.LoadState();
+            ReplaceChecks.Require(state.Mods.Count == 2 && state.Mods[0].Name == "Gamma" && state.Mods[1].Name == "Alpha" &&
+                File.ReadAllText(f.Engine.GamePath(shared)) == "alpha" && File.ReadAllText(f.Engine.GamePath(own)) == "gamma",
+                "skipped: wrong migration: " + String.Join(", ",state.Mods.Select(m => m.Name)));
+            f.Engine.UninstallForGood(state.Mods[1].Id,DriftChoice.Refuse,null);   // newest first: Alpha is the older
+            ReplaceChecks.Require(File.ReadAllText(f.Engine.GamePath(shared)) == "stock","uninstalling the migrated mod lost the original");
         }
 
         internal static void Compatibility(string root)

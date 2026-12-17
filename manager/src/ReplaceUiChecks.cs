@@ -229,6 +229,34 @@ namespace SlotsInstaller
                 wait(delegate { return !File.Exists(ModMigration.Pending(f.Engine)); });
                 dialog.Close();
             }
+            // 18 Dec 2026 (user request): mods that need attention are listed first and can be skipped so the rest migrate.
+            var s = ReplaceChecks.Create(Path.Combine(root,"skip"),false,ReplaceMethods.Pak);
+            string skipSetup = Path.Combine(s.Root,"Games","SF6"), skipLib = Path.Combine(skipSetup,"Mods");
+            ReplaceChecks.Put(skipLib,"Example/modinfo.ini",Encoding.UTF8.GetBytes("name=Example"));
+            ReplaceChecks.Put(skipLib,"Example/"+file,Encoding.UTF8.GetBytes("-- example"));
+            ReplaceChecks.Put(s.Game,file,Encoding.UTF8.GetBytes("-- example"));
+            ReplaceChecks.Put(s.Game,"reframework/autorun/missing.lua",Encoding.UTF8.GetBytes("-- missing"));
+            File.WriteAllText(Path.Combine(skipSetup,"installed.ini"),"[Example]\nfile="+file+"\n[Missing]\nfile=reframework/autorun/missing.lua\n");
+            s.Engine.FluffyProvider = delegate { return FluffyInstalls.Load(new[] {skipSetup}); };
+            using (var dialog = new MigrationForm(s.Engine,Library.Scan(new[] {skipLib},null),null))
+            {
+                dialog.Opacity = 0; dialog.Show();
+                var list = Get<ListBox>(dialog,"rows"); var start = Get<FlatButton>(dialog,"action"); var skip = Get<FlatButton>(dialog,"skip");
+                wait(delegate { return list.Items.Count == 2 && !start.Text.StartsWith("Scan"); });
+                Require(((string)list.Items[0]).StartsWith("2. Missing") && list.SelectedIndex == 0 && !start.Enabled && skip.Visible && skip.Text == "Skip this mod",
+                    "the mod that needs attention is not first: " + String.Join(" | ",list.Items.Cast<string>()) + "; start " + start.Enabled + ", skip " + skip.Visible);
+                skip.PerformClick();
+                Require(start.Enabled && skip.Text == "Don't skip" && ((string)list.Items[0]).StartsWith("2. Missing") && ((string)list.Items[0]).EndsWith("Skipped") &&
+                    Get<Label>(dialog,"status").Text.Contains("1 skipped"),"skipping did not free Start migration: " + String.Join(" | ",list.Items.Cast<string>()));
+                skip.PerformClick();
+                Require(!start.Enabled && skip.Text == "Skip this mod","Don't skip did not take the mod back");
+                skip.PerformClick();
+                start.PerformClick();
+                wait(delegate { return start.Text == "Check now" && start.Enabled; });
+                var saved = ReplaceEngine.ReadJsonShared<ModMigration>(ModMigration.Pending(s.Engine));
+                Require(saved.Rows.Count == 2 && saved.Rows[1].Skipped && !skip.Visible,"the saved plan lost the skipped mod");
+                dialog.Close();
+            }
         }
 
         private static void Render(MainForm form, string file)
