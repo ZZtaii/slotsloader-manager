@@ -53,17 +53,27 @@ namespace SlotsInstaller
                 string line = raw.TrimEnd('\r');
                 if (line.Length == 0 || line.StartsWith("#", StringComparison.Ordinal)) continue;
                 string[] f = line.Split('\t');
-                if (!ValidCode(f[0]) || typeof(Lang).Assembly.GetManifestResourceInfo(ResourceName(f[0])) == null) continue;
+                if (!ValidCode(f[0]) || !Drawable(f[0]) || typeof(Lang).Assembly.GetManifestResourceInfo(ResourceName(f[0])) == null) continue;
                 list.Add(new Language { Id = f[0], Code = f[0], Name = f.Length > 1 && f[1].Length > 0 ? f[1] : f[0], EnglishName = f.Length > 2 ? f[2] : "", Credits = f.Length > 3 ? f[3] : "" });
             }
             foreach (Language file in LangKit.Installed())
             {
+                if (!Drawable(file.Code)) continue;
                 int at = list.FindLastIndex(l => l.Code == file.Code);
                 if (at >= 0) list.Insert(at + 1, file); else list.Add(file);
             }
             return list.ToArray();
         }
 
+        // Linux: the compatibility runtime draws only the app's own font, Inter, which has no Japanese, Korean or Chinese
+        // characters (UiFonts.Ui), so those languages are not offered there: every character would be a box.
+        internal static bool Drawable(string code)
+        {
+            if (!LinuxPlatform.IsLinux) return true;
+            string c = (code ?? "").ToLowerInvariant();
+            return !(c == "ja" || c.StartsWith("ja-", StringComparison.Ordinal) || c == "ko" || c.StartsWith("ko-", StringComparison.Ordinal)
+                || c == "zh" || c.StartsWith("zh-", StringComparison.Ordinal));
+        }
         // de, pt-BR, zh-Hant: a language code as Windows and the kits write it ("en" is the source, not a translation).
         internal static bool ValidCode(string c)
         {

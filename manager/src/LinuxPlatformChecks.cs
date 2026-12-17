@@ -232,6 +232,15 @@ namespace SlotsInstaller
                     LinuxPlatform.RequestRelaunch();
                     Require(seen == "POST /relaunch", "relaunch request was " + (seen ?? "not sent"));
                 });
+                check("Japanese and Chinese are not offered on Linux (Inter has no such characters); French and Spanish are", delegate
+                {
+                    Lang.ForgetLanguages(); var linux = Lang.Available.Select(l => l.Code).ToList();
+                    LinuxPlatform.TestLinux = false; Lang.ForgetLanguages(); var windows = Lang.Available.Select(l => l.Code).ToList();
+                    LinuxPlatform.TestLinux = true; Lang.ForgetLanguages();
+                    Require(!linux.Contains("ja") && !linux.Contains("zh-Hans") && linux.Contains("fr") && linux.Contains("es"), "Linux languages: " + String.Join(",", linux));
+                    Require(windows.Contains("ja") && windows.Contains("zh-Hans"), "Windows languages: " + String.Join(",", windows));
+                    Require(!Lang.Drawable("ja") && !Lang.Drawable("zh-Hant") && !Lang.Drawable("ko") && Lang.Drawable("fr") && Lang.Drawable("pt-BR"), "Drawable");
+                });
                 check("Windows self-update cannot overwrite Linux integration", delegate
                 {
                     var result = new UpdateCheckResult { Ok = true, Manager = new ReleaseOffer { Version = "99.0.0" } };

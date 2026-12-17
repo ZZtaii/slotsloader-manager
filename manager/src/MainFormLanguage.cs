@@ -82,6 +82,7 @@ namespace SlotsInstaller
             try
             {
                 kit = LangKit.Read(path);
+                if (!Lang.Drawable(kit.Code)) throw new InvalidOperationException("Japanese, Korean and Chinese can't be shown in the Linux version yet.");
                 language = LangKit.Install(kit, Path.GetFileName(path));
             }
             catch (Exception ex)

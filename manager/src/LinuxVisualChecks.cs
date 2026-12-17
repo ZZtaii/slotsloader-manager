@@ -210,6 +210,7 @@ namespace SlotsInstaller
                         else form.Close();
                     }
                 }
+                report.Add("INFO: interface language " + Lang.Code + ", font " + UiFonts.Ui.Name + ".");
                 report.Add("ALL PASS");
                 File.WriteAllLines(Path.Combine(root, "visual-checks.txt"), report);
                 File.WriteAllText(Path.Combine(root, "capture-complete.txt"), "ALL PASS\n");
