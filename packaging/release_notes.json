@@ -2,6 +2,29 @@
   "format": "sf6suite-notes-1",
   "releases": [
     {
+      "version": "1.73.7",
+      "date": "2026-12-18",
+      "fixed": [
+        "Custom colors (MC and color mods) now apply in Custom Rooms, their training area included, in online matches and on the Battle Settings preview, also on added outfits and their parts such as a fan.",
+        "A custom color made on an outfit whose color 02 uses other materials now shows."
+      ],
+      "modified": [
+        "Fighter Settings keeps a custom color for each fighter and outfit: it comes back when you return to that outfit.",
+        "[Manager 2.5.2] Options: the two update rows are On / Off choices, so updates can be turned back on from the Manager.",
+        "Doctor's Office: a case now stays open one week.",
+        "Custom Combos: the combos shipped before 1.73.5 are marked [old]."
+      ]
+    },
+    {
+      "version": "1.73.6",
+      "date": "2026-12-17",
+      "fixed": [
+        "Outfit and stage mods made before the Street Fighter 6 update of December 17 load again: the loader brings their files to the game's new format. Thanks to ZZtaii for the fix.",
+        "[Manager 2.5.1] The same fix when the Manager installs mods.",
+        "Mods installed by ZZtaii's Slotsloader Manager: option groups that are one choice now give one outfit per option instead of every pairing."
+      ]
+    },
+    {
       "version": "1.73.5",
       "date": "2026-12-16",
       "new": [

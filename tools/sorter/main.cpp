@@ -339,6 +339,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     std::wstring crash_out;
     std::vector<std::wstring> cover_args;
     int update_mode = 0;   // 1: --check-updates, 2: --install-update, 3: --install-self
+    bool check_unasked = false;            // --unasked: --check-updates as the window's own look-up (the switches obeyed), not as F
+    std::wstring suite_auto_arg, self_auto_arg;   // --suite-updates on|off, --self-updates on|off: the Options rows' switches, set first
     std::wstring ref_mode;   // --reframework ask|replace|keep
     std::vector<std::wstring> place_paths;   // --place-test <archive>...: each classified and placed (place.cpp), as the window's install does
     int keep_existing_mode = 0;   // 1: --keep-existing (record), 2: --keep-existing-count
@@ -444,6 +446,9 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         else if (a == L"--category") o.category = _wtoi(next().c_str());
         else if (a == L"--lang-step") o.lang_step = _wtoi(next().c_str());
         else if (a == L"--check-updates") update_mode = 1;
+        else if (a == L"--unasked") check_unasked = true;
+        else if (a == L"--suite-updates") suite_auto_arg = next();
+        else if (a == L"--self-updates") self_auto_arg = next();
         else if (a == L"--install-update") update_mode = 2;
         else if (a == L"--reframework") ref_mode = next();
         else if (a == L"--install-self") update_mode = 3;
@@ -692,9 +697,12 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     } else if (move_mode) {
         rc = move_nsfw(o.game_dir, move_path);
     } else if (update_mode) {
-        // what the Options tab's updates row would say; --install-update: then what F does there
+        // what the Options tab's updates row would say; --install-update: then what F does there. --suite-updates / --self-updates:
+        // the rows' switches set first, as their arrows do; --unasked: looked up as the window does by itself (the switches obeyed)
+        if (!suite_auto_arg.empty() && !set_suite_auto(o.game_dir, suite_auto_arg == L"on")) out_line("{\"error\":\"state.json not written\"}");
+        if (!self_auto_arg.empty()) set_self_auto(self_auto_arg == L"on");
         SelfCheck me;
-        const SuiteCheck c = suite_check(o.game_dir, true, o.manifest, &me);
+        const SuiteCheck c = suite_check(o.game_dir, !check_unasked, o.manifest, &me);
         out_line(suite_check_json(c));
         out_line(self_check_json(me));
         if (update_mode != 3 && (c.state == SuiteCheck::Failed || c.state == SuiteCheck::NoGame)) rc = 1;

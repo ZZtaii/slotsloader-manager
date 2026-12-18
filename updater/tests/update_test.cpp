@@ -690,6 +690,12 @@ static void test_state() {
     check(!t.check && t.ignored == "1.31.0" && out.find("keep me") != std::string::npos, "written back with the player's own keys");
     check(parse_state("{\"check_for_updates\": \"no\"}").check, "a wrong type: the default (on)");
     check(parse_state("[1,2]").check && parse_state("garbage").check, "garbage: the defaults");
+    {   // a big update (1.73.7: 556 files replaced): every old copy stays listed through a read and a write
+        State big;
+        for (int i = 0; i < 600; ++i) big.cleanup.push_back("reframework/data/SF6_CustomTrials_data/Ryu/" + std::to_string(i) + ".json.old-1.2.5");
+        const State back = parse_state(state_json(big));
+        check(back.cleanup.size() == 600 && back.cleanup.back() == big.cleanup.back(), "600 old copies listed: all read back (256 before 1.73.7)");
+    }
     // through the file, as the host does
     const Paths p(g_work + L"\\state_game");
     remove_tree(p.root);

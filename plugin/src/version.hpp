@@ -4,5 +4,5 @@
 #pragma once
 
 namespace slots {
-constexpr const char* kPackageVersion = "1.42.0";
+constexpr const char* kPackageVersion = "1.42.1";
 }  // namespace slots
