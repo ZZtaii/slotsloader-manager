@@ -40,6 +40,7 @@
 #include <set>
 #include "../loader/title_audio.hpp"
 #include "../loader/sound_mods.hpp"
+#include "../loader/vfx_mods.hpp"
 #include "../loader/ui_slots.hpp"
 #include "../loader/pic_cache.hpp"
 
@@ -982,6 +983,225 @@ void test_title_audio() {
     check(!c.ok && !c.why.empty(), "plain audio beside a Wwise media its sound cannot play: not converted, said why");
     c = title_audio::convert_title_bank(media_bank(11, { { 300, wav1 } }), events, title_audio::Codec::Adpcm);
     check(!c.ok, "plain audio no sound plays: not converted");
+}
+
+// ---- VFX mods (vfx_mods.hpp): key, paths, private roots, rewrite, shapes, the private chain built from a fake game ----
+std::vector<uint8_t> u16(const std::string& s) { std::vector<uint8_t> o; for (char c : s) { o.push_back(uint8_t(c)); o.push_back(0); } o.push_back(0); o.push_back(0); return o; }
+std::vector<uint8_t> cat(std::initializer_list<std::vector<uint8_t>> parts) { std::vector<uint8_t> o; for (auto& p : parts) o.insert(o.end(), p.begin(), p.end()); return o; }
+// A .user as the game writes one: USR header, RSZ block with one (type hash, crc) per instance (index 0 null), then the references
+std::vector<uint8_t> usr(const std::vector<std::string>& types, const std::vector<std::string>& refs) {
+    std::vector<uint8_t> d(96 + 8 * (types.size() + 1), 0);
+    auto w32 = [&](size_t o, uint32_t v) { memcpy(&d[o], &v, 4); };
+    auto w64 = [&](size_t o, uint64_t v) { memcpy(&d[o], &v, 8); };
+    memcpy(&d[0], "USR\0", 4);
+    w64(32, 48);                                                         // dataOffset: the RSZ block
+    memcpy(&d[48], "RSZ\0", 4);
+    w32(52, 16); w32(56, 1); w32(60, uint32_t(types.size() + 1));
+    w64(48 + 24, 48);                                                    // instanceOffset (from the RSZ block)
+    for (size_t i = 0; i < types.size(); ++i) { w32(96 + 8 * (i + 1), vfx_mods::type_hash(types[i])); w32(96 + 8 * (i + 1) + 4, 0x1234); }
+    for (auto& r : refs) { auto x = u16(r); d.insert(d.end(), x.begin(), x.end()); }
+    return d;
+}
+void test_vfx_mods() {
+    printf("VFX mods: key, paths, private roots, rewrite, shapes, private chain (vfx_mods)\n");
+    const std::string vk = vfx_mods::vfx_key("Mai/Mai PURPLE.zip", 28);
+    check(vk.size() == 13 && vk[0] == 'x' && vk == vfx_mods::vfx_key("mai\\mai purple.zip", 28) && vk != vfx_mods::vfx_key("Mai/Mai PURPLE.zip", 27) &&
+              vk != vfx_mods::vfx_key("Mai/Mai PURPLE.zip", 0) && vk.find_first_not_of("0123456789abcdef", 1) == std::string::npos &&
+              vk.substr(1) == sound_mods::voice_key("Mai/Mai PURPLE.zip", 28).substr(1),
+          "a slot's key: x + 12 hex digits, the voice key's method; the common slot (0) has its own");
+    // paths
+    check(vfx_mods::is_vfx_path("NATIVES\\STM\\PRODUCT\\VFX\\Resource\\Texture\\a.tex.241101895") && vfx_mods::is_vfx_path("natives/stm/product/vfx/character/cmn/x") &&
+              !vfx_mods::is_vfx_path("natives/stm/product/model/x"), "a VFX path: anything under natives/stm/product/vfx/");
+    check(vfx_mods::fighter_folder("natives/stm/Product/VFX/Character/FGM/esf028/EffectEditor/a.efx.3474371") == 28 &&
+              vfx_mods::fighter_folder("natives/stm/product/vfx/character/cmn/a.efx.3474371") == 0 &&
+              vfx_mods::fighter_folder("natives/stm/product/vfx/character/fgm/esf02/a") == 0 && vfx_mods::fighter_folder("natives/stm/product/model/a") == -1,
+          "fighter folder: esfNNN under character/fgm/, else 0, -1 outside VFX");
+    std::string ver;
+    check(vfx_mods::ref_of("Natives/STM/Product/VFX/Resource/Texture/TEX_a/b.tex.241101895", &ver) == "product/vfx/resource/texture/tex_a/b.tex" &&
+              ver == "241101895" && vfx_mods::ref_of("natives/stm/product/vfx/a.tex").empty() && vfx_mods::ref_of("natives/stm/product/vfx/a.tex.12x").empty() &&
+              vfx_mods::game_version("product/vfx/a/b.mdf2") == "31" && vfx_mods::game_version("product/vfx/a/b.ucurve") == "53" &&
+              vfx_mods::game_version("product/vfx/a/b.mmtr").empty() && vfx_mods::natives_of("Product/VFX/A.efx", "3474371") == "natives/stm/product/vfx/a.efx.3474371",
+          "references: natives path <-> reference + version; the version the game reads per kind");
+    check(vfx_mods::kind_of("product/vfx/character/fgm/esf028/effecteditor/a.efx") == vfx_mods::kFighterEfx &&
+              vfx_mods::kind_of("product/vfx/character/cmn/effectprovider/a.user") == vfx_mods::kOtherContainer &&
+              vfx_mods::kind_of("product/vfx/character/rzv/curve/a.ucurve") == vfx_mods::kCurve && vfx_mods::kind_of("product/vfx/a.vsdf") == vfx_mods::kOther,
+          "kinds: by folder (a fighter's or not) and extension");
+    // private roots: same length; the fixed ones; any other folder its own code; too short: none
+    const std::string K = "x0123456789ab";
+    std::string pr;
+    auto priv = [&](const std::string& r) { std::string o; return vfx_mods::private_ref(r, K, o) ? o : std::string("-"); };
+    check(priv("Product/VFX/Character/FGM/esf028/EffectEditor/efd_a.efx") == "_vfxslots/" + K + "/c/esf028/EffectEditor/efd_a.efx" &&
+              priv("Product/VFX/Character/CMN/EffectProvider/epv_cmn_000_00.user") == "_vfxslots/" + K + "/m/EffectProvider/epv_cmn_000_00.user" &&
+              priv("Product/VFX/Resource/Texture/TEX_10/a.tex") == "_vfxslots/" + K + "/rtex/TEX_10/a.tex" &&
+              priv("Product/VFX/Resource/Material/mat/a.mdf2") == "_vfxslots/" + K + "/rmatl/mat/a.mdf2" &&
+              priv("Product/VFX/Resource/Mesh/m/a.mesh") == "_vfxslots/" + K + "/h/m/a.mesh", "private roots: FGM c, CMN m, textures rtex, materials rmatl, meshes h");
+    const std::string curve = "Product/VFX/Character/RZV/Curve/crv_a.ucurve", pc = priv(curve);
+    check(pc.size() == curve.size() && pc.rfind("_vfxslots/" + K + "/", 0) == 0 && pc.substr(31) == "/crv_a.ucurve" &&
+              pc.substr(24, 7).find_first_not_of("0123456789abcdefghijklmnopqrstuvwxyz") == std::string::npos &&
+              priv("product/vfx/character/rzv/curve/CRV_B.ucurve").substr(0, 32) == pc.substr(0, 32) &&
+              priv("Product/VFX/Character/A2P/Curve/crv_a.ucurve").substr(24, 7) != pc.substr(24, 7),
+          "private roots: another folder gets a code of its own length (7 digits for 32 characters), the same for the same folder");
+    check(priv("Product/VFX/Ribbon.vsdf/x") == "-" && priv("Product/VFX/a.vsdf") == "-" && priv("Product/Model/a.mesh") == "-" &&
+              !vfx_mods::private_ref("Product/VFX/Character/FGM/a.efx", "short", pr), "private roots: a folder shorter than 26 characters, another tree, a bad key: none");
+    // the rewrite: same length, only the listed references, any case, the rest as written
+    std::vector<uint8_t> d = cat({ { 1, 2, 3 }, u16("Product/VFX/Character/FGM/esf028/EffectEditor/efd_a.efx"), { 9 },
+                                   u16("product/vfx/RESOURCE/texture/T/B.tex"), u16("Product/VFX/Character/FGM/esf028/EffectEditor/efd_a.efxx") });
+    const size_t len = d.size();
+    const auto refs = vfx_mods::refs_in(d);
+    check(refs.size() == 3 && refs[0].at == 3 && refs[1].text == "product/vfx/RESOURCE/texture/T/B.tex", "references: every UTF-16 Product/VFX/ string, where it starts");
+    check(vfx_mods::rewrite_refs(d, { "product/vfx/character/fgm/esf028/effecteditor/efd_a.efx", "product/vfx/resource/texture/t/b.tex" }, K) == 2 && d.size() == len &&
+              d == cat({ { 1, 2, 3 }, u16("_vfxslots/" + K + "/c/esf028/EffectEditor/efd_a.efx"), { 9 }, u16("_vfxslots/" + K + "/rtex/T/B.tex"),
+                         u16("Product/VFX/Character/FGM/esf028/EffectEditor/efd_a.efxx") }),
+          "rewrite: the listed references (any case) to their private form, a longer name untouched, same length");
+    // shapes: murmur3 of the type name, the RSZ instance census
+    check(vfx_mods::type_hash("app.vfx.VfxDataContainer") == 0x6ad8909bu && vfx_mods::type_hash("via.Prefab") == 0xf53c28f9u &&
+              vfx_mods::type_hash("app.vfx.VfxDataContainer.StandardDataSetting") == 0xc8d5fcb2u, "type hash: the game's (checked on epv_cmn_000_00.user)");
+    check(vfx_mods::rsz_shape(usr({ "via.Prefab", "via.Prefab", "app.vfx.VfxDataContainer" }, {})) == "6ad8909b:1,f53c28f9:2" &&
+              vfx_mods::rsz_shape({ 1, 2, 3 }).empty(), "shape: instances counted by type hash, hash order; not a .user: none");
+
+    // a fake game. esf028's costume scene names C1 (a container), C2 (a container the mod changes), N (a .user that is no container).
+    // The common scene (by its hash) names M1. C1 -> P1 -> E1 (changed) -> T1 (the game's), Product/VFX/s.mesh (the mod's, no private
+    // form); C1 -> P2 -> E2 -> T2 (changed texture) + MAT1 -> T3 (changed texture); M1 -> PM -> EM (changed common efx) -> CRV (a curve
+    // the mod adds in a new folder); C3 (named by no scene) -> P3 -> E3 (changed: unreached).
+    const std::string F = "Product/VFX/Character/FGM/esf028/", CM = "Product/VFX/Character/CMN/";
+    const std::string E1 = F + "EffectEditor/efd_1.efx", E2 = F + "EffectEditor/efd_2.efx", E3 = F + "EffectEditor/efd_3.efx", EM = CM + "EffectEditor/efd_m.efx";
+    const std::string P1 = F + "EffectProvider/epvs_1.pfb", P2 = F + "EffectProvider/epvs_2.pfb", P3 = F + "EffectProvider/epvs_3.pfb", PM = CM + "EffectProvider/epvs_m.pfb";
+    const std::string C1 = F + "EffectProvider/epv_esf028_c1.user", C2 = F + "EffectProvider/epv_esf028_style.user", C3 = F + "EffectProvider/epv_esf028_c3.user";
+    const std::string N = F + "ebc_esf028.user", M1 = CM + "EffectProvider/epv_cmn_000_00.user";
+    const std::string T1 = "Product/VFX/Resource/Texture/T/t1.tex", T2 = "Product/VFX/Resource/Texture/T/t2.tex", T3 = "Product/VFX/Resource/Texture/T/t3.tex";
+    const std::string MAT1 = "Product/VFX/Resource/Material/M/mat1.mdf2", CRV = "Product/VFX/Character/RZV/Curve/crv_1.ucurve", SM = "Product/VFX/s.mesh";
+    const std::vector<std::string> kCont = { "via.Prefab", "app.vfx.VfxDataContainer.StandardDataSetting", "app.vfx.VfxDataContainer" };
+    std::map<std::string, std::vector<uint8_t>> game, mod;
+    auto G = [&](const std::string& ref, std::vector<uint8_t> data) { game[vfx_mods::natives_of(ref, vfx_mods::game_version(ref))] = std::move(data); };
+    auto M = [&](const std::string& ref, std::vector<uint8_t> data, const char* v = nullptr) {
+        mod[vfx_mods::natives_of(ref, v ? v : vfx_mods::game_version(ref))] = std::move(data);
+    };
+    G("Product/CharParam/esf/esf028/esf028v00.scn", cat({ { 0, 1 }, u16(C1), u16(N), u16(C2), u16("Product/Model/esf/esf028/x.mesh") }));
+    G(C1, usr(kCont, { P1, P2 }));
+    G(C2, usr(kCont, { P1 }));
+    G(C3, usr(kCont, { P3 }));
+    G(N, usr({ "app.SomethingElse" }, { P1 }));
+    G(M1, usr(kCont, { PM }));
+    G(P1, cat({ { 7 }, u16(E1) }));
+    G(P2, cat({ { 8 }, u16(E2) }));
+    G(P3, cat({ { 9 }, u16(E3) }));
+    G(PM, cat({ { 6 }, u16(EM) }));
+    G(E1, cat({ { 1 }, u16(T1), u16(SM) }));
+    G(E2, cat({ { 2 }, u16(T2), u16(MAT1) }));
+    G(E3, { 3 });
+    G(EM, cat({ { 4 }, u16(T1) }));
+    G(MAT1, cat({ { 5 }, u16(T3) }));
+    G(T1, { 10 }); G(T2, { 20 }); G(T3, { 30 }); G(SM, { 40 });
+    const std::string common_scene = "natives/stm/common_scene";
+    game[common_scene] = cat({ { 0 }, u16(M1), u16(CM + "ebc_cmn.user") });
+    const vfx_mods::ReadFn rd = [&](const std::string& p, std::vector<uint8_t>& o) { auto it = game.find(p); if (it == game.end()) return false; o = it->second; return true; };
+    const vfx_mods::ReadHashFn rdh = [&](uint64_t h, std::vector<uint8_t>& o) {
+        if (h != vfx_mods::kCommonSceneHash || !game.count(common_scene)) return false;
+        o = game[common_scene];
+        return true;
+    };
+    M(E1, cat({ { 11 }, u16(T1), u16(SM) }));                                 // changed efx (names the game's T1 and the mod's mesh)
+    M(SM, { 41 });                                                             // changed, its folder too short: stays the game's
+    M(T2, { 21 }); M(T3, { 31 });                                              // changed textures (E2, MAT1 the game's)
+    M(EM, cat({ { 44 }, u16(T1), u16(CRV) }));                                 // changed common efx naming a curve the mod adds
+    M(CRV, { 50 });
+    M(C2, usr({ "via.Prefab", "via.Prefab", "app.vfx.VfxDataContainer.StandardDataSetting", "app.vfx.VfxDataContainer" }, { P1 }));   // a graft
+    M(E3, { 33 });                                                             // changed, reached by nothing
+    M("Product/VFX/Resource/Texture/T/lone.tex", { 60 });                     // new, named by nothing
+    M("Product/VFX/Resource/Texture/T/old.tex", { 70 }, "143230113");         // another version than the game reads
+    M(T1, { 10 });                                                             // identical
+    const vfx_mods::ModIndex idx = vfx_mods::index_mod(mod, rd);
+    size_t st[4] = {};
+    for (auto& f : idx.files) ++st[f.state];
+    check(idx.files.size() == 11 && st[vfx_mods::kChanged] == 7 && st[vfx_mods::kAdded] == 2 && st[vfx_mods::kIdentical] == 1 &&
+              st[vfx_mods::kOtherVersion] == 1 && idx.used.size() == 9, "mod index: 7 changed, 2 new, 1 identical, 1 other version");
+    check(vfx_mods::slot_fighters(idx, rd) == std::vector<int>{ 28 }, "slots: the fighter whose folder the mod changes and who has a costume scene");
+    vfx_mods::GameCache cache;
+    const vfx_mods::Chain c = vfx_mods::build_chain(K, 28, idx, rd, rdh, &cache);
+    std::map<std::string, std::vector<uint8_t>> got(c.files.begin(), c.files.end());
+    auto at = [&](const std::string& ref) { std::string o; vfx_mods::private_ref(ref, K, o); return vfx_mods::natives_of(o, vfx_mods::game_version(ref)); };
+    check(c.ok && c.scenes == 1 && c.roots == 2 && c.roots_common == 1 && c.left == 0, "chain: one scene, its 2 containers (not the .user that is none), 1 common");
+    std::vector<std::string> games;
+    for (auto& e : c.containers) games.push_back(e.substr(e.find('=') + 1));
+    check(games == std::vector<std::string>{ C1, C2, M1 } && c.containers_mod == 1 && c.containers[2] == priv(M1) + "=" + M1,
+          "chain: the containers in order (the fighter's, then the common one); the mod's graft is one");
+    const std::string shC1 = vfx_mods::rsz_shape(game[vfx_mods::natives_of(C1, "2")]);
+    check(c.shapes.size() == 3 && c.shapes[1] == vfx_mods::rsz_shape(mod[vfx_mods::natives_of(C2, "2")]) + "=" + vfx_mods::rsz_shape(game[vfx_mods::natives_of(C2, "2")]) &&
+              c.shapes[0] == shC1 + "=" + shC1 && c.shapes[1] != c.shapes[0],
+          "chain: each container's shapes, its copy's then the game's (the mod's graft: 2 prefabs against 1)");
+    for (const std::string& r : { E1, P1, C1, C2, T2, T3, E2, MAT1, P2, EM, PM, M1, CRV })
+        check(got.count(at(r)) == 1, ("chain: private copy of " + r).c_str());
+    check(got.size() == 13 && !got.count(at(T1)) && !got.count(at(E3)) && !got.count(at(P3)) && !got.count(at(C3)) && !got.count(at(N)) && c.no_private_form == 1,
+          "chain: 13 copies; the game's untouched texture, the unreached chain, the non-container not; the too-short mesh has no private form");
+    std::vector<uint8_t> want = cat({ { 2 }, u16(priv(T2)), u16(priv(MAT1)) });
+    check(got[at(E2)] == want && got[at(MAT1)] == cat({ { 5 }, u16(priv(T3)) }) && got[at(EM)] == cat({ { 44 }, u16(T1), u16(priv(CRV)) }) &&
+              got[at(E1)] == cat({ { 11 }, u16(T1), u16(SM) }) && got[at(CRV)] == std::vector<uint8_t>{ 50 },
+          "chain: the game's efx and material made private for a changed texture; the curve in a new folder named privately; the game's T1 and the "
+          "mesh without a private form keep their path");
+    check(c.kinds[vfx_mods::kTexture].changed == 2 && c.kinds[vfx_mods::kTexture].added == 1 && c.kinds[vfx_mods::kTexture].served == 2 &&
+              c.kinds[vfx_mods::kTexture].other_version == 1 && c.kinds[vfx_mods::kFighterEfx].served == 1 && c.kinds[vfx_mods::kFighterEfx].game == 1 &&
+              c.kinds[vfx_mods::kOtherEfx].served == 1 && c.kinds[vfx_mods::kCurve].served == 1 && c.kinds[vfx_mods::kMaterial].game == 1 &&
+              c.kinds[vfx_mods::kFighterContainer].served == 1 && c.kinds[vfx_mods::kFighterContainer].game == 1,
+          "chain: per kind, the mod's served and the game's made private");
+    auto skipped = [&](const vfx_mods::Chain& x, const std::string& head) {
+        return std::count_if(x.skipped.begin(), x.skipped.end(), [&](const std::string& s) { return s.rfind(head, 0) == 0; });
+    };
+    check(skipped(c, "product/vfx/character/fgm/esf028/effecteditor/efd_3.efx.3474371: changed") == 1 &&
+              skipped(c, "product/vfx/resource/texture/t/lone.tex.241101895: new") == 1 && skipped(c, "product/vfx/resource/texture/t/old.tex.143230113") == 1 &&
+              skipped(c, "product/vfx/s.mesh") == 1, "chain: the unreached, the other version and the folder too short are logged");
+    // the cache: a second slot reads nothing again; materials are read only when the mod has a texture
+    const size_t reads = cache.reads;
+    vfx_mods::build_chain("x0000000000aa", 28, idx, rd, rdh, &cache);
+    check(cache.reads == reads, "cache: a second slot of the pass reads no game file again");
+    {
+        std::map<std::string, std::vector<uint8_t>> m2;
+        m2[vfx_mods::natives_of(E1, "3474371")] = { 99 };
+        vfx_mods::GameCache c2;
+        const vfx_mods::ModIndex i2 = vfx_mods::index_mod(m2, rd);
+        const vfx_mods::Chain x = vfx_mods::build_chain(K, 28, i2, rd, rdh, &c2);
+        check(x.ok && !c2.files.count("product/vfx/resource/material/m/mat1.mdf2") && x.containers.size() == 2,
+              "no texture in the mod: the game's materials are not read; only the containers reaching the efx");
+    }
+    // a common slot: a mod with no fighter file (and one whose fighter folder has no costume scene)
+    {
+        std::map<std::string, std::vector<uint8_t>> m3;
+        m3[vfx_mods::natives_of(EM, "3474371")] = { 45 };
+        m3["natives/stm/product/vfx/character/fgm/esf101/effecteditor/x.efx.3474371"] = { 1 };
+        const vfx_mods::ModIndex i3 = vfx_mods::index_mod(m3, rd);
+        check(vfx_mods::slot_fighters(i3, rd) == std::vector<int>{ 0 }, "slots: no fighter with a costume scene: one common slot");
+        const vfx_mods::Chain x = vfx_mods::build_chain(K, 0, i3, rd, rdh);
+        check(x.ok && x.containers == std::vector<std::string>{ priv(M1) + "=" + M1 } && x.roots == 2 && x.scenes == 1 && x.files.size() == 3,
+              "common slot: every fighter's containers are roots too; only the common chain reaches EM (M1, PM, EM)");
+        vfx_mods::Slot sl;
+        sl.key = K; sl.fighter = 0; sl.name = "Fire\tBlue"; sl.containers = x.containers; sl.shapes = x.shapes;
+        check(vfx_mods::slots_text({ sl }) == K + "\t0\tFire Blue\t" + x.containers[0] + "\t" + x.shapes[0] + "\n",
+              "the plugin's list: key, fighter (0 common), name, containers, shapes");
+        game.erase(common_scene);
+        const vfx_mods::Chain y = vfx_mods::build_chain(K, 0, i3, rd, rdh);
+        check(!y.ok && skipped(y, "the game's common fighter scene") == 1, "no common scene: said, no common slot");
+        game[common_scene] = cat({ { 0 }, u16(M1) });
+    }
+    {   // a common effect a fighter's prefab names (the Drive effects): the common slot makes that fighter's containers private
+        const std::string ED = CM + "EffectEditor/efd_10_drive_000_00.efx";
+        G(ED, { 77 });
+        G(P1, cat({ { 7 }, u16(E1), u16(ED) }));
+        std::map<std::string, std::vector<uint8_t>> m5;
+        m5[vfx_mods::natives_of(ED, "3474371")] = { 78 };
+        const vfx_mods::ModIndex i5 = vfx_mods::index_mod(m5, rd);
+        const vfx_mods::Chain x = vfx_mods::build_chain(K, 0, i5, rd, rdh);
+        std::set<std::string> gs;
+        for (auto& e : x.containers) gs.insert(e.substr(e.find('=') + 1));
+        check(vfx_mods::slot_fighters(i5, rd) == std::vector<int>{ 0 } && x.ok && gs == std::set<std::string>{ C1, C2 } && x.kinds[vfx_mods::kOtherEfx].served == 1,
+              "common slot: a common efx named by a fighter's prefab makes that fighter's containers private (C1, C2), not the common one");
+        G(P1, cat({ { 7 }, u16(E1) }));
+    }
+    {
+        std::map<std::string, std::vector<uint8_t>> same;
+        same[vfx_mods::natives_of(T1, "241101895")] = { 10 };
+        const vfx_mods::ModIndex i4 = vfx_mods::index_mod(same, rd);
+        check(vfx_mods::slot_fighters(i4, rd).empty() && !vfx_mods::build_chain(K, 28, i4, rd, rdh).ok, "nothing differs: no slot");
+    }
+    check(vfx_mods::container_pak_path(c.containers[0]) == at(C1), "a container's pak path: natives/stm/<private, lower case>.2");
 }
 
 // ---- Sound mods (sound_mods.hpp): a voice mod's media bank merged into the game's, the game's event bank patched ----
@@ -2792,6 +3012,7 @@ int wmain(int argc, wchar_t** argv) {
         test_title_sounds();
         test_title_audio();
         test_sound_mods();
+        test_vfx_mods();
         test_title_movie();
         test_cache_dirs();
         test_music_titles();
@@ -2839,5 +3060,11 @@ int wmain(int argc, wchar_t** argv) {
                v.kind_reason.c_str());
     print_titles();
     print_ui();
+    {   // what SF6VfxSlots_List gives (the proxy's export is this call)
+        const int need = stage_loader_vfx_list(nullptr, 0);
+        std::string text(size_t(need > 0 ? need : 0) + 1, '\0');
+        const int got = stage_loader_vfx_list(text.data(), int(text.size()));
+        printf("VFX LIST (%d bytes):\n%s", got, got > 0 ? text.c_str() : "");
+    }
     return 0;
 }

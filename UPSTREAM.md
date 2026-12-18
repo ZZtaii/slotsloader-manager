@@ -10,7 +10,7 @@ the public repository and the source from the same tag in the private one.
 
 ## Copied from
 
-Synced to: `63694bda34653f5c40233293a76995e3c1a34121` (release `v1.73.5`).
+Synced to: `cd5886fce236b0f7d15e72a27dd31eb358d82cb4` (release `v1.73.8`).
 
 Until they are in a suite release, this repository carries two changes on top of the commit above, and the
 Manager's loader zip is the pre-release `slotsloader-v1.42.0.1-fixes` (Slots Loader 1.42.0.1): Wael's 1.42.0 zip,

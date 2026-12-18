@@ -487,8 +487,10 @@ typedef enum SF6CorePmChildEvent {
     SF6CORE_PM_CHILD_CLOSED    = 4,   /* it closed (child = the parent row) */
     SF6CORE_PM_CHILD_X         = 5,   /* core 0.9.45: X (pad X / Square, keyboard R) on a child of the framed window that has an
                                          X word (pm_child_x) */
-    SF6CORE_PM_CHILD_Y         = 6    /* core 0.9.49: Y (pad Y / Triangle, keyboard T) on a SLOT child of the framed window (its switch:
+    SF6CORE_PM_CHILD_Y         = 6,   /* core 0.9.49: Y (pad Y / Triangle, keyboard T) on a SLOT child of the framed window (its switch:
                                          the client answers with pm_child_slot) */
+    SF6CORE_PM_CHILD_STEP      = 7    /* core 0.9.79: left (value -1) or right (+1) on a VALUE child of the framed window shown between
+                                         the game's arrows (pm_child_arrows): the client answers with pm_child_set (its new text) */
 } SF6CorePmChildEvent;
 
 /* Core 0.9.61 (pm_child_closes): what Confirm on a BUTTON row of a section button's window closes */
@@ -506,7 +508,8 @@ typedef struct SF6CorePmChildDesc {
     int32_t     min, max, step; /* NUMBER: the range and the step (step >= 1) */
     const char* unit;           /* NUMBER: the unit shown after the number ("cm"), NULL = none */
     const char* confirm;        /* VALUE: the guide bar's word for Confirm on the row ("Choose"), NULL = none. A VALUE row
-                                   shows no arrows and left / right do nothing on it: Confirm is its only input */
+                                   shows no arrows and left / right do nothing on it: Confirm is its only input (core 0.9.79:
+                                   unless pm_child_arrows gives it the game's arrows in the framed window) */
 } SF6CorePmChildDesc;
 
 /* Core 0.9.51 (pm_tab): a primary section of the client in the game's training pause menu, a tab of the top strip (as Basic
@@ -536,6 +539,13 @@ typedef struct SF6CorePmPick {
     int32_t  level;             /* its strength (Special Moves), 0 otherwise */
     int32_t  restored;          /* values of the game's reversal rows written back after the borrow (0: nothing moved) */
 } SF6CorePmPick;
+
+/* name_scroll (core 0.9.78): its flags, and what it answers (what the core holds on the text now) */
+#define SF6CORE_SCROLL_RELEASE    1u   /* flag: put the text back as found at once (the client gives it back while it lives on) */
+#define SF6CORE_SCROLL_NONE       0    /* as the game has it: a text that fits, or not looked at yet */
+#define SF6CORE_SCROLL_MEASURING  1    /* measured (two frames): its fit off, its region the core's */
+#define SF6CORE_SCROLL_FULL       2    /* fits its place, not its region: at full size, its AutoRegionFit off */
+#define SF6CORE_SCROLL_SLIDING    3    /* slides: its Position, ScissorRect, ControlPoint, PageAlignment and fit are the core's */
 
 /*
  * Check whether a function pointer is readable in the API struct.
@@ -1100,7 +1110,7 @@ typedef struct SF6CoreAPI {
      * MenuType ALL) titled `title`, instead of the in-place list: pm_child_open then opens that window, Back closes it
      * (on_child OPENED / CLOSED as for the list). In the window a NUMBER child is the game's slider row (min..max by step,
      * the unit after the number) and a VALUE child the game's bracket row (CHARACTER_CHANGE, one field; Confirm reaches the
-     * client as CONFIRMED, left / right do nothing). The window is the game's shared one, drawn as the game draws it (its
+     * client as CONFIRMED, left / right do nothing; core 0.9.79: pm_child_arrows). The window is the game's shared one, drawn as the game draws it (its
      * frame, title place and value column unchanged); every position, region, visibility and Param field the core changed in
      * it is noted and put back once it closes. Call it before the first pm_child_open (any thread). ERR_NOT_FOUND: not a
      * spin row of the client. */
@@ -1223,6 +1233,38 @@ typedef struct SF6CoreAPI {
      * first. Same rules otherwise (ask it every frame; NULL or "" takes it away; one id per entry whatever its side).
      * ERR_INVALID_ARG: another side. */
     SF6CoreStatus (SF6CORE_CALL *guide_entry_at)(SF6CoreClient* client, int32_t id, int32_t key, const char* word, int32_t side);
+
+    /* -- Core 0.9.78 (appended: probe with SF6CORE_HAS(api, name_scroll)) --
+     * A long text never squeezed nor cut (Wael's rule, the Slots Loader's scroller made once here): `text`, a via.gui.Text the
+     * client found this frame, keeps its full size and, when it is wider than its place, slides inside it (rests ~1.5 s at the
+     * start, slides to the end, rests, comes back). Its place: between the arrows of its spin row when `row` is given (the row
+     * control that holds p_MouseDecideOperable_L / _R, a margin inside each), its own region otherwise (row NULL). A text that
+     * fits is left as the game has it.
+     * ASK IT EVERY FRAME THE TEXT IS ON ITS SCREEN, from the client's frame callback (the game thread), after the client's own
+     * write of its message. The core measures each message once (the text's fit off and its region wide for two frames), then
+     * slides it by its Position and ScissorRect; it never writes the message. It puts everything back as found when the
+     * message changes, when the text hides (ActualVisible), and at once on flags SF6CORE_SCROLL_RELEASE: a text the client
+     * gives back while it lives on (its row returned to the game or to another owner), before the client restores what it
+     * changed itself. A text not asked again is forgotten after 600 frames and never touched (R35: its screen closed). The
+     * row's focus animation is followed (a sliding text it moves is put back after the game's LateUpdateBehavior).
+     * Returns what the core holds on the text now (SF6CORE_SCROLL_*): while it is not NONE the client writes neither its
+     * region, position, alignment nor fit. < 0: refused, -SF6CoreStatus (ERR_WRONG_THREAD off the game thread, ERR_TYPE not
+     * a text, ERR_INVALID_ARG an unknown flag, ERR_DISABLED closing). The first call of a session answers NONE and starts the
+     * service at the core's next frame. See core/src/name_scroll.cpp. */
+    int32_t (SF6CORE_CALL *name_scroll)(SF6CoreClient* client, void* text, void* row, uint32_t flags);
+
+    /* -- Core 0.9.79 (appended: probe with SF6CORE_HAS(api, pm_child_arrows)) --
+     * The VALUE child `child` of a framed window (pm_child_window, or a section button's window) shown between the game's own arrows
+     * (on != 0) or as before (0, the default: the bracket row, Confirm only). With arrows the row is the game's slider row laid out as a
+     * choice (as a labelled NUMBER child, pm_child_labels: the arrows, the row's text centred between them, no gauge), the text the
+     * child's value (pm_child_set); left / right on it, the row focused, send on_child(child, SF6CORE_PM_CHILD_STEP, -1 / +1), once per
+     * step of the game's slider (a held key repeats as the game's own choices do); nothing moves by itself: the client answers with
+     * pm_child_set (wrapping at its ends or not is the client's). Confirm stays as it was (CONFIRMED, the move picker of pm_child_pick).
+     * The row's layout is the game's, made when the window opens: a change is laid out at the window's next opening (a move picker
+     * borrowed from the row reports its pick before the window opens again, so an answer from on_pick is in it); while the window is
+     * up, a row turned off sends no STEP at once. In the in-place list nothing changes. Any thread. ERR_NOT_FOUND: not a VALUE child of
+     * the client. See docs/PAUSE_MENU.md, "Arrows on a value row". */
+    SF6CoreStatus (SF6CORE_CALL *pm_child_arrows)(SF6CoreClient* client, int64_t child, int32_t on);
 
 } SF6CoreAPI;
 

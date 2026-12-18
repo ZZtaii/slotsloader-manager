@@ -86,8 +86,22 @@ int main() {
         bool all = true;
         int n = 0;
         for (const tlr::Move& m : tlr::kMoves)
-            if (m.kind == tlr::kThrow) { ++n; all = all && throw_attempt(m.fighter) == m.action; }
+            if (m.kind == tlr::kThrow && m.name && std::string(m.name) == "THROW") { ++n; all = all && throw_attempt(m.fighter) == m.action; }
         check(n >= 30 && all, "every fighter's THROW row found again by throw_attempt");
+    }
+    {
+        // 1.73.8: a fighter's other throws have their own rows (Zangief 1/2/3/6THROW, Dhalsim and Alex 2THROW): the neutral one stays the answer
+        int extra = 0;
+        bool all = true;
+        for (const tlr::Move& m : tlr::kMoves)
+            if (m.kind == tlr::kThrow && m.name && std::string(m.name) != "THROW") {
+                ++extra;
+                int neutral = -1;
+                for (const tlr::Move& t : tlr::kMoves)
+                    if (t.fighter == m.fighter && t.kind == tlr::kThrow && t.name && std::string(t.name) == "THROW") neutral = t.action;
+                all = all && neutral >= 0 && throw_attempt(m.fighter) == neutral;
+            }
+        check(extra >= 6 && all, "a fighter's other throw rows (2THROW, 6THROW...) never take the neutral throw's place");
     }
     {
         struct A { uint32_t id; std::vector<std::pair<int64_t, int64_t>> br; std::vector<int32_t> rel; };

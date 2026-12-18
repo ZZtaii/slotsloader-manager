@@ -31,7 +31,7 @@ rem The root build's flags (build.bat CF), so the loaders' code compiled here be
 set CF=/nologo /MP /bigobj /std:c++17 /O2 /MT /EHa /W3 /D_CRT_SECURE_NO_WARNINGS /I"%C%" /I"%C%\third_party" /I"%CO%" /I"%ST%" /I"proxy"
 
 echo === SF6_OVERDRIVE_Manager.exe: the loaders' sources ===
-cl %CF% /c /Fo%O%\ %C%\third_party\zstddeclib.c %C%\third_party\miniz.c %C%\pak.cpp %C%\archive.cpp %C%\fighter_names.cpp %CO%\patch.cpp %CO%\swap_repairs.cpp %CO%\structural_scene.cpp %CO%\structural_msg.cpp %CO%\vanilla_inventory.cpp %CO%\colour_follow.cpp %ST%\stage_log.cpp %ST%\stage_classify.cpp %ST%\preview_tex.cpp %ST%\music_wem.cpp %ST%\music_slots.cpp %ST%\title_audio.cpp %ST%\sound_mods.cpp
+cl %CF% /c /Fo%O%\ %C%\third_party\zstddeclib.c %C%\third_party\miniz.c %C%\pak.cpp %C%\archive.cpp %C%\fighter_names.cpp %CO%\patch.cpp %CO%\swap_repairs.cpp %CO%\structural_scene.cpp %CO%\structural_msg.cpp %CO%\vanilla_inventory.cpp %CO%\colour_follow.cpp %ST%\stage_log.cpp %ST%\stage_classify.cpp %ST%\preview_tex.cpp %ST%\music_wem.cpp %ST%\music_slots.cpp %ST%\title_audio.cpp %ST%\sound_mods.cpp %ST%\vfx_mods.cpp
 if errorlevel 1 exit /b 1
 echo === SF6_OVERDRIVE_Manager.exe: the sorter ===
 cl %CF% /c /Fo%O%\ %S%\guide.cpp %S%\keylabel.cpp %S%\probe_costume.cpp %S%\probe_stage.cpp %S%\classify.cpp %S%\place.cpp %S%\gamedir.cpp %S%\pictures.cpp %S%\music.cpp %S%\crash_report.cpp %S%\this_pc.cpp %S%\update_push.cpp %S%\ui.cpp %S%\main.cpp %S%\pak_build.cpp %S%\mod_remove.cpp %S%\costume_show.cpp %S%\uninstall.cpp
@@ -58,7 +58,7 @@ if errorlevel 1 exit /b 1
 set OBJS=%O%\manager.res %O%\guide.obj %O%\keylabel.obj %O%\main.obj %O%\pak_build.obj %O%\mod_remove.obj %O%\costume_show.obj %O%\uninstall.obj %O%\ui.obj %O%\classify.obj %O%\place.obj %O%\gamedir.obj %O%\pictures.obj %O%\music.obj %O%\crash_report.obj %O%\this_pc.obj %O%\update_push.obj %O%\probe_costume.obj %O%\probe_stage.obj ^
   %O%\zstddeclib.obj %O%\miniz.obj %O%\pak.obj %O%\archive.obj %O%\fighter_names.obj %O%\patch.obj %O%\swap_repairs.obj ^
   %O%\structural_scene.obj %O%\structural_msg.obj %O%\vanilla_inventory.obj %O%\colour_follow.obj ^
-  %O%\stage_log.obj %O%\stage_classify.obj %O%\preview_tex.obj %O%\music_wem.obj %O%\music_slots.obj %O%\title_audio.obj %O%\sound_mods.obj ^
+  %O%\stage_log.obj %O%\stage_classify.obj %O%\preview_tex.obj %O%\music_wem.obj %O%\music_slots.obj %O%\title_audio.obj %O%\sound_mods.obj %O%\vfx_mods.obj ^
   %O%\suite_update.obj %O%\keep_pak.obj %O%\guide_pics.obj %O%\update_logic.obj %O%\update_fs.obj %O%\update_install.obj %O%\update_net.obj %O%\update_sys.obj ^
   %O%\update_text.obj %O%\update_pe.obj %O%\monocypher.obj %O%\monocypher-ed25519.obj
 set LIBS=%B%\archive_deps.lib winhttp.lib bcrypt.lib advapi32.lib shell32.lib ole32.lib user32.lib gdi32.lib d2d1.lib dwrite.lib windowscodecs.lib dwmapi.lib version.lib dxgi.lib

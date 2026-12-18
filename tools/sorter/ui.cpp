@@ -129,7 +129,7 @@ struct InstEntry {
                                        // after the game's next start (else, e.g. an add-on, it never gets one: nothing is said)
 };
 struct InstGroup {
-    enum Kind { Character, Several, AllChars, Flat } kind = Flat;
+    enum Kind { Character, Several, AllChars, Common, Flat } kind = Flat;
     std::wstring name;                 // Character: the folder's name
     std::wstring folder;               // the folder its entries are in, under the category's ("": the category's own)
     std::vector<InstEntry> entries;
@@ -1182,6 +1182,7 @@ void scan_installed(App& a) {
         { T_I_STAGES, L"stage_mods", false, false },    { T_I_UI, L"ui_mods", false, false },
         { T_I_TITLE, L"title_mods", false, false },     { T_CAT_COLOURS, L"color_mods", true, true },
         { T_CAT_MUSIC, L"music_mods", false, false },    { T_I_SOUNDS, L"sound_mods", true, false },
+        { T_I_VFX, L"vfx_mods", true, false },
     };
     a.inst.clear();
     // the choice stays across a new look at the folder (the window coming back to the front looks again): what is gone leaves it
@@ -1227,6 +1228,7 @@ void scan_installed(App& a) {
                     std::sort(g.entries.begin(), g.entries.end(), by_name);
                     if (g.entries.empty()) continue;
                     if (lower_w(f) == L"all_chars") { all.entries = g.entries; all.folder = f; continue; }
+                    if (lower_w(f) == L"common" && lower_w(k.dir) == L"vfx_mods") g.kind = InstGroup::Common;   // common effects (no fighter)
                     c.groups.push_back(g);
                 }
                 if (!all.entries.empty()) c.groups.insert(c.groups.begin(), all);
@@ -2707,6 +2709,37 @@ bool self_installable(const App& a) {
     return a.self_check.state == SelfCheck::Available && a.self_check.plan && !a.installing;
 }
 
+// The two update rows are choices (suite_update.hpp, set_suite_auto / set_self_auto: each row its own switch). The suite's only
+// where the suite is installed: its switch is the game folder's state.json.
+bool suite_switchable(const App& a) { return !a.game_dir.empty() && a.up_check.installed > 0; }
+// A row says Off when its switch is off, unless a look-up the player asked for (More, the Home, the tray) found an update: then it
+// offers it as when on, and F installs it
+bool suite_shows_off(const App& a) { return suite_switchable(a) && !a.up_check.auto_on && a.up_check.state != SuiteCheck::Available; }
+bool self_shows_off(const App& a) { return !a.self_check.auto_on && a.self_check.state != SelfCheck::Available; }
+
+// < >, a click on the value, F on a row turned off: its switch written at once, then everything looked up again as at start (a row
+// turned on says what it finds, a row turned off says Off). Not while a look-up or an install runs: what it brings back would be
+// the old switch's.
+void toggle_auto(App& a, int row) {
+    if (!a.updater || a.up_busy || a.un_busy) return;
+    if (row == OPT_SUITE) {
+        if (!suite_switchable(a)) return;
+        const bool on = !a.up_check.auto_on;
+        if (!set_suite_auto(a.game_dir, on)) {   // state.json not written: nothing changed, the row says what is true
+            suite_log(a.game_dir, std::string("Options: the automatic look-up could not be turned ") + (on ? "on" : "off") + " (state.json not written)");
+            return;
+        }
+        a.up_check.auto_on = on;
+    } else if (row == OPT_SELF) {
+        const bool on = !a.self_check.auto_on;
+        set_self_auto(on);
+        a.self_check.auto_on = on;
+    } else {
+        return;
+    }
+    queue_update_check(a, false);
+}
+
 void update_action(App& a) {
     if (a.un_busy) return;   // nothing else while the suite is being taken out
     if (a.opt_sel == OPT_STARTUP) { set_startup(a, !a.startup_on); return; }
@@ -2715,6 +2748,11 @@ void update_action(App& a) {
     if (a.opt_sel == OPT_REMOVE) { remove_from_pc(a); return; }
     if (a.opt_sel >= OPT_SUPPORT) {   // a support link: opened in the default browser
         if (const SupportLink* l = support_link(a.opt_sel - OPT_SUPPORT)) ShellExecuteW(a.hwnd, L"open", l->url, nullptr, nullptr, SW_SHOWNORMAL);
+        return;
+    }
+    // an update row turned off: F turns it on (then it looks up), as F changes this page's other choices
+    if ((a.opt_sel == OPT_SELF && self_shows_off(a)) || (a.opt_sel == OPT_SUITE && suite_shows_off(a))) {
+        toggle_auto(a, a.opt_sel);
         return;
     }
     if (!a.updater || a.up_busy || a.opt_sel == OPT_LANG) return;
@@ -4032,7 +4070,8 @@ struct Painter {
         if (it.c.cat == Category::Music)
             return T(it.c.music == Classification::Track ? T_CAT_TRACK : it.c.music == Classification::Series ? T_CAT_SERIES : T_CAT_MUSIC_MOD);
         std::wstring s = T(category_text(it.c.cat));
-        if ((it.c.cat == Category::Costume || it.c.cat == Category::Colours || it.c.cat == Category::Sound) && !it.c.characters.empty()) {
+        if (it.c.cat == Category::Vfx && it.c.characters.empty()) return s + L" \u00B7 " + T(T_VFX_COMMON);
+        if ((it.c.cat == Category::Costume || it.c.cat == Category::Colours || it.c.cat == Category::Sound || it.c.cat == Category::Vfx) && !it.c.characters.empty()) {
             if (it.c.characters.size() <= 2) {
                 std::string who;
                 for (auto& x : it.c.characters) who += (who.empty() ? "" : ", ") + x;
@@ -4520,14 +4559,26 @@ struct Painter {
                           sel ? kDark : kText, kLangLocales[i]);
             y += rh + 6.f;
         }
-        // The two update rows: what the last look-up found (a state, not a choice: no arrows), F acts on the selected one.
-        // installing: that row's update is on its way (the download's percentage, a thin bar as under a mod being copied)
-        auto status_row = [&](int row, const std::wstring& label, std::wstring v, uint32_t idle, bool installing, bool looking) {
+        // The two update rows: choices < On / Off > (Wael 17/12), each its own switch (suite_update.hpp). On: what the last look-up
+        // found; Off: Off. F acts on the selected one (on a row turned off: turns it on). The suite's row has no arrows where the
+        // suite is not installed (no switch there). installing: that row's update is on its way (the download's percentage, a thin
+        // bar as under a mod being copied)
+        auto status_row = [&](int row, const std::wstring& label, std::wstring v, uint32_t idle, bool installing, bool looking, bool arrows) {
             const bool sel = a.opt_sel == row;
             const D2D1_RECT_F r = D2D1::RectF(x0, y, x0 + rw, y + rh);
             row_shell(r, sel, !sel && a.mouse.x >= 0 && hit_at(r));
             a.hits.push_back({r, A_ROW, row, false});
             marquee(label, g_f.row, x0 + 18.f, y, rw - vw - 36.f, rh, sel ? kDark : kText, sel, 0);
+            if (arrows) {   // as value_control's
+                const D2D1_RECT_F vr = D2D1::RectF(r.right - 6.f - vw, y, r.right - 6.f, y + rh);
+                const float cy = y + rh / 2;
+                const uint32_t ac = sel ? kDark : 0xC4C4C4;
+                chevron(vr.left + 12.f, cy, true, ac);
+                chevron(vr.right - 12.f, cy, false, ac);
+                a.hits.push_back({D2D1::RectF(vr.left, vr.top, vr.left + 30.f, vr.bottom), A_LEFT, row, false});
+                a.hits.push_back({D2D1::RectF(vr.right - 30.f, vr.top, vr.right, vr.bottom), A_RIGHT, row, false});
+                a.hits.push_back({D2D1::RectF(vr.left + 30.f, vr.top, vr.right - 30.f, vr.bottom), A_TOGGLE, row, false});
+            }
             uint32_t vc = sel ? kDark : idle;
             if (installing) v = progress_text();
             else if (looking) v = T(T_UP_CHECKING);
@@ -4564,7 +4615,9 @@ struct Painter {
                 case SelfCheck::Current: v = T(T_UP_CURRENT, {me.current}); break;
                 case SelfCheck::Available: v = T(T_UP_AVAILABLE, {me.latest}); vc = kYellow; break;
             }
-            status_row(OPT_SELF, T(T_O_SELF_UPDATES), v, vc, a.up_busy == 2 && a.up_self, a.up_busy == 1);
+            const bool off = self_shows_off(a);
+            if (off) { v = T(T_UP_OFF); vc = kTextDim; }
+            status_row(OPT_SELF, T(T_O_SELF_UPDATES), v, vc, a.up_busy == 2 && a.up_self, a.up_busy == 1 && !off, !!a.updater);
         }
         // SF6 Mod Suite's own updates
         const SuiteCheck& c = a.up_check;
@@ -4580,7 +4633,10 @@ struct Painter {
                 case SuiteCheck::Current: v = c.unversioned > 0 ? T(T_UP_BY_HAND) : T(T_UP_CURRENT, {c.latest}); break;
                 case SuiteCheck::Available: v = T(T_UP_AVAILABLE, {c.latest}); vc = kYellow; break;
             }
-            status_row(OPT_SUITE, T(T_O_UPDATES), v, vc, a.up_busy == 2 && !a.up_self, a.up_busy == 1 && !a.game_dir.empty());
+            const bool off = suite_shows_off(a);
+            if (off) { v = T(T_UP_OFF); vc = kTextDim; }
+            status_row(OPT_SUITE, T(T_O_UPDATES), v, vc, a.up_busy == 2 && !a.up_self, a.up_busy == 1 && !a.game_dir.empty() && !off,
+                       suite_switchable(a) && a.updater);
         }
         {   // Start with Windows: a choice (arrows)
             const bool sel = a.opt_sel == OPT_STARTUP;
@@ -4607,7 +4663,7 @@ struct Painter {
             y += hh + 10.f;
         }
         {   // the same for the mods already in the folders: an action (F), the muted line under it
-            status_row(OPT_KEEPEXIST, T(T_O_KEEPEXIST), T(T_V_KEEPEXIST), a.game_dir.empty() ? kTextDim : kText, false, false);
+            status_row(OPT_KEEPEXIST, T(T_O_KEEPEXIST), T(T_V_KEEPEXIST), a.game_dir.empty() ? kTextDim : kText, false, false, false);
             y -= 4.f;
             const std::wstring hint = T(T_NOTE_KEEPEXIST);
             const float hh = std::max(21.f, text_h(hint, g_f.value_wrap, rw - 36.f));
@@ -4615,7 +4671,7 @@ struct Painter {
             y += hh + 10.f;
         }
         // Remove from this PC: an action (F), or nothing to remove
-        status_row(OPT_REMOVE, T(T_O_REMOVE), T(pc_any() ? T_V_REMOVE : T_V_NOTHING_PC), pc_any() ? kText : kTextDim, false, false);
+        status_row(OPT_REMOVE, T(T_O_REMOVE), T(pc_any() ? T_V_REMOVE : T_V_NOTHING_PC), pc_any() ? kText : kTextDim, false, false, false);
         y += 6.f;
         // Support the project: one muted line, then one action row per link (F opens it)
         {
@@ -4624,7 +4680,7 @@ struct Painter {
             text(intro, g_f.value_wrap, x0 + 18.f, y, rw - 36.f, hh + 4.f, kTextSoft);
             y += hh + 10.f;
             for (int i = 0; const SupportLink* l = support_link(i); ++i)
-                status_row(OPT_SUPPORT + i, l->name, T(T_V_OPEN_LINK), kText, false, false);
+                status_row(OPT_SUPPORT + i, l->name, T(T_V_OPEN_LINK), kText, false, false, false);
             y += 6.f;
         }
         // under them: what an install changes, as the game's box lists it
@@ -5051,7 +5107,7 @@ struct Painter {
         float py = y0 - a.panel_scroll;
         const float lx = px + 22.f;
         auto group_name = [&](const InstGroup& g) {
-            return g.kind == InstGroup::Character ? g.name : T(g.kind == InstGroup::Several ? T_I_SEVERAL : T_I_ALL_CHARS);
+            return g.kind == InstGroup::Character ? g.name : T(g.kind == InstGroup::Several ? T_I_SEVERAL : g.kind == InstGroup::Common ? T_VFX_COMMON : T_I_ALL_CHARS);
         };
         if (music) {
             music_panel(ip, py, y0, bottom);
@@ -6821,12 +6877,13 @@ struct Painter {
         const SelfCheck& me = a.self_check;
         const bool up_row = a.page == 2 && a.opt_sel == OPT_SUITE;   // on the suite's updates row: what it does, and F
         const bool self_row = a.page == 2 && a.opt_sel == OPT_SELF;  // on the sorter's own
+        const bool suite_off = suite_shows_off(a), self_off = self_shows_off(a);   // the rows' switches
         const bool crash_row = a.page == 3;
         std::wstring note = T(a.page == 1 ? (is_music(a) ? T_NOTE_MUSIC : show_page(a) ? (a.show_file ? T_NOTE_SHOW : T_NOTE_SHOW_NOFILE) : T_NOTE_INSTALLED)
                               : a.page == 3 ? (a.crash_sel == CR_DUMP ? T_NOTE_CRASH_DUMP : T_NOTE_CRASH)
                               : a.page == 4 ? (a.home_list ? T_NOTE_HOME_LIST : a.home_done || a.up_check.state == SuiteCheck::Current ? T_NOTE_HOME_DONE : T_NOTE_HOME)
                               : a.page == 8 ? (a.un_stage == 1 ? T_UNINSTALL_RUNNING : T_UN_NOTE_PAGE)
-                              : a.page != 2 ? T_NOTE : up_row ? T_NOTE_UPDATES : self_row ? T_NOTE_SELF_UPDATES
+                              : a.page != 2 ? T_NOTE : up_row ? (suite_off ? T_HOME_OFF : T_NOTE_UPDATES) : self_row ? (self_off ? T_HOME_OFF : T_NOTE_SELF_UPDATES)
                               : a.opt_sel == OPT_STARTUP ? T_NOTE_STARTUP : a.opt_sel == OPT_REMOVE ? T_NOTE_REMOVE : T_NOTE_OPTIONS);
         uint32_t nc = 0xDADADA;
         if (const MusicTrack* mt = a.page == 1 ? music_track_at(a) : nullptr) {
@@ -6864,7 +6921,7 @@ struct Painter {
             note = T(self_row ? T_NOTE_SELF_UPDATE_HERE : T_NOTE_SELF_UPDATE, {me.latest});
             nc = kYellow;
         }
-        else if (((up_row && up.state == SuiteCheck::Failed) || (self_row && me.state == SelfCheck::Failed)) && !a.up_busy)
+        else if (((up_row && !suite_off && up.state == SuiteCheck::Failed) || (self_row && !self_off && me.state == SelfCheck::Failed)) && !a.up_busy)
             note = T(T_NOTE_UPDATE_FAILED);
         else if (a.game_running) note = T(T_NOTE_RUNNING);
         if (a.page == 4 && a.home_news) note.clear();
@@ -6938,10 +6995,12 @@ struct Painter {
                 x = esc_hint(x, cy);
             }
         } else if (a.page == 2) {
-            if (a.opt_sel == OPT_SUITE)
-                x = hint(x, cy, L"F", T(update_installable(a) ? T_H_UPDATE : T_H_CHECK), A_UPDATE, !a.up_busy && !a.game_dir.empty());
-            else if (a.opt_sel == OPT_SELF)
-                x = hint(x, cy, L"F", T(self_installable(a) ? T_H_UPDATE : T_H_CHECK), A_UPDATE, !a.up_busy);
+            if (a.opt_sel == OPT_SUITE) {   // a row turned off: no F hint, F turns it on (as on Start with Windows)
+                if (!suite_shows_off(a))
+                    x = hint(x, cy, L"F", T(update_installable(a) ? T_H_UPDATE : T_H_CHECK), A_UPDATE, !a.up_busy && !a.game_dir.empty());
+            } else if (a.opt_sel == OPT_SELF) {
+                if (!self_shows_off(a)) x = hint(x, cy, L"F", T(self_installable(a) ? T_H_UPDATE : T_H_CHECK), A_UPDATE, !a.up_busy);
+            }
             else if (a.opt_sel == OPT_KEEPEXIST)
                 x = hint(x, cy, L"F", T(T_V_KEEPEXIST), A_UPDATE, !a.game_dir.empty());
             else if (a.opt_sel == OPT_REMOVE)
@@ -7213,6 +7272,12 @@ void do_action(App& a, const Hit& h) {
     if (a.page == 2 && (h.a == A_LEFT || h.a == A_RIGHT || h.a == A_TOGGLE) && h.item == OPT_STARTUP) {   // Start with Windows
         select_option(a, OPT_STARTUP);
         set_startup(a, !a.startup_on);
+        return;
+    }
+    if (a.page == 2 && (h.a == A_LEFT || h.a == A_RIGHT || h.a == A_TOGGLE) && (h.item == OPT_SUITE || h.item == OPT_SELF)) {   // updates
+        select_option(a, h.item);
+        toggle_auto(a, h.item);
+        invalidate(a);
         return;
     }
     if (a.page == 2 && (h.a == A_LEFT || h.a == A_RIGHT || h.a == A_TOGGLE)) {   // its value row: the language
@@ -7965,8 +8030,8 @@ LRESULT CALLBACK wnd_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
             switch (wp) {
                 case VK_UP: select_option(a, (a.opt_sel + opt_rows() - 1) % opt_rows()); break;   // the rows wrap
                 case VK_DOWN: select_option(a, (a.opt_sel + 1) % opt_rows()); break;
-                case VK_LEFT: if (a.opt_sel == 0) change_language(a, -1); else if (a.opt_sel == OPT_STARTUP && !(lp & (1 << 30))) set_startup(a, !a.startup_on); else if (a.opt_sel == OPT_KEEPPAK && !(lp & (1 << 30))) { a.keep_pak = !a.keep_pak; keep_pak_set(a.keep_pak); invalidate(a); } break;
-                case VK_RIGHT: if (a.opt_sel == 0) change_language(a, 1); else if (a.opt_sel == OPT_STARTUP && !(lp & (1 << 30))) set_startup(a, !a.startup_on); else if (a.opt_sel == OPT_KEEPPAK && !(lp & (1 << 30))) { a.keep_pak = !a.keep_pak; keep_pak_set(a.keep_pak); invalidate(a); } break;
+                case VK_LEFT: if (a.opt_sel == 0) change_language(a, -1); else if (a.opt_sel == OPT_STARTUP && !(lp & (1 << 30))) set_startup(a, !a.startup_on); else if (a.opt_sel == OPT_KEEPPAK && !(lp & (1 << 30))) { a.keep_pak = !a.keep_pak; keep_pak_set(a.keep_pak); invalidate(a); } else if ((a.opt_sel == OPT_SUITE || a.opt_sel == OPT_SELF) && !(lp & (1 << 30))) { toggle_auto(a, a.opt_sel); invalidate(a); } break;
+                case VK_RIGHT: if (a.opt_sel == 0) change_language(a, 1); else if (a.opt_sel == OPT_STARTUP && !(lp & (1 << 30))) set_startup(a, !a.startup_on); else if (a.opt_sel == OPT_KEEPPAK && !(lp & (1 << 30))) { a.keep_pak = !a.keep_pak; keep_pak_set(a.keep_pak); invalidate(a); } else if ((a.opt_sel == OPT_SUITE || a.opt_sel == OPT_SELF) && !(lp & (1 << 30))) { toggle_auto(a, a.opt_sel); invalidate(a); } break;
                 case VK_RETURN: case 'F': if (a.opt_sel != OPT_LANG && !(lp & (1 << 30))) update_action(a); break;   // not again while held
                 case 'O': if (a.opt_sel == OPT_SUITE && !(lp & (1 << 30))) show_zip(a); break;
                 default: break;

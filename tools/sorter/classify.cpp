@@ -147,6 +147,7 @@ const char* category_key(Category c) {
         case Category::Colours: return "colours";
         case Category::Music: return "music";
         case Category::Sound: return "sound";
+        case Category::Vfx: return "vfx";
         default: return "unknown";
     }
 }
@@ -160,6 +161,7 @@ TextId category_text(Category c) {
         case Category::Colours: return T_CAT_COLOURS;
         case Category::Music: return T_CAT_MUSIC;
         case Category::Sound: return T_CAT_SOUND;
+        case Category::Vfx: return T_CAT_VFX;
         default: return T_CAT_UNKNOWN;
     }
 }
@@ -355,6 +357,40 @@ SoundLook look_sound(const std::vector<std::wstring>& names) {
     return s;
 }
 
+// ---- VFX mods ----
+// What an item's natives files say about visual effects, as the Slots Loader's VFX loader (stages/loader/vfx_mods.cpp) takes them: every
+// file under natives/stm/product/vfx/ (any case). A fighter's effects are natives/stm/product/vfx/character/fgm/esfNNN/...; the
+// others (character/cmn/..., resource/texture, material, mesh, UV sequences, curves...) are common effects and what effects name.
+struct VfxLook {
+    size_t natives = 0, vfx = 0;
+    size_t fighter_files = 0;    // of vfx: under character/fgm/esfNNN/
+    std::map<int, size_t> per;   // fighter -> its effect files
+};
+
+VfxLook look_vfx(const std::vector<std::wstring>& names) {
+    static const std::wstring kVfxRoot = L"natives/stm/product/vfx/";
+    static const std::wstring kRoot = L"natives/stm/product/vfx/character/fgm/esf";
+    VfxLook v;
+    for (auto& n : names) {
+        std::wstring l = lower_w(n);
+        for (auto& ch : l) if (ch == L'\\') ch = L'/';
+        size_t at = l.rfind(L"natives/", 0) == 0 ? 0 : l.find(L"/natives/");
+        if (at == std::wstring::npos) continue;
+        if (at) ++at;
+        ++v.natives;
+        const std::wstring np = l.substr(at);
+        if (np.size() <= kVfxRoot.size() || np.compare(0, kVfxRoot.size(), kVfxRoot) != 0) continue;
+        if (np.back() == L'/') continue;   // a folder entry
+        ++v.vfx;
+        if (np.compare(0, kRoot.size(), kRoot) != 0 || np.size() < kRoot.size() + 4) continue;
+        const wchar_t* d = np.c_str() + kRoot.size();
+        if (!iswdigit(d[0]) || !iswdigit(d[1]) || !iswdigit(d[2]) || d[3] != L'/') continue;
+        ++v.fighter_files;
+        v.per[(d[0] - L'0') * 100 + (d[1] - L'0') * 10 + (d[2] - L'0')]++;
+    }
+    return v;
+}
+
 // The logo the loader would take among a series' pictures: cover.*, else the first by name
 std::wstring logo_pick(std::vector<std::wstring> pics) {
     std::sort(pics.begin(), pics.end(), [](const std::wstring& a, const std::wstring& b) { return _wcsicmp(a.c_str(), b.c_str()) < 0; });
@@ -391,7 +427,7 @@ void classify_init(ClassifyContext& ctx) {
 // One item
 // ---------------------------------------------------------------------------------------------
 
-Classification classify(const std::wstring& path_in, const ClassifyContext& ctx, int seq) {
+static Classification classify_base(const std::wstring& path_in, const ClassifyContext& ctx, int seq, VfxLook* vfx_out) {
     Classification c;
     std::wstring path = path_in;
     while (path.size() > 3 && (path.back() == L'\\' || path.back() == L'/')) path.pop_back();
@@ -484,6 +520,7 @@ Classification classify(const std::wstring& path_in, const ClassifyContext& ctx,
     if (kind == 0) walk_names(root, L"", 0, names);
     else if (kind == 1) names = archive_names;
     const SoundLook sl = look_sound(names);
+    if (vfx_out) *vfx_out = look_vfx(names);
     if (kind == 0 || kind == 1) {
         const MusicLook ml = look_music(names);
         const std::wstring ext = ext_of(c.name);
@@ -701,7 +738,6 @@ Classification classify(const std::wstring& path_in, const ClassifyContext& ctx,
         c.sound_banks = sl.banks;   // several mods of one voice live side by side: the game's Character-Specific Settings chooses
         return c;
     }
-
     // ---- Not recognised: why ----
     const bool costume_paths = cp.units > 0 || sp.natives_files > 0;
     const bool stage_paths = sp.first_other.find("/environment/stage/") != std::string::npos;
@@ -727,6 +763,64 @@ Classification classify(const std::wstring& path_in, const ClassifyContext& ctx,
     if (ctx.game_dir.empty() && (c.reason.id == R_NO_COSTUME_INDEX || c.reason.id == R_NO_STAGE_INDEX || c.reason.id == R_PAK_NO_INDEX))
         c.reason = {R_NO_GAME, {}};
     if (sp.gui_files) c.found.push_back({T_F_GUI_ONLY, {num(sp.gui_files)}});
+    return c;
+}
+
+// ---------------------------------------------------------------------------------------------
+// VFX (stages/loader/vfx_mods.cpp): what the VFX loader takes of a pack is every file under natives/stm/product/vfx/. A pack with
+// such files is a VFX mod for each fighter whose folder (character/fgm/esfNNN) it changes; with none it is a "common" pack (the
+// common effects, and what effects name: textures, materials, meshes, UV sequences, curves). The loader leaves the pack's other files
+// to the other loaders, so a pack that is also a costume, colours, a stage... is BOTH: its main kind as before, and a VFX entry
+// (Classification::also_vfx, a second copy placed in vfx_mods by place_item).
+// ---------------------------------------------------------------------------------------------
+
+// Where a VFX entry goes, and its lines: `c` has its path, name and kind; `found` receives one line per fighter (or the common one)
+static void fill_vfx(Classification& c, const VfxLook& vl, const std::wstring& archive_name, const ClassifyContext& ctx, std::vector<Msg>& found) {
+    c.cat = Category::Vfx;
+    c.fighters.clear();
+    c.characters.clear();
+    for (auto& [f, n] : vl.per) {
+        c.fighters.push_back(f);
+        c.characters.push_back(fighter_folder(f, ctx));
+        found.push_back({T_F_VFX_FILES, {fighter_folder(f, ctx), num(n)}});
+    }
+    const size_t common = vl.vfx - vl.fighter_files;   // the files of no fighter's folder
+    if (c.fighters.empty()) found.push_back({T_F_VFX_COMMON, {num(common)}});
+    else if (common > 0) found.push_back({T_F_VFX_ALSO_COMMON, {num(common)}});
+    // as the sounds: a character's folder; an archive for several at the top, a folder for several in all_chars; a pack of common
+    // effects alone in "common" (the Installed page names that folder)
+    std::wstring sub;
+    if (c.fighters.empty()) sub = L"\\common";
+    else if (c.fighters.size() == 1 || (c.kind == ItemKind::Folder && !c.fighters.empty())) sub = L"\\" + from_utf8(c.characters[0]);
+    else if (c.kind == ItemKind::Folder) sub = L"\\all_chars";
+    c.dest_dir = L"reframework\\vfx_mods" + sub;
+    c.dest_name = archive_name;   // several VFX mods of one character live side by side: each is a choice in the game
+}
+
+Classification classify(const std::wstring& path_in, const ClassifyContext& ctx, int seq) {
+    VfxLook vl;
+    Classification c = classify_base(path_in, ctx, seq, &vl);
+    // a pak's entries are hashes, a lone file has no tree: only archives and folders are read for VFX files
+    if (vl.vfx == 0 || (c.kind != ItemKind::Archive && c.kind != ItemKind::Folder) || c.cat == Category::Vfx || c.cat == Category::Music) return c;
+    const std::wstring ext = ext_of(c.name);
+    const bool named_archive = ext == L".zip" || ext == L".7z" || ext == L".rar";
+    const std::wstring archive_name = c.kind == ItemKind::Archive && !named_archive ? c.name + L"." + from_utf8(c.archive_kind) : c.name;
+    if (c.cat == Category::Unknown) {
+        // nothing else claimed it: the VFX loader takes its VFX files, the rest is left out
+        c.reason = Msg{};
+        fill_vfx(c, vl, archive_name, ctx, c.found);
+        return c;
+    }
+    // another kind AND VFX files: both entries
+    auto part = std::make_shared<Classification>();
+    part->path = c.path;
+    part->name = c.name;
+    part->kind = c.kind;
+    part->archive_kind = c.archive_kind;
+    fill_vfx(*part, vl, archive_name, ctx, part->found);
+    c.found.push_back({T_F_VFX_ALSO, {num(vl.vfx)}});
+    for (auto& m : part->found) c.found.push_back(m);
+    c.also_vfx = part;
     return c;
 }
 
@@ -789,6 +883,7 @@ std::string classification_json(const Classification& c, const ClassifyContext&,
         for (size_t i = 0; i < c.sound_banks.size(); ++i) j += (i ? ", " : "") + jstr(c.sound_banks[i]);
         j += "]";
     }
+    if (c.also_vfx) j += ", \"also_vfx\": " + jstr(to_utf8(destination_rel(*c.also_vfx, false)));
     j += std::string(", \"nsfw_guess\": ") + (c.nsfw_guess ? "true" : "false");
     if (c.cat == Category::Costume) j += ", \"nsfw_reason\": " + jstr(tr_en(c.nsfw_why));
     if (!c.nsfw_options.empty()) {

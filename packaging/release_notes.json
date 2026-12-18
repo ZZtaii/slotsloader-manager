@@ -2,6 +2,47 @@
   "format": "sf6suite-notes-1",
   "releases": [
     {
+      "version": "1.73.8",
+      "date": "2026-12-18",
+      "new": [
+        "VFX mods: effect mods installed with the Manager are picked on a new VFX row under Drive Rush, per character and per side. Online only your side uses it: the opponent keeps the game's effects.",
+        "Common VFX row in Options > Interface > Other Settings, for mods that change the effects every fighter shares, such as hit sparks.",
+        "[Manager 2.6.0] VFX mods are recognised and installed for the VFX rows, packs of shared effects and outfits that carry effects included.",
+        "Display Distance: a zone holding Normal Throw steps through the fighter's own throws with left / right (Zangief, Dhalsim, Alex)."
+      ],
+      "fixed": [
+        "Character Damage Online works again after the game update of December 17.",
+        "Custom Combos: a combo recorded against a burnt-out opponent (or in burnout) starts that way again, and such recordings can be shared."
+      ],
+      "modified": [
+        "Character select on a controller: Edit Drive Colors is now on L2 and the outfit's parts on R2, as the game uses L1 / R1 there. Keyboard keys are unchanged.",
+        "Display Distance: move reaches updated for the game update of December 17."
+      ]
+    },
+    {
+      "version": "1.73.7",
+      "date": "2026-12-18",
+      "fixed": [
+        "Custom colors (MC and color mods) now apply in Custom Rooms, their training area included, in online matches and on the Battle Settings preview, also on added outfits and their parts such as a fan.",
+        "A custom color made on an outfit whose color 02 uses other materials now shows."
+      ],
+      "modified": [
+        "Fighter Settings keeps a custom color for each fighter and outfit: it comes back when you return to that outfit.",
+        "[Manager 2.5.2] Options: the two update rows are On / Off choices, so updates can be turned back on from the Manager.",
+        "Doctor's Office: a case now stays open one week.",
+        "Custom Combos: the combos shipped before 1.73.5 are marked [old]."
+      ]
+    },
+    {
+      "version": "1.73.6",
+      "date": "2026-12-17",
+      "fixed": [
+        "Outfit and stage mods made before the Street Fighter 6 update of December 17 load again: the loader brings their files to the game's new format. Thanks to ZZtaii for the fix.",
+        "[Manager 2.5.1] The same fix when the Manager installs mods.",
+        "Mods installed by ZZtaii's Slotsloader Manager: option groups that are one choice now give one outfit per option instead of every pairing."
+      ]
+    },
+    {
       "version": "1.73.5",
       "date": "2026-12-16",
       "new": [
