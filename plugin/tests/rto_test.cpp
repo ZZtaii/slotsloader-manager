@@ -831,6 +831,26 @@ int main(int argc, char** argv) {
         check(w.find("\"select_options_button\": \"R1\"") != std::string::npos, "settings: the written text");
     }
 
+    {   // the one-time move of the costume options' pad button R1 -> R2 (18/12)
+        std::string o;
+        check(slots::json_migrate_select_button("{\"display_nsfw\": true, \"select_options_button\": \"R1\", \"select_options_key\": \"C\"}", o),
+              "migration: an old R1 settings.json is rewritten");
+        slots::Json k;
+        check(slots::json_parse(o, k) && k.get("select_options_button")->as_str() == "R2" && k.get("select_options_button_v")->as_int() == 2
+              && k.get("select_options_key")->as_str() == "C" && k.get("display_nsfw")->b, "migration: R2 + marker, other keys kept");
+        std::string again;
+        check(!slots::json_migrate_select_button(o, again), "migration: the marker stops a second move");
+        std::string r1;   // a player who sets R1 on purpose afterwards
+        check(!slots::json_migrate_select_button("{\"select_options_button\": \"R1\", \"select_options_button_v\": 2}", r1), "migration: R1 with the marker stays");
+        check(slots::json_migrate_select_button("{\"select_options_button\": \"L1\"}", o) && slots::json_parse(o, k)
+              && k.get("select_options_button")->as_str() == "L1" && k.get("select_options_button_v")->as_int() == 2, "migration: another button kept, marker added");
+        check(slots::json_migrate_select_button("{\"display_nsfw\": false}", o) && slots::json_parse(o, k) && !k.get("select_options_button")
+              && k.get("select_options_button_v")->as_int() == 2, "migration: no button key: marker only (the default is R2)");
+        check(!slots::json_migrate_select_button("not json", o) && !slots::json_migrate_select_button("", o), "migration: unreadable file untouched");
+        check(slots::json_migrate_select_button("\xEF\xBB\xBF{\"select_options_button\": \"r1\"}", o) && slots::json_parse(o, k)
+              && k.get("select_options_button")->as_str() == "R2", "migration: BOM and lower case");
+    }
+
     // Replays > Settings: a replay's forced options, over the player's own choices, which only ever get read
     {
         Choices own;

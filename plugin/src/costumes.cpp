@@ -432,7 +432,7 @@ void load_registry() {
 // A fresh settings.json: every key with its default (select_options_*: rto_select.cpp, the costume options on the
 // character select)
 const char* kSettingsDefault = "{\n    \"display_nsfw\": false,\n    \"online_outfit\": \"Outfit 1\",\n"
-                               "    \"select_options_button\": \"R1\",\n    \"select_options_key\": \"C\"\n}\n";
+                               "    \"select_options_button\": \"R2\",\n    \"select_options_button_v\": 2,\n    \"select_options_key\": \"C\"\n}\n";
 // settings.json with one key set, the other keys kept as they are (json.cpp's json_with_key)
 std::string settings_with(const char* key, const Json& v) { return json_with_key(read_file(kSettings), key, v, kSettingsDefault); }
 std::string settings_with_nsfw(bool on) {
@@ -461,6 +461,13 @@ bool read_nsfw_setting(const char* why) {
     if (st && json_parse(text, j)) {
         if (const Json* d = j.get("display_nsfw"); d && d->kind == Json::Bool) on = d->b;
         if (const Json* o = j.get("online_outfit"); o && o->kind == Json::String) dt = _stricmp(o->s.c_str(), "DriveTech") == 0;
+    }
+    if (st && !text.empty()) {   // 18/12: the costume options' pad button R1 -> R2, once (marker select_options_button_v)
+        std::string moved;
+        if (json_migrate_select_button(text, moved) && write_file(kSettings, moved)) {
+            g_settings_stamp = settings_stamp();
+            logf("costumes: settings.json: select_options_button moved from R1 to R2 once (select_options_button_v: 2)");
+        }
     }
     if (!st) {   // a fresh install: the file, so the setting can be found (off)
         CreateDirectoryA("reframework/data/SF6_CostumeSlots_data", nullptr);

@@ -100,6 +100,11 @@ extern "C" __declspec(dllexport) int SF6VoiceSlots_List(char* buf, int cap) {
     __try { return voice_slots_list(buf, cap); }
     __except (EXCEPTION_EXECUTE_HANDLER) { return -1; }
 }
+// The VFX slots of reframework\vfx_mods, "key\tfighter\tname\tcontainers\n" each (stages/loader/vfx_mods.hpp): same contract as SF6VoiceSlots_List
+extern "C" __declspec(dllexport) int SF6VfxSlots_List(char* buf, int cap) {
+    __try { return stage_loader_vfx_list(buf, cap); }
+    __except (EXCEPTION_EXECUTE_HANDLER) { return -1; }
+}
 // The chosen voice slots' keys, comma-separated, the whole choice: served at once (stage_redirect.hpp)
 extern "C" __declspec(dllexport) int SF6VoiceSlots_Apply(const char* keys) {
     __try { return voice_slots_apply(keys); }

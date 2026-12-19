@@ -764,7 +764,7 @@ def main():
     common = ("common", CODE)
     core_api = ("core/include", HEADERS)
     signature = ("common/third_party/monocypher", CODE)     # the updater's signature check (Ed25519), in the core and the plugin
-    check_fresh("Native Core", "build/core/sf6core_native.dll", [("core/src", CODE), core_api, ("updater/src", CODE), signature], core_v)
+    check_fresh("Native Core", "build/core/sf6core_native.dll", [("core/src", CODE), core_api, ("updater/src", CODE), ("plugin/src/scroll_logic.hpp", CODE), signature], core_v)
     check_fresh("Slots Loader (proxy)", "build/amd_ags_x64.dll", [("costumes/loader", CODE), ("stages/loader", CODE), ("proxy", CODE), common])
     updater = ("updater/src", CODE)        # the in-game updater, in the core and the plugin
     check_fresh("Slots Loader (plugin)", "build/SF6_CostumeSlotsNative.dll", [("plugin/src", CODE), ("plugin/include", HEADERS), core_api, updater, signature], sl_v)

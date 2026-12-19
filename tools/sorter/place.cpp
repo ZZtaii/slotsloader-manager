@@ -138,8 +138,8 @@ void remove_any(const std::wstring& p) {
 
 }  // namespace
 
-PlaceResult place_item(const std::wstring& game_dir, const Classification& c, bool nsfw, bool replace,
-                       CopyProgress progress, void* progress_ctx) {
+static PlaceResult place_one(const std::wstring& game_dir, const Classification& c, bool nsfw, bool replace,
+                             CopyProgress progress, void* progress_ctx) {
     PlaceResult r;
     if (game_dir.empty()) { r.error = {E_NO_GAME, {}}; return r; }
     if (c.cat == Category::Unknown) return r;
@@ -283,5 +283,17 @@ MoveResult move_costume_root(const std::wstring& game_dir, bool from_nsfw, const
     keep_pak_renamed(game_dir, std::wstring(L"reframework\\") + (from_nsfw ? L"costume_mods_nsfw" : L"costume_mods") + sub + L"\\" + name, r.dest);
     pictures_rekey(pic_key, dst);
     r.ok = true;
+    return r;
+}
+
+// A pack that is also a VFX mod (Classification::also_vfx) is copied a second time into reframework\vfx_mods once its main copy is in
+// place: two entries from one archive, each removable on its own. A VFX copy that fails is the item's failure (the main copy stays).
+PlaceResult place_item(const std::wstring& game_dir, const Classification& c, bool nsfw, bool replace,
+                       CopyProgress progress, void* progress_ctx) {
+    PlaceResult r = place_one(game_dir, c, nsfw, replace, progress, progress_ctx);
+    if (c.also_vfx && r.state == PlaceResult::Installed) {
+        PlaceResult v = place_one(game_dir, *c.also_vfx, false, replace, progress, progress_ctx);
+        if (v.state == PlaceResult::Failed) return v;
+    }
     return r;
 }

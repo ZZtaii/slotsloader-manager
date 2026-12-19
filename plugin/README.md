@@ -274,7 +274,7 @@ same wait before a new fighter / outfit, a colour recoloured in place, shown onl
 frames (`FighterId`, `GetCostumeId()`, `GetColorId()`, the Color row's text: a Color Mod entry's label is that entry on
 colour 02, asked by the preview scope; Random outfit / colour: Outfit 1 / colour 01). The room's fighter is rto's preview
 model meanwhile (`rto::popup_preview`): it wears the costume options of the popup's side, this visit's pending ones first (the
-R1 options mode's rows), a stepped row at once; a model first shows once it wore them (or a second after it was ready,
+R2 options mode's rows), a stepped row at once; a model first shows once it wore them (or a second after it was ready,
 logged). The picture is a copy of the Costume row's right arrow panel (`c_slots_preview` under `c_main`, its `e_tex_arrow`)
 showing the room's render target, with Fighter Settings' preview camera on it (`rto_camera.cpp`, `camera::open_popup`: the
 FighterSpinCtrl above the room's model; right stick turn, L3 + right stick pan, R2 / L2 zoom, mouse over the picture, PageUp /

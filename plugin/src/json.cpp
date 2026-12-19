@@ -158,4 +158,23 @@ std::string json_with_key(const std::string& text, const char* key, const Json& 
     return json_write(j) + "\n";
 }
 
+bool json_migrate_select_button(const std::string& text, std::string& out) {
+    std::string t = text;
+    if (t.compare(0, 3, "\xEF\xBB\xBF") == 0) t.erase(0, 3);
+    Json j;
+    if (t.empty() || !json_parse(t, j) || j.kind != Json::Object) return false;
+    if (const Json* v = j.get("select_options_button_v"); v && v->kind == Json::Number && v->num >= 2) return false;
+    std::string cur;
+    if (const Json* b = j.get("select_options_button"); b && b->kind == Json::String) cur = b->s;
+    for (auto& c : cur) if (c >= 'a' && c <= 'z') c = static_cast<char>(c - 'a' + 'A');
+    std::string r = t;
+    if (cur == "R1") {
+        Json b; b.kind = Json::String; b.s = "R2";
+        r = json_with_key(r, "select_options_button", b, "{}");
+    }
+    Json m; m.kind = Json::Number; m.num = 2;
+    out = json_with_key(r, "select_options_button_v", m, "{}");
+    return true;
+}
+
 } // namespace slots

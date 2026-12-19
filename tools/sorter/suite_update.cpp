@@ -317,6 +317,19 @@ void fill_release(SuiteCheck& c, const Manifest& m, const std::string& text, con
 
 }  // namespace
 
+bool set_suite_auto(const std::wstring& game_dir, bool on) {
+    if (game_dir.empty()) return false;
+    const Paths p(game_dir);
+    if (!make_dirs(p.data)) return false;
+    // the Manager's own switch followed this one until now (absent): written down as it is, so that its row stays as it shows
+    if (settings_value(kSelfAutoSetting).empty()) set_self_auto(load_state(p).check);
+    if (!update_state(p, [&](State& s) { s.check = on; })) return false;   // the player's other keys and answers kept
+    append_log(p, std::string("Manager: the automatic look-up for updates turned ") + (on ? "on" : "off") + " (Options)");
+    return true;
+}
+
+void set_self_auto(bool on) { save_settings_value(kSelfAutoSetting, on ? "1" : "0"); }
+
 SuiteCheck suite_check(const std::wstring& game_dir, bool asked, const std::wstring& manifest_file, SelfCheck* self, const std::string& tag) {
     SuiteCheck c;
     const Paths p(game_dir);
@@ -345,10 +358,15 @@ SuiteCheck suite_check(const std::wstring& game_dir, bool asked, const std::wstr
         }
         c.base_present = base_present(p.root);
     }
-    const bool self_wants = self && (asked || check_on);
+    c.auto_on = check_on;
+    // the Manager's own switch (settings.ini self_updates); absent: the game folder's, as before it had its own
+    const std::string own = settings_value(kSelfAutoSetting);
+    const bool self_on = own == "1" ? true : own == "0" ? false : check_on;
+    const bool self_wants = self && (asked || self_on);
     if (self) {
         *self = SelfCheck();
         self->current = kSorterVersion;
+        self->auto_on = self_on;
         self->state = self_wants ? SelfCheck::Unknown : SelfCheck::Off;
     }
     if (!suite_wants && !fresh_wants && !self_wants) return c;
@@ -737,7 +755,8 @@ std::string suite_check_json(const SuiteCheck& c) {
     for (size_t k = 0; k < c.lines.size(); ++k)
         j += std::string(k ? "," : "") + "{\"name\":" + json_text(c.lines[k].name) + ",\"from\":" + json_text(c.lines[k].from) + ",\"to\":" +
              json_text(c.lines[k].to) + "}";
-    j += "],\"manager_mode\":" + std::string(c.manager ? "true" : "false") + ",\"reframework_present\":" + (c.base_present ? "true" : "false") +
+    j += "],\"auto\":" + std::string(c.auto_on ? "true" : "false") + ",\"manager_mode\":" + (c.manager ? "true" : "false") +
+         ",\"reframework_present\":" + (c.base_present ? "true" : "false") +
          ",\"reframework\":" + (c.has_base ? json_text(c.base.version) : std::string("null")) + ",\"packages\":[";
     for (size_t k = 0; k < c.packages.size(); ++k) {
         const SuitePackage& p = c.packages[k];
@@ -749,8 +768,8 @@ std::string suite_check_json(const SuiteCheck& c) {
 
 std::string self_check_json(const SelfCheck& c) {
     static const char* const names[] = { "unknown", "off", "failed", "current", "available" };
-    return std::string("{\"sorter\":\"") + names[c.state] + "\",\"current\":" + json_text(c.current) + ",\"latest\":" +
-           json_text(c.latest) + ",\"why\":" + json_text(c.why) + "}";
+    return std::string("{\"sorter\":\"") + names[c.state] + "\",\"auto\":" + (c.auto_on ? "true" : "false") + ",\"current\":" +
+           json_text(c.current) + ",\"latest\":" + json_text(c.latest) + ",\"why\":" + json_text(c.why) + "}";
 }
 
 std::string suite_install_json(const SuiteInstall& r) {

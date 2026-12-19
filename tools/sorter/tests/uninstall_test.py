@@ -39,7 +39,7 @@ PLAYER = ["reframework/data/SF6_Costumes_Data", "reframework/data/SF6_CostumeSlo
           "reframework/data/SF6_CustomTrials_data", "reframework/data/SF6_TrainingLab", "reframework/data/profile_mod.ini",
           "reframework/costume_mods", "reframework/stage_mods", "reframework/music_mods", "SF6_Manager_removed"]
 MOD_DIRS = ["reframework\\costume_mods", "reframework\\costume_mods_nsfw", "reframework\\color_mods", "reframework\\stage_mods",
-            "reframework\\title_mods", "reframework\\ui_mods", "reframework\\music_mods", "reframework\\sound_mods", "SF6_Manager_removed"]
+            "reframework\\title_mods", "reframework\\ui_mods", "reframework\\music_mods", "reframework\\sound_mods", "reframework\\vfx_mods", "SF6_Manager_removed"]
 REF_ROOT = ["re2_fw_config.txt", "re2_framework_log.txt", "re2_framework_log.prev.txt", "reframework_crash.dmp",
             "reframework_accessed_files.txt"]
 
@@ -187,7 +187,7 @@ class Case:
         own_prefixes = ["reframework/plugins/" + p.lower() for p in OUR_PLUGINS] + [r.lower() for r in OUR_ROOT] + \
                        ["reframework/data/sf6_", "reframework/data/sf6core/", "reframework/data/profile_mod", "reframework/costume_mods",
                         "reframework/costume_mods_nsfw", "reframework/color_mods", "reframework/stage_mods", "reframework/title_mods",
-                        "reframework/ui_mods", "reframework/music_mods", "reframework/sound_mods", "sf6_manager_removed/",
+                        "reframework/ui_mods", "reframework/music_mods", "reframework/sound_mods", "reframework/vfx_mods", "sf6_manager_removed/",
                         "re_chunk_000.pak.patch_002.pak", "re_chunk_000.pak.patch_003.pak", "amd_ags_x64.dll",
                         "reframework/autorun/sf6_costumeslots.lua.old", "dinput8.dll", "reframework_license.txt"] + \
                        [r.lower() for r in REF_ROOT]

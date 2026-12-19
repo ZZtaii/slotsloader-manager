@@ -1100,7 +1100,7 @@ ScissorRect, local to the text, moves the other way. That class itself isn't use
 ## Options on the character select: `plugin/src/rto_select.cpp` (no new core capability)
 
 - **What**: in a side's panel of the character select (agents `ui10505` P1, `ui10507` P2; rows Costume, Color,
-  Control Type, Button Preset), **R1** on that player's pad or **C** on the keyboard (the keyboard's player, as the
+  Control Type, Button Preset), **R2** (R1 until 18/12) on that player's pad or **C** on the keyboard (the keyboard's player, as the
   game assigns it) shows the options of the outfit that side's model wears, in the panel's own four rows: the rows
   of the Battle Settings menu (`rows()`: one choice row per pick group, one On / Off row per toggle; no Player side,
   no Restore defaults: the side is the panel's). Left / Right change the focused row (wrapping), Up / Down move
@@ -1109,7 +1109,7 @@ ScissorRect, local to the text, moves the other way. That class itself isn't use
   the first to the last (the CRSM recording slots' rule; `panel_move` / `panel_arrow` / `panel_arrow_left` in
   `rto_data.cpp`, unit-tested). Fewer than four rows: the others are hidden. B / Esc or Decide put the panel back
   (Esc leaves the mode only: the press is not a Back for the screen, IsDecide / IsCancel answer false 15 frames
-  after); R1 / C do nothing while the options show (Wael 20/10; logged).
+  after); R2 / C do nothing while the options show (Wael 20/10; logged).
 - **Arrows**: a copy of the row's title (`e_text_slots_arrow`, the core's `ui_clone_control`, core 0.8.2+) next to
   it (same parent, font, size and colour), on the title's line (its control point row), its glyph's left edge 45 units
   (root space, 1080p) left of the title's left edge, further left when the glyph would end less than 8 units from the
@@ -1152,11 +1152,11 @@ ScissorRect, local to the text, moves the other way. That class itself isn't use
 - **Saved and shown** like the Battle Settings menu's (`costume_choices.json`, offline the panel's side, `keep_hidden`
   for hidden NSFW choices); `choices_changed()` makes the side's select model (`FighterVisual_01 / _02`, `select_tick`)
   wear it on its next pass (at most 10 frames).
-- **Keys**: `reframework\data\SF6_CostumeSlots_data\settings.json`: `"select_options_button"`: `R1` (default), `L1`,
-  `R2`, `L2`, `R3`, `L3` or `off`; `"select_options_key"`: `C` (default, the user's choice 20/10), any letter or
+- **Keys**: `reframework\data\SF6_CostumeSlots_data\settings.json`: `"select_options_button"`: `R2` (default since 18/12, `R1` before; settings.json written with the old default is moved to R2 once, marker `"select_options_button_v": 2`: a later R1 stays), `L1`,
+  `R1`, `L2`, `R3`, `L3` or `off`; `"select_options_key"`: `C` (default, the user's choice 20/10), any letter or
   digit, `auto` (the game's keyboard key of its UI tab action UITabR, the keyboard twin of R1: E on AZERTY) or `off`.
   Read each time the screen opens. A fresh settings.json lists them; the NSFW row keeps them when it writes the file.
-  R1 is the game's `UITabR` (input id 74): nothing in the game data at hand says the select screen uses it, but its
+  R1 (the old default) is the game's `UITabR` (input id 74), which the select screen uses for its advantage section (user report 18/12); its
   input table could not be read offline, so the plugin logs the game's own guide bars of the screen once a visit and
   warns when they already show the button or the key (`rto select: the game's guide on the character select`).
 - **How** (the Color Mod's DI mode technique on this same panel, `colormod/src/screens/dipanel*.cpp`): the four rows
@@ -1178,20 +1178,20 @@ ScissorRect, local to the text, moves the other way. That class itself isn't use
   same rows. The plugin keeps each side's owner: `int SF6Slots_SelectPanelClaim(int side, int who, int op)` (who 1
   the plugin's mode, 2 the Color Mod's DI mode; op 1 take: 1 granted / 0 held by the other, op 0 give back, op -1 the
   owner). Each mode takes it before borrowing the rows and gives it back last; the Color Mod (0.22.5+) refuses its key
-  (X; L1 / X since 0.22.6) while the plugin holds the panel (journal "the Slots Loader's costume options hold this panel, X ignored"), the plugin
-  refuses R1 / C while the DI mode holds it. The Color Mod exports `int SF6ColorMod_DiPanelActive(int side)`: a claim
+  (X; L2 / X since 18/12 (L1 / X from 0.22.6)) while the plugin holds the panel (journal "the Slots Loader's costume options hold this panel, X ignored"), the plugin
+  refuses R2 / C while the DI mode holds it. The Color Mod exports `int SF6ColorMod_DiPanelActive(int side)`: a claim
   of the Color Mod without a DI mode for 60 frames is freed, and a Color Mod without that export (older) turns the
   plugin's mode off (logged once). The Color Mod's colour tracker does not paint the Color row of a panel the plugin
   holds (as during its DI mode).
-- **Guide**: the Color Mod writes each side's corner of the select guide ("L1 Edit Drive Colors" on the pad, "X Edit
+- **Guide**: the Color Mod writes each side's corner of the select guide ("L2 Edit Drive Colors" on the pad, "X Edit
   Drive Colors" on the keyboard, 0.22.6) alone and adds the plugin's entry after it: `int SF6Slots_SelectGuideEntry(int
-  side, int pad, char* buf, int cap)` gives "<ICON BtnR1> Costume options" (pad glyphs, as the bar's own glyph mode)
+  side, int pad, char* buf, int cap)` gives "<ICON BtnR2> Costume options" (pad glyphs, as the bar's own glyph mode)
   or "<ICON KeyC> Costume options" while that side's outfit has options and the panel is ready; nothing while the
-  options show (R1 / C do nothing then). While the plugin holds the panel the Color Mod's entry is left out, and the
-  whole corner while its DI mode is on (L1 / X do nothing then): the corner is empty in both modes. Without the Color
+  options show (R2 / C do nothing then). While the plugin holds the panel the Color Mod's entry is left out, and the
+  whole corner while its DI mode is on (L2 / X do nothing then): the corner is empty in both modes. Without the Color
   Mod there is no select entry (the mode works, unannounced). The plugin's check of the game's guide skips the corner
-  (`e_text_0`, the Color Mod's and its own entries) and warns when the configured button is L1 or the key X (the
-  Color Mod's DI keys there); the Color Mod warns in its journal when the game's own guide there shows L1.
+  (`e_text_0`, the Color Mod's and its own entries) and warns when the configured button is L2 or the key X (the
+  Color Mod's DI keys there); the Color Mod warns in its journal when the game's own guide there shows L2.
 - Logs: `rto select: ...` in `native_log.txt` (keys read, hooks installed, ON / OFF with the outfit and whose options,
   each change, each refused press and why).
 
@@ -1200,14 +1200,14 @@ ScissorRect, local to the text, moves the other way. That class itself isn't use
 - **What**: Training pause menu > "P1 / P2 Character Select" opens a popup (agent `GenericCharacterDetailSetting_FG`,
   flow `app.UIFlowCharacterDetailSetting`, its Param's `SettingTargetPlayerIndex` = the side it sets, its part
   `app.UIPartsMatchingFighterSetting` = the live choice; six rows: Costume, Color, Control Type, Button Preset, Button
-  Release Input, Stick Sensitivity). **R1** (any pad) or **C** (the same `select_options_button` / `select_options_key`
+  Release Input, Stick Sensitivity). **R2** (any pad) or **C** (the same `select_options_button` / `select_options_key`
   as the select) shows the options of the outfit the popup's Costume row shows (`FighterId`, `GetCostumeId` of its part:
   not necessarily the one worn in the fight; `rto::outfit_slot`, the same `has_rows` test as the menus) in the popup's
   own rows, exactly as the select's mode: titles lose their message link, own spin ranges, Left / Right change the
   focused row, Up / Down move with a window over the rows and the ▲ / ▼ arrows when there are more than six (hollow /
   filled), chips and unused rows hidden. Any pad, not the target side's: the pause menu answers whoever opened it, the
   popup has one panel (on the select each player has his own). The Color Mod's Drive colours DI mode in the popup moved
-  from X / Square to **L1** (any pad) / X (keyboard), as on the select.
+  from X / Square to **L2** (any pad; L1 until 18/12) / X (keyboard), as on the select.
 - **Pending until Confirm** (Wael, 21/10): a change made there is kept for this visit of the popup (per outfit, the
   target side) and shown again if the options are reopened; **Confirm** (the popup's Param `IsDecide`, the edge the
   Color Mod's colour commit reads) saves them (`costume_choices.json`, `keep_hidden` as the select) and calls
@@ -1274,11 +1274,11 @@ ScissorRect, local to the text, moves the other way. That class itself isn't use
   `SetMessage` (the popup builds its part; Fighter Settings' part fires too, nothing is found then) and from the popup
   flow's update; then followed each frame while it shows (`popup_busy`).
 - **One owner**: the popup is held under the claim of the side it sets (`SF6Slots_SelectPanelClaim`, side 1 / 2; the
-  select is never up then). The Color Mod's popup DI mode now takes it too, refuses L1 / X while the plugin holds it;
-  the plugin refuses R1 / C while the DI mode holds it. While the plugin holds it the Color Mod's tracker paints no
+  select is never up then). The Color Mod's popup DI mode now takes it too, refuses L2 / X while the plugin holds it;
+  the plugin refuses R2 / C while the DI mode holds it. While the plugin holds it the Color Mod's tracker paints no
   chip on the popup's Color row and its colour-restore walk (Add / Sub on that spin) waits.
-- **Guide**: the Color Mod writes the popup's guide suffix alone ("L1 Edit Drive Colors" / "X Edit Drive Colors"),
-  then the plugin's entry for the side the popup sets (`SF6Slots_SelectGuideEntry(target, pad, ..)`: "R1 Costume
+- **Guide**: the Color Mod writes the popup's guide suffix alone ("L2 Edit Drive Colors" / "X Edit Drive Colors"),
+  then the plugin's entry for the side the popup sets (`SF6Slots_SelectGuideEntry(target, pad, ..)`: "R2 Costume
   options" / "C Costume options" while that outfit has options and the popup is ready, nothing while the options show);
   its own entry left out while the plugin holds the popup, the whole suffix while its DI mode is on.
 - Logs: `rto select: Training popup ...`, `rto select: popup ...` (ON / OFF, each pending change, confirmed / dropped),

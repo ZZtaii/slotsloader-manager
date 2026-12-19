@@ -1,14 +1,14 @@
 // SF6 Slots — runtime costume options on the character select (rto.hpp, docs/RUNTIME_OPTIONS.md).
 //
 // Each side's panel of the character select (agents ui10505 P1 / ui10507 P2, four rows: Costume, Color, Control
-// Type, Button Preset) can show the options of the outfit that side wears: R1 on that player's pad, or C on the
+// Type, Button Preset) can show the options of the outfit that side wears: R2 on that player (R1 until 18/12)'s pad, or C on the
 // keyboard (settings.json "select_options_button" / "select_options_key"), while the outfit has options (the select model wears one of the manifest's outfits). The four
 // rows then show the option rows of the Battle Settings menu (rto_data rows: one choice row per pick group, one On /
 // Off row per toggle), Left / Right change the focused one, Up / Down move through them (more rows than four: a window
 // wrapping at the ends like the CRSM recording slots, "▲" / "▼" in the left margin of the first / last row while rows
 // lie above / below). A change is saved in costume_choices.json for that side (online: P1's, the player's own fighter
 // wears P1's options) and shown at once on that side's select model (rto.cpp select_tick). B / Esc or Decide put the
-// panel back; R1 / the key do nothing while the options show (and the guide corner no longer offers them).
+// panel back; R2 / the key do nothing while the options show (and the guide corner no longer offers them).
 //
 // The arrows: a copy of the row's title (ui_clone_control, core 0.8.2+) named e_text_slots_arrow, added next to the
 // title (same parent, font, size and colour), its left edge 45 units (root, 1080p) left of the title's, on the title's
@@ -38,7 +38,7 @@
 // app.UIFlowCharacterDetailSetting; six rows: Costume, Color, Control Type, Button Preset, Button Release Input, Stick
 // Sensitivity) gets the same mode (index kPop below), for the outfit its Costume row shows (its live
 // UIPartsMatchingFighterSetting: FighterId, GetCostumeId; not necessarily the one worn in the fight) and its target
-// side (Param SettingTargetPlayerIndex): R1 on any pad or the key (the pause menu answers whoever opened it; one panel,
+// side (Param SettingTargetPlayerIndex): R2 on any pad or the key (the pause menu answers whoever opened it; one panel,
 // no other player's to tell apart), the six rows borrowed as the select's four (the Color Mod's popup DI mode: the
 // part's mArrSpin / mGroup, its SetMessage* / Setup* skipped, GetCostumeId / GetColorId = what it had), the arrows'
 // copies made in the popup flow's own update (app.UIFlowCharacterDetailSetting.Wait OnUpdate). A change there is
@@ -577,10 +577,10 @@ int g_faults = 0;
 bool g_off = false;
 int g_hollow = -1;                                  // the hollow glyphs drawn by the game's font: -1 unknown, 0 no, 1 yes
 
-// ---- the trigger: R1 / the key, read per player ----
+// ---- the trigger: R2 / the key (R1 until 18/12), read per player ----
 struct Keys {
     bool read = false;
-    std::string pad_name = "R1";                    // settings.json "select_options_button": R1 L1 R2 L2 R3 L3, "off"
+    std::string pad_name = "R2";                    // settings.json "select_options_button": R2 (R1 until 18/12) L1 L2 R1 R3 L3, "off"
     uint32_t pad_bit = 0;
     std::string pad_icon;
     std::string key_cfg = "C";                      // "select_options_key": a letter / digit (C), "auto" (the game's keyboard
@@ -642,10 +642,10 @@ void read_keys() {
         logf("rto select: costume options key: pad %s (%s), keyboard %s (%s)", k.pad_bit ? k.pad_name.c_str() : "none",
              k.pad_bit ? k.pad_icon.c_str() : "off or unknown", k.vk ? k.key_icon.c_str() : "none",
              k.key_cfg.c_str());
-        // the Color Mod (0.22.6+) opens its DI mode with L1 / X on this screen: the same press would do both
-        if ((k.pad_bit && k.pad_name == "L1") || (k.vk == 'X'))
+        // the Color Mod opens its DI mode with L2 (L1 from 0.22.6 to 18/12) / X on this screen: the same press would do both
+        if ((k.pad_bit && k.pad_name == "L2") || (k.vk == 'X'))
             logf("rto select: WARNING: %s is the Color Mod's Drive colours key on the character select (change "
-                 "select_options_button / select_options_key in settings.json)", k.vk == 'X' ? "X" : "L1");
+                 "select_options_button / select_options_key in settings.json)", k.vk == 'X' ? "X" : "L2");
     }
     g_keys = k;
 }
@@ -1438,7 +1438,7 @@ bool run(Side& st, int s, bool press, int pub) {
             if (st.rows.empty()) { leave(s, "no option row left"); publish(pub, false); return false; }
         }
     }
-    // R1 / the key do nothing while the options show (Decide or Back leave); the guide corner offers nothing
+    // R2 / the key do nothing while the options show (Decide or Back leave); the guide corner offers nothing
     if (press) logf("rto select: %s %s pressed while the options show: nothing (Decide / Back leave)", tag(s), g_keys.pad_name.c_str());
     paint(st, s);
     publish(pub, false);
@@ -1928,7 +1928,7 @@ extern "C" __declspec(dllexport) int SF6Slots_SelectPanelClaim(int side, int who
 
 // The guide entry of a side (1 / 2) for the Color Mod, which writes that guide alone and adds this after its own ("L1
 // Edit Drive Colors"): on the character select that side's corner, in the Training popup the popup's guide (side = the
-// side the popup sets). "<ICON BtnR1> Costume options" (pad != 0) or the keyboard key's glyph ("<ICON KeyC> Costume
+// side the popup sets). "<ICON BtnR2> Costume options" (pad != 0) or the keyboard key's glyph ("<ICON KeyC> Costume
 // options"), UTF-8, NUL-terminated, copied into buf; its length, or 0 (buf empty) when that outfit has no options, the
 // panel is not ready or held by the DI mode, or cap is too small. Empty too while the panel shows the options (the key
 // does nothing then; Decide / Back leave). Cheap, any thread, no game call.

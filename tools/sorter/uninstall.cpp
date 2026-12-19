@@ -50,7 +50,7 @@ const wchar_t* const kDataFiles[] = {
 const wchar_t* const kUpdateData = L"SF6_Update_data";   // the updater's state and downloads: always goes
 // The player's mods (reframework\...) and the Manager's holding folder (the game's root)
 const wchar_t* const kModFolders[] = {
-    L"costume_mods", L"costume_mods_nsfw", L"color_mods", L"stage_mods", L"title_mods", L"ui_mods", L"music_mods", L"sound_mods",
+    L"costume_mods", L"costume_mods_nsfw", L"color_mods", L"stage_mods", L"title_mods", L"ui_mods", L"music_mods", L"sound_mods", L"vfx_mods",
 };
 const wchar_t* const kHolding = L"SF6_Manager_removed";
 // REFramework
