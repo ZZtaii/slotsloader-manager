@@ -2,6 +2,20 @@
   "format": "sf6suite-notes-1",
   "releases": [
     {
+      "version": "1.74.0",
+      "date": "2026-12-19",
+      "new": [
+        "VFX colours: the VFX row offers colours for a character's special moves and Super Arts, and opens a VFX page in Edit Drive Colors to pick your own, per character and side.",
+        "Training Music Volume in Options > Audio.",
+        "Fighting Ground: press T or controller Y on the mode list to go straight to Training.",
+        "[Manager 2.7.0] More > Hitbox Colours: colour, fill opacity and outline thickness for each kind of box the Training Lab draws."
+      ],
+      "fixed": [
+        "Drive Rush: the hit splash and the green outline around the fighters now follow the Drive Rush colour.",
+        "Drive Impact: the red outline around the fighters now follows the Drive Impact colour."
+      ]
+    },
+    {
       "version": "1.73.8",
       "date": "2026-12-18",
       "new": [
