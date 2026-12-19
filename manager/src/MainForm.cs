@@ -504,6 +504,7 @@ namespace SlotsInstaller
             restoreMenu.ShowImageMargin = false; restoreMenu.BackColor = Palette.Surface; restoreMenu.ForeColor = Palette.Text;
             restoreMenu.Renderer = new ToolStripProfessionalRenderer(new DarkMenuColors());
             restoreItem.DropDownItems.Add("Remove this Manager's mods", null, delegate { RestoreOriginalGameFiles(); });
+            restoreItem.DropDownItems.Add(CleanupLabel, null, delegate { CleanUpGameFiles(); });   // 1.5 (MainFormCleanup.cs)
             restoreItem.DropDownItems.Add("Restore game to vanilla", null, delegate { RestoreGameToVanilla(); });
             toolsMenu.Items.Add(restoreItem);
             toolsMenu.Items.Add(new ToolStripSeparator());
@@ -2261,7 +2262,7 @@ namespace SlotsInstaller
             return String.IsNullOrEmpty(entry.Character) ? "No character detected" : entry.Character;
         }
 
-        private sealed class PackageResult : IDisposable { internal ModPackage Package; internal PreviewImageResult Preview; internal List<string> Defaults; internal string Stamp; internal StageInfo Stage; public void Dispose() {if(Preview!=null)Preview.Dispose();} }
+        private sealed class PackageResult : IDisposable { internal ModPackage Package; internal PreviewImageResult Preview; internal List<string> Defaults; internal string Stamp; internal StageInfo Stage; internal bool NoOutfit; public void Dispose() {if(Preview!=null)Preview.Dispose();} }
 
         // 1.0.3 (the user): a mod opened from the library shows the options it is installed with. The newest record from
         // this source (enabled first) in the shown mode is used (a replacement in Replace original, a Manager extra outfit
@@ -2333,10 +2334,12 @@ namespace SlotsInstaller
                 string stamp = SourceStamp(entry.SourcePath);   // before reading: a change while reading is seen next time
                 ModPackage loaded = WithAddons(ReadOpenPackage(entry.SourcePath, stamp, sevenZip), openedName, addonCandidates, sevenZip);
                 StageInfo stage = restore == null && restoreReplace == null ? DetectStage(loaded, gameRoot, sevenZip) : null;   // 25 Nov 2026 (MainFormStages.cs)
-                List<string> defaults = stage != null && !replaceLoad ? StageDefaults(loaded) : Composer.DefaultSelection(loaded, replaceLoad || IsToolPackage(loaded));
+                // 19 Dec 2026: a mod with no outfit (Composer.NoOutfit) opens in Replace original, the one way it installs.
+                bool noOutfit = stage == null && restore == null && Composer.NoOutfit(loaded);
+                List<string> defaults = stage != null && !replaceLoad ? StageDefaults(loaded) : Composer.DefaultSelection(loaded, replaceLoad || (noOutfit && reload == null) || IsToolPackage(loaded));
                 byte[] image = null;
                 try { image = loaded.PreviewBytes(defaults.FirstOrDefault() ?? loaded.Components.Where(c => !c.IsDummy && c.HasFiles(true)).Select(c => c.Id).FirstOrDefault(), sevenZip); } catch { }
-                return new PackageResult { Package = loaded, Preview = PreviewImageResult.Decode(image), Defaults = defaults, Stamp = stamp, Stage = stage };
+                return new PackageResult { Package = loaded, Preview = PreviewImageResult.Decode(image), Defaults = defaults, Stamp = stamp, Stage = stage, NoOutfit = noOutfit };
             }, delegate(PackageResult result)
             {
                 if (reload == null) CollapseInspectorDetails();   // 1.0.8: another mod opens with compact details (1.0.12: when it shows)
@@ -2345,7 +2348,9 @@ namespace SlotsInstaller
                 // Extra outfit faded, only while it is open (never remembered); Edit options opens in the edited outfit's
                 // own mode for that edit only. 25 Nov 2026: a stage mod shipped as a PAK may be an Extra stage too.
                 forcedReplaceReason = IsPakPackage(package) && stageInfo == null ? PakModReason : IsToolPackage(package) ? "Tool mods install into the game folder" : restoreReplace != null ? "Editing an installed replacement" : null;
-                string wantedMode = forcedReplaceReason != null ? InstallModes.Replace : restore != null ? InstallModes.Slot : reload != null ? reload.Mode : remembered;
+                // 19 Dec 2026: a mod with no outfit opens in Replace original; the toggle stays free and nothing is remembered.
+                noOutfitOpened = result.NoOutfit && forcedReplaceReason == null;
+                string wantedMode = forcedReplaceReason != null ? InstallModes.Replace : restore != null ? InstallModes.Slot : reload != null ? reload.Mode : noOutfitOpened ? InstallModes.Replace : remembered;
                 if (installMode != wantedMode) SetInstallMode(wantedMode, false);
                 editingReplacement = restoreReplace;
                 hoverTimer.Stop(); hoverNode = null; previewGeneration++;
@@ -2932,7 +2937,7 @@ namespace SlotsInstaller
             return delegate(ScanResult scan)
             {
                 installed = scan.Installed; KeepModWords(); ApplySuggestedName(); UseRemovedUsage(scan.Removed); changedSources = scan.Changed ?? changedSources; ApplyGameRows(scan.Game); FillInstalled(); ApplyFilters(); UpdateLibraryUninstall(); modList.Invalidate();
-                if (completionStatus != null) SetSharedStatus(completionStatus, completionStatus.Contains("wasn't saved") || completionStatus.Contains("Not restored") || completionStatus.Contains("was not installed:") ? Palette.Accent : Palette.Green);   // 2.4.2: a warning is not a green success
+                if (completionStatus != null) SetSharedStatus(completionStatus, completionStatus.Contains("wasn't saved") || completionStatus.Contains("Not restored") || completionStatus.Contains("was not installed:") || completionStatus.Contains("The game files are not clean yet") ? Palette.Accent : Palette.Green);   // 2.4.2: a warning is not a green success
                 else SetPageStatus(installedPage, ReplacePlanner.N(installed.Count, "extra outfit"));
                 ShowInstalledSelection();
                 if (BatchVisible) UpdateBatchUi();
@@ -3114,11 +3119,11 @@ namespace SlotsInstaller
                 editInstalledButton.Visible = toggleInstalledButton.Visible = own;
                 // 2.2.0: Fluffy's mods can be uninstalled here too (normal installs, with Fluffy closed).
                 // 1.0.11: a leftover patch PAK has Remove PAK (refused inline while SF6 or the external manager runs).
-                bool leftover = gameRow.Leftover != null, stage = gameRow.Stage != null;   // 25 Nov 2026: an extra stage has Uninstall (MainFormStages.cs)
+                bool leftover = gameRow.IsLeftover, stage = gameRow.Stage != null;   // 25 Nov 2026: an extra stage has Uninstall (MainFormStages.cs)
                 removeInstalledButton.Visible = own || gameRow.Fluffy != null || leftover || stage;
-                string fluffyBlocker = gameRow.Fluffy != null ? FluffyUninstallBlocker(gameRow.Fluffy) : leftover ? LeftoverBlocker : null;
+                string fluffyBlocker = gameRow.Fluffy != null ? FluffyUninstallBlocker(gameRow.Fluffy) : gameRow.Files != null ? LeftoverFilesBlocker : leftover ? LeftoverBlocker : null;
                 editInstalledButton.Enabled = idle && own; toggleInstalledButton.Enabled = own && !busy && (gameRow.Mod.Enabled || idle); removeInstalledButton.Enabled = own ? idle : leftover || stage ? !busy : gameRow.Fluffy != null && fluffyBlocker == null; removeInstalledButton.AccessibleDescription = fluffyBlocker ?? "";
-                editInstalledButton.Text = "Edit options"; toggleInstalledButton.Text = own && gameRow.Mod.Enabled ? "Report" : "Enable"; removeInstalledButton.Text = leftover ? LeftoverRemoveText : "Uninstall";
+                editInstalledButton.Text = "Edit options"; toggleInstalledButton.Text = own && gameRow.Mod.Enabled ? "Report" : "Enable"; removeInstalledButton.Text = gameRow.Files != null ? LeftoverFilesRemoveText : leftover ? LeftoverRemoveText : "Uninstall";
                 disableInstalledButton.Visible = own && gameRow.Mod.Enabled; disableInstalledButton.Enabled = idle && own; disableInstalledButton.Text = "Disable";
                 reinstallButton.Visible = own && SourceChanged(gameRow.Mod.SourcePath); reinstallButton.Enabled = idle && own;
                 LayoutInstalledActions(); ShowGameRow(gameRow);
@@ -3309,7 +3314,7 @@ namespace SlotsInstaller
             if (button == gameNameButton) return count == 1 && gameRow == null && outfit != null;   // one extra outfit (one it can't name says why)
             if (button == reinstallButton) return count == 1 && (gameRow != null ? gameRow.Mod != null && SourceChanged(gameRow.Mod.SourcePath) : outfit != null && outfit.Managed && SourceChanged(outfit.SourcePath));
             if (button == disableInstalledButton) return count == 1 && (gameRow != null ? gameRow.Mod != null && gameRow.Mod.Enabled : outfit != null && outfit.Managed && outfit.Enabled);
-            if (gameRow != null) return gameRow.Mod != null || (button == removeInstalledButton && (gameRow.Fluffy != null || gameRow.Leftover != null || gameRow.Stage != null));
+            if (gameRow != null) return gameRow.Mod != null || (button == removeInstalledButton && (gameRow.Fluffy != null || gameRow.IsLeftover || gameRow.Stage != null));
             if (button == moveUpButton || button == moveDownButton) return false;
             if (button == removeInstalledButton) return count > 0;
             return outfit != null && outfit.Managed;
@@ -3801,6 +3806,7 @@ namespace SlotsInstaller
         {
             if (row.Fluffy != null) return row.Fluffy.Root;
             if (row.Stage != null) return row.Stage.Folder;
+            if (row.Files != null) return ExistingPlace(Path.Combine(config.GameRoot, "natives")) ?? config.GameRoot;   // 19 Dec 2026
             return ExistingPlace(row.Mod != null ? row.Mod.SourcePath : row.Leftover != null ? row.Leftover.Path : null) ?? config.GameRoot;
         }
         // The same for an extra outfit: its library archive (the user: "have it be its archive source"). A manual
@@ -3861,6 +3867,8 @@ namespace SlotsInstaller
             // 2.4.1: the source changed while installing (a race the stamp checks did not catch): nothing was installed;
             // reload it at once and say so, instead of asking for a Reload the user can't find.
             if (exception is SourceChangedException && package != null) { BeginInvoke((Action)delegate { ReloadOpenPackage(true); }); return; }
+            // 1.5 review: a clean-up that stopped after it turned mods off: the rows show that at once (the message stays).
+            if (exception is CleanupStoppedException && screenshotFile == null) { RefreshInstalled(exception.Message); return; }
             SetPageStatus(currentPage, exception.Message, Palette.Red);
             if (screenshotFile != null) { Environment.ExitCode = 1; Close(); return; }
             // 2.4.1: errors are inline (the status strip, red): the cause and the next step, no popup.

@@ -13,7 +13,7 @@ namespace SlotsInstaller
     // old texture suffixes and wrong texture mip-table pitches.
     internal sealed class FixResult
     {
-        internal string Kind = "";        // crc, layout, mip, suffix, path, stale, badmip
+        internal string Kind = "";        // crc, layout, mip, miprows, suffix, path, stale, badmip
         internal string Message = "";
         internal int Count;
         internal bool Changed;
@@ -269,9 +269,16 @@ namespace SlotsInstaller
 
         internal static int TextureMipCheck(byte[] b, bool repair, out int repaired) { return TextureMipCheck(b, repair, out repaired, b.Length); }
         // 1.0.1: `b` may be just the header (TextureFileOk); `length` is the whole file's length.
-        internal static int TextureMipCheck(byte[] b, bool repair, out int repaired, long length)
+        internal static int TextureMipCheck(byte[] b, bool repair, out int repaired, long length) { int trimmed; int bad = TextureMipCheck(b, repair, out repaired, length, out trimmed); repaired += trimmed; return bad; }
+        // 19 Dec 2026 (player report, Mass Effect Virmire: five 3840x2160 BC7 textures, "broken mip table" in Replace
+        // original and left out by the stage loader): some texture tools size a mip level from its height rounded up
+        // (2160 / 128 = 16.9 -> 17 pixels: one block row more than the game's 16), so the level's size is one row too
+        // many and the strict check fails. The table is otherwise whole (the next level starts where that size ends).
+        // `trimmed` counts such levels; with `repair` their size becomes the game's row count times the pitch, the data
+        // stays where it is (the extra row is left unused at the end of the level).
+        internal static int TextureMipCheck(byte[] b, bool repair, out int repaired, long length, out int trimmed)
         {
-            repaired = 0;
+            repaired = 0; trimmed = 0;
             if (b.Length < 40 || !Magic(b, "TEX")) return 0;
             int w = BitConverter.ToUInt16(b, 8), h = BitConverter.ToUInt16(b, 10);
             int n = b[15] / 16, images = b[14] != 0 ? b[14] : 1;
@@ -288,6 +295,7 @@ namespace SlotsInstaller
                     int pitch = I32(b, at + 8), size = I32(b, at + 12);
                     if (pitch >= (int)row && size == unchecked(pitch * (int)rows)) continue;
                     if (repair && size == unchecked((int)(row * rows))) { WI32(b, at + 8, (int)row); repaired++; continue; }
+                    if (repair && RoundedUpLevel(w, h, i, block, unit, pitch, size, U64(b, at), length)) { WI32(b, at + 12, unchecked(pitch * (int)rows)); trimmed++; continue; }
                     bad++;
                 }
             if (bad == 0 || !repair || images != 1) return bad;
@@ -311,6 +319,21 @@ namespace SlotsInstaller
             }
             repaired += bad;
             return 0;
+        }
+
+        // A level sized from its width and height rounded up (see TextureMipCheck): the pitch holds the game's row, the
+        // size is the pitch times the rounded-up block rows, and the level ends inside the file.
+        private static bool RoundedUpLevel(int w, int h, int level, bool block, int unit, int pitch, int size, ulong offset, long length)
+        {
+            if (level <= 0 || level > 15) return false;
+            long scale = 1L << level;
+            long mw = Math.Max(1, w >> level), mh = Math.Max(1, h >> level);
+            long upW = Math.Max(1, (w + scale - 1) / scale), upH = Math.Max(1, (h + scale - 1) / scale);
+            long row = block ? ((mw + 3) / 4) * unit : mw * unit, upRow = block ? ((upW + 3) / 4) * unit : upW * unit;
+            long rows = block ? (mh + 3) / 4 : mh, upRows = block ? (upH + 3) / 4 : upH;
+            if (upRows == rows && upRow == row) return false;
+            if (pitch < row || pitch < upRow || (long)size != (long)pitch * upRows) return false;
+            return offset >= 40 && offset + (ulong)size <= (ulong)length;
         }
 
         // ---- Select-screen colour swatches (2.5.5)
@@ -426,7 +449,8 @@ namespace SlotsInstaller
             }
             if (Magic(data, "TEX"))
             {
-                int fixedLevels; int bad = TextureMipCheck(data, true, out fixedLevels);
+                int fixedLevels, trimmed; int bad = TextureMipCheck(data, true, out fixedLevels, data.Length, out trimmed);
+                if (trimmed > 0) results.Add(new FixResult { Kind = "miprows", Count = trimmed, Changed = true, Message = String.Format(trimmed == 1 ? "Texture mip table repaired (1 level sized from a rounded-up height)" : "Texture mip table repaired ({0} levels sized from a rounded-up height)", trimmed) });
                 if (fixedLevels > 0) results.Add(new FixResult { Kind = "mip", Count = fixedLevels, Changed = true, Message = String.Format(fixedLevels == 1 ? "Texture mip table repaired (1 level with a wrong row pitch)" : "Texture mip table repaired ({0} levels with a wrong row pitch)", fixedLevels) });
                 if (bad > 0) results.Add(new FixResult { Kind = "badmip", Count = bad, Warning = true, Message = String.Format(bad == 1 ? "Broken texture mip table (1 level); could not be repaired, may not load" : "Broken texture mip table ({0} levels); could not be repaired, may not load", bad) });
                 return results;

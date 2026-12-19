@@ -78,6 +78,9 @@ namespace SlotsInstaller
                             var selected = ReadSelection(options, materials ? Composer.DefaultSelection(package, true) : defaults);
                             CompositionPlan plan = Composer.Plan(package, selected, materials);
                             report.SelectedIds = plan.Layers.Select(c => c.Id).ToList();
+                            // 19 Dec 2026 (review): a stage mod's "no outfit" advice names Extra stage, as the window does.
+                            if (!materials && plan.Errors.Contains(Composer.NoOutfitHint) && StageMods.Detect(package, null, null) != null)
+                                plan.Errors[plan.Errors.IndexOf(Composer.NoOutfitHint)] = "A stage mod, not an outfit: install it with Extra stage or Replace original.";
                             (materials ? report.Warnings : report.Errors).AddRange(plan.Errors); report.Warnings.AddRange(plan.Warnings);
                             report.Overrides = plan.Overrides; report.FileCount = plan.Files.Count; report.TotalBytes = plan.TotalBytes;
                             if (!materials) ValidateCharacter(plan, report.Character, report.Errors);

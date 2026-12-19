@@ -93,13 +93,20 @@ namespace SlotsInstaller
             {
                 if (!installedSortAscending) entries.Reverse();
                 entries.AddRange(games.Cast<object>());   // replacements and tool mods keep their priority order
-                return entries;
+                return LeftoversFirst(entries);
             }
             var all = entries.Concat(games.Cast<object>()).ToList();
             var keyed = all.Select((row, index) => new { Row = row, Index = index, Ticks = InstalledSortTicks(row) }).ToList();
             var dated = keyed.Where(x => x.Ticks > 0);
             dated = installedSortAscending ? dated.OrderBy(x => x.Ticks).ThenBy(x => x.Index) : dated.OrderByDescending(x => x.Ticks).ThenBy(x => x.Index);
-            return InPriorityOrder(dated.Concat(keyed.Where(x => x.Ticks <= 0).OrderBy(x => x.Index)).Select(x => x.Row).ToList());
+            return LeftoversFirst(InPriorityOrder(dated.Concat(keyed.Where(x => x.Ticks <= 0).OrderBy(x => x.Index)).Select(x => x.Row).ToList()));
+        }
+        // 19 Dec 2026 (the user: leftovers stay at the top of the Installed tab, easy to notice and remove): leftover PAKs and
+        // leftover files first, whatever the sort.
+        private static List<object> LeftoversFirst(List<object> rows)
+        {
+            Func<object, bool> pinned = delegate(object row) { GameModRow g = row as GameModRow; return g != null && g.IsLeftover; };
+            return rows.Any(pinned) ? rows.Where(pinned).Concat(rows.Where(r => !pinned(r))).ToList() : rows;
         }
         // 1.0.18 (the user: after Move up/down the order looked wrong): the places the date sort gives replacements and
         // tool mods are filled in priority order (#1 first), so the list shows

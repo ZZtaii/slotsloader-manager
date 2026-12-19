@@ -11,19 +11,21 @@ namespace SlotsInstaller
     // installed by this app, or a mod Fluffy Mod Manager installed (2.2.0: uninstallable here, never written by this app).
     internal sealed class GameModRow
     {
-        internal string Kind = "";          // Replacement, Tool, Mixed, Fluffy, Leftover
+        internal string Kind = "";          // Replacement, Tool, Mixed, Fluffy, Leftover, LeftoverFiles
         internal ReplaceMod Mod;
         internal FluffyMod Fluffy;
         internal PatchPak Leftover;         // 1.0.11: a patch PAK no mod manager lists (MainFormLeftoverPaks.cs)
         internal bool LeftoverBelowAnother; // a higher patch PAK exists: removing it leaves the empty placeholder
         internal StageInstall Stage;        // 25 Nov 2026: an extra stage the Manager put in stage_mods (MainFormStages.cs)
+        internal LeftoverFileSet Files;     // 19 Dec 2026: loose natives files no mod manager lists, one row (MainFormLeftoverFiles.cs)
+        internal bool IsLeftover { get { return Leftover != null || Files != null; } }   // pinned at the top (MainFormInstalledSort.cs)
         internal int Priority, Conflicts, Owned;
         internal List<RowShare> Shares = new List<RowShare>();      // other mods with the same files
         internal List<string> Stacks = new List<string>();          // "Cammy Outfit 2 · 2 mods · 'A' wins"
         internal bool HasConflicts { get { return Shares.Count > 0 || Stacks.Count > 0; } }
-        internal string Name { get { return Mod != null ? Mod.Name : Fluffy != null ? Fluffy.Name : Leftover != null ? ReplaceEngine.LeftoverTitle : Stage != null ? Stage.Name : ""; } }
-        internal string Key { get { return Mod != null ? Mod.Id : Fluffy != null ? Fluffy.Section : Leftover != null ? "leftover:" + Leftover.Name : Stage != null ? "stage:" + Stage.Folder : ""; } }
-        internal string KindLabel { get { return Kind == "Fluffy" ? "External mod manager" : Kind == "Leftover" ? ReplaceEngine.LeftoverTitle : Kind == "Stage" ? "Extra stage" : Kind == "Pak" ? "PAK mod" : Kind == "Tool" ? "Tool mod" : Kind == "Mixed" ? "Tool mod + replacement" : "Replacement"; } }
+        internal string Name { get { return Mod != null ? Mod.Name : Fluffy != null ? Fluffy.Name : Leftover != null ? ReplaceEngine.LeftoverTitle : Files != null ? ReplaceEngine.LeftoverFilesTitle : Stage != null ? Stage.Name : ""; } }
+        internal string Key { get { return Mod != null ? Mod.Id : Fluffy != null ? Fluffy.Section : Leftover != null ? "leftover:" + Leftover.Name : Files != null ? "leftover-files" : Stage != null ? "stage:" + Stage.Folder : ""; } }
+        internal string KindLabel { get { return Kind == "Fluffy" ? "External mod manager" : Kind == "Leftover" ? ReplaceEngine.LeftoverTitle : Kind == "LeftoverFiles" ? ReplaceEngine.LeftoverFilesTitle : Kind == "Stage" ? "Extra stage" : Kind == "Pak" ? "PAK mod" : Kind == "Tool" ? "Tool mod" : Kind == "Mixed" ? "Tool mod + replacement" : "Replacement"; } }
     }
 
     internal sealed class RowShare
@@ -56,6 +58,7 @@ namespace SlotsInstaller
         private SegmentedToggle modeToggle;
         private Label modeLockHint;   // "· locked for this mod" while a mod forces Replace (2.3.1: no "· remembered")
         private string forcedReplaceReason;
+        private bool noOutfitOpened;   // 19 Dec 2026: the open mod has no outfit, so it opened in Replace original (Composer.NoOutfit)
         private Label gameStateLabel, replacesLabel, replacesDetail, modeNotice;
         private Panel modePanel, replacesPanel, targetPanel;
         private System.Windows.Forms.Timer gameTimer;
@@ -248,8 +251,8 @@ namespace SlotsInstaller
             // 1.0.11 (the user): Extra outfit mode says up front that Replace original is off and why, so it isn't a surprise after switching.
             bool replaceOff = ReplaceEngine.IsExternalLock(locked);
             modeExternalLock = locked; modeMethodNow = ""; modeExternalMods = external == null ? 0 : external.Mods.Count;   // 26 Nov 2026: the banner (MainFormManagerNotice.cs)
-            modeLockHint.Text = forced ? "· locked for this mod" : !IsReplaceMode && replaceOff ? "· Replace off: the external mod manager has " + ReplacePlanner.N(external.Mods.Count, "mod") : "";
-            modeLockHint.ForeColor = forced ? Palette.Muted : Palette.Accent;
+            modeLockHint.Text = forced ? "· locked for this mod" : IsReplaceMode && noOutfitOpened && package != null ? "· no outfit in this mod" : !IsReplaceMode && replaceOff ? "· Replace off: the external mod manager has " + ReplacePlanner.N(external.Mods.Count, "mod") : "";
+            modeLockHint.ForeColor = forced || (IsReplaceMode && noOutfitOpened) ? Palette.Muted : Palette.Accent;
             if (targetPanel != null) targetPanel.Visible = !IsReplaceMode && !StageMode;
             replacesPanel.Visible = IsReplaceMode;
             if (IsReplaceMode)
@@ -614,8 +617,14 @@ namespace SlotsInstaller
         // ---- Installed page: replacements, tool mods and Fluffy rows
         private sealed class GameRowsResult { internal List<GameModRow> Rows = new List<GameModRow>(); internal GameFilesStatus Status = new GameFilesStatus(); internal string Recovery, Method = "", FluffyStamp = ""; internal HashSet<string> Sources = new HashSet<string>(StringComparer.OrdinalIgnoreCase); internal List<string> FluffyRoots = new List<string>(); }
 
+        // 19 Dec 2026: checks that open the window on the user's real game (filter-real, tab-timing) set this: the refresh
+        // then writes nothing there (no installs list, loader flags, names, gap fill, recovery). The release gate's window,
+        // with its empty Data, once wrote an empty installs list into the game (ManagerInstalls.Sync).
+        internal static bool GameReadOnly;
+
         private GameRowsResult LoadGameRows(bool allowRecovery)
         {
+            if (GameReadOnly) allowRecovery = false;
             var result = new GameRowsResult();
             if (!Directory.Exists(config.GameRoot)) return result;
             ReplaceEngine engine = Engine();
@@ -695,6 +704,9 @@ namespace SlotsInstaller
                 {
                     List<PatchPak> paks = LoaderCostumePak.Scan(engine.GameRoot); int top = paks.Select(p => p.Number).DefaultIfEmpty(0).Max();
                     foreach (PatchPak p in ReplaceEngine.LeftoverPaks(paks, state, fluffyInstalls)) result.Rows.Add(new GameModRow { Kind = "Leftover", Leftover = p, LeftoverBelowAnother = p.Number < top });
+                    // 19 Dec 2026: loose natives files no mod manager lists, one row (ReplaceLeftoverFiles.cs).
+                    LeftoverFileSet files = engine.FindLeftoverFiles(state, fluffyInstalls);
+                    if (files.Files.Count > 0) result.Rows.Add(new GameModRow { Kind = "LeftoverFiles", Files = files });
                 }
                 // 25 Nov 2026: the extra stages the Manager put in stage_mods (StageMods.cs), one row each.
                 foreach (StageInstall s in StageMods.List(engine.GameRoot))
@@ -809,13 +821,17 @@ namespace SlotsInstaller
         private IEnumerable<GameModRow> FilterGameRows(InstalledQuery searchQuery)
         {
             IEnumerable<GameModRow> rows = gameRows;
+            // 19 Dec 2026: leftover PAKs and leftover files show under every filter (a search still narrows them).
+            IEnumerable<GameModRow> leftovers = gameRows.Where(r => r.IsLeftover);
+            if (!searchQuery.Empty) leftovers = leftovers.Where(r => GameRowMatchesSearch(searchQuery, r));
+            rows = rows.Where(r => !r.IsLeftover);
             // 25 Nov 2026: extra stages are extras: Extra shows them (and no replacement), Installed the replacements only.
             rows = InstalledKindFilter == "Extra" ? rows.Where(r => r.Stage != null) : InstalledKindFilter == "Installed" ? rows.Where(r => r.Stage == null) : rows;
             if (!searchQuery.Empty) rows = rows.Where(r => GameRowMatchesSearch(searchQuery, r));
             if (installedCharacters.Count > 0) rows = rows.Where(r => r.Mod != null && installedCharacters.Any(who => (r.Mod.Affects ?? "").IndexOf(who, StringComparison.OrdinalIgnoreCase) >= 0));
             string state = installedState == null ? "" : Convert.ToString(installedState.SelectedItem);
             rows = rows.Where(r => state == "Enabled" ? (r.Mod == null || r.Mod.Enabled) : state == "Disabled" ? (r.Mod != null && !r.Mod.Enabled) : state == "Managed" ? r.Mod != null : state == "Manual" ? r.Mod == null : true);
-            return rows;
+            return leftovers.Concat(rows);
         }
         private bool ShowOutfitRows { get { return InstalledKindFilter != "Installed"; } }
 
@@ -823,10 +839,11 @@ namespace SlotsInstaller
         {
             bool selected = e.Item.Selected; Rectangle r = e.Bounds;
             using (Brush bg = new SolidBrush(selected ? Palette.Selected : Palette.Surface)) e.Graphics.FillRectangle(bg, r);
-            Color rail = row.Mod == null ? (row.Stage != null ? Palette.Accent : Palette.Border) : row.Mod.Enabled ? Palette.Accent : Palette.Border;
+            Color rail = row.Mod == null ? (row.Stage != null ? Palette.Accent : row.IsLeftover ? Palette.Red : Palette.Border) : row.Mod.Enabled ? Palette.Accent : Palette.Border;
             using (Brush b = new SolidBrush(rail)) e.Graphics.FillRectangle(b, r.Left + Px(1), r.Top + Px(12), Px(3), r.Height - Px(24));
             TextRenderer.DrawText(e.Graphics, row.Name, Palette.Strong, new Rectangle(r.Left + Px(14), r.Top + Px(10), r.Width - Px(25), Px(24)), Palette.Text, TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
             string sub = row.Leftover != null ? LeftoverRowText(row)   // 1.0.11
+                : row.Files != null ? LeftoverFilesRowText(row)   // 19 Dec 2026 (MainFormLeftoverFiles.cs)
                 : row.Stage != null ? StageRowText(row)   // 25 Nov 2026 (MainFormStages.cs)
                 : row.Fluffy != null ? "External mod manager   ·   " + ReplacePlanner.N(row.Fluffy.Files.Count, "file") + (row.Fluffy.CopiedFiles ? "" : "   ·   PAK install") + "   ·   uninstall it there"
                 : (SourceChanged(row.Mod.SourcePath) && !LoaderCostumePak.IsLoaderMod(row.Mod) ? "Source changed   ·   " : "") + row.KindLabel + "   ·   " + OrderPlace(row) + "   ·   " + (row.Mod.Enabled ? "Enabled" : "Disabled") + (row.Conflicts > 0 ? "   ·   " + ReplacePlanner.N(row.Conflicts, "shared file") : "") + (row.Mod.Test ? "   ·   Test" : "") + (row.Stacks.Count > 0 ? "   ·   " + row.Stacks[0] : String.IsNullOrEmpty(row.Mod.Affects) || row.Kind == "Tool" ? "" : "   ·   " + row.Mod.Affects);
@@ -838,6 +855,7 @@ namespace SlotsInstaller
         private void ShowGameRow(GameModRow row)
         {
             if (row.Leftover != null) { ShowLeftoverRow(row); return; }   // 1.0.11 (MainFormLeftoverPaks.cs)
+            if (row.Files != null) { ShowLeftoverFilesRow(row); return; }   // 19 Dec 2026 (MainFormLeftoverFiles.cs)
             if (row.Stage != null) { ShowStageRow(row); return; }   // 25 Nov 2026 (MainFormStages.cs)
             installedTitle.Text = row.Name;
             // 4 Dec 2026 (the user: "replacement doesnt need to be mentioned in bubble when its already highlighted"): the
@@ -924,7 +942,7 @@ namespace SlotsInstaller
         // GameModRow.KindLabel in lower case, as the line said before.
         private static string InstalledAsKind(string kind)
         {
-            return kind == "Fluffy" ? "{0} as a external mod manager." : kind == "Leftover" ? "{0} as a leftover pak." : kind == "Stage" ? "{0} as a extra stage." : kind == "Pak" ? "{0} as a pak mod."
+            return kind == "Fluffy" ? "{0} as a external mod manager." : kind == "Leftover" ? "{0} as a leftover pak." : kind == "LeftoverFiles" ? "{0} as leftover files." : kind == "Stage" ? "{0} as a extra stage." : kind == "Pak" ? "{0} as a pak mod."
                 : kind == "Tool" ? "{0} as a tool mod." : kind == "Mixed" ? "{0} as a tool mod + replacement." : "{0} as a replacement.";
         }
 
@@ -992,6 +1010,7 @@ namespace SlotsInstaller
         {
             if (row.Fluffy != null) { UninstallFluffyRow(row); return; }
             if (row.Leftover != null) { RemoveLeftoverRow(row); return; }   // 1.0.11
+            if (row.Files != null) { RemoveLeftoverFilesRow(row); return; }   // 19 Dec 2026
             if (row.Stage != null) { UninstallStageRow(row); return; }   // 25 Nov 2026
             if (row.Mod == null) return;
             UninstallReplacementIds(new List<string> { row.Mod.Id }, "Uninstalled " + row.Name, "Uninstalling replacement");

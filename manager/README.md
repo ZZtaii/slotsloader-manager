@@ -1,4 +1,4 @@
-# Slotsloader Manager 1.4.2
+# Slotsloader Manager 1.5
 
 A Windows mod manager for Street Fighter 6. It installs mods from your ZIP, RAR, 7Z and folder libraries two ways:
 - as **extra outfits** through Slotsloader;
@@ -11,6 +11,16 @@ A Windows mod manager for Street Fighter 6. It installs mods from your ZIP, RAR,
 **Keep the `Data` folder** when you update: it holds your settings and the backups of replaced game files. The whole app folder can be moved or renamed; see [Move the app folder](#move-the-app-folder).
 
 ## What changed
+
+- 1.5:
+  - Mods with no outfit of their own (sounds, shared parts, game data) open in Replace original; an Extra outfit install queue installs them that way instead of failing.
+  - Stage mods with a REFramework script install as an extra stage; the script is removed with the stage.
+  - A stage mod's music option that picks one of the game's songs plays on its extra stage.
+  - Textures with a mip table one row too tall are repaired, so the stage no longer loads without them.
+  - Replace original warns when a mod's sound is in another format than its sound bank expects: the game may play it silent.
+  - When a mod keeps the outfit's mesh in an option of its own, Extra outfit names the option to tick.
+  - Leftover files: loose files no mod manager lists show at the top of the Installed page, with Remove files and Undo.
+  - Gear → Restore → Clean up game files: your mods are turned off, then every patch PAK and the natives folder go to the Recycle Bin. Turn mods back on brings the mods back.
 
 - 1.4.2:
   - Migrate installed mods works when your other mod manager keeps its game settings (the store and game folder) at the top of its installed mod list. Before, migration stopped and said the list was unreadable.

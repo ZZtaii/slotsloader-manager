@@ -78,7 +78,7 @@ L'en-tête affiche « ● Gestionnaire ouvert ». Si vos remplacements utilise
 ## Remplacer l'original
 > Écraser les fichiers du jeu, avec une vérification préalable et une restauration exacte à la désinstallation.
 
-Choisissez un mod puis **Remplacer l'original** sous **MODE** (Tab change de mode dans la Bibliothèque). Les mods PAK et les mods utilitaires y passent d'eux-mêmes.
+Choisissez un mod puis **Remplacer l'original** sous **MODE** (Tab change de mode dans la Bibliothèque). Les mods PAK et les mods utilitaires y passent d'eux-mêmes. Un mod sans tenue (sons, parties partagées ou données du jeu) s'y ouvre aussi ; vous pouvez toujours changer.
 
 ### Méthode PAK ou chargeur de fichiers libres
 Le choix se fait dans **Réglages → Fichiers du jeu et remplacements → Méthode de remplacement** :
@@ -121,7 +121,7 @@ Les mods sont faits pour le jeu tel qu'il était le jour de leur publication. Ch
 - Les fichiers de couleurs dont la signature de type date d'avant une mise à jour du jeu reçoivent la signature actuelle.
 - Les fichiers de couleurs à la structure de 2023 sont convertis à la structure actuelle.
 - Les textures à l'ancien suffixe `.tex.143230113`, et les meshes à un suffixe plus ancien, sont renommés à la version actuelle.
-- Les tables de mips de texture au pas de ligne erroné sont réparées.
+- Les tables de mips de texture au pas de ligne erroné, ou dont des niveaux sont dimensionnés d'après une hauteur arrondie au-dessus, sont réparées. Les installations en stage ajouté reçoivent la même correction.
 - Les fichiers de pastilles de couleur obsolètes de l'écran de sélection sont reconstruits à partir du fichier actuel du jeu, en gardant les couleurs du mod.
 - Les fichiers de stage et de scène dont la signature de type date d'avant une mise à jour du jeu reçoivent la signature actuelle, y compris dans le `.pak` du mod, quand les fichiers du jeu montrent que la structure n'a pas changé. Les installations en stage ajouté reçoivent la même correction.
 
@@ -172,7 +172,7 @@ Un mod de stage s'ouvre avec **MODE** proposant **Stage ajouté** (nécessite le
 - Les images des stages nécessitent SF6 Native Core ; sans lui, les stages se chargent avec les images du jeu. La ligne sous **MODE** le propose.
 - Chaque option cochée devient une variante de son stage : HAUT / BAS à la sélection du stage la choisit, et l'original reste disponible. Un stage entièrement nouveau reçoit sa propre case dans les Paramètres de combat, l'Entraînement et les Replays.
 - Une option est cochée au départ ; s'il y en a plusieurs, cochez les variantes voulues (toutes si vous le souhaitez).
-- Il va dans `reframework\stage_mods\<Mod name>\` ; une nouvelle installation le met à jour. La page Installés affiche une ligne **Stage ajouté** dont le bouton **Désinstaller** le supprime.
+- Il va dans `reframework\stage_mods\<Mod name>\` ; une nouvelle installation le met à jour. La page Installés affiche une ligne **Stage ajouté** dont le bouton **Désinstaller** le supprime. Un script REFramework fourni avec le stage va dans `reframework\autorun` et part avec lui, sauf si vous l'avez modifié ; un script du même nom venant d'un autre mod est laissé tel quel. Une option musicale qui choisit seulement un morceau du jeu rejoint l'option de stage cochée avec elle, pour que ce stage la joue.
 - Les mods de stage fournis en `.pak` sont aussi trouvés par la recherche « stage » de la bibliothèque.
 
 ### Ajouter à la tenue
@@ -287,14 +287,18 @@ Cela retire aussi REFramework et Slotsloader si le Manager les a installés : l
 ### Suspects habituels
 - Un mod PAK fait pour une ancienne version du jeu peut empêcher SF6 de démarrer. Le désinstaller rétablit le jeu.
 - Une ligne **PAK orphelin** sur la page Installés : un PAK de patch qu'aucun gestionnaire de mods ne liste, mais que SF6 charge encore. Voir [[Leftover PAKs|PAK orphelins]].
+- Une ligne **Fichiers orphelins** : des fichiers libres dans `natives` qu'aucun gestionnaire de mods ne liste. Voir [[Leftover files|Fichiers orphelins]].
 - Un numéro manquant parmi les PAK de patch (`re_chunk_000.pak.patch_NNN.pak`) peut bloquer le jeu sur un écran noir. Le Manager comble un tel trou avec un PAK vide au démarrage et à l'actualisation, quand SF6 et le gestionnaire de mods externe sont fermés, et le signale dans la ligne d'état.
 - Si le chargement bloque sur l'écran de sélection des personnages, une tenue ajoutée peut en être la cause. Sélectionnez-la sur la page Installés et cliquez sur **Rapport** pour vérifier ses fichiers installés et le dernier résultat de Slotsloader, ou sur **Désactiver la tenue** pour tester sans elle. Consultez `SF6_CostumeLoader.log` dans le dossier du jeu pour les avertissements du chargeur.
 - SF6 vient d'être mis à jour : voir d'abord [[After an SF6 update|Après une mise à jour de SF6]].
 
-### Étape 2 : restaurer le jeu d'origine
+### Étape 2 : nettoyer les fichiers du jeu
+**Engrenage → Restaurer → Nettoyer les fichiers du jeu** donne un dossier du jeu propre et garde vos mods. Voir [[Clean up game files|Nettoyer les fichiers du jeu]]. Si SF6 démarre ensuite, réactivez vos mods et vérifiez-les un par un.
+
+### Étape 3 : restaurer le jeu d'origine
 S'il ne démarre toujours pas, **Engrenage → Restaurer → Restaurer le jeu d'origine** retire tous les mods (y compris ceux de votre gestionnaire de mods externe), tous les PAK de patch et le dossier `natives`. Les tenues ajoutées restent, de même que REFramework et Slotsloader si le Manager les a installés. Un REFramework ou un Slotsloader installé par votre gestionnaire de mods externe part avec ses mods ; réinstallez-les depuis la ligne sous **MODE**. Cette action ne s'annule pas. Voir [[Restore and undo#Restore game to vanilla|Restaurer et annuler : Restaurer le jeu d'origine]].
 
-### Étape 3 : vérifier les fichiers du jeu
+### Étape 4 : vérifier les fichiers du jeu
 Si le Manager indique que certaines entrées du jeu « n'ont pas pu être confirmées », ou si le jeu échoue encore, vérifiez les fichiers de SF6 dans Steam. Puis **réappliquez** vos remplacements.
 
 ## Après une mise à jour de SF6
@@ -344,7 +348,7 @@ L'en-tête affiche « ● Jeu lancé ». En mode Remplacer l'original, le pied
 Un PAK de patch est un fichier nommé `re_chunk_000.pak.patch_NNN.pak` dans le dossier du jeu, et SF6 les charge tous. Il arrive qu'il en reste un après avoir tout désinstallé dans votre gestionnaire de mods externe : le mod « désinstallé » apparaît alors encore en jeu.
 
 ### Comment le repérer
-La page Installés liste chacun d'eux en **PAK orphelin**, avec « absent de tout gestionnaire de mods », sa taille et son nom de fichier. Il apparaît sous **Tous** et **Installés**, ainsi que sous le filtre **Manuels**.
+La page Installés liste chacun d'eux en **PAK orphelin**, avec « absent de tout gestionnaire de mods », sa taille et son nom de fichier. Les lignes orphelines restent en haut de la liste, quels que soient le filtre et le tri.
 
 ### Le retirer
 - Fermez SF6 et votre gestionnaire de mods externe.
@@ -358,6 +362,33 @@ La page Installés liste chacun d'eux en **PAK orphelin**, avec « absent de to
 !! VÉRIFIEZ D'ABORD: Un PAK que vous avez copié à la main dans le dossier du jeu a exactement la même apparence. Rien n'est retiré sans votre clic : ne retirez que les PAK dont vous ne voulez pas.
 
 Les PAK orphelins ne sont recherchés que si le Manager trouve votre gestionnaire de mods externe, grâce à son dossier `Mods` dans vos **Bibliothèques de mods**. S'il n'est pas trouvé, ou si sa liste est illisible, rien n'est considéré comme orphelin.
+
+## Fichiers orphelins
+> Les fichiers libres du dossier natives du jeu qu'aucun gestionnaire de mods ne liste, et comment les retirer.
+
+Des fichiers du dossier `natives` du jeu que ni ce Manager ni votre gestionnaire de mods externe ne listent : laissés quand une désinstallation dans ce gestionnaire en a oublié, ou ajoutés à la main. SF6 lit un tel fichier là où un autre outil a désactivé la copie du jeu, et Slotsloader hors du mode Manager les affiche comme les tenues d'un mod nommé natives.
+
+La page Installés les regroupe tous en une seule ligne **Fichiers orphelins** en haut de la liste, avec leur nombre, leur taille et leurs dossiers.
+
+- Fermez SF6 et votre gestionnaire de mods externe, sélectionnez la ligne et cliquez sur **Retirer les fichiers**. Le statut propose **Annuler** ; quand l'annulation prend fin, les fichiers vont à la Corbeille.
+- Un fichier qui peut remplacer un fichier du jeu désactivé par un autre outil reste jusqu'à ce que **Réparer** dans la bannière restaure cette entrée du jeu. Le retirer avant laisserait SF6 sans ce fichier.
+- Les fichiers ajoutés à la main ont le même aspect : ne les retirez que si vous n'en voulez pas. Comme les PAK orphelins, ils ne sont recherchés que si le Manager trouve votre gestionnaire de mods externe.
+
+Pour retirer d'un coup tous les PAK de patch et tout le dossier `natives`, utilisez [[Clean up game files|Nettoyer les fichiers du jeu]].
+
+## Nettoyer les fichiers du jeu
+> Un dossier du jeu propre qui garde vos mods : ils reviennent en un clic.
+
+**Engrenage → Restaurer → Nettoyer les fichiers du jeu**, avec SF6 et votre gestionnaire de mods externe fermés :
+1. Vos mods de tenue sont désactivés, comme le fait **Désactiver les mods de tenue**, ainsi que les mods utilitaires qui ont des fichiers dans `natives`.
+2. Les entrées du jeu laissées invalidées par un autre outil sont rétablies.
+3. Tous les PAK de patch (`re_chunk_000.pak.patch_NNN.pak`) et le dossier `natives` vont à la Corbeille, y compris les PAK de Slotsloader : il les recrée quand SF6 démarre avec vos mods activés.
+
+Le `re_chunk_000.pak` du jeu et les dossiers `dlc` et `pdlc` restent, tout comme REFramework, vos tenues ajoutées et votre bibliothèque. Un dossier lié dans `natives` reste aussi, et ce vers quoi il pointe n'est pas touché. Une seule question d'abord liste ce qui part. Si la Corbeille ne peut pas recevoir les fichiers, elle indique qu'ils seront supprimés définitivement.
+
+Ensuite, cliquez sur **Réactiver les mods** dans la bannière : vos mods sont réinstallés et Slotsloader recrée ses PAK au démarrage suivant. Un mod PAK dont un autre PAK a pris le numéro de patch entre-temps passe au numéro libre suivant.
+
+Le nettoyage ne démarre pas tant que votre gestionnaire de mods externe liste encore des mods (désinstallez-les d'abord dans ce gestionnaire ; leurs fichiers sont aux mêmes endroits), tant qu'une migration depuis un autre gestionnaire de mods est en cours, ni tant qu'une entrée du jeu est invalidée sans rien pour confirmer sa valeur (vérifiez d'abord les fichiers de SF6 dans Steam).
 
 ## Les mods RAR ou 7Z ne s'ouvrent pas
 > Comment le Manager trouve 7-Zip, et que faire quand une archive ne se lit pas.
@@ -448,7 +479,7 @@ Ouvrez-le avec **Réglages → Général → Ouvrir le dossier Data**.
 - `history.jsonl` : la chronologie de la page Historique.
 - `replace-state.json` et `replace-store` : vos remplacements installés et leurs copies stockées. Le stockage peut être déplacé dans **Réglages → Fichiers du jeu et remplacements**.
 - `replace-backups` et `pak-backups` : les fichiers d'origine du jeu et les tables PAK que la désinstallation rétablit.
-- `downloads`, `leftover-paks`, `pak-repairs`, `portraits` et `updates` : les téléchargements, les PAK orphelins retirés gardés pour l'annulation, les traces de réparation, les portraits des combattants et la version précédente après une mise à jour.
+- `downloads`, `leftover-paks`, `leftover-files`, `pak-repairs`, `portraits` et `updates` : les téléchargements, les PAK et fichiers orphelins retirés gardés pour l'annulation, les traces de réparation, les portraits des combattants et la version précédente après une mise à jour.
 
 ### Dans le dossier du jeu
 - `reframework\costume_mods\<Character>\<Outfit name>` : les tenues ajoutées. Celles désactivées attendent dans `reframework\.slotsloader-installer-disabled`.
