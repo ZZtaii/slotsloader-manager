@@ -2937,7 +2937,7 @@ namespace SlotsInstaller
             return delegate(ScanResult scan)
             {
                 installed = scan.Installed; KeepModWords(); ApplySuggestedName(); UseRemovedUsage(scan.Removed); changedSources = scan.Changed ?? changedSources; ApplyGameRows(scan.Game); FillInstalled(); ApplyFilters(); UpdateLibraryUninstall(); modList.Invalidate();
-                if (completionStatus != null) SetSharedStatus(completionStatus, completionStatus.Contains("wasn't saved") || completionStatus.Contains("Not restored") || completionStatus.Contains("was not installed:") ? Palette.Accent : Palette.Green);   // 2.4.2: a warning is not a green success
+                if (completionStatus != null) SetSharedStatus(completionStatus, completionStatus.Contains("wasn't saved") || completionStatus.Contains("Not restored") || completionStatus.Contains("was not installed:") || completionStatus.Contains("The game files are not clean yet") ? Palette.Accent : Palette.Green);   // 2.4.2: a warning is not a green success
                 else SetPageStatus(installedPage, ReplacePlanner.N(installed.Count, "extra outfit"));
                 ShowInstalledSelection();
                 if (BatchVisible) UpdateBatchUi();
@@ -3867,6 +3867,8 @@ namespace SlotsInstaller
             // 2.4.1: the source changed while installing (a race the stamp checks did not catch): nothing was installed;
             // reload it at once and say so, instead of asking for a Reload the user can't find.
             if (exception is SourceChangedException && package != null) { BeginInvoke((Action)delegate { ReloadOpenPackage(true); }); return; }
+            // 1.5 review: a clean-up that stopped after it turned mods off: the rows show that at once (the message stays).
+            if (exception is CleanupStoppedException && screenshotFile == null) { RefreshInstalled(exception.Message); return; }
             SetPageStatus(currentPage, exception.Message, Palette.Red);
             if (screenshotFile != null) { Environment.ExitCode = 1; Close(); return; }
             // 2.4.1: errors are inline (the status strip, red): the cause and the next step, no popup.

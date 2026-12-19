@@ -90,6 +90,28 @@ namespace SlotsInstaller
             File.WriteAllText(f.Engine.JournalPath, "{}");
             try { Require(f.Engine.JournalPending && f.Engine.FindLeftoverFiles().Files.Count == 0, "leftover files found while a journal is pending"); }
             finally { File.Delete(f.Engine.JournalPath); }
+            // 1.5 review: the external manager's backup of a file one of its mods replaced (<stem>_FMMBACKUP<ext> beside it)
+            // is its own while that file is listed; a backup of a file nobody lists is a leftover.
+            Require(ReplaceEngine.FmmBackupOf("natives/stm/a/b.mesh_FMMBACKUP.2109") == "natives/stm/a/b.mesh.2109" && ReplaceEngine.FmmBackupOf("natives/stm/_FMMBACKUP.pak") == null
+                && ReplaceEngine.FmmBackupOf("natives/stm/a/b.mesh.2109") == null, "FmmBackupOf");
+            string backupA = ListedA.Substring(0, ListedA.Length - Path.GetFileName(ListedA).Length) + Path.GetFileNameWithoutExtension(ListedA) + "_FMMBACKUP" + Path.GetExtension(ListedA);
+            const string LoneBackup = "natives/stm/nolist/lone_FMMBACKUP.user.2";
+            Put(f, backupA, "the game's own file, kept by the external manager"); Put(f, LoneBackup, "a backup of a file nobody lists");
+            try
+            {
+                string found = Paths(f.Engine.FindLeftoverFiles());
+                Require(!found.Contains("_FMMBACKUP.") || found.Contains("lone_FMMBACKUP"), "a listed file's backup counted as a leftover: " + found);
+                Require(found.Contains("lone_FMMBACKUP") && !found.Contains(Path.GetFileName(backupA)), "backups: " + found);
+            }
+            finally { File.Delete(G(f, backupA)); File.Delete(G(f, LoneBackup)); Directory.Delete(G(f, "natives/stm/nolist")); }
+            // 1.5 review: nothing while a migration from another mod manager waits (it expects the files that manager put back).
+            File.WriteAllText(ModMigration.Pending(f.Engine), "{}");
+            try
+            {
+                Require(f.Engine.FindLeftoverFiles().Files.Count == 0, "leftover files found while a migration is pending");
+                ReplaceChecks.Refused(delegate { string x; f.Engine.RemoveLeftoverFiles(out x); }, "A migration from another mod manager is in progress");
+            }
+            finally { File.Delete(ModMigration.Pending(f.Engine)); }
             // replace-status names them (the CLI reads the app's own Data, so only the line is checked here).
             var replaceSettings = ReplaceSettings.Load(); List<string> savedRoots = replaceSettings.FluffyRoots;
             replaceSettings.FluffyRoots = new List<string> { a, b }; replaceSettings.Save();

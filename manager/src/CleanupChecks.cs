@@ -100,6 +100,11 @@ namespace SlotsInstaller
                 ReplaceChecks.Refused(delegate { f.Engine.CleanupGameFiles(DriftChoice.Ask, true); }, "The external mod manager's list can't be read");
             f.Engine.FluffyProvider = delegate { return FluffyInstalls.Load(new[] { empty }); };
             refusedNothingChanged();
+            // 1.5 review: not while a migration from another mod manager waits for the files that manager put back.
+            File.WriteAllText(ModMigration.Pending(f.Engine), "{}");
+            try { ReplaceChecks.Refused(delegate { f.Engine.CleanupGameFiles(DriftChoice.Ask, true); }, "A migration from another mod manager is in progress"); }
+            finally { File.Delete(ModMigration.Pending(f.Engine)); }
+            refusedNothingChanged();
 
             IRecycleBin saved = RecycleBin.Current;
             var bin = new StubBin { Folder = Path.Combine(root, "bin"), Refuse = "this drive has no Recycle Bin" };
@@ -150,6 +155,31 @@ namespace SlotsInstaller
                 Require(!Directory.Exists(G(f, "natives")) && bin.Recycled.Count == 2 && f.Engine.LoadState().ModsOff != null && f.Engine.LoadState().ModsOff.ReplacementIds.SequenceEqual(new[] { mod.Id }), "deleted for good / the record");
                 f.Engine.SetModsOff(false);
                 Require(f.Engine.LoadState().Mods.Single(m => m.Id == mod.Id).Enabled, "the mod did not come back on");
+
+                // 1.5 review: a linked folder inside natives (Physics Lab's natives\stm\physlab) stays, with what it points to;
+                // the files around it go, the folders leading to it stay.
+                string target = Path.Combine(root, "linked-target"); Directory.CreateDirectory(target); File.WriteAllText(Path.Combine(target, "chain.txt"), "kept");
+                string link = G(f, "natives/stm/physlab"); Directory.CreateDirectory(Path.GetDirectoryName(link));
+                if (LibraryDeleteChecks.Junction(link, target))
+                {
+                    Put(f, Leftover, "a third leftover");
+                    bin.Refuse = null;
+                    CleanupPlan linked = f.Engine.PlanCleanup();
+                    string linkedText = ReplaceEngine.CleanupPlanText(linked);
+                    Require(linked.Links.SequenceEqual(new[] { "natives/stm/physlab" }) && linked.NativesExists && linked.NativesFiles == 1
+                        && linkedText.Contains("\n• The linked folder natives/stm/physlab stays, and what it points to is not touched.\n"), "plan with a link: " + linkedText);
+                    message = f.Engine.CleanupGameFiles(DriftChoice.Ask, false);
+                    Require(message.EndsWith(" The linked folder natives/stm/physlab stays. The game files are clean, apart from the linked folders."), "cleanup with a link: " + message);
+                    Require(Directory.Exists(link) && (File.GetAttributes(link) & FileAttributes.ReparsePoint) != 0 && File.ReadAllText(Path.Combine(target, "chain.txt")) == "kept"
+                        && File.ReadAllText(Path.Combine(link, "chain.txt")) == "kept", "the link or what it points to changed");
+                    Require(Directory.GetFileSystemEntries(G(f, "natives")).Length == 1 && Directory.GetFileSystemEntries(G(f, "natives/stm")).Length == 1 && !File.Exists(G(f, Leftover)),
+                        "around the link: " + String.Join(", ", Directory.GetFileSystemEntries(G(f, "natives/stm")).Select(Path.GetFileName)));
+                    Require(f.Engine.PlanCleanup().Nothing, "only the link is left, yet there is something to clean up");
+                    f.Engine.SetModsOff(false);
+                    Directory.Delete(link);   // the junction only
+                    Require(File.Exists(Path.Combine(target, "chain.txt")), "removing the junction lost its target");
+                }
+                else Console.WriteLine("junctions unavailable (mklink /J failed): the linked-folder pass is skipped");
             }
             finally { RecycleBin.Current = saved; }
         }

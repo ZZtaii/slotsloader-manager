@@ -20,7 +20,7 @@ namespace SlotsInstaller
             internal string Command, Source, Game, Name, Method, Set, Json, Target, Root, SevenZip = @"C:\Program Files\7-Zip\7z.exe", SelectionFile, Mod;
             internal bool All, CheckAgain;   // 1.0.22: replace-keep-changes
             internal List<string> Selected = new List<string>(), Libraries = new List<string>();
-            internal bool HasSelection, Yes, NoLoader, RestoreOriginals, KeepCurrent, NoDownload, IncludePrereleases;
+            internal bool HasSelection, Yes, Permanent, NoLoader, RestoreOriginals, KeepCurrent, NoDownload, IncludePrereleases;
             // 27 Nov 2026: replace-install --update, replace-enable/-disable (several targets), replace-move, replace-list --character.
             internal string Update, Above, Below, Character;
             internal int To, Up, Down;
@@ -61,6 +61,7 @@ namespace SlotsInstaller
             {
                 string key = args[i];
                 if (key == "--yes") { a.Yes = true; continue; }
+                if (key == "--permanent") { a.Permanent = true; continue; }
                 if (key == "--top") { a.Top = true; continue; }
                 if (key == "--bottom") { a.Bottom = true; continue; }
                 if (key == "--no-loader") { a.NoLoader = true; continue; }
@@ -317,7 +318,9 @@ namespace SlotsInstaller
                     if (plan.Blocker != null) throw new IOException(plan.Blocker);
                     if (plan.Nothing) { Console.WriteLine("The game files are already clean: no patch PAK, no natives folder and no mod to turn off."); return 0; }
                     if (!a.Yes) { Console.WriteLine("Clean up game files would do this (nothing changed yet):"); Console.WriteLine(ReplaceEngine.CleanupPlanText(plan)); Console.WriteLine("Add --yes to clean up."); return 0; }
-                    string message = WithDrift(a, delegate(DriftChoice c) { return engine.CleanupGameFiles(c, true); });
+                    // 1.5 review: a deletion for good is asked for in so many words, never implied by --yes.
+                    if (plan.BinUnavailable != null && !a.Permanent) { Console.WriteLine("The Recycle Bin can't take them (" + plan.BinUnavailable + "). Add --permanent to delete them for good. Nothing was changed."); return 1; }
+                    string message = WithDrift(a, delegate(DriftChoice c) { return engine.CleanupGameFiles(c, a.Permanent); });
                     if (message == null) return 1;
                     Console.WriteLine(message);
                     return Status(engine, config);

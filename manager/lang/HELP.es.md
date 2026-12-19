@@ -384,11 +384,11 @@ Para quitar de una vez todos los PAK de parche y toda la carpeta `natives`, usa 
 2. Se restauran las entradas del juego que otra herramienta dejó invalidadas.
 3. Todos los PAK de parche (`re_chunk_000.pak.patch_NNN.pak`) y la carpeta `natives` van a la papelera de reciclaje, también los PAK de Slotsloader: los vuelve a crear cuando SF6 arranca con tus mods activados.
 
-El `re_chunk_000.pak` del juego y las carpetas `dlc` y `pdlc` se quedan, igual que REFramework, tus atuendos extra y tu biblioteca. Primero una sola pregunta enumera lo que se va. Si la papelera de reciclaje no puede recibir los archivos, lo indica: se eliminan definitivamente.
+El `re_chunk_000.pak` del juego y las carpetas `dlc` y `pdlc` se quedan, igual que REFramework, tus atuendos extra y tu biblioteca. Una carpeta enlazada dentro de `natives` también se queda, y no se toca aquello a lo que apunta. Primero una sola pregunta enumera lo que se va. Si la papelera de reciclaje no puede recibir los archivos, lo indica: se eliminan definitivamente.
 
-Después, pulsa **Reactivar mods** en el aviso: tus mods se vuelven a instalar y Slotsloader rehace sus PAK en el siguiente inicio.
+Después, pulsa **Reactivar mods** en el aviso: tus mods se vuelven a instalar y Slotsloader rehace sus PAK en el siguiente inicio. Un mod PAK cuyo número de parche ocupó otro PAK mientras tanto pasa al siguiente número libre.
 
-No se inicia mientras tu gestor de mods externo siga incluyendo mods (desinstálalos antes allí; sus archivos están en los mismos sitios), ni mientras una entrada del juego esté invalidada y nada demuestre su valor (verifica antes los archivos de SF6 en Steam).
+No se inicia mientras tu gestor de mods externo siga incluyendo mods (desinstálalos antes allí; sus archivos están en los mismos sitios), mientras haya una migración desde otro gestor de mods en curso, ni mientras una entrada del juego esté invalidada y nada demuestre su valor (verifica antes los archivos de SF6 en Steam).
 
 ## Los mods RAR o 7Z no se abren
 > Cómo encuentra el Manager 7-Zip y qué hacer cuando un archivo comprimido no se puede leer.

@@ -384,11 +384,11 @@ Pour retirer d'un coup tous les PAK de patch et tout le dossier `natives`, utili
 2. Les entrées du jeu laissées invalidées par un autre outil sont rétablies.
 3. Tous les PAK de patch (`re_chunk_000.pak.patch_NNN.pak`) et le dossier `natives` vont à la Corbeille, y compris les PAK de Slotsloader : il les recrée quand SF6 démarre avec vos mods activés.
 
-Le `re_chunk_000.pak` du jeu et les dossiers `dlc` et `pdlc` restent, tout comme REFramework, vos tenues ajoutées et votre bibliothèque. Une seule question d'abord liste ce qui part. Si la Corbeille ne peut pas recevoir les fichiers, elle indique qu'ils seront supprimés définitivement.
+Le `re_chunk_000.pak` du jeu et les dossiers `dlc` et `pdlc` restent, tout comme REFramework, vos tenues ajoutées et votre bibliothèque. Un dossier lié dans `natives` reste aussi, et ce vers quoi il pointe n'est pas touché. Une seule question d'abord liste ce qui part. Si la Corbeille ne peut pas recevoir les fichiers, elle indique qu'ils seront supprimés définitivement.
 
-Ensuite, cliquez sur **Réactiver les mods** dans la bannière : vos mods sont réinstallés et Slotsloader recrée ses PAK au démarrage suivant.
+Ensuite, cliquez sur **Réactiver les mods** dans la bannière : vos mods sont réinstallés et Slotsloader recrée ses PAK au démarrage suivant. Un mod PAK dont un autre PAK a pris le numéro de patch entre-temps passe au numéro libre suivant.
 
-Le nettoyage ne démarre pas tant que votre gestionnaire de mods externe liste encore des mods (désinstallez-les d'abord dans ce gestionnaire ; leurs fichiers sont aux mêmes endroits), ni tant qu'une entrée du jeu est invalidée sans rien pour confirmer sa valeur (vérifiez d'abord les fichiers de SF6 dans Steam).
+Le nettoyage ne démarre pas tant que votre gestionnaire de mods externe liste encore des mods (désinstallez-les d'abord dans ce gestionnaire ; leurs fichiers sont aux mêmes endroits), tant qu'une migration depuis un autre gestionnaire de mods est en cours, ni tant qu'une entrée du jeu est invalidée sans rien pour confirmer sa valeur (vérifiez d'abord les fichiers de SF6 dans Steam).
 
 ## Les mods RAR ou 7Z ne s'ouvrent pas
 > Comment le Manager trouve 7-Zip, et que faire quand une archive ne se lit pas.

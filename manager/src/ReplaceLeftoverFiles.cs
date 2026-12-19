@@ -65,6 +65,7 @@ namespace SlotsInstaller
         internal LeftoverFileSet FindLeftoverFiles(ReplaceState state, FluffyInstalls fluffy)
         {
             if (JournalPending || !Directory.Exists(GameRoot)) return new LeftoverFileSet();   // a half-done change may own a file
+            if (File.Exists(ModMigration.Pending(this))) return new LeftoverFileSet();   // 1.5 review: a migration waits for files the external manager put back
             LeftoverFileSet found = LeftoverFiles(GameRoot, state, fluffy);
             List<string> where;
             if (found.Files.Count > 0 && OrphanedRows(out where) > 0)
@@ -92,12 +93,23 @@ namespace SlotsInstaller
                 if (Path.GetFileName(file).IndexOf(".slotsinstaller-", StringComparison.OrdinalIgnoreCase) >= 0) continue;   // a change's temporary file
                 string rel = file.Substring(root.Length + 1).Replace('\\', '/');
                 if (owned.Contains(FluffyInstalls.Key(rel)) || fluffy.OwnersOf(rel).Count > 0) continue;
+                string backed = FmmBackupOf(rel);   // 1.5 review: the external manager's backup of a file it replaced, put back on uninstall
+                if (backed != null && (owned.Contains(FluffyInstalls.Key(backed)) || fluffy.OwnersOf(backed).Count > 0)) continue;
                 long length;
                 try { length = new FileInfo(file).Length; } catch (IOException) { continue; }
                 result.Files.Add(new LeftoverFile { Path = rel, Length = length });
             }
             return result;
         }
+        // <stem>_FMMBACKUP<ext> → <stem><ext> (game-relative), or null.
+        internal static string FmmBackupOf(string rel)
+        {
+            string name = Path.GetFileName(rel), stem = Path.GetFileNameWithoutExtension(rel);
+            const string Mark = "_FMMBACKUP";
+            if (!stem.EndsWith(Mark, StringComparison.OrdinalIgnoreCase) || stem.Length == Mark.Length) return null;
+            return rel.Substring(0, rel.Length - name.Length) + stem.Substring(0, stem.Length - Mark.Length) + Path.GetExtension(rel);
+        }
+        internal const string MigrationPendingReason = "A migration from another mod manager is in progress. Finish or forget it first (Settings → Migrate installed mods).";
         // Every file below `folder`, never through a junction or link.
         private static IEnumerable<string> FilesBelow(string folder)
         {
@@ -135,6 +147,7 @@ namespace SlotsInstaller
         {
             copyFolder = null;
             RequireIdleForFiles(LeftoverFilesRemoveAction);
+            if (File.Exists(ModMigration.Pending(this))) throw new IOException(MigrationPendingReason);
             using (Lock())
             {
                 LeftoverFileSet set = FindLeftoverFiles();
@@ -155,18 +168,29 @@ namespace SlotsInstaller
                         string game = GamePath(f.Path), copy = Path.Combine(store, f.Path.Replace('/', '\\'));
                         Safety.NoReparseChain(game);
                         Directory.CreateDirectory(Path.GetDirectoryName(copy));
+                        FileAttributes attributes = File.GetAttributes(game);
+                        if ((attributes & FileAttributes.ReadOnly) != 0) File.SetAttributes(game, attributes & ~FileAttributes.ReadOnly);
                         File.Move(game, copy);   // to another drive: copied, then deleted
+                        // 1.5 review: across drives Windows may copy and then fail to delete without an error (a file in use).
+                        if (File.Exists(game))
+                        {
+                            File.Delete(copy);
+                            throw new IOException(f.Path + " can't leave the game folder (in use?). Nothing was removed.");
+                        }
                         moved.Add(new KeyValuePair<string, string>(game, copy));
                     }
                 }
-                catch
+                catch (Exception failure)
                 {
+                    bool allBack = true;
                     foreach (KeyValuePair<string, string> m in Enumerable.Reverse(moved))
                     {
                         try { Directory.CreateDirectory(Path.GetDirectoryName(m.Key)); File.Move(m.Value, m.Key); }
-                        catch (Exception ex) { if (ex is OutOfMemoryException) throw; Program.Log(ex); }
+                        catch (Exception ex) { if (ex is OutOfMemoryException) throw; Program.Log(ex); allBack = false; }
                     }
-                    try { Directory.Delete(folder, true); } catch (Exception ex) { if (ex is OutOfMemoryException) throw; Program.Log(ex); }
+                    // A copy that couldn't go back is the only one: kept (the next start sends it to the Recycle Bin).
+                    if (allBack) { try { Directory.Delete(folder, true); } catch (Exception ex) { if (ex is OutOfMemoryException) throw; Program.Log(ex); } }
+                    else throw new IOException(failure.Message + " Some files couldn't go back; their copies are in " + folder + ".", failure);
                     throw;
                 }
                 record.Folders = RemoveEmptyFolders(moved.Select(m => Path.GetDirectoryName(m.Key)));

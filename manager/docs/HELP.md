@@ -384,11 +384,11 @@ To clear every patch PAK and the whole `natives` folder at once, use [[Clean up 
 2. Game entries another tool left invalidated are put back.
 3. Every patch PAK (`re_chunk_000.pak.patch_NNN.pak`) and the `natives` folder go to the Recycle Bin, Slotsloader's own PAKs too: it builds them again when SF6 starts with your mods on.
 
-The game's `re_chunk_000.pak` and the `dlc` and `pdlc` folders stay, and so do REFramework, your extra outfits and your library. One question first lists what goes. If the Recycle Bin can't take the files, it says they are deleted for good.
+The game's `re_chunk_000.pak` and the `dlc` and `pdlc` folders stay, and so do REFramework, your extra outfits and your library. A linked folder inside `natives` stays too, and what it points to is not touched. One question first lists what goes. If the Recycle Bin can't take the files, it says they are deleted for good.
 
-Afterwards click **Turn mods back on** on the banner: your mods are installed again and Slotsloader rebuilds its PAKs at the next start.
+Afterwards click **Turn mods back on** on the banner: your mods are installed again and Slotsloader rebuilds its PAKs at the next start. A PAK mod whose patch number another PAK took meanwhile moves to the next free number.
 
-It won't start while your external mod manager still lists mods (uninstall them there first; their files are in the same places), or while a game entry is invalidated and nothing proves its value (verify SF6's files in Steam first).
+It won't start while your external mod manager still lists mods (uninstall them there first; their files are in the same places), while a migration from another mod manager is in progress, or while a game entry is invalidated and nothing proves its value (verify SF6's files in Steam first).
 
 ## RAR or 7Z mods won't open
 > How the Manager finds 7-Zip, and what to do when an archive won't read.

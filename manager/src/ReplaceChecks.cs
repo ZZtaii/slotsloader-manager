@@ -782,6 +782,17 @@ namespace SlotsInstaller
             // The next PAK mod goes above every number in use.
             Require(f.Engine.NextPatchNumber(f.Engine.LoadState()) == 4, "next number: " + f.Engine.NextPatchNumber(f.Engine.LoadState()));
             Require(File.ReadAllBytes(GameFile(f, "re_chunk_000.pak.patch_001.pak")).SequenceEqual(patch1), "the other mod's patch_001 changed");
+            // 1.5 review: Clean up game files takes every patch PAK; while mods are off another tool may write its PAK at the
+            // number a turned-off PAK mod holds. Turn mods back on moves that mod to the next free number instead of refusing.
+            f.Engine.SetModsOff(true);
+            Require(!f.Engine.LoadState().Find(restored.Id).Enabled && (!File.Exists(p2) || ReplaceEngine.IsFluffyDummy(p2)), "the PAK mod is not off");
+            File.Delete(p3); if (File.Exists(p2)) File.Delete(p2);   // what Clean up game files leaves
+            File.WriteAllBytes(p2, Bytes("a pak another tool built meanwhile"));
+            string turnedOn = f.Engine.SetModsOff(false);
+            ReplaceMod renumbered = f.Engine.LoadState().Find(restored.Id);
+            Require(renumbered.Enabled && renumbered.Files.Single().Path == "re_chunk_000.pak.patch_003.pak" && File.ReadAllBytes(p3).SequenceEqual(stage)
+                && File.ReadAllBytes(p2).SequenceEqual(Bytes("a pak another tool built meanwhile")) && turnedOn.Contains("so it moved to the next free number"), "taken number on Turn mods back on: " + turnedOn);
+            Require(File.Exists(f.Engine.StoreFile(f.Engine.LoadState(), renumbered, renumbered.Files.Single())), "the stored copy did not move with the record");
 
             // 2.5.7: a PAK-method replacement of a file the PAK mod also holds is a warned overlap, never a block (the
             // user's NULSPACE + Stage Lighting Overhaul could not be uninstalled in 2.5.6); reinstalling keeps the number.
