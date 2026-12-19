@@ -37,6 +37,7 @@
 #include "crash_report.hpp"
 #include "guide.hpp"
 #include "guide_pics.hpp"
+#include "hitbox_colours.hpp"
 #include "keylabel.hpp"
 #include "music.hpp"
 #include "mod_remove.hpp"
@@ -110,7 +111,9 @@ enum Action { A_NONE, A_ROW, A_LEFT, A_RIGHT, A_TOGGLE, A_BROWSE, A_GAME, A_INST
               A_CTX_ROW, A_CTX_OUT,
               A_SHOW, A_SHOW_KEY, A_HIDDEN_ONLY,   // Installed, Costumes: an outfit's row (item: its card, row: its row), H, V
               A_DLG_BTN, A_DLG_CHECK,
-              A_UN_NEXT };   // More > Uninstall: the panel's button after the run (Next, Done, Close)   // the dialog the Manager draws itself: a button (item), its On / Off row   // the context menu: a row (item), a click anywhere else   // the gear, the header's Back, "What's new", "Play anyway", a row of the More page (item)
+              A_UN_NEXT,
+              A_HB_GAUGE, A_HB_RESET, A_HB_RESET_ALL };   // More > Hitbox Colours: a gauge's track pressed (item: its row; the mouse then
+                                                          // drags its value), the key hints R and Del   // More > Uninstall: the panel's button after the run (Next, Done, Close)   // the dialog the Manager draws itself: a button (item), its On / Off row   // the context menu: a row (item), a click anywhere else   // the gear, the header's Back, "What's new", "Play anyway", a row of the More page (item)
 
 struct Hit {
     D2D1_RECT_F r;
@@ -341,12 +344,22 @@ int opt_rows() {
     return n;
 }
 // The pages: 0 To install (Add mods), 1 Installed, 2 Options, 3 Crash report, 4 Home, 5 More (the gear's page: Crash report, Options,
-// Check for updates, Uninstall). The top bar shows Home, Add mods, Installed and Help; the others open from the gear. Q / E go along
-// 4, 0, 1, 6, 3, 2.
-constexpr int kPages = 9;   // 6: Help (the player's guide: a tab of the header, F1 from any page), 7: Support me, 8: Uninstall (More)
+// Hitbox Colours, Check for updates, Uninstall). The top bar shows Home, Add mods, Installed and Help; the others open from the
+// gear. Q / E go along 4, 0, 1, 6, 3, 2.
+constexpr int kPages = 10;   // 6: Help (the player's guide: a tab of the header, F1 from any page), 7: Support me, 8: Uninstall (More),
+                             // 9: Hitbox Colours (More)
 constexpr int kStepPages = 7;
 const int kTabOrder[kStepPages] = { 4, 0, 1, 6, 7, 3, 2 };   // 7: Support me (the tab after Help)
-enum { MORE_CRASH = 0, MORE_OPTIONS = 1, MORE_CHECK = 2, MORE_UNINSTALL = 3, MORE_ROWS = 4 };   // the More page's rows
+enum { MORE_CRASH = 0, MORE_OPTIONS = 1, MORE_HITBOX = 2, MORE_CHECK = 3, MORE_UNINSTALL = 4, MORE_ROWS = 5 };   // the More page's rows
+// More > Hitbox Colours (page 9, hitbox_colours.hpp): the list at the left has one row per box kind, in kHbOrder (indexes in
+// bc::kKinds: the hitbox and the hurtboxes first); the panel at the right has the selected kind's rows: three gauges for its
+// colour, one for its fill opacity, one for its outline's thickness, Reset
+enum { HB_HUE = 0, HB_SAT = 1, HB_VAL = 2, HB_ALPHA = 3, HB_LINE = 4, HB_RESET = 5, HB_ROWS = 6 };
+constexpr int kHbOrder[bc::kCount] = { 1, 2, 9, 10, 11, 3, 5, 6, 7, 4, 0, 8 };
+// a kind's name, by its index in bc::kKinds
+constexpr TextId kHbNames[bc::kCount] = { T_HB_K_CLASH, T_HB_K_HITBOX, T_HB_K_HURTBOX, T_HB_K_HURT_INVULN, T_HB_K_PROXIMITY, T_HB_K_PUSHBOX,
+                                          T_HB_K_THROWBOX, T_HB_K_THROWHURT, T_HB_K_UNIQUE, T_HB_K_HURT_STARTUP, T_HB_K_HURT_RECOVERY,
+                                          T_HB_K_HURT_HITSTUN };
 enum { CR_DUMP = 0, CR_MAKE = 1, CR_SEND = 2, CR_ROWS = 3 };   // the Crash report page's rows
 
 struct UpdateJob {
@@ -545,6 +558,7 @@ struct App {
     bool inst_note_error = false;
     std::vector<std::wstring> inst_multi;   // Installed: the mods chosen with Ctrl / Shift click (their full paths)
     WPARAM click_keys = 0;                   // the click being handled: its MK_CONTROL / MK_SHIFT (the keys as the mouse saw them)
+    float click_x = 0;                       // and where it is, in DIPs (a gauge pressed: its value)
     std::vector<HeldMod> undo_items;        // Installed: the mods removed a moment ago (mod_remove.hpp); Undo puts them back
     std::vector<std::wstring> undo_names;   // their names as the bar says them
     struct CtxRow { int id = 0; std::wstring label; int icon = 0; bool danger = false, sep = false; D2D1_RECT_F r{}; };
@@ -698,6 +712,18 @@ struct App {
     std::string un_mgr_fail;          // its removal failed: why (the panel says it, its button goes to the Home)
     std::vector<Msg> un_note;         // the footer: why it cannot start now
     bool un_note_error = false;
+    // More > Hitbox Colours (hitbox_colours.hpp): the Training Lab's box colours as its settings file gives them (read when the
+    // page opens, written at each change), the cursor (a list row, or a row of the panel), the gauge the mouse drags
+    HbFile hb;
+    int hb_sel = 0;                   // the list's row under the cursor (an index in kHbOrder)
+    bool hb_panel = false;            // the keys are in the panel
+    int hb_row = 0;                   // the panel's row under the cursor (HB_HUE ... HB_RESET)
+    int hb_hsv[bc::kCount][3] = {};   // each kind's hue / saturation / brightness as the gauges show them (a grey keeps its hue)
+    int hb_drag = -1;                 // the gauge the mouse holds (HB_HUE ... HB_LINE), -1: none
+    bool hb_drag_dirty = false;       // it changed the value: written when the mouse lets go
+    D2D1_RECT_F hb_track[HB_RESET]{}; // the gauges' tracks, where they were drawn last
+    float hb_scroll = 0, hb_h = 0, hb_view = 0;   // the list, when the window is too low for its rows
+    Msg hb_note;                      // the footer: why the last change was not written (red)
 
     Item* find(int id) { for (auto& it : items) if (it.id == id) return &it; return nullptr; }
 };
@@ -842,17 +868,21 @@ void notify_updates(App& a);
 
 void finalize_removals(App& a);
 void un_enter(App& a);
+void hb_enter(App& a);
+void hb_flush(App& a);
 void reload_reinstall(App& a);
 void ctx_close(App& a);
 
 void set_game_dir(App& a, const std::wstring& dir) {
     finalize_removals(a);   // the mods removed in the folder left go to the Recycle Bin
+    if (a.page == 9) hb_flush(a);   // Hitbox Colours: a change not written yet belongs to the folder left
     a.game_dir = dir;
     reload_reinstall(a);
     a.inst_multi.clear();   // the mods chosen were the other folder's
     if (a.hwnd && !dir.empty()) mods_recycle_leftovers(a.hwnd, dir);   // what a crash left in the holding folder (mod_remove.hpp)
     if (a.page == 1) scan_installed(a);
     if (a.page == 8 && a.un_stage == 0) un_enter(a);   // More > Uninstall: what the other folder holds
+    if (a.page == 9) hb_enter(a);                      // More > Hitbox Colours: the other folder's settings
     ++a.gen;
     a.loading = !dir.empty();
     a.costume_ok = a.stage_ok = false;
@@ -1715,6 +1745,7 @@ void set_page(App& a, int page) {
     if (page < 0 || page >= kPages) return;   // 0: To install, 1: Installed, 2: Options, 3: Crash report, 4: Home
     if (page == a.page || a.crop.on) return;   // the crop tool is left by its own keys (save or cancel)
     if (a.page == 8 && a.un_busy) return;      // the uninstall's run: its page stays until it is over
+    if (a.page == 9) hb_flush(a);              // Hitbox Colours: a held key's change is written before the page goes
     ctx_close(a);
     if (a.page == 1) finalize_removals(a);       // leaving the Installed page: what was removed goes to the Recycle Bin now
     a.edit = 0;
@@ -1733,6 +1764,7 @@ void set_page(App& a, int page) {
     }
     if (page == 5) { a.crash = crash_look(a.game_dir); a.more_msg = Msg(); a.more_err = false; }
     if (page == 8) un_enter(a);
+    if (page == 9) hb_enter(a);
     if (page == 3) { a.crash = crash_look(a.game_dir); a.crash_signed = crash_signin(a.game_dir).ok; }
     a.inst_grid = false;
     a.panel_scroll = 0;
@@ -1745,7 +1777,7 @@ void set_page(App& a, int page) {
 // Back (the header's, Esc, the footer's): More goes to the Home, another page to where it was opened from
 void go_back(App& a) {
     if (a.page == 6) help_back(a);                       // Help: the full-size picture, a level up, then the gear's page
-    else if (a.page == 2 || a.page == 3 || a.page == 8) set_page(a, 5);   // Options, Crash report, Uninstall: the gear's page
+    else if (a.page == 2 || a.page == 3 || a.page == 8 || a.page == 9) set_page(a, 5);   // Options, Crash report, Uninstall, Hitbox Colours: the gear's page
     else if (a.page != 4) set_page(a, 4);               // Add mods, Installed, More: the Home
 }
 
@@ -1758,7 +1790,7 @@ void more_check(App& a) {
 }
 
 void more_activate(App& a, int row) {
-    static const int pages[MORE_ROWS] = { 3, 2, -1, 8 };   // Crash report, Options, (Check for updates), Uninstall
+    static const int pages[MORE_ROWS] = { 3, 2, 9, -1, 8 };   // Crash report, Options, Hitbox Colours, (Check for updates), Uninstall
     if (row < 0 || row >= MORE_ROWS) return;
     a.more_sel = row;
     if (row == MORE_CHECK) more_check(a);
@@ -3323,6 +3355,131 @@ void dlg_press(App& a, int i) {
     if (kind == DLG_KEEP) keep_existing_yes(a);
     else if (kind == DLG_REMOVE) remove_yes(a);
     else if (kind == DLG_LOST_DIFF) lost_diff_yes(a);
+}
+
+// ---- More > Hitbox Colours (hitbox_colours.hpp): the Training Lab's box colours, read when the page opens, written at each
+// change (a gauge the mouse drags, an arrow key held: when it is let go) ----
+
+int hb_kind(const App& a) { return kHbOrder[std::max(0, std::min(a.hb_sel, bc::kCount - 1))]; }
+// Something can be changed: a game folder with the Training Lab in it, its settings file readable
+bool hb_editable(const App& a) { return !a.game_dir.empty() && a.hb.installed && !a.hb.error; }
+void hb_sync_hsv(App& a, int k) { hb_rgb_to_hsv(a.hb.table.c[k].rgb, a.hb_hsv[k][0], a.hb_hsv[k][1], a.hb_hsv[k][2]); }
+
+// The settings file read again: what the page shows is what the file gives
+void hb_reload(App& a) {
+    a.hb = hb_load(a.game_dir);
+    for (int k = 0; k < bc::kCount; ++k) hb_sync_hsv(a, k);
+    a.hb_drag = -1;
+    a.hb_drag_dirty = false;
+}
+
+// The page opened (or the game folder changed on it): the cursor on the first kind, in the list
+void hb_enter(App& a) {
+    hb_reload(a);
+    a.hb_sel = 0;
+    a.hb_panel = false;
+    a.hb_row = 0;
+    a.hb_scroll = 0;
+    a.hb_note = a.hb.error ? Msg{T_HB_FAILED, {win_error(a.hb.error)}} : Msg();
+}
+
+// The table written. Not written: the footer says why, and the page shows the file's own colours again
+void hb_write(App& a) {
+    unsigned long e = 0;
+    const HbSave s = hb_save(a.game_dir, a.hb.table, &e);
+    a.hb_drag_dirty = false;
+    a.hb_note = Msg();
+    if (s != HbSave::Ok) {
+        hb_reload(a);
+        // no game folder / no Training Lab there: the footer's own line says it; a file that is no settings file: Windows' words for it
+        if (s != HbSave::NotInstalled) a.hb_note = Msg{T_HB_FAILED, {win_error(s == HbSave::NotSettings ? ERROR_INVALID_DATA : e)}};
+    }
+    invalidate(a);
+}
+
+// A gauge's range: the hue 0 - 359, the outline's thickness 1 - 6 pixels, the others 0 - 100
+int hb_min(int row) { return row == HB_LINE ? (int)bc::kLineMin : 0; }
+int hb_max(int row) { return row == HB_HUE ? 359 : row == HB_LINE ? (int)bc::kLineMax : 100; }
+int hb_value(const App& a, int row) {
+    const int k = hb_kind(a);
+    if (row == HB_LINE) return hb_line(a.hb, k);   // its own thickness, else the display's
+    return row == HB_ALPHA ? hb_alpha_to_percent(a.hb.table.c[k].alpha) : a.hb_hsv[k][std::max(0, std::min(row, 2))];
+}
+// What a held gauge or a held arrow key changed and did not write yet: written now
+void hb_flush(App& a) { if (a.hb_drag_dirty) hb_write(a); }
+
+// A gauge of the selected kind set (held inside its range). save false: the mouse is dragging it or an arrow key is held, written
+// when it is let go (hb_flush)
+void hb_set(App& a, int row, int value, bool save = true) {
+    if (!hb_editable(a) || row < HB_HUE || row > HB_LINE) return;
+    const int k = hb_kind(a);
+    value = std::max(hb_min(row), std::min(value, hb_max(row)));
+    if (value == hb_value(a, row)) return;
+    if (row == HB_ALPHA) a.hb.table.c[k].alpha = hb_percent_to_alpha(value);
+    else if (row == HB_LINE) a.hb.table.c[k].line = hb_line_value(a.hb, value);   // the display's own thickness: none of its own kept
+    else {
+        a.hb_hsv[k][row] = value;
+        a.hb.table.c[k].rgb = hb_hsv_to_rgb(a.hb_hsv[k][0], a.hb_hsv[k][1], a.hb_hsv[k][2]);
+    }
+    if (save) hb_write(a);
+    else a.hb_drag_dirty = true;
+    invalidate(a);
+}
+// The arrows: d steps (the hue goes round)
+void hb_step(App& a, int row, int d, bool save = true) {
+    int v = hb_value(a, row) + d;
+    if (row == HB_HUE) v = ((v % 360) + 360) % 360;
+    hb_set(a, row, v, save);
+}
+// The value under the mouse on a gauge's track
+int hb_value_at(const App& a, int row, float x) {
+    const D2D1_RECT_F& t = a.hb_track[row];
+    if (t.right <= t.left) return hb_value(a, row);
+    return hb_min(row) + (int)std::lround(std::max(0.f, std::min(1.f, (x - t.left) / (t.right - t.left))) * (hb_max(row) - hb_min(row)));
+}
+void hb_drag_end(App& a) {
+    if (a.hb_drag < 0) return;
+    a.hb_drag = -1;
+    hb_flush(a);
+    invalidate(a);
+}
+
+// A kind back to its default colour, opacity and outline thickness (k < 0: every kind)
+void hb_reset(App& a, int k) {
+    if (!hb_editable(a)) return;
+    for (int i = 0; i < bc::kCount; ++i)
+        if (k < 0 || i == k) { a.hb.table.c[i] = bc::Colour{bc::kKinds[i].rgb, bc::kKinds[i].alpha}; hb_sync_hsv(a, i); }
+    hb_write(a);
+}
+// Reset All: asked first (No by default); nothing to ask when every kind is at its default
+void hb_reset_all(App& a) {
+    if (!hb_editable(a) || a.hb.table.all_default()) return;
+    dlg_ask(a, T(T_HB_RESET_ALL_Q), L"", {T(T_YES), T(T_NO)}, 1, [](App& app, int btn) { if (btn == 0) hb_reset(app, -1); });
+}
+
+// The list's cursor on a row (the keys back in the list), kept in sight
+void hb_select(App& a, int i, bool panel = false) {
+    hb_flush(a);
+    i = std::max(0, std::min(i, bc::kCount - 1));
+    if (a.hb_sel != i || a.hb_panel != panel) a.sel_t0 = now_s();
+    a.hb_sel = i;
+    a.hb_panel = panel && hb_editable(a);
+    const float rh = 38.f, gap = 4.f, t0 = i * (rh + gap), t1 = t0 + rh;
+    if (a.hb_view > 0) {
+        if (t0 < a.hb_scroll) a.hb_scroll = t0;
+        if (t1 > a.hb_scroll + a.hb_view) a.hb_scroll = t1 - a.hb_view;
+    }
+    invalidate(a);
+}
+// The panel's cursor on a row
+void hb_focus(App& a, int row) {
+    if (!hb_editable(a)) return;
+    hb_flush(a);
+    row = std::max(0, std::min(row, HB_ROWS - 1));
+    if (!a.hb_panel || a.hb_row != row) a.sel_t0 = now_s();
+    a.hb_panel = true;
+    a.hb_row = row;
+    invalidate(a);
 }
 
 // ---- the Home: SF6 OVERDRIVE EDITION installed in one press, or chosen from its list ----
@@ -5585,6 +5742,175 @@ struct Painter {
         }
     }
 
+    // ---- More > Hitbox Colours (hitbox_colours.hpp): the box kinds at the left (a small picture of the box, its name, its
+    // colour's code and its fill opacity), the selected kind's panel at the right (the box as the game draws it, a gauge per
+    // value, Reset) ----
+    // A box as the Training Lab draws it: its outline solid, edge thick, its inside at the fill opacity
+    void hb_box(const D2D1_RECT_F& r, const bc::Colour& c, float edge) {
+        fill(r, c.rgb, std::min(c.alpha, 255u) / 255.f);
+        rt->DrawRectangle(D2D1::RectF(r.left + edge / 2, r.top + edge / 2, r.right - edge / 2, r.bottom - edge / 2), B(c.rgb), edge);
+    }
+    // A chequered ground (what is drawn over it shows how opaque it is)
+    void hb_chequer(const D2D1_RECT_F& r, float q, uint32_t dark, uint32_t light, float al = 1.f) {
+        fill(r, dark, al);
+        rt->PushAxisAlignedClip(r, D2D1_ANTIALIAS_MODE_ALIASED);
+        for (int iy = 0; r.top + iy * q < r.bottom; ++iy)
+            for (int ix = iy & 1; r.left + ix * q < r.right; ix += 2)
+                fill(D2D1::RectF(r.left + ix * q, r.top + iy * q, r.left + (ix + 1) * q, r.top + (iy + 1) * q), light, al);
+        rt->PopAxisAlignedClip();
+    }
+    // A gauge, in the value control's place: < track number >. The track is painted with what its values give (stops, left to
+    // right; chequer: over a chequered ground), a knob stands at the value (least .. most). Its arrows and its track are hits of
+    // the panel's row
+    void hb_gauge(const D2D1_RECT_F& r, int row, int value, int least, int most, const std::wstring& shown, bool selected, bool enabled,
+                  const D2D1_GRADIENT_STOP* stops, UINT32 count, bool chequer) {
+        const float cy = (r.top + r.bottom) / 2, nw = 52.f, al = enabled ? 1.f : 0.4f;
+        const uint32_t ac = selected ? kDark : 0xC4C4C4;
+        const D2D1_RECT_F tr = D2D1::RectF(r.left + 34.f, cy - 4.f, r.right - 34.f - nw, cy + 4.f);
+        a.hb_track[row] = tr;
+        if (enabled) {
+            chevron(r.left + 12.f, cy, true, ac);
+            chevron(r.right - 12.f, cy, false, ac);
+            a.hits.push_back({D2D1::RectF(r.left, r.top, r.left + 30.f, r.bottom), A_LEFT, row, true});
+            a.hits.push_back({D2D1::RectF(r.right - 30.f, r.top, r.right, r.bottom), A_RIGHT, row, true});
+            a.hits.push_back({D2D1::RectF(tr.left - 4.f, r.top, tr.right + 4.f, r.bottom), A_HB_GAUGE, row, true});
+        }
+        if (chequer) hb_chequer(tr, 4.f, 0x15161B, 0x4A4D57, al);
+        ID2D1LinearGradientBrush* g = nullptr;
+        ID2D1GradientStopCollection* st = nullptr;
+        rt->CreateGradientStopCollection(stops, count, &st);
+        if (st) rt->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(D2D1::Point2F(tr.left, cy), D2D1::Point2F(tr.right, cy)), st, &g);
+        if (g) { g->SetOpacity(al); rt->FillRectangle(tr, g); }
+        release(g);
+        release(st);
+        rt->DrawRectangle(D2D1::RectF(tr.left - 0.5f, tr.top - 0.5f, tr.right + 0.5f, tr.bottom + 0.5f), B(selected ? kDark : 0xFFFFFF, (selected ? 0.6f : 0.32f) * al), 1.f);
+        // the knob: a light bar with a dark edge (dark with a light edge on the selected row)
+        const float kx = std::round(tr.left + (tr.right - tr.left) * (value - least) / (float)std::max(1, most - least));
+        fill(D2D1::RectF(kx - 3.f, cy - 10.f, kx + 3.f, cy + 10.f), selected ? 0xFFFFFF : 0x101116, al);
+        fill(D2D1::RectF(kx - 2.f, cy - 9.f, kx + 2.f, cy + 9.f), selected ? kDark : 0xFFFFFF, al);
+        if (IDWriteTextLayout* l = layout(shown, g_f.cat, nw, r.bottom - r.top)) {
+            l->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_TRAILING);
+            rt->DrawTextLayout(D2D1::Point2F(tr.right + 2.f, r.top), l, B(selected ? kDark : kText, al), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+            l->Release();
+        }
+    }
+
+    void hitbox_page() {
+        const float x0 = 36.f, top = 112.f, bottom = a.H - 100.f;
+        const float rw = std::floor((a.W - 72.f) * 0.47f), rh = 38.f, gap = 4.f;
+        const bool can = hb_editable(a);
+        // ---- the list: one row per box kind ----
+        a.list_rect = D2D1::RectF(x0, top, x0 + rw, bottom);
+        a.hb_view = bottom - top;
+        a.hb_h = bc::kCount * (rh + gap) - gap;
+        a.hb_scroll = std::max(0.f, std::min(a.hb_scroll, std::max(0.f, a.hb_h - a.hb_view)));
+        const D2D1_RECT_F view = D2D1::RectF(x0 - 4.f, top - 2.f, x0 + rw + 4.f, bottom);
+        Fade fd = push_fade(view, 0.f, 0.f, a.hb_h > a.hb_scroll + a.hb_view + 1.f ? 24.f : 0.f);
+        const size_t hits0 = a.hits.size();
+        float y = top - a.hb_scroll;
+        for (int i = 0; i < bc::kCount; ++i, y += rh + gap) {
+            if (y + rh < top - 2.f || y > bottom) continue;
+            const int k = kHbOrder[i];
+            const bc::Colour& c = a.hb.table.c[k];
+            const bool held = i == a.hb_sel && a.hb_panel;   // the cursor is in its panel: the row keeps the blue bar only
+            const bool sel = i == a.hb_sel && !held;
+            const D2D1_RECT_F r = D2D1::RectF(x0, y, x0 + rw, y + rh);
+            row_shell(r, sel, !sel && a.mouse.x >= 0 && hit_at(r));
+            if (held) fill(D2D1::RectF(r.left, r.top + 9.f, r.left + 5.f, r.bottom), kBar);
+            a.hits.push_back({r, A_ROW, i, false});
+            const D2D1_RECT_F sw = D2D1::RectF(x0 + 18.f, y + 9.f, x0 + 50.f, y + rh - 9.f);
+            fill(sw, 0x101116);
+            hb_box(sw, c, (float)hb_line(a.hb, k));
+            // at the right: the colour's code and the fill opacity (dim while the kind is at its default)
+            wchar_t code[16];
+            swprintf(code, 16, L"#%06X", c.rgb & 0xFFFFFF);
+            const std::wstring pct = T(T_HB_PERCENT, {std::to_string(hb_alpha_to_percent(c.alpha))});
+            const uint32_t vc = sel ? kDark : a.hb.table.is_default(k) || !can ? kTextDim : kText;
+            const float pw = 54.f, cw = 76.f, vx = r.right - 14.f - pw - cw;
+            text(code, g_f.cat, vx, y, cw, rh, vc);
+            if (IDWriteTextLayout* l = layout(pct, g_f.cat, pw, rh)) {
+                l->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_TRAILING);
+                rt->DrawTextLayout(D2D1::Point2F(vx + cw, y), l, B(vc), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+                l->Release();
+            }
+            marquee(T(kHbNames[k]), g_f.row, x0 + 62.f, y, vx - 14.f - (x0 + 62.f), rh, sel ? kDark : can ? kText : kTextDim, sel, 0);
+        }
+        pop_fade(fd);
+        for (size_t i = hits0; i < a.hits.size();) {   // a row is a hit only where it shows
+            D2D1_RECT_F& hr = a.hits[i].r;
+            hr.top = std::max(hr.top, top);
+            hr.bottom = std::min(hr.bottom, bottom);
+            if (hr.bottom <= hr.top) a.hits.erase(a.hits.begin() + i);
+            else ++i;
+        }
+        if (a.hb_h > a.hb_view + 1.f) {   // the game's thin blue bar
+            const float bx = x0 + rw + 8.f;
+            fill(D2D1::RectF(bx, top, bx + 3.f, bottom), 0xFFFFFF, 0.08f);
+            const float th = std::max(30.f, a.hb_view * a.hb_view / a.hb_h);
+            const float ty = top + (a.hb_view - th) * (a.hb_scroll / (a.hb_h - a.hb_view));
+            fill(D2D1::RectF(bx, ty, bx + 3.f, ty + th), 0x1E6FD9);
+        }
+
+        // ---- the panel: the selected kind ----
+        const int k = hb_kind(a);
+        const bc::Colour& c = a.hb.table.c[k];
+        const float px = x0 + rw + 40.f, pr = a.W - 36.f, prh = 40.f, pgap = 6.f;
+        a.panel_rect = D2D1::RectF(px, top, pr, bottom);
+        panel_band(px, pr, top, T(kHbNames[k]));
+        y = top + 40.f;
+        {   // the box as the game draws it (its outline at its thickness), on a chequered ground; as high as the window leaves room for
+            const float rows_h = HB_ROWS * (prh + pgap) + 12.f;
+            const float bh = std::max(40.f, std::min(132.f, bottom - y - rows_h));
+            const D2D1_RECT_F box = D2D1::RectF(px + 2.f, y, pr - 2.f, y + bh);
+            hb_chequer(box, 14.f, 0x131418, 0x24262D);
+            const float mx = std::floor((box.right - box.left) * 0.24f), my = std::floor(bh * 0.2f);
+            hb_box(D2D1::RectF(box.left + mx, box.top + my, box.right - mx, box.bottom - my), c, (float)hb_line(a.hb, k));
+            rt->DrawRectangle(D2D1::RectF(box.left + 0.5f, box.top + 0.5f, box.right - 0.5f, box.bottom - 0.5f), B(0xFFFFFF, 0.20f), 1.f);
+            y += bh + 12.f;
+        }
+        const float vw = std::min(300.f, (pr - px) * 0.58f);
+        const int h = a.hb_hsv[k][0], s = a.hb_hsv[k][1], v = a.hb_hsv[k][2];
+        for (int row = 0; row < HB_ROWS; ++row, y += prh + pgap) {
+            const bool sel = a.hb_panel && a.hb_row == row;
+            const D2D1_RECT_F r = D2D1::RectF(px, y, pr, y + prh);
+            if (row == HB_RESET) {   // the action: its word, a chevron (dim while there is nothing to put back)
+                const bool on = can && !a.hb.table.is_default(k);
+                row_shell(r, sel, !sel && on && a.mouse.x >= 0 && hit_at(r));
+                if (can) a.hits.push_back({r, A_ROW, row, true});
+                const uint32_t lc = sel ? kDark : on ? kText : kTextDim;
+                marquee(T(T_HB_RESET), g_f.row, px + 18.f, y, pr - px - 80.f, prh, lc, sel, 0);
+                chevron(r.right - 26.f, y + prh / 2, false, lc, 0.8f);
+                continue;
+            }
+            row_shell(r, sel, !sel && can && a.mouse.x >= 0 && hit_at(r));
+            if (can) a.hits.push_back({r, A_ROW, row, true});
+            const TextId label = row == HB_HUE ? T_HB_HUE : row == HB_SAT ? T_HB_SATURATION : row == HB_VAL ? T_HB_BRIGHTNESS : row == HB_ALPHA ? T_HB_OPACITY : T_HB_LINE;
+            marquee(T(label), g_f.row, px + 18.f, y, pr - px - vw - 36.f, prh, sel ? kDark : can ? kText : kTextDim, sel, 0);
+            const D2D1_RECT_F vr = D2D1::RectF(r.right - 6.f - vw, y, r.right - 6.f, y + prh);
+            D2D1_GRADIENT_STOP st[7];
+            UINT32 n = 2;
+            if (row == HB_HUE) {
+                n = 7;
+                for (int i = 0; i < 7; ++i) st[i] = {i / 6.f, rgb(hb_hsv_to_rgb(i * 60, 100, 100))};
+            } else if (row == HB_SAT) {
+                st[0] = {0.f, rgb(hb_hsv_to_rgb(h, 0, v))};
+                st[1] = {1.f, rgb(hb_hsv_to_rgb(h, 100, v))};
+            } else if (row == HB_VAL) {
+                st[0] = {0.f, rgb(0x000000)};
+                st[1] = {1.f, rgb(hb_hsv_to_rgb(h, s, 100))};
+            } else if (row == HB_ALPHA) {
+                st[0] = {0.f, rgb(c.rgb, 0.f)};
+                st[1] = {1.f, rgb(c.rgb, 1.f)};
+            } else {   // the outline: the colour it is drawn in
+                st[0] = {0.f, rgb(c.rgb)};
+                st[1] = {1.f, rgb(c.rgb)};
+            }
+            const int val = hb_value(a, row);
+            const std::wstring shown = row == HB_ALPHA ? T(T_HB_PERCENT, {std::to_string(val)}) : row == HB_LINE ? T(T_HB_PX, {std::to_string(val)}) : std::to_wstring(val);
+            hb_gauge(vr, row, val, hb_min(row), hb_max(row), shown, sel, can, st, n, row == HB_ALPHA);
+        }
+    }
+
     // ---- the More page (the gear): the other pages, and "Check for updates" ----
     void more_page() {
         const float cx = a.W / 2;
@@ -5592,7 +5918,7 @@ struct Painter {
         small_caps(T(T_MORE), g_f.drop_title, 34.f, 26.f, cx, y, 0xFFFFFF, 2.0f, true);
         y += 70.f;
         const float w = std::min(560.f, a.W - 120.f), h = 52.f, x = std::floor(cx - w / 2);
-        const TextId ids[MORE_ROWS] = { T_TAB_CRASH, T_TAB_OPTIONS, T_TRAY_CHECK, T_V_UNINSTALL };
+        const TextId ids[MORE_ROWS] = { T_TAB_CRASH, T_TAB_OPTIONS, T_HB_TITLE, T_TRAY_CHECK, T_V_UNINSTALL };
         for (int i = 0; i < MORE_ROWS; ++i) {
             const D2D1_RECT_F r = D2D1::RectF(x, y, x + w, y + h);
             const bool hot = a.mouse.x >= 0 && hit_at(r), sel = a.more_sel == i;
@@ -6883,6 +7209,7 @@ struct Painter {
                               : a.page == 3 ? (a.crash_sel == CR_DUMP ? T_NOTE_CRASH_DUMP : T_NOTE_CRASH)
                               : a.page == 4 ? (a.home_list ? T_NOTE_HOME_LIST : a.home_done || a.up_check.state == SuiteCheck::Current ? T_NOTE_HOME_DONE : T_NOTE_HOME)
                               : a.page == 8 ? (a.un_stage == 1 ? T_UNINSTALL_RUNNING : T_UN_NOTE_PAGE)
+                              : a.page == 9 ? T_HB_NOTE
                               : a.page != 2 ? T_NOTE : up_row ? (suite_off ? T_HOME_OFF : T_NOTE_UPDATES) : self_row ? (self_off ? T_HOME_OFF : T_NOTE_SELF_UPDATES)
                               : a.opt_sel == OPT_STARTUP ? T_NOTE_STARTUP : a.opt_sel == OPT_REMOVE ? T_NOTE_REMOVE : T_NOTE_OPTIONS);
         uint32_t nc = 0xDADADA;
@@ -6904,6 +7231,10 @@ struct Painter {
             note.clear();
             for (const Msg& m : a.un_note) note += (note.empty() ? L"" : L" ") + T(m);
             nc = a.un_note_error ? kRed : kYellow;
+        }
+        else if (a.page == 9) {   // More > Hitbox Colours: its own line stays (the game open is no reason to restart it here)
+            if (a.hb_note.id != T__COUNT) { note = T(a.hb_note); nc = kRed; }
+            else if (!a.game_dir.empty() && !a.hb.installed) { note = T(T_HB_NOT_INSTALLED); nc = kYellow; }
         }
         else if (a.page == 2 && (a.opt_sel == OPT_STARTUP || a.opt_sel == OPT_KEEPEXIST || a.opt_sel == OPT_REMOVE) && a.pc_note.id != T__COUNT) { note = T(a.pc_note); nc = a.pc_note_error ? kRed : kText; }
         else if ((a.page == 2 || a.page == 4) && !a.up_fail.empty()) { note = marked(W8(up_fail_text(a))); nc = kRed; }
@@ -6984,6 +7315,14 @@ struct Painter {
                 x = game_hint(x, cy, a.up_busy != 2 && !a.home_wait);
                 x = esc_hint(x, cy);
             }
+        } else if (a.page == 9) {   // More > Hitbox Colours: F goes to the colour's panel, the arrows change a gauge there, R / Del reset
+            const bool can = hb_editable(a);
+            if (!a.hb_panel) x = hint(x, cy, L"F", T(T_HB_CHANGE_COLOUR), A_UPDATE, can);
+            else if (a.hb_row != HB_RESET) x = hint(x, cy, L"\u2190 \u2192", T(T_HB_CHANGE), A_NONE);
+            x = hint(x, cy, L"R", T(T_HB_RESET), A_HB_RESET, can && !a.hb.table.is_default(hb_kind(a)));
+            x = hint(x, cy, L"Del", T(T_HB_RESET_ALL), A_HB_RESET_ALL, can && !a.hb.table.all_default());
+            x = game_hint(x, cy);
+            x = esc_hint(x, cy);
         } else if (a.page == 8) {   // More > Uninstall: F starts it (then the panel's button), the arrows switch a row
             if (a.un_stage == 0) {
                 x = hint(x, cy, L"F", T(T_V_UNINSTALL), A_UPDATE, un_row_on(a, UN_GO) && !a.un_busy);
@@ -7163,6 +7502,7 @@ struct Painter {
         else if (a.page == 4) { if (a.home_list) home_list_view(); else home(); }
         else if (a.page == 5) more_page();
         else if (a.page == 8) uninstall_page();
+        else if (a.page == 9) hitbox_page();
         else if (a.page == 6) help_view();
         else if (a.page == 7) support_view();
         else if (a.items.empty()) drop_zone();
@@ -7262,6 +7602,29 @@ void do_action(App& a, const Hit& h) {
         return;
     }
     if (a.page == 8 && h.a == A_UPDATE) { uninstall_start(a); return; }          // its key hint F
+    if (a.page == 9) {   // More > Hitbox Colours: a list row, a row of the panel (sub), its arrows, its gauge, the key hints
+        const bool arrows = h.a == A_LEFT || h.a == A_RIGHT;
+        if (h.a == A_ROW && !h.sub) { hb_select(a, h.item); return; }
+        if (h.a == A_ROW) { hb_focus(a, h.item); if (h.item == HB_RESET) hb_reset(a, hb_kind(a)); return; }
+        if (arrows && h.sub) { hb_focus(a, h.item); hb_step(a, h.item, h.a == A_LEFT ? -1 : 1); return; }
+        if (h.a == A_HB_GAUGE) {   // its track pressed: the value under the mouse, which then drags it (written when it lets go)
+            hb_focus(a, h.item);
+            if (hb_editable(a) && a.hwnd) {
+                a.hb_drag = h.item;
+                hb_set(a, h.item, hb_value_at(a, h.item, a.click_x), false);
+                SetCapture(a.hwnd);
+            }
+            return;
+        }
+        if (h.a == A_UPDATE) {   // F
+            if (!a.hb_panel) hb_focus(a, HB_HUE);
+            else if (a.hb_row == HB_RESET) hb_reset(a, hb_kind(a));
+            return;
+        }
+        if (h.a == A_HB_RESET) { hb_reset(a, hb_kind(a)); return; }
+        if (h.a == A_HB_RESET_ALL) { hb_reset_all(a); return; }
+        if (arrows || h.a == A_TOGGLE) return;
+    }
     if (a.page == 2 && (h.a == A_LEFT || h.a == A_RIGHT || h.a == A_TOGGLE) && h.item == OPT_KEEPPAK) {   // keep in the pak
         select_option(a, OPT_KEEPPAK);
         a.keep_pak = !a.keep_pak;
@@ -7319,6 +7682,7 @@ void do_action(App& a, const Hit& h) {
             if (a.page == 1 && a.inst_grid) { leave_grid(a); break; }   // Esc in the grid: back to the categories
             if (a.page == 4 && a.home_news) { a.home_news = false; invalidate(a); break; }
             if (a.page == 4 && a.home_list) { home_open_list(a, false); break; }   // in the Home's list: back to the Home
+            if (a.page == 9 && a.hb_panel) { hb_select(a, a.hb_sel); break; }      // in a colour's panel: back to the list
             if (a.page != 4) { go_back(a); break; }   // another page: back to where it was opened from
             quit_app(a);   // the Manager ends (the X only hides it near the clock)
             break;
@@ -7542,6 +7906,7 @@ LRESULT CALLBACK wnd_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
         MARGINS mg{0, 0, 0, 1};
         DwmExtendFrameIntoClientArea(h, &mg);
         if (LOWORD(wp) == WA_INACTIVE) ctx_close(a);   // the window loses focus: the menu closes
+        if (LOWORD(wp) == WA_INACTIVE && a.page == 9) hb_flush(a);   // and a held arrow key's change is written (its release goes elsewhere)
         if (LOWORD(wp) != WA_INACTIVE) {
             refresh_exists(a);
             if (a.page == 1) scan_installed(a);
@@ -7645,6 +8010,7 @@ LRESULT CALLBACK wnd_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
                 if (hit->a == A_DLG_BTN && a.dlg.focus != hit->item) dlg_focus(a, hit->item);
                 else if (hit->a == A_DLG_CHECK && a.dlg.focus != -1) dlg_focus(a, -1);
             }
+        if (a.hb_drag >= 0) hb_set(a, a.hb_drag, hb_value_at(a, a.hb_drag, GET_X_LPARAM(lp) / s), false);   // a gauge held: it follows
         if (a.crop.drag && a.crop.k > 0) {
             App::Crop& c = a.crop;
             c.cx = c.cx0 + (GET_X_LPARAM(lp) / s - c.mx0) / c.k;
@@ -7668,7 +8034,7 @@ LRESULT CALLBACK wnd_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
         const float s = dip_scale(h);
         const float x = GET_X_LPARAM(lp) / s, y = GET_Y_LPARAM(lp) / s;
         if (a.inst_note.id != T__COUNT && !a.edit) { a.inst_note = Msg(); invalidate(a); }
-        if (const Hit* hit = hit_test(a, x, y)) { Hit copy = *hit; a.click_keys = wp; do_action(a, copy); a.click_keys = 0; return 0; }
+        if (const Hit* hit = hit_test(a, x, y)) { Hit copy = *hit; a.click_keys = wp; a.click_x = x; do_action(a, copy); a.click_keys = 0; return 0; }
         if (a.dlg.open) return 0;
         App::Crop& c = a.crop;
         if (c.on && x >= c.box.left && x < c.box.right && y >= c.box.top && y < c.box.bottom && c.k > 0) {
@@ -7702,9 +8068,11 @@ LRESULT CALLBACK wnd_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
     }
     case WM_LBUTTONUP:
         if (a.crop.drag) { a.crop.drag = false; ReleaseCapture(); invalidate(a); }
+        if (a.hb_drag >= 0) { hb_drag_end(a); ReleaseCapture(); }   // the gauge let go: its value is written
         return 0;
     case WM_CAPTURECHANGED:
         a.crop.drag = false;
+        hb_drag_end(a);
         return 0;
     case WM_CHAR:
         // a series' name being typed: the characters a folder name may hold (Enter, Esc and Backspace are WM_KEYDOWN's)
@@ -7728,6 +8096,7 @@ LRESULT CALLBACK wnd_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
         }
         if (a.page == 2) { a.opt_scroll = std::max(0.f, std::min(a.opt_scroll + d, std::max(0.f, a.opt_h - a.opt_view))); invalidate(a); return 0; }
         if (a.page == 5 || a.page == 7 || a.page == 8) return 0;
+        if (a.page == 9) { a.hb_scroll = std::max(0.f, std::min(a.hb_scroll + d, std::max(0.f, a.hb_h - a.hb_view))); invalidate(a); return 0; }
         if (a.page == 4) {
             if (a.home_list) { a.home_scroll = std::max(0.f, std::min(a.home_scroll + d, std::max(0.f, a.home_h - a.home_view))); invalidate(a); }
             return 0;
@@ -7737,6 +8106,9 @@ LRESULT CALLBACK wnd_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
         invalidate(a);
         return 0;
     }
+    case WM_KEYUP:   // More > Hitbox Colours: an arrow key held on a gauge is let go, its value is written
+        if (a.page == 9) hb_flush(a);
+        break;
     case WM_SYSKEYDOWN:   // Shift+F10 comes as a system key
         if (wp == VK_F10 && (GetKeyState(VK_SHIFT) & 0x8000)) { ctx_open_at_cursor(a); return 0; }
         break;
@@ -7909,6 +8281,7 @@ LRESULT CALLBACK wnd_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
                 if (a.page == 1 && a.inst_grid) leave_grid(a);   // as in the game: out of the grid first
                 else if (a.page == 4 && a.home_news) { a.home_news = false; invalidate(a); }
                 else if (a.page == 4 && a.home_list) home_open_list(a, false);
+                else if (a.page == 9 && a.hb_panel) hb_select(a, a.hb_sel);   // out of a colour's panel first
                 else if (a.page != 4) go_back(a);
                 else PostMessageW(h, WM_CLOSE, 0, 0);
                 return 0;
@@ -7920,6 +8293,37 @@ LRESULT CALLBACK wnd_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
                 case VK_UP: a.more_sel = (a.more_sel + MORE_ROWS - 1) % MORE_ROWS; invalidate(a); break;
                 case VK_DOWN: a.more_sel = (a.more_sel + 1) % MORE_ROWS; invalidate(a); break;
                 case VK_RETURN: case 'F': if (!(lp & (1 << 30))) more_activate(a, a.more_sel); break;
+                default: break;
+            }
+            return 0;
+        }
+        if (a.page == 9) {   // More > Hitbox Colours: Up / Down a row. In the list: Right / Enter / F go to the colour's panel. In the panel:
+                             // Left / Right change the gauge (one step; held: faster), Enter / F on Reset, Backspace back to the list.
+                             // R puts the kind back to its default, Del all of them (asked)
+            const bool once = !(lp & (1 << 30));
+            switch (wp) {
+                case VK_UP:
+                    if (a.hb_panel) hb_focus(a, (a.hb_row + HB_ROWS - 1) % HB_ROWS);
+                    else hb_select(a, (a.hb_sel + bc::kCount - 1) % bc::kCount);
+                    break;
+                case VK_DOWN:
+                    if (a.hb_panel) hb_focus(a, (a.hb_row + 1) % HB_ROWS);
+                    else hb_select(a, (a.hb_sel + 1) % bc::kCount);
+                    break;
+                case VK_LEFT: case VK_RIGHT:
+                    // one step, written at once; held: faster, written when the key is let go (WM_KEYUP)
+                    if (a.hb_panel && a.hb_row < HB_RESET)
+                        hb_step(a, a.hb_row, (wp == VK_LEFT ? -1 : 1) * (once || a.hb_row == HB_LINE ? 1 : a.hb_row == HB_HUE ? 5 : 2), once);
+                    else if (!a.hb_panel && wp == VK_RIGHT && once) hb_focus(a, HB_HUE);
+                    break;
+                case VK_RETURN: case 'F':
+                    if (!once) break;
+                    if (!a.hb_panel) hb_focus(a, HB_HUE);
+                    else if (a.hb_row == HB_RESET) hb_reset(a, hb_kind(a));
+                    break;
+                case VK_BACK: if (a.hb_panel) hb_select(a, a.hb_sel); break;
+                case 'R': if (once) hb_reset(a, hb_kind(a)); break;
+                case VK_DELETE: if (once) hb_reset_all(a); break;
                 default: break;
             }
             return 0;
@@ -8216,6 +8620,7 @@ LRESULT CALLBACK wnd_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
     }
     case WM_DESTROY:
         finalize_removals(a);   // what is still waiting for its Undo goes to the Recycle Bin
+        if (a.page == 9) hb_flush(a);
         a.push.stop();
         tray_remove(a);
         stop_game_watch(a);
@@ -8415,6 +8820,12 @@ int run_shot(const UiOptions& o) {
     if (a.page == 2 && o.select >= 0) a.opt_sel = std::min(o.select, opt_rows() - 1);
     if (a.page == 3 && o.select >= 0) a.crash_sel = std::min(o.select, CR_ROWS - 1);
     if (a.page == 5 && o.select >= 0) a.more_sel = std::min(o.select, MORE_ROWS - 1);
+    if (a.page == 9) {   // More > Hitbox Colours: --select N its kind, --hb-row N the keys in its panel
+        hb_enter(a);
+        if (o.select >= 0) hb_select(a, o.select);
+        if (o.hb_row >= HB_ROWS) { hb_reset_all(a); a.dlg.t0 = now_s() - 1.0; }   // the Reset All question, past its fade-in
+        else if (o.hb_row >= 0) hb_focus(a, o.hb_row);
+    }
     if (o.update == 1 || o.update >= 3) a.up_check = suite_check(a.game_dir, false, o.manifest, &a.self_check);
     if (o.update == 2) a.up_busy = 1;
     if (o.update == 3 || o.update == 5 || o.update == 6) { a.up_busy = 2; a.up_home = a.page == 4 && o.update != 6; }
@@ -8597,6 +9008,12 @@ int run_window(const UiOptions& o) {
     if (a.page == 2 && o.select >= 0) a.opt_sel = std::min(o.select, opt_rows() - 1);
     if (a.page == 3 && o.select >= 0) a.crash_sel = std::min(o.select, CR_ROWS - 1);
     if (a.page == 5 && o.select >= 0) a.more_sel = std::min(o.select, MORE_ROWS - 1);
+    if (a.page == 9) {   // More > Hitbox Colours: --select N its kind, --hb-row N the keys in its panel
+        hb_enter(a);
+        if (o.select >= 0) hb_select(a, o.select);
+        if (o.hb_row >= HB_ROWS) { hb_reset_all(a); a.dlg.t0 = now_s() - 1.0; }   // the Reset All question, past its fade-in
+        else if (o.hb_row >= 0) hb_focus(a, o.hb_row);
+    }
     if (a.page == 1 && o.select >= 0) {
         a.inst_grid = true;
         a.inst_sel = o.select;

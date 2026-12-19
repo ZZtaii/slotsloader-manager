@@ -16,6 +16,7 @@
 #include "master_gain.hpp"
 #include "online_playlist.hpp"
 #include "music_volume.hpp"
+#include "fg_training.hpp"
 #include "ui_retexture.hpp"
 #include "throw_kd.hpp"
 #include "voice_choice.hpp"
@@ -39,7 +40,8 @@ std::atomic<bool> g_closing{false};
 namespace menus {
 namespace {
 const char* const kKeys[kItems] = { "menu_outfit_names", "menu_fighter_settings_name", nullptr, "menu_online_outfit_row",
-                                    "menu_title_screen", "menu_interface_packs", "menu_replay_settings", "menu_music_volume" };
+                                    "menu_title_screen", "menu_interface_packs", "menu_replay_settings", "menu_music_volume",
+                                    "menu_training_music" };
 }
 bool shown(Item item) {
     static bool loaded = false;
@@ -144,6 +146,7 @@ void on_late_update() {
     ui_retexture::frame();                  // UI packs: the textures the game keeps follow the overrides: nothing without any (ui_retexture.cpp)
     throwkd::frame();                       // Options' Throw Knockdown: normal throws' knockdown in offline Training / Versus (throw_kd.cpp): its own gate
     voicechoice::frame();                   // voice mods in the game's Character-Specific Settings: nothing without any (voice_choice.cpp)
+    fgtraining::frame();                    // Fighting Ground list: Y / T opens the game's Training shortcut box (fg_training.cpp): its own gate
 
     uint32_t ev = g_events.exchange(0, std::memory_order_acq_rel);
     if (!ev && !g_costumes_busy && !g_stages_busy && !g_rto_busy && !g_name_busy && !g_opp_busy && !nsfwopt::retext_pending()) {

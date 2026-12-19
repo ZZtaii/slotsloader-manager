@@ -2,6 +2,33 @@
   "format": "sf6suite-notes-1",
   "releases": [
     {
+      "version": "1.74.1",
+      "date": "2026-12-19",
+      "fixed": [
+        "VFX colours: JP's ghost, animated smoke and flames, and what a hit leaves on the opponent (flames, glow) now take the colour too, for every character.",
+        "VFX colours show within a second of a fight's start. The first fight with a character used to keep the game's colours for several seconds.",
+        "VFX colours show in replays of online matches.",
+        "Zen Mode hides the same things with every Battle HUD design, not only the Street Fighter 6 one."
+      ],
+      "modified": [
+        "The yellow outline of Overdrive Arts takes the character's VFX colour when one is on."
+      ]
+    },
+    {
+      "version": "1.74.0",
+      "date": "2026-12-19",
+      "new": [
+        "VFX colours: the VFX row offers colours for a character's special moves and Super Arts, and opens a VFX page in Edit Drive Colors to pick your own, per character and side.",
+        "Training Music Volume in Options > Audio.",
+        "Fighting Ground: press T or controller Y on the mode list to go straight to Training.",
+        "[Manager 2.7.0] More > Hitbox Colours: colour, fill opacity and outline thickness for each kind of box the Training Lab draws."
+      ],
+      "fixed": [
+        "Drive Rush: the hit splash and the green outline around the fighters now follow the Drive Rush colour.",
+        "Drive Impact: the red outline around the fighters now follows the Drive Impact colour."
+      ]
+    },
+    {
       "version": "1.73.8",
       "date": "2026-12-18",
       "new": [

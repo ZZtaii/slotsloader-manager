@@ -24,6 +24,11 @@
 //     locale.json), Left / Right change it by 5 (heard at once when the track is the one playing), Y or Back leave. Meanwhile
 //     the screen's agent has its input blocked and the Wait state's OnUpdate is skipped (when it returns nothing): the game acts
 //     on none of those presses. Both given back once every key of ours is up.
+//   - Options > Audio, Basic Sound Settings: the row "Training Music Volume" (Wael 19/12), 0..10, default 10, right under the
+//     game's Battle Hub row: in offline Training every music (the Music Player's playlist too: one global parameter) plays at
+//     value / 10 of its level, its track's percent included; 0 = no music there; nothing changes anywhere else. Training: the
+//     Training Lab's test (training_now), read every frame: entering or leaving it sets VOL_BGM again at once. The row is the
+//     Native Core's placed slider (row_frame); its value is the file's "training".
 //   - The file: reframework/data/SF6_CostumeSlots_data/music_volumes.json (music_volume_logic.hpp), every track the Music
 //     Player lists with its title, read again when its time changes (at the next music start, the Music Player's next visit),
 //     written through a temporary file. Missing or unreadable: every track at 100, one log line, and an unreadable one is never
@@ -222,6 +227,7 @@ Current g_cur;
 bool g_ours = false;                         // VOL_BGM holds a value of ours (not the player's own)
 float g_ours_value = 0;
 uint32_t g_last_event_frame = 0;             // a playBGM / stopBGM seen (the test build's look at SoundPlayerManager)
+bool g_training = false;                     // the player is in offline Training (training_now): the file's "training" applies
 
 // ---- the file ---------------------------------------------------------------------------------------------------------
 File g_file;
@@ -463,25 +469,167 @@ std::string apply(bool force_base) {
     float base = 0;
     if (!read_base(base)) return "SKIPPED: the player's music value could not be read (SoundManager / VolumeBgmGameParameter)";
     const int pct = g_cur.valid && g_cur.key ? volume_of(g_file, g_cur.key) : kDefault;
+    const int tv = g_training ? clamp_training(g_file.training) : kTrainingDefault;   // offline Training: the row's value
     char b[200];
-    if (pct == kDefault) {
+    if (pct == kDefault && tv == kTrainingDefault) {
         if (!g_ours && !force_base) { snprintf(b, sizeof b, "100 %%: left at the player's own %.1f", base); return b; }
         const bool ok = set_rtpc(base);
         g_ours = false;
         snprintf(b, sizeof b, "100 %%: the player's own %.1f set back%s", base, ok ? "" : " (setGlobalRtpc FAILED)");
         return b;
     }
-    const float v = value_for(base, pct, domain_for(g_positive_seen));
+    const float v = value_at(base, share_of(pct, tv), domain_for(g_positive_seen));
     const bool ok = set_rtpc(v);
     g_ours = ok;
     g_ours_value = v;
-    snprintf(b, sizeof b, "%d %% of the player's %.1f: %.1f set%s", pct, base, v, ok ? "" : " (setGlobalRtpc FAILED)");
+    if (tv == kTrainingDefault) snprintf(b, sizeof b, "%d %% of the player's %.1f: %.1f set%s", pct, base, v, ok ? "" : " (setGlobalRtpc FAILED)");
+    else snprintf(b, sizeof b, "%d %% x Training %d / 10 of the player's %.1f: %.1f set%s", pct, tv, base, v, ok ? "" : " (setGlobalRtpc FAILED)");
     return b;
 }
 
 // ---- the Music Player ---------------------------------------------------------------------------------------------------
 const SF6CoreAPI* A() { return ui::core(); }
 SF6CoreClient* C() { return ui::client(); }
+
+// ---- offline Training: Options > Audio's Training Music Volume (Wael 19/12) ------------------------------------------------------
+// In Training: the Training Lab's test (1.5.3, proven in game; Profile Mod's zb_training_up is the same): the core's flow 3 (9,
+// the Hub's training room, and 14, combo trials, left out), app.training.TrainingManager with its _tData, and the battle that runs
+// not an online one (gBattle.Setting.IsOnline). Anything unreadable: not Training (the music as everywhere else).
+constexpr int32_t kTrainingFlow = 3;
+int battle_online() {                        // 1 online, 0 not, -1 unknown
+    static API::Field* f = nullptr;
+    static bool tried = false;
+    if (!tried) {
+        tried = true;
+        if (TD* gb = api().tdb()->find_type("gBattle")) f = gb->find_field("Setting");
+        if (!f) logf("music volume: gBattle.Setting not found (game update?): Training is never seen, its row changes nothing");
+    }
+    void* raw = f ? f->get_data_raw(nullptr, false) : nullptr;
+    Obj* s = raw ? *static_cast<Obj**>(raw) : nullptr;
+    bool on = true;
+    return alive(s) && get_bool(s, "IsOnline", on) ? (on ? 1 : 0) : -1;
+}
+bool training_now() {
+    const SF6CoreAPI* a = A();
+    if (!a || !a->get_flow_id || a->get_flow_id() != kTrainingFlow) return false;   // the flow first: nothing more read outside it
+    Obj* tm = api().get_managed_singleton("app.training.TrainingManager");
+    return alive(tm) && get_obj(tm, "_tData") && battle_online() == 0;
+}
+// Every frame: entering or leaving Training sets VOL_BGM again at once (a music already playing follows)
+void training_frame() {
+    const bool now = training_now();
+    if (now == g_training) return;
+    g_training = now;
+    const std::string done = apply(false);
+    logf("music volume: %s offline Training (Training Music Volume %d): %s", now ? "in" : "out of", clamp_training(g_file.training), done.c_str());
+}
+
+// The row: the Native Core's option service (core >= 0.9.8: opt_group_place, opt_set_value), one slider entry 0..10 placed in
+// Options > Audio's Basic Sound Settings. The game draws it with its own slider row (InputType Slider, its value set 0..10 as its
+// neighbours'), at the end of the section: right under its last row, Battle Hub Livestream Volume (556; Profile Mod's Breathing
+// Music Volume sat there on 02/12), above the screen's own Restore Default Settings. The game never loads, resets or saves a placed
+// row: its value is music_volumes.json's "training" (its Restore Default Settings leaves it as it is). Texts: the game's own
+// "Music Volume" in our template with the game's word for Training (locale.json music.training_row), made again when they change
+// (the game's language, the game's word found); a hand edit of the file's value reaches the row (opt_set_value).
+constexpr int32_t kTabAudio = 4;             // app.Option.TabType.Audio (profile_mod/zen_options.inl)
+constexpr int32_t kSectionBasicSound = 500;  // app.Option.GroupType of Basic Sound Settings (Master Volume ... Battle Hub)
+constexpr int32_t kTidBattleHub = 556;       // app.Option.ValueType of the game's Battle Hub row (SoundManager.VolumeBhScreenStream)
+constexpr int32_t kTidOursFrom = 100000;     // the core's TypeIds (100000 + n): not the game's rows
+constexpr uint32_t kRowEvery = 30;           // the row's texts and value looked at this often (frames)
+constexpr int kPlaceTries = 40;              // the section's last game row looked for, for the log
+bool g_row_off = false;                      // no row this session (said once)
+int64_t g_row_group = -1, g_row_entry = -1;
+int g_row_shown = kTrainingDefault;          // the value the row holds
+std::string g_row_built;                     // the texts it was made with
+int g_place_tries = 0;
+std::atomic<int> g_row_in{ -1 };             // a value the player gave the row (on_value), taken by the next frame; -1 none
+
+// For the log: the game row the placed one comes under (the section's last row of the game's), once found
+void row_place_log() {
+    if (g_place_tries >= kPlaceTries) return;
+    Obj* om = api().get_managed_singleton("app.OptionManager");
+    Obj* sec = alive(om) ? call_obj(om, "FindGroupUnit", { arg_i32(kSectionBasicSound) }) : nullptr;
+    Obj* kids = alive(sec) ? call_obj(sec, "get_ChildUnits") : nullptr;
+    int32_t last = -1;
+    for (int i = list_count(kids) - 1; i >= 0 && last < 0; --i) {
+        Obj* st = call_obj(list_item(kids, i), "get_Setting");
+        int32_t tid = 0;
+        if (alive(st) && get_i32(st, "TypeId", tid) && tid > 0 && tid < kTidOursFrom) last = tid;
+    }
+    if (last < 0) {
+        if (++g_place_tries == kPlaceTries) logf("music volume: the Training row's section (Audio, %d) not read (%d looks): its place not checked", kSectionBasicSound, kPlaceTries);
+        return;
+    }
+    g_place_tries = kPlaceTries;
+    if (last == kTidBattleHub) logf("music volume: the Training row comes right under the game's Battle Hub row (%d, the section's last)", last);
+    else logf("music volume: the Training row comes at the end of Basic Sound Settings, under the game's row %d (NOT the Battle Hub row %d)", last, kTidBattleHub);
+}
+// The row made again (the old one removed first). False: the core refused (why).
+bool row_make(const std::string& title, const std::string& desc, const char** why) {
+    const SF6CoreAPI* a = A();
+    if (g_row_group >= 0) a->opt_remove_group(C(), g_row_group);
+    g_row_group = g_row_entry = -1;
+    g_row_built.clear();
+    g_row_group = a->opt_group(C(), "slots.training_music", "Slots Loader", "");
+    if (g_row_group < 0) { *why = "opt_group refused"; return false; }
+    SF6CoreOptEntryDesc d{};
+    d.struct_size = sizeof d;
+    d.kind = SF6CORE_OPT_SLIDER; d.key = "training_music"; d.title = title.c_str(); d.desc = desc.c_str();
+    d.min_val = 0; d.max_val = kTrainingMax; d.value = clamp_training(g_file.training);
+    g_row_entry = a->opt_entry(C(), g_row_group, &d);
+    if (g_row_entry < 0) { *why = "opt_entry refused"; return false; }
+    if (a->opt_group_place(C(), g_row_group, kTabAudio, kSectionBasicSound) != SF6CORE_OK) { *why = "opt_group_place refused"; return false; }
+    a->opt_rebuild(C());
+    a->opt_ensure_built(C());
+    g_row_shown = static_cast<int>(d.value);
+    g_row_built = title + "\x1d" + desc;
+    return true;
+}
+void row_frame() {
+    if (g_row_off || g_frame % kRowEvery != 11) return;
+    const SF6CoreAPI* a = A();
+    const char* off = !a || !C() ? "no core"
+                    : !SF6CORE_HAS(a, opt_group_place) || !SF6CORE_HAS(a, opt_set_value) ? "the core has no opt_set_value (older than 0.9.8)"
+                    : !menus::shown(menus::TrainingMusicRow) ? "left out (settings.json)" : nullptr;
+    if (off) {
+        g_row_off = true;
+        logf("music volume: no Training Music Volume row (%s); the file's \"training\" still applies", off);
+        return;
+    }
+    if (a->opt_window_open()) return;                             // never under the player's hands in the core's window
+    row_place_log();
+    const std::string title = words::trf(words::W::MusicTrainingRow, { words::game(words::G::MusicVolume) });
+    const std::string desc = words::tr(words::W::MusicTrainingDesc);
+    if (title + "\x1d" + desc != g_row_built) {
+        const bool had = g_row_entry >= 0;
+        const char* why = nullptr;
+        if (!row_make(title, desc, &why)) {
+            if (g_row_group >= 0) a->opt_remove_group(C(), g_row_group);
+            g_row_group = g_row_entry = -1;
+            g_row_off = true;
+            logf("music volume: no Training Music Volume row (%s)", why);
+            return;
+        }
+        logf("music volume: the Training Music Volume row %s in Options > Audio (tab %d, section %d), value %d: \"%s\"", had ? "made again" : "placed",
+             kTabAudio, kSectionBasicSound, g_row_shown, title.c_str());
+        return;
+    }
+    const int want = clamp_training(g_file.training);              // (the file edited by hand)
+    if (g_row_entry >= 0 && want != g_row_shown && a->opt_set_value(C(), g_row_entry, want) == SF6CORE_OK) g_row_shown = want;
+}
+// The player moved the row: the file's "training" written, heard at once in Training
+void row_value_frame() {
+    const int in = g_row_in.exchange(-1);
+    if (in < 0) return;
+    const int v = clamp_training(in);
+    if (v == g_row_shown) return;
+    g_row_shown = v;
+    reload_if_changed("before writing the Training row's value");
+    g_file.training = v;
+    save_file("the Training Music Volume row");
+    const std::string done = g_training ? apply(false) : std::string("not in Training: nothing changes now");
+    logf("music volume: Training Music Volume %d: %s", v, done.c_str());
+}
 
 DWORD g_game_tid = 0;
 TD* t_wait = nullptr;
@@ -1563,6 +1711,16 @@ void install_hooks() {
 
 }  // namespace
 
+bool menus_y_held() {
+    if (kb_y.scans.empty() && kb_y.vks.empty()) read_bindings("the Fighting Ground list's Training shortcut");
+    return read_keys().y();
+}
+bool on_value(int64_t entry, int64_t value) {
+    if (g_row_entry < 0 || entry != g_row_entry) return false;
+    g_row_in.store(clamp_training(static_cast<double>(value)));     // numbers only here: the next frame writes and applies it
+    return true;
+}
+
 void frame() {
     try {
         if (!g_hooks_done) {
@@ -1572,6 +1730,9 @@ void frame() {
         }
         if (!g_ready) return;
         g_game_tid = GetCurrentThreadId();
+        training_frame();                                  // before the music events: a start this frame plays at the right level
+        row_value_frame();
+        row_frame();
         dialog_frame();
         player_frame();                                    // first: a confirm pressed this frame is known to the music start it made
         drain();
