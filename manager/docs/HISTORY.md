@@ -25,6 +25,13 @@ The user's Manager rewrote the list two minutes later; nothing else in the game 
   was: it uninstalls, deletes and repairs afterwards. Kept: re_chunk_000.pak, dlc, pdlc (re_pdlc_*.pak, which no code
   knew of before), reframework. Refused while the external mod manager lists mods or a row can't be proven. CLI
   `replace-mods-off` / `replace-mods-on` added for parity.
+- Two review passes on the leftover and clean-up work. The user's game has Physics Lab's natives\stm\physlab
+  junction, which the first clean-up took with the natives folder (no loss: the lab's own folder is the target, and
+  the user linked it again): linked folders now stay. Turn mods back on moves a turned-off PAK mod whose patch number
+  another PAK took meanwhile to the next free one instead of refusing; the external manager's _FMMBACKUP backups are
+  not leftovers; both features wait for a pending migration; a stop after mods went off says what was done; the CLI
+  deletes for good only with --permanent. Known, not changed: Restore game to vanilla removes such a link (not its
+  target), and a single-row Enable while mods are off still refuses a taken patch number.
 
 ### Manager 1.5: mods that are no outfit, stage scripts and music, rounded-up mip tables, sound codecs (19 Dec 2026, 1.5)
 

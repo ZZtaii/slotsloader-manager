@@ -100,7 +100,6 @@ namespace SlotsInstaller
             try
             {
                 string found = Paths(f.Engine.FindLeftoverFiles());
-                Require(!found.Contains("_FMMBACKUP.") || found.Contains("lone_FMMBACKUP"), "a listed file's backup counted as a leftover: " + found);
                 Require(found.Contains("lone_FMMBACKUP") && !found.Contains(Path.GetFileName(backupA)), "backups: " + found);
             }
             finally { File.Delete(G(f, backupA)); File.Delete(G(f, LoneBackup)); Directory.Delete(G(f, "natives/stm/nolist")); }

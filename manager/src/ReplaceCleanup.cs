@@ -56,20 +56,23 @@ namespace SlotsInstaller
 
         // 1.5 review: a linked folder inside natives (a junction or folder symlink, like Physics Lab's natives\stm\physlab)
         // stays with what it points to: the files around it go, the folders that lead to it stay. Full paths.
+        // A folder that can't be read stops it (a link inside would otherwise go with that folder).
         private static List<string> LinksBelow(string folder)
         {
             var links = new List<string>();
             var todo = new Stack<string>(); todo.Push(folder);
             while (todo.Count > 0)
             {
-                string[] dirs;
-                try { dirs = Directory.GetDirectories(todo.Pop()); }
-                catch (Exception ex) { if (ex is IOException || ex is UnauthorizedAccessException) continue; throw; }
-                foreach (string d in dirs)
+                string dir = todo.Pop();
+                try
                 {
-                    FileAttributes a;
-                    try { a = File.GetAttributes(d); } catch (Exception ex) { if (ex is IOException || ex is UnauthorizedAccessException) continue; throw; }
-                    if ((a & FileAttributes.ReparsePoint) != 0) links.Add(d); else todo.Push(d);
+                    foreach (string d in Directory.GetDirectories(dir))
+                        if ((File.GetAttributes(d) & FileAttributes.ReparsePoint) != 0) links.Add(d); else todo.Push(d);
+                }
+                catch (Exception ex)
+                {
+                    if (!(ex is IOException || ex is UnauthorizedAccessException)) throw;
+                    throw new IOException("Can't read " + dir + " to look for linked folders in it (" + ex.Message.TrimEnd('.') + "), so nothing in natives was removed.", ex);
                 }
             }
             return links;
@@ -79,12 +82,18 @@ namespace SlotsInstaller
         // with apply, recycled, or deleted for good when `permanent`). Folders that lead to a link are walked, not removed.
         private static int AroundLinks(string dir, List<string> links, IRecycleBin bin, bool apply, bool permanent)
         {
+            int removed = 0;
+            return AroundLinks(dir, links, bin, apply, permanent, ref removed);
+        }
+        // removed: the entries gone so far (a stop names them).
+        private static int AroundLinks(string dir, List<string> links, IRecycleBin bin, bool apply, bool permanent, ref int removed)
+        {
             int n = 0;
             foreach (string entry in Directory.GetFileSystemEntries(dir))
             {
                 if (links.Contains(entry, StringComparer.OrdinalIgnoreCase)) continue;
                 bool folder = Directory.Exists(entry);
-                if (folder && LeadsToLink(entry, links)) { n += AroundLinks(entry, links, bin, apply, permanent); continue; }
+                if (folder && LeadsToLink(entry, links)) { n += AroundLinks(entry, links, bin, apply, permanent, ref removed); continue; }
                 n++;
                 if (!apply) continue;
                 if (!permanent) bin.Recycle(entry, folder);
@@ -93,6 +102,7 @@ namespace SlotsInstaller
                     if (!permanent) throw new IOException("Windows didn't move " + Path.GetFileName(entry) + " to the Recycle Bin; nothing more was deleted.");
                     if (folder) Directory.Delete(entry, true); else File.Delete(entry);
                 }
+                removed++;
             }
             return n;
         }
@@ -105,6 +115,9 @@ namespace SlotsInstaller
             if (GameProcesses.Probe.IsFluffyRunning()) return "Close the external mod manager to clean up the game files.";
             if (JournalPending) return "An interrupted change has to finish first. Refresh and try again.";
             if (File.Exists(ModMigration.Pending(this))) return MigrationPendingReason;   // 1.5 review: it waits for files the external manager put back
+            string nativesDir = GamePath("natives");
+            try { if (Directory.Exists(nativesDir)) Safety.NoReparseChain(nativesDir); }   // 1.5 review: refused before the mods go off, not after
+            catch (Exception ex) { if (ex is OutOfMemoryException) throw; return ex.Message; }
             FluffyInstalls fluffy = Fluffy();
             if (fluffy.Warnings.Count > 0) return "The external mod manager's list can't be read, so its files can't be told apart: " + fluffy.Warnings[0].TrimEnd('.') + ".";
             if (fluffy.Mods.Count > 0)
@@ -130,7 +143,9 @@ namespace SlotsInstaller
             plan.NativesExists = Directory.Exists(natives);
             if (plan.NativesExists)
             {
-                List<string> links = LinksBelow(natives);
+                List<string> links;
+                try { links = LinksBelow(natives); }
+                catch (IOException ex) { links = new List<string>(); plan.Blocker = plan.Blocker ?? ex.Message; }
                 string game = Path.GetFullPath(GameRoot).TrimEnd('\\');
                 plan.Links = links.Select(l => l.Substring(game.Length + 1).Replace('\\', '/')).OrderBy(l => l, StringComparer.OrdinalIgnoreCase).ToList();
                 if (links.Count > 0) plan.NativesExists = AroundLinks(natives, links, null, false, false) > 0;
@@ -203,13 +218,13 @@ namespace SlotsInstaller
             {
                 PakRepairResult r;
                 try { r = RepairOrphanedRows(true); }
-                catch (IOException ex) { throw new IOException(String.Join(" ", done.Concat(new[] { "Stopped before deleting anything: " + ex.Message }))); }
-                if (r.Unproven.Count > 0) throw new IOException(String.Join(" ", done.Concat(new[] { "Stopped before deleting anything: " + r.Message })));
+                catch (IOException ex) { throw Stopped(done, "Stopped before deleting anything: " + ex.Message, ex); }
+                if (r.Unproven.Count > 0) throw Stopped(done, "Stopped before deleting anything: " + r.Message, null);
                 if (r.Repaired.Count > 0) done.Add(String.Format(r.Repaired.Count == 1 ? "Put back 1 game entry another tool invalidated." : "Put back {0} game entries other tools invalidated.", r.Repaired.Count));
             }
 
             // 3. Every patch PAK of the game folder (dlc and pdlc are other folders) and the natives folder.
-            int paks = 0; long pakBytes = 0, nativesBytes = 0; int nativesFiles = 0; string why = null; List<string> kept = new List<string>();
+            int paks = 0; long pakBytes = 0, nativesBytes = 0; int nativesFiles = 0, nativesGone = 0; bool nativesWhole = false; string why = null; List<string> kept = new List<string>();
             try
             {
             using (Lock())
@@ -246,7 +261,7 @@ namespace SlotsInstaller
                 if (hasNatives)
                 {
                     foreach (string f in FilesBelow(natives)) File.SetAttributes(f, FileAttributes.Normal);
-                    if (kept.Count > 0) AroundLinks(natives, kept, bin, true, why != null);
+                    if (kept.Count > 0) AroundLinks(natives, kept, bin, true, why != null, ref nativesGone);
                     else
                     {
                         if (why == null) bin.Recycle(natives, true);
@@ -255,6 +270,7 @@ namespace SlotsInstaller
                             if (why == null) throw new IOException("Windows didn't move the natives folder to the Recycle Bin; it stays.");
                             Directory.Delete(natives, true);
                         }
+                        nativesWhole = true;
                     }
                 }
             }
@@ -264,18 +280,18 @@ namespace SlotsInstaller
                 // 1.5 review: mods are off already (and entries put back), and some PAKs may be gone: say so, also when the
                 // shell's own dialog was cancelled, so the window doesn't report "nothing committed".
                 if (ex is OutOfMemoryException) throw;
-                if (done.Count == 0 && paks == 0) { if (ex is OperationCanceledException) throw new IOException("Cancelled: nothing was changed.", ex); throw; }
+                if (done.Count == 0 && paks == 0 && nativesGone == 0 && !nativesWhole) { if (ex is OperationCanceledException) throw new IOException("Cancelled: nothing was changed.", ex); throw; }
                 var said = new List<string>(done);
                 if (paks > 0) said.Add(String.Format(why == null ? "Moved {0} ({1}) to the Recycle Bin." : "Deleted {0} ({1}).", ReplacePlanner.N(paks, "patch PAK"), Utilities.FriendlyBytes(pakBytes)));
-                said.Add("Stopped: " + (ex is OperationCanceledException ? "the move to the Recycle Bin was cancelled." : ex.Message));
-                said.Add("The game files are not clean yet: Clean up game files again finishes it.");
-                Program.LogLine("Clean up game files stopped: " + String.Join(" ", said));
-                throw new CleanupStoppedException(String.Join(" ", said), ex);
+                if (nativesGone > 0) said.Add(String.Format(why == null ? "Moved {0} from the natives folder to the Recycle Bin." : "Deleted {0} from the natives folder.", nativesGone == 1 ? "1 file or folder" : nativesGone + " files and folders"));
+                throw Stopped(said, "Stopped: " + (ex is OperationCanceledException ? "the move to the Recycle Bin was cancelled." : ex.Message), ex);
             }
             string where = why == null ? "to the Recycle Bin" : "for good";
-            if (paks > 0 && nativesFiles > 0) done.Add(String.Format(why == null ? "Moved {0} ({1}) and the natives folder ({2}, {3}) to the Recycle Bin." : "Deleted {0} ({1}) and the natives folder ({2}, {3}).", ReplacePlanner.N(paks, "patch PAK"), Utilities.FriendlyBytes(pakBytes), ReplacePlanner.N(nativesFiles, "file"), Utilities.FriendlyBytes(nativesBytes)));
-            else if (paks > 0) done.Add(String.Format(why == null ? "Moved {0} ({1}) to the Recycle Bin." : "Deleted {0} ({1}).", ReplacePlanner.N(paks, "patch PAK"), Utilities.FriendlyBytes(pakBytes)));
-            else if (nativesFiles > 0) done.Add(String.Format(why == null ? "Moved the natives folder ({0}, {1}) to the Recycle Bin." : "Deleted the natives folder ({0}, {1}).", ReplacePlanner.N(nativesFiles, "file"), Utilities.FriendlyBytes(nativesBytes)));
+            string pakPart = String.Format("{0} ({1})", ReplacePlanner.N(paks, "patch PAK"), Utilities.FriendlyBytes(pakBytes));
+            string nativesPart = kept.Count > 0 ? String.Format("{0} ({1}) from the natives folder", ReplacePlanner.N(nativesFiles, "file"), Utilities.FriendlyBytes(nativesBytes))
+                : String.Format("the natives folder ({0}, {1})", ReplacePlanner.N(nativesFiles, "file"), Utilities.FriendlyBytes(nativesBytes));
+            string gonePart = paks > 0 && nativesFiles > 0 ? pakPart + " and " + nativesPart : paks > 0 ? pakPart : nativesFiles > 0 ? nativesPart : null;
+            if (gonePart != null) done.Add(why == null ? "Moved " + gonePart + " to the Recycle Bin." : "Deleted " + gonePart + ".");
             if (kept.Count > 0)
             {
                 string game = Path.GetFullPath(GameRoot).TrimEnd('\\');
@@ -284,17 +300,28 @@ namespace SlotsInstaller
             }
 
             // 4. Records about files that are gone now: kept files of another tool and Keep changes choices there.
-            EditState(delegate(ReplaceState s)
+            try
             {
-                int n = s.Released.RemoveAll(r => UnderNativesOrPatchPak(r.Path));
-                n += s.KeptChanged.RemoveAll(k => UnderNativesOrPatchPak(k));
-                return n;
-            });
+                EditState(delegate(ReplaceState s)
+                {
+                    int n = s.Released.RemoveAll(r => UnderNativesOrPatchPak(r.Path));
+                    n += s.KeptChanged.RemoveAll(k => UnderNativesOrPatchPak(k));
+                    return n;
+                });
+            }
+            catch (IOException ex) { throw Stopped(done, "Stopped before the Manager's records were updated: " + ex.Message, ex); }
             LoaderCostumePak.ClearFingerprint(GameRoot);   // a Slotsloader that stays builds its paks again at the next start
             if (LoaderCostumePak.LoaderPresent(GameRoot)) done.Add("Slotsloader was not installed by this Manager, so it stays: it builds its paks again when SF6 starts.");
             done.Add(kept.Count > 0 ? "The game files are clean, apart from the linked folders." : "The game files are clean.");
             Program.LogLine("Clean up game files (" + where + "): " + String.Join(" ", done));
             return String.Join(" ", done);
+        }
+        // After something changed: what was done, why it stopped, and that running it again finishes it.
+        private static CleanupStoppedException Stopped(IEnumerable<string> done, string why, Exception inner)
+        {
+            string text = String.Join(" ", done.Concat(new[] { why, "The game files are not clean yet: Clean up game files again finishes it." }));
+            Program.LogLine("Clean up game files stopped: " + text);
+            return new CleanupStoppedException(text, inner);
         }
     }
 }

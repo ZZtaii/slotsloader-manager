@@ -793,6 +793,15 @@ namespace SlotsInstaller
             Require(renumbered.Enabled && renumbered.Files.Single().Path == "re_chunk_000.pak.patch_003.pak" && File.ReadAllBytes(p3).SequenceEqual(stage)
                 && File.ReadAllBytes(p2).SequenceEqual(Bytes("a pak another tool built meanwhile")) && turnedOn.Contains("so it moved to the next free number"), "taken number on Turn mods back on: " + turnedOn);
             Require(File.Exists(f.Engine.StoreFile(f.Engine.LoadState(), renumbered, renumbered.Files.Single())), "the stored copy did not move with the record");
+            // A copy of the mod's own PAK put back at its number (from the Recycle Bin) counts as taken: no refusal either.
+            string p4 = GameFile(f, "re_chunk_000.pak.patch_004.pak");
+            f.Engine.SetModsOff(true);
+            if (File.Exists(p3)) File.Delete(p3);
+            File.WriteAllBytes(p3, stage);
+            turnedOn = f.Engine.SetModsOff(false);
+            renumbered = f.Engine.LoadState().Find(restored.Id);
+            Require(renumbered.Enabled && renumbered.Files.Single().Path == "re_chunk_000.pak.patch_004.pak" && File.ReadAllBytes(p4).SequenceEqual(stage) && File.ReadAllBytes(p3).SequenceEqual(stage)
+                && turnedOn.Contains("so it moved to the next free number"), "own copy at the number on Turn mods back on: " + turnedOn);
 
             // 2.5.7: a PAK-method replacement of a file the PAK mod also holds is a warned overlap, never a block (the
             // user's NULSPACE + Stage Lighting Overhaul could not be uninstalled in 2.5.6); reinstalling keeps the number.
