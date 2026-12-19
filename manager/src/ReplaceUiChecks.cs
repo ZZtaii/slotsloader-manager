@@ -376,6 +376,15 @@ namespace SlotsInstaller
             // The next costume returns to the remembered Extra outfit.
             Call(form, "LoadPackage", new LibraryEntry { SourcePath = f.Mod("modB"), Name = "modB" }); WaitIdle(form);
             Require(!form.IsReplaceMode && !toggle.Locked && toggle.SelectedIndex == 0 && Get<Label>(form, "modeLockHint").Text == "", "the remembered mode did not come back after the tool mod (or a hint is still shown)");
+            // 19 Dec 2026: a mod with no outfit (a game file outside outfit folders) opens in Replace original, unlocked,
+            // with the reason by INSTALL AS; the remembered choice stays, Extra outfit can still be picked, and the next
+            // costume returns to the remembered mode.
+            Call(form, "LoadPackage", new LibraryEntry { SourcePath = f.Mod("modPatch"), Name = "modPatch" }); WaitIdle(form);
+            Require(form.IsReplaceMode && !toggle.Locked && toggle.SelectedIndex == 1 && Get<Label>(form, "modeLockHint").Text == "· no outfit in this mod" && ReplaceSettings.Load().LastMode == InstallModes.Slot && (string)Call(form, "BatchStartMode") == InstallModes.Slot, "no outfit: " + Get<Label>(form, "modeLockHint").Text + " / " + ReplaceSettings.Load().LastMode);
+            typeof(Control).GetMethod("OnKeyDown", BindingFlags.NonPublic | BindingFlags.Instance).Invoke(toggle, new object[] { new KeyEventArgs(Keys.Left) }); Application.DoEvents();
+            Require(!form.IsReplaceMode && Get<Label>(form, "modeLockHint").Text == "" && ReplaceSettings.Load().LastMode == InstallModes.Slot, "Extra outfit could not be picked for a mod with no outfit");
+            Call(form, "LoadPackage", new LibraryEntry { SourcePath = f.Mod("modB"), Name = "modB" }); WaitIdle(form);
+            Require(!form.IsReplaceMode && Get<Label>(form, "modeLockHint").Text == "", "the remembered mode did not come back after a mod with no outfit");
             Require(typeof(MainForm).GetField("settingsDefaultMode", BindingFlags.NonPublic | BindingFlags.Instance) == null, "Settings still has Default install mode");
             // Leave Replace selected for the following checks (as the earlier toggle check did).
             Call(form, "SetInstallMode", InstallModes.Replace, true); Application.DoEvents();

@@ -56,6 +56,7 @@ namespace SlotsInstaller
         private SegmentedToggle modeToggle;
         private Label modeLockHint;   // "· locked for this mod" while a mod forces Replace (2.3.1: no "· remembered")
         private string forcedReplaceReason;
+        private bool noOutfitOpened;   // 19 Dec 2026: the open mod has no outfit, so it opened in Replace original (Composer.NoOutfit)
         private Label gameStateLabel, replacesLabel, replacesDetail, modeNotice;
         private Panel modePanel, replacesPanel, targetPanel;
         private System.Windows.Forms.Timer gameTimer;
@@ -248,8 +249,8 @@ namespace SlotsInstaller
             // 1.0.11 (the user): Extra outfit mode says up front that Replace original is off and why, so it isn't a surprise after switching.
             bool replaceOff = ReplaceEngine.IsExternalLock(locked);
             modeExternalLock = locked; modeMethodNow = ""; modeExternalMods = external == null ? 0 : external.Mods.Count;   // 26 Nov 2026: the banner (MainFormManagerNotice.cs)
-            modeLockHint.Text = forced ? "· locked for this mod" : !IsReplaceMode && replaceOff ? "· Replace off: the external mod manager has " + ReplacePlanner.N(external.Mods.Count, "mod") : "";
-            modeLockHint.ForeColor = forced ? Palette.Muted : Palette.Accent;
+            modeLockHint.Text = forced ? "· locked for this mod" : IsReplaceMode && noOutfitOpened && package != null ? "· no outfit in this mod" : !IsReplaceMode && replaceOff ? "· Replace off: the external mod manager has " + ReplacePlanner.N(external.Mods.Count, "mod") : "";
+            modeLockHint.ForeColor = forced || (IsReplaceMode && noOutfitOpened) ? Palette.Muted : Palette.Accent;
             if (targetPanel != null) targetPanel.Visible = !IsReplaceMode && !StageMode;
             replacesPanel.Visible = IsReplaceMode;
             if (IsReplaceMode)

@@ -78,7 +78,7 @@ The header shows "● Mod manager running". While your replacements use the PAK 
 ## Replace original
 > Overwrite the game's own files, with a health check first and an exact restore on uninstall.
 
-Pick a mod and choose **Replace original** under **INSTALL AS** (Tab switches modes in the Mod library). PAK mods and tool mods switch to it by themselves.
+Pick a mod and choose **Replace original** under **INSTALL AS** (Tab switches modes in the Mod library). PAK mods and tool mods switch to it by themselves. A mod with no outfit (sounds, shared parts or game data) opens in it too; you can still switch.
 
 ### PAK method or loose file loader
 Choose in **Settings → Game files & replacements → Replacement method**:
@@ -121,7 +121,7 @@ Mods are made for the game as it was on the day they were published. Every **Rep
 - Colour files with a type signature from before a game update get the current signature.
 - Colour files in the 2023 layout are converted to the current layout.
 - Textures with the old `.tex.143230113` suffix, and meshes with an older suffix, are renamed to the current version.
-- Texture mip tables with a wrong row pitch are repaired.
+- Texture mip tables with a wrong row pitch, or with levels sized from a rounded-up height, are repaired. Extra stage installs get the same fix.
 - Outdated select-screen colour swatch files are rebuilt from the game's current file, keeping the mod's colours.
 - Stage and scene files with a type signature from before a game update get the current one, inside the mod's `.pak` too, when the game's own files show the layout is unchanged. Extra stage installs get the same fix.
 
@@ -172,7 +172,7 @@ A stage mod opens with **INSTALL AS** showing **Extra stage** (needs Wael's Slot
 - Stage pictures need SF6 Native Core; without it stages load with the game's pictures. The line under **INSTALL AS** offers it.
 - Each ticked option becomes a variant of its stage: UP / DOWN on the stage select picks it, and the original stays a choice. A whole new stage gets its own cell in Battle Settings, Training and Replays.
 - One option starts ticked; with several, tick the variants you want (all of them if you like).
-- It goes to `reframework\stage_mods\<Mod name>\`; installing again updates it. The Installed page shows an **Extra stage** row whose **Uninstall** deletes it.
+- It goes to `reframework\stage_mods\<Mod name>\`; installing again updates it. The Installed page shows an **Extra stage** row whose **Uninstall** deletes it. A REFramework script that comes with the stage goes to `reframework\autorun` and leaves with it, unless you changed it; a script of the same name from another mod is kept as it is. A music option that only picks one of the game's songs goes in with the stage option you tick it with, so that stage plays it.
 - Stage mods that come as a `.pak` are found by the library search "stage" too.
 
 ### Add to outfit

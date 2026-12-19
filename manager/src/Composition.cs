@@ -105,6 +105,16 @@ namespace SlotsInstaller
             else ids=real.Count==1 ? new List<string>{real[0].Id} : WithoutAlternatives(package,real.Where(c=>c.ParentId==null).ToList(),replaceMode).Select(c=>c.Id).ToList();
             return WithRequiredChoices(package,ids,replaceMode);
         }
+        // 19 Dec 2026 (player report: Elena BLACK STIGMA Sim, base textures as the default option and the outfit's mesh and
+        // material in another): the "no outfit mesh" error names the options that have a body mesh. The default ticks stay
+        // as they were (the user, 19 Dec 2026: no automatic tick; Add to outfit copies the ticked options).
+        private static readonly Regex BodyMesh=new Regex(@"^natives/stm/product/model/esf/esf\d{3}/(\d{3})/01/[^/]+\.mesh\.230110883$",RegexOptions.IgnoreCase);
+        internal static bool HasBodyMesh(ModComponent c) { return c!=null && c.Assets.Any(a=>{ Match m=BodyMesh.Match(a.DestinationPath ?? ""); return m.Success && m.Groups[1].Value!="000"; }); }
+        // The options a "no outfit mesh" selection could add: those with a body mesh, not ticked.
+        private static List<ModComponent> BodyOptions(CompositionPlan p)
+        {
+            return p.Package.Components.Where(c=>!c.IsDummy && !p.Layers.Contains(c) && HasBodyMesh(c)).ToList();
+        }
         // 1.0.18 (the user: "the mods that are required tag be ticked by default"): each "Required · choose one" group in
         // play gets its "· Default" option, else its first option with files (looking into sub-groups), as the install
         // queue did. With nothing ticked yet, the required groups under menus only are in play. Groups the Manager only
@@ -258,7 +268,14 @@ namespace SlotsInstaller
             {
                 if (p.Files.Keys.Any(x=>Regex.IsMatch(x,@"/esf/esf\d{3}/\d{3}/\d{2}/[^/]+\.mesh\.230110883$",RegexOptions.IgnoreCase))) p.Warnings.Add("Partial outfit with no body mesh: Slotsloader may combine it with vanilla parts. Check it in game.");
                 else if (SharedTexturesOnly(p.Files.Keys)) p.Errors.Add(SharedTexturesHint);
-                else p.Errors.Add("The selection has no outfit mesh. Add the main mesh option; textures alone don't make an outfit.");
+                else if (NoOutfit(package)) p.Errors.Add(NoOutfitHint);
+                else
+                {
+                    List<ModComponent> meshes=BodyOptions(p);
+                    if (meshes.Count==1) p.Errors.Add(String.Format("The selection has no outfit mesh. Tick {0}: it has the outfit's mesh.",meshes[0].Name));
+                    else if (meshes.Count>1) p.Errors.Add(String.Format("The selection has no outfit mesh. Tick one of the options that have one: {0}.",String.Join(", ",meshes.Select(c=>c.Name))));
+                    else p.Errors.Add("The selection has no outfit mesh. Add the main mesh option; textures alone don't make an outfit.");
+                }
             }
             foreach (string body in bodies) if (!materials.Contains(body) && !p.MaterialModels.Any(m=>m.IndexOf("/esf"+body+"/01/",StringComparison.OrdinalIgnoreCase)>=0)) p.Warnings.Add("The mod has no body material for esf"+body+": Slotsloader may use the vanilla one. Check it in game after restarting SF6.");
             if (bodies.Count>1) p.Warnings.Add("The selection has several body meshes: Slotsloader may show more than one outfit. Review the files.");
@@ -449,6 +466,30 @@ namespace SlotsInstaller
         {
             var list = paths.ToList();
             return list.Count > 0 && list.All(x => FixedModelPath.IsMatch(x) && !Regex.IsMatch(x, @"\.(mesh|mdf2)\.\d+$", RegexOptions.IgnoreCase)) && list.Any(x => Regex.IsMatch(x, @"\.tex\.\d+$", RegexOptions.IgnoreCase));
+        }
+        // 19 Dec 2026 (player reports: a colour pack for Ingrid's shared Monoid, a material for SiRN Bison's shared parts,
+        // a voice bank, announcer banks, avatar battle data): a mod with no file of an outfit (an outfit folder esfNNN/NNN
+        // that is not 000, or a file named for one) and no model at all is no outfit. Extra outfit can't install it;
+        // Replace original copies its files where the mod puts them. MainForm opens such a mod in Replace original
+        // (the toggle stays free and the remembered mode is unchanged) and an Extra queue installs it that way.
+        internal const string NoOutfitHint = "No outfit in this mod: install it with Replace original. It changes game files (shared parts, sounds or game data), not an outfit of its own.";
+        private static readonly Regex ModelFolder = new Regex(@"/product/model/esf/esf\d{3}/(\d{3})/", RegexOptions.IgnoreCase);
+        private static readonly Regex OutfitFileName = new Regex(@"esf\d{3}_(\d{3})_", RegexOptions.IgnoreCase);
+        internal static bool OutfitFile(string path)
+        {
+            string n = (path ?? "").Replace('\\', '/');
+            Match m = ModelFolder.Match(n);
+            if (m.Success) return m.Groups[1].Value != "000";
+            if (n.IndexOf("/product/model/esf/", StringComparison.OrdinalIgnoreCase) >= 0) return false;   // a fixed folder (esf028/C01): base textures
+            if (Regex.IsMatch(n, @"/product/charparam/esf/", RegexOptions.IgnoreCase)) return true;          // an outfit's parameters: left alone
+            m = OutfitFileName.Match(Path.GetFileName(n));
+            return m.Success && m.Groups[1].Value != "000";
+        }
+        internal static bool NoOutfit(ModPackage package)
+        {
+            if (package == null) return false;
+            var paths = package.Components.SelectMany(c => c.Assets).Select(a => a.DestinationPath).ToList();
+            return paths.Count > 0 && !paths.Any(OutfitFile) && !paths.Any(x => Regex.IsMatch(x, @"/product/model/.*\.mesh\.\d+$", RegexOptions.IgnoreCase));
         }
         private static bool KnownLoaderRoute(string path)
         {

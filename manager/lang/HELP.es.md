@@ -78,7 +78,7 @@ La cabecera muestra «● Gestor de mods abierto». Mientras tus reemplazos usen
 ## Reemplazar original
 > Sobrescribe los archivos del propio juego, con una comprobación previa y una restauración exacta al desinstalar.
 
-Elige un mod y selecciona **Reemplazar original** en **INSTALAR COMO** (Tab cambia de modo en la Biblioteca). Los mods PAK y los mods de herramienta pasan a este modo solos.
+Elige un mod y selecciona **Reemplazar original** en **INSTALAR COMO** (Tab cambia de modo en la Biblioteca). Los mods PAK y los mods de herramienta pasan a este modo solos. Un mod sin atuendo (sonidos, partes compartidas o datos del juego) también se abre en él; puedes cambiarlo igualmente.
 
 ### Método PAK o cargador de archivos sueltos
 Elígelo en **Ajustes → Archivos del juego y reemplazos → Método de reemplazo**:
@@ -121,7 +121,7 @@ Los mods se hacen para el juego tal como era el día en que se publicaron. Cada 
 - Los archivos de colores con una firma de tipo anterior a una actualización del juego reciben la firma actual.
 - Los archivos de colores con la organización de 2023 se convierten a la organización actual.
 - Las texturas con el sufijo antiguo `.tex.143230113` y las mallas con un sufijo anterior se renombran a la versión actual.
-- Se reparan las tablas de mips de texturas con un pitch de fila incorrecto.
+- Se reparan las tablas de mips de texturas con un pitch de fila incorrecto o con mips cuyo tamaño sale de una altura redondeada hacia arriba. Las instalaciones como escenario extra reciben la misma corrección.
 - Los archivos de muestras de color de la pantalla de selección desactualizados se reconstruyen a partir del archivo actual del juego, conservando los colores del mod.
 - Los archivos de escenarios y de escenas con una firma de tipo anterior a una actualización del juego reciben la actual, también dentro del `.pak` del mod, cuando los archivos del propio juego muestran que la organización no ha cambiado. Las instalaciones como Escenario extra reciben la misma corrección.
 
@@ -172,7 +172,7 @@ Un mod de escenario se abre con **INSTALAR COMO** mostrando **Escenario extra** 
 - Las imágenes de los escenarios necesitan SF6 Native Core; sin él, los escenarios cargan con las imágenes del juego. La línea bajo **INSTALAR COMO** lo ofrece.
 - Cada opción marcada se convierte en una variante de su escenario: ARRIBA / ABAJO en la selección de escenario la elige, y el original sigue siendo una opción. Un escenario totalmente nuevo tiene su propia casilla en Ajustes de combate, Entrenamiento y Repeticiones.
 - Una opción empieza marcada; si hay varias, marca las variantes que quieras (todas, si quieres).
-- Va a `reframework\stage_mods\<Mod name>\`; al volver a instalar se actualiza. La página Instalados muestra una fila de **Escenario extra** cuyo **Desinstalar** lo elimina.
+- Va a `reframework\stage_mods\<Mod name>\`; al volver a instalar se actualiza. La página Instalados muestra una fila de **Escenario extra** cuyo **Desinstalar** lo elimina. Un script de REFramework que viene con el escenario va a `reframework\autorun` y se va con él, salvo que lo hayas cambiado; un script con el mismo nombre de otro mod se deja como está. Una opción de música que solo elige una canción del juego va junto con la opción de escenario que marques con ella, para que ese escenario la reproduzca.
 - Los mods de escenario que vienen como `.pak` también aparecen al buscar «stage» en la biblioteca.
 
 ### Añadir al atuendo

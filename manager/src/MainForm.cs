@@ -2261,7 +2261,7 @@ namespace SlotsInstaller
             return String.IsNullOrEmpty(entry.Character) ? "No character detected" : entry.Character;
         }
 
-        private sealed class PackageResult : IDisposable { internal ModPackage Package; internal PreviewImageResult Preview; internal List<string> Defaults; internal string Stamp; internal StageInfo Stage; public void Dispose() {if(Preview!=null)Preview.Dispose();} }
+        private sealed class PackageResult : IDisposable { internal ModPackage Package; internal PreviewImageResult Preview; internal List<string> Defaults; internal string Stamp; internal StageInfo Stage; internal bool NoOutfit; public void Dispose() {if(Preview!=null)Preview.Dispose();} }
 
         // 1.0.3 (the user): a mod opened from the library shows the options it is installed with. The newest record from
         // this source (enabled first) in the shown mode is used (a replacement in Replace original, a Manager extra outfit
@@ -2333,10 +2333,12 @@ namespace SlotsInstaller
                 string stamp = SourceStamp(entry.SourcePath);   // before reading: a change while reading is seen next time
                 ModPackage loaded = WithAddons(ReadOpenPackage(entry.SourcePath, stamp, sevenZip), openedName, addonCandidates, sevenZip);
                 StageInfo stage = restore == null && restoreReplace == null ? DetectStage(loaded, gameRoot, sevenZip) : null;   // 25 Nov 2026 (MainFormStages.cs)
-                List<string> defaults = stage != null && !replaceLoad ? StageDefaults(loaded) : Composer.DefaultSelection(loaded, replaceLoad || IsToolPackage(loaded));
+                // 19 Dec 2026: a mod with no outfit (Composer.NoOutfit) opens in Replace original, the one way it installs.
+                bool noOutfit = stage == null && restore == null && Composer.NoOutfit(loaded);
+                List<string> defaults = stage != null && !replaceLoad ? StageDefaults(loaded) : Composer.DefaultSelection(loaded, replaceLoad || (noOutfit && reload == null) || IsToolPackage(loaded));
                 byte[] image = null;
                 try { image = loaded.PreviewBytes(defaults.FirstOrDefault() ?? loaded.Components.Where(c => !c.IsDummy && c.HasFiles(true)).Select(c => c.Id).FirstOrDefault(), sevenZip); } catch { }
-                return new PackageResult { Package = loaded, Preview = PreviewImageResult.Decode(image), Defaults = defaults, Stamp = stamp, Stage = stage };
+                return new PackageResult { Package = loaded, Preview = PreviewImageResult.Decode(image), Defaults = defaults, Stamp = stamp, Stage = stage, NoOutfit = noOutfit };
             }, delegate(PackageResult result)
             {
                 if (reload == null) CollapseInspectorDetails();   // 1.0.8: another mod opens with compact details (1.0.12: when it shows)
@@ -2345,7 +2347,9 @@ namespace SlotsInstaller
                 // Extra outfit faded, only while it is open (never remembered); Edit options opens in the edited outfit's
                 // own mode for that edit only. 25 Nov 2026: a stage mod shipped as a PAK may be an Extra stage too.
                 forcedReplaceReason = IsPakPackage(package) && stageInfo == null ? PakModReason : IsToolPackage(package) ? "Tool mods install into the game folder" : restoreReplace != null ? "Editing an installed replacement" : null;
-                string wantedMode = forcedReplaceReason != null ? InstallModes.Replace : restore != null ? InstallModes.Slot : reload != null ? reload.Mode : remembered;
+                // 19 Dec 2026: a mod with no outfit opens in Replace original; the toggle stays free and nothing is remembered.
+                noOutfitOpened = result.NoOutfit && forcedReplaceReason == null;
+                string wantedMode = forcedReplaceReason != null ? InstallModes.Replace : restore != null ? InstallModes.Slot : reload != null ? reload.Mode : noOutfitOpened ? InstallModes.Replace : remembered;
                 if (installMode != wantedMode) SetInstallMode(wantedMode, false);
                 editingReplacement = restoreReplace;
                 hoverTimer.Stop(); hoverNode = null; previewGeneration++;

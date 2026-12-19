@@ -78,7 +78,7 @@ L'en-tête affiche « ● Gestionnaire ouvert ». Si vos remplacements utilise
 ## Remplacer l'original
 > Écraser les fichiers du jeu, avec une vérification préalable et une restauration exacte à la désinstallation.
 
-Choisissez un mod puis **Remplacer l'original** sous **MODE** (Tab change de mode dans la Bibliothèque). Les mods PAK et les mods utilitaires y passent d'eux-mêmes.
+Choisissez un mod puis **Remplacer l'original** sous **MODE** (Tab change de mode dans la Bibliothèque). Les mods PAK et les mods utilitaires y passent d'eux-mêmes. Un mod sans tenue (sons, parties partagées ou données du jeu) s'y ouvre aussi ; vous pouvez toujours changer.
 
 ### Méthode PAK ou chargeur de fichiers libres
 Le choix se fait dans **Réglages → Fichiers du jeu et remplacements → Méthode de remplacement** :
@@ -121,7 +121,7 @@ Les mods sont faits pour le jeu tel qu'il était le jour de leur publication. Ch
 - Les fichiers de couleurs dont la signature de type date d'avant une mise à jour du jeu reçoivent la signature actuelle.
 - Les fichiers de couleurs à la structure de 2023 sont convertis à la structure actuelle.
 - Les textures à l'ancien suffixe `.tex.143230113`, et les meshes à un suffixe plus ancien, sont renommés à la version actuelle.
-- Les tables de mips de texture au pas de ligne erroné sont réparées.
+- Les tables de mips de texture au pas de ligne erroné, ou dont des niveaux sont dimensionnés d'après une hauteur arrondie au-dessus, sont réparées. Les installations en stage ajouté reçoivent la même correction.
 - Les fichiers de pastilles de couleur obsolètes de l'écran de sélection sont reconstruits à partir du fichier actuel du jeu, en gardant les couleurs du mod.
 - Les fichiers de stage et de scène dont la signature de type date d'avant une mise à jour du jeu reçoivent la signature actuelle, y compris dans le `.pak` du mod, quand les fichiers du jeu montrent que la structure n'a pas changé. Les installations en stage ajouté reçoivent la même correction.
 
@@ -172,7 +172,7 @@ Un mod de stage s'ouvre avec **MODE** proposant **Stage ajouté** (nécessite le
 - Les images des stages nécessitent SF6 Native Core ; sans lui, les stages se chargent avec les images du jeu. La ligne sous **MODE** le propose.
 - Chaque option cochée devient une variante de son stage : HAUT / BAS à la sélection du stage la choisit, et l'original reste disponible. Un stage entièrement nouveau reçoit sa propre case dans les Paramètres de combat, l'Entraînement et les Replays.
 - Une option est cochée au départ ; s'il y en a plusieurs, cochez les variantes voulues (toutes si vous le souhaitez).
-- Il va dans `reframework\stage_mods\<Mod name>\` ; une nouvelle installation le met à jour. La page Installés affiche une ligne **Stage ajouté** dont le bouton **Désinstaller** le supprime.
+- Il va dans `reframework\stage_mods\<Mod name>\` ; une nouvelle installation le met à jour. La page Installés affiche une ligne **Stage ajouté** dont le bouton **Désinstaller** le supprime. Un script REFramework fourni avec le stage va dans `reframework\autorun` et part avec lui, sauf si vous l'avez modifié ; un script du même nom venant d'un autre mod est laissé tel quel. Une option musicale qui choisit seulement un morceau du jeu rejoint l'option de stage cochée avec elle, pour que ce stage la joue.
 - Les mods de stage fournis en `.pak` sont aussi trouvés par la recherche « stage » de la bibliothèque.
 
 ### Ajouter à la tenue

@@ -21,6 +21,15 @@ namespace SlotsInstaller
         public List<string> OptionIds = new List<string>(), OptionNames = new List<string>();
         public int Files;
         public long Bytes;
+        // 19 Dec 2026: REFramework scripts this install put in the game folder (game-relative, "reframework/autorun/x.lua")
+        // and the SHA-256 each had when written; uninstall removes a script only while it still has that content.
+        public List<string> Scripts = new List<string>(), ScriptHashes = new List<string>();
+        // 19 Dec 2026 (review): scripts that were already in the game folder with the same content (another stage's or the
+        // user's). This install never removes them; when the stage that wrote one goes, the script is handed to this one.
+        public List<string> UsedScripts = new List<string>();
+        // 19 Dec 2026: music options put in with a stage option's folder (StageMods.MusicHosts) and that option's name.
+        public List<string> Music = new List<string>(), MusicWith = new List<string>(), MusicIds = new List<string>();
+        internal int Variants { get { return Math.Max(1, OptionIds.Count - Music.Count); } }
     }
 
     internal sealed class StageInstall
@@ -157,8 +166,9 @@ namespace SlotsInstaller
             var real = p.Components.Where(c => !c.IsDummy).ToList();
             List<NativeAsset> natives = real.SelectMany(c => c.Assets).ToList(), roots = real.SelectMany(c => c.RootAssets).ToList();
             if (natives.Count == 0 && roots.Count == 0) return null;
-            // Game-folder files other than .pak (a script, a plugin): a tool mod, never a stage.
-            if (roots.Any(a => !ReplaceEngine.IsModPak(a.DestinationPath))) return null;
+            // Game-folder files other than .pak (a plugin, a DLL): a tool mod, never a stage. 19 Dec 2026: an autorun script
+            // beside stage files keeps it a stage mod (IsStageScript); a mod of scripts alone has no stage key below.
+            if (roots.Any(a => !ReplaceEngine.IsModPak(a.DestinationPath) && !IsStageScript(a.DestinationPath))) return null;
             var keys = new HashSet<string>(StringComparer.Ordinal);
             foreach (NativeAsset a in natives)
             {
@@ -171,7 +181,7 @@ namespace SlotsInstaller
             if (roots.Count > 0 && reader != null)
             {
                 Dictionary<ulong, string> stages = Table(gameRoot);
-                foreach (NativeAsset a in roots)
+                foreach (NativeAsset a in roots.Where(x => ReplaceEngine.IsModPak(x.DestinationPath)))
                 {
                     SourceEntry e;
                     if (!reader.Entries.TryGetValue(a.EntryPath, out e) || e.Size > PakReadLimit) continue;
@@ -187,6 +197,166 @@ namespace SlotsInstaller
         {
             var wanted = new HashSet<string>(ids ?? new string[0], StringComparer.OrdinalIgnoreCase);
             return p.Components.Where(c => wanted.Contains(c.Id) && !c.IsDummy && (c.Assets.Count > 0 || c.RootAssets.Any(a => ReplaceEngine.IsModPak(a.DestinationPath)))).ToList();
+        }
+
+        // 19 Dec 2026 (player reports: Mass Effect Virmire, Dotonbori At Night V2): a stage mod may ship a REFramework
+        // script beside its stage files, here a movie screen that a Lua script plays and that only acts on its own stage's
+        // objects. The loader reads stage_mods for game files only, so the script goes to the game's reframework\autorun,
+        // is listed in the stage folder's record and leaves with it. A file already there that this install did not put
+        // there is never overwritten or removed: the same file is used as it is, a different one is kept and named.
+        internal static bool IsStageScript(string path)
+        {
+            string n = (path ?? "").Replace('\\', '/').TrimStart('/');
+            return n.StartsWith("reframework/autorun/", StringComparison.OrdinalIgnoreCase) && n.EndsWith(".lua", StringComparison.OrdinalIgnoreCase) && n.Split('/').Length >= 3;
+        }
+        // The scripts of the ticked options (a script-only option counts when ticked), first one of a path wins.
+        internal static List<NativeAsset> Scripts(ModPackage p, IEnumerable<string> ids)
+        {
+            var wanted = new HashSet<string>(ids ?? new string[0], StringComparer.OrdinalIgnoreCase);
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            return p.Components.Where(c => wanted.Contains(c.Id) && !c.IsDummy).SelectMany(c => c.RootAssets).Where(a => IsStageScript(a.DestinationPath) && seen.Add(ScriptPath(a.DestinationPath))).ToList();
+        }
+        private static string ScriptPath(string path) { return Safety.ArchivePath((path ?? "").Replace('\\', '/').TrimStart('/')); }
+
+        // 19 Dec 2026 (player report: SiRN Training Room, its "Choose Stage BGM" options): the loader takes an option of music
+        // files only out of the stage's variants for its music list (stage_classify stage_music_only), and adds nothing when
+        // the option has no song of its own (a music container that points the stage at one of the game's songs). Such an
+        // option, ticked with the stage option it belongs to, goes into that option's folder instead, so its music plays on
+        // that stage (the loader keeps a variant's own music). One with a music bank stays apart: the loader adds its song.
+        private static readonly string[] MusicNames = { "bgm_", "snd_bgm_", "snd_cnt_bgm_", "snd_pac_bgm_", "cnt_bgm", "el_bgm", "pac_bgm", "snd_prefab_bgm" };
+        internal static bool MusicFile(string path)
+        {
+            string p = (path ?? "").Replace('\\', '/').ToLowerInvariant();
+            int at = p.IndexOf("/product/sound/", StringComparison.Ordinal);
+            return at >= 0 && p.Substring(at + "/product/sound/".Length).Split('/').Any(part => MusicNames.Any(n => part.StartsWith(n, StringComparison.Ordinal)));
+        }
+        private static bool SongBank(string path)
+        {
+            string p = (path ?? "").Replace('\\', '/').ToLowerInvariant();
+            return p.Contains("/product/sound/wwise/") && p.Contains(".sbnk.");
+        }
+        internal static int VariantCount(ModPackage p, List<ModComponent> options)
+        {
+            List<string> clash;
+            return options.Count - MusicHosts(p, options, out clash).Count;
+        }
+        internal static bool MusicPick(ModComponent c)
+        {
+            return c != null && !c.IsDummy && c.Assets.Count > 0 && !c.RootAssets.Any(a => ReplaceEngine.IsModPak(a.DestinationPath))
+                && c.Assets.All(a => MusicFile(a.DestinationPath)) && !c.Assets.Any(a => SongBank(a.DestinationPath));
+        }
+        // Each ticked music pick -> the ticked option above it (through its groups) that is not one. Picks of one option that
+        // write the same file (two songs ticked for one stage) stay apart, named in `clash`: which one plays is not ours to pick.
+        internal static Dictionary<ModComponent, ModComponent> MusicHosts(ModPackage p, List<ModComponent> options, out List<string> clash)
+        {
+            clash = new List<string>();
+            var hosts = new Dictionary<ModComponent, ModComponent>();
+            var byId = new Dictionary<string, ModComponent>(StringComparer.OrdinalIgnoreCase);
+            foreach (ModComponent c in p.Components) if (!byId.ContainsKey(c.Id)) byId[c.Id] = c;
+            var ticked = new HashSet<ModComponent>(options);
+            foreach (ModComponent c in options.Where(MusicPick))
+            {
+                var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                ModComponent up = c;
+                while (!String.IsNullOrEmpty(up.ParentId) && seen.Add(up.ParentId) && byId.TryGetValue(up.ParentId, out up))
+                    if (ticked.Contains(up) && !MusicPick(up)) { hosts[c] = up; break; }
+            }
+            foreach (var g in hosts.GroupBy(h => h.Value).ToList())
+            {
+                var picks = g.Select(h => h.Key).ToList();
+                bool overlap = picks.SelectMany(c => c.Assets.Select(a => a.DestinationPath).Distinct(StringComparer.OrdinalIgnoreCase))
+                    .GroupBy(x => x, StringComparer.OrdinalIgnoreCase).Any(x => x.Count() > 1);
+                if (!overlap) continue;
+                foreach (ModComponent c in picks) hosts.Remove(c);
+                clash.Add(String.Format(" {0} change the same music of {1}: tick one of them to have it play on that stage.", String.Join(" and ", picks.Select(c => c.Name)), g.Key.Name));
+            }
+            return hosts;
+        }
+        // A Replace original mod (the Manager's replace-state.json) deploys this game path: never removed from here.
+        private static bool ReplaceOwns(string gameRoot, string relative)
+        {
+            try
+            {
+                string state = Path.Combine(AppConfig.DataDir, "replace-state.json");
+                if (!File.Exists(state)) return false;
+                ReplaceState read = Json.Read<ReplaceState>(state);
+                if (read == null || read.Deployed == null) return false;
+                if (!String.IsNullOrWhiteSpace(read.GameRoot) && !SamePath(read.GameRoot, gameRoot)) return false;
+                string want = PakHash.Normalize(relative).TrimStart('/');
+                return read.Deployed.Any(d => String.Equals(PakHash.Normalize(d.Path ?? "").TrimStart('/'), want, StringComparison.OrdinalIgnoreCase));
+            }
+            catch (Exception ex) { if (ex is OutOfMemoryException) throw; Program.Log(ex); return true; }   // unreadable: keep the file
+        }
+        // The installed stage (not `self`) whose own script this is, with the content `hash`; null if none.
+        private static StageInstall OwnerOf(string gameRoot, string rel, string hash, string self)
+        {
+            foreach (StageInstall s in List(gameRoot))
+            {
+                if (SamePath(s.Folder, self)) continue;
+                int i = s.Record.Scripts.FindIndex(x => String.Equals(x, rel, StringComparison.OrdinalIgnoreCase));
+                if (i >= 0 && i < s.Record.ScriptHashes.Count && String.Equals(s.Record.ScriptHashes[i], hash, StringComparison.OrdinalIgnoreCase)) return s;
+            }
+            return null;
+        }
+        // Removes the scripts a record lists that still have the content written (and no Replace original mod deploys);
+        // `keep` paths stay. A script another installed stage lists too (it found the same file there) stays and is handed
+        // to that stage, so its uninstall removes it later (19 Dec 2026 review). `folder` is the record's own stage folder,
+        // left out of that search. A script that can't be removed goes to `stuck` with its hash for the caller to keep in a
+        // record; with no `stuck` list the error is thrown. Returns the ones left in place because they changed.
+        private static List<string> RemoveScripts(string gameRoot, StageInstallRecord record, ICollection<string> keep, string folder, List<KeyValuePair<string, string>> stuck)
+        {
+            var changed = new List<string>();
+            if (record == null || record.Scripts == null) return changed;
+            List<StageInstall> others = null;
+            Func<List<string>, string, bool> lists = (list, rel) => list != null && list.Any(x => String.Equals(x, rel, StringComparison.OrdinalIgnoreCase));
+            for (int i = 0; i < record.Scripts.Count; i++)
+            {
+                string rel = record.Scripts[i];
+                if (keep != null && keep.Contains(rel)) continue;
+                string hash = record.ScriptHashes != null && i < record.ScriptHashes.Count ? record.ScriptHashes[i] : "";
+                string full;
+                try { full = Safety.Under(gameRoot, ScriptPath(rel)); } catch (IOException) { continue; }
+                try
+                {
+                    if (!File.Exists(full)) continue;
+                    Safety.NoReparseChain(full);
+                    if (!String.Equals(SafeHttp.HashFile(full), hash, StringComparison.OrdinalIgnoreCase) || ReplaceOwns(gameRoot, rel)) { changed.Add(rel); continue; }
+                    if (others == null) others = List(gameRoot).Where(s => !SamePath(s.Folder, folder)).ToList();
+                    StageInstall user = others.FirstOrDefault(s => lists(s.Record.Scripts, rel) || lists(s.Record.UsedScripts, rel));
+                    if (user != null)
+                    {
+                        if (!lists(user.Record.Scripts, rel))
+                        {
+                            user.Record.UsedScripts.RemoveAll(x => String.Equals(x, rel, StringComparison.OrdinalIgnoreCase));
+                            user.Record.Scripts.Add(rel); user.Record.ScriptHashes.Add(hash);
+                            Json.Write(Path.Combine(user.Folder, MarkerName), user.Record);
+                        }
+                        continue;
+                    }
+                    // The stage's own content: a read-only mark does not keep it (19 Dec 2026 review).
+                    if ((File.GetAttributes(full) & FileAttributes.ReadOnly) != 0) File.SetAttributes(full, File.GetAttributes(full) & ~FileAttributes.ReadOnly);
+                    File.Delete(full);
+                }
+                catch (Exception ex)
+                {
+                    if (ex is OutOfMemoryException) throw;
+                    Program.Log(ex);
+                    if (stuck == null) throw new IOException(String.Format("Couldn't remove {0} from the game folder, so the stage stays installed: {1} Close what has the file open, then uninstall again.", rel.Replace('/', '\\'), ex.Message.TrimEnd()), ex);
+                    stuck.Add(new KeyValuePair<string, string>(rel, hash)); continue;
+                }
+                // An empty folder of its own under autorun goes with it (autorun itself stays).
+                try
+                {
+                    string autorun = Safety.Under(gameRoot, "reframework/autorun");
+                    for (string dir = Path.GetDirectoryName(full); dir != null && dir.Length > autorun.Length && dir.StartsWith(autorun + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase); dir = Path.GetDirectoryName(dir))
+                    {
+                        if (Directory.EnumerateFileSystemEntries(dir).Any()) break;
+                        Directory.Delete(dir);
+                    }
+                }
+                catch (Exception ex) { if (ex is OutOfMemoryException) throw; Program.Log(ex); }
+            }
+            return changed;
         }
 
         // ---- Installed stages
@@ -220,6 +390,12 @@ namespace SlotsInstaller
                 if (r == null || r.Format != RecordFormat) return null;
                 if (r.OptionIds == null) r.OptionIds = new List<string>();
                 if (r.OptionNames == null) r.OptionNames = new List<string>();
+                if (r.Scripts == null) r.Scripts = new List<string>();
+                if (r.ScriptHashes == null) r.ScriptHashes = new List<string>();
+                if (r.Music == null) r.Music = new List<string>();
+                if (r.MusicWith == null) r.MusicWith = new List<string>();
+                if (r.MusicIds == null) r.MusicIds = new List<string>();
+                if (r.UsedScripts == null) r.UsedScripts = new List<string>();
                 return r;
             }
             catch (Exception ex) { if (ex is OutOfMemoryException) throw; Program.Log(ex); return null; }
@@ -258,6 +434,7 @@ namespace SlotsInstaller
             if (!LoaderReady(gameRoot)) throw new IOException("Extra stage needs Wael's Slots Loader in the game folder (its stage data was not found). Install it, or use Replace original.");
             List<ModComponent> options = Options(p, selectedIds);
             if (options.Count == 0) throw new IOException("Tick at least one option to install.");
+            List<NativeAsset> scriptAssets = Scripts(p, selectedIds);
             string root = Root(gameRoot);
             Directory.CreateDirectory(root);
             Safety.NoReparseChain(root);
@@ -268,19 +445,28 @@ namespace SlotsInstaller
             string dest = previous != null ? previous.Folder : Free(root, name);
             string temp = Safety.NewFolder(root, ".stage-");
             string scratch = Safety.NewFolder(Path.GetFullPath(Path.GetTempPath()), "slm-stage-");
-            string old = null;
+            string old = null, scriptNote = "";
+            List<string> musicClash;
+            Dictionary<ModComponent, ModComponent> musicHosts = MusicHosts(p, options, out musicClash);
+            List<ModComponent> foldered = options.Where(c => !musicHosts.ContainsKey(c)).ToList();
             try
             {
                 var planned = new List<PlannedFile>(); var folders = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 var infos = new List<KeyValuePair<string, ModComponent>>();
                 using (var reader = new SourceReader(p.SourcePath, sevenZip))
                 {
-                    foreach (ModComponent c in options)
+                    foreach (ModComponent c in foldered)
                     {
-                        string folder = FolderName(options.Count == 1 ? name : c.Name, "Option");
-                        for (int n = 2; !folders.Add(folder); n++) folder = FolderName((options.Count == 1 ? name : c.Name), "Option") + " (" + n + ")";
-                        foreach (NativeAsset a in c.Assets)
+                        string folder = FolderName(foldered.Count == 1 ? name : c.Name, "Option");
+                        for (int n = 2; !folders.Add(folder); n++) folder = FolderName((foldered.Count == 1 ? name : c.Name), "Option") + " (" + n + ")";
+                        // Its music picks' files go in with its own, over its own copy of the same file.
+                        List<ModComponent> picks = options.Where(x => musicHosts.ContainsKey(x) && musicHosts[x] == c).ToList();
+                        var picked = new HashSet<string>(picks.SelectMany(x => x.Assets).Select(a => a.DestinationPath), StringComparer.OrdinalIgnoreCase);
+                        foreach (NativeAsset a in c.Assets.Where(a => !picked.Contains(a.DestinationPath)))
                             planned.Add(new PlannedFile { Component = c, Asset = new NativeAsset { EntryPath = a.EntryPath, DestinationPath = folder + "/" + a.DestinationPath, Size = a.Size, Crc = a.Crc } });
+                        foreach (ModComponent m in picks)
+                            foreach (NativeAsset a in m.Assets)
+                                planned.Add(new PlannedFile { Component = m, Asset = new NativeAsset { EntryPath = a.EntryPath, DestinationPath = folder + "/" + a.DestinationPath, Size = a.Size, Crc = a.Crc } });
                         foreach (NativeAsset a in c.RootAssets.Where(a => ReplaceEngine.IsModPak(a.DestinationPath)))
                             planned.Add(new PlannedFile { Component = c, Asset = new NativeAsset { EntryPath = a.EntryPath, DestinationPath = folder + "/" + Path.GetFileName(a.DestinationPath.Replace('/', '\\')), Size = a.Size, Crc = a.Crc } });
                         string picture = null; SourceEntry preview;
@@ -291,6 +477,9 @@ namespace SlotsInstaller
                         }
                         infos.Add(new KeyValuePair<string, ModComponent>(folder + "|" + (picture ?? ""), c));
                     }
+                    // Scripts are read with the rest into a dot folder of the new stage folder and moved to the game below.
+                    foreach (NativeAsset a in scriptAssets)
+                        planned.Add(new PlannedFile { Component = options[0], Asset = new NativeAsset { EntryPath = a.EntryPath, DestinationPath = ScriptStaging + "/" + ScriptPath(a.DestinationPath), Size = a.Size, Crc = a.Crc } });
                     // A path two options both write would be one file: refused (never seen; options live in their own folders).
                     var twice = planned.GroupBy(f => f.Asset.DestinationPath, StringComparer.OrdinalIgnoreCase).FirstOrDefault(g => g.Count() > 1);
                     if (twice != null) throw new IOException("Two files of this mod would land on " + twice.Key + ".");
@@ -304,11 +493,14 @@ namespace SlotsInstaller
                 try { reference = PakModFixes.Reference(gameRoot); }
                 catch (Exception ex) { if (ex is OutOfMemoryException || ex is OperationCanceledException) throw; Program.Log(ex); }
                 if (reference != null) fixes = PakModFixes.FixFolder(temp, reference);
+                // 19 Dec 2026: loose textures get the mip table repairs Replace original makes (ModFixes.TextureMipCheck),
+                // so the loader does not leave out a texture whose table only needs one of them.
+                int textures = RepairTextures(temp);
                 foreach (var info in infos)
                 {
                     string[] parts = info.Key.Split('|'); ModComponent c = info.Value;
                     var ini = new StringBuilder();
-                    ini.Append("name=").Append(IniValue(options.Count == 1 ? name : c.Name)).Append("\r\n");
+                    ini.Append("name=").Append(IniValue(foldered.Count == 1 ? name : c.Name)).Append("\r\n");
                     if (!String.IsNullOrWhiteSpace(c.Author)) ini.Append("author=").Append(IniValue(c.Author)).Append("\r\n");
                     if (!String.IsNullOrWhiteSpace(c.Version)) ini.Append("version=").Append(IniValue(c.Version)).Append("\r\n");
                     if (!String.IsNullOrWhiteSpace(c.Description)) ini.Append("description=").Append(IniValue(c.Description)).Append("\r\n");
@@ -318,7 +510,41 @@ namespace SlotsInstaller
                 }
                 long bytes = Directory.GetFiles(temp, "*", SearchOption.AllDirectories).Sum(f => new FileInfo(f).Length);
                 var record = new StageInstallRecord { Name = name, SourcePath = Path.GetFullPath(p.SourcePath), InstalledUtc = DateTime.UtcNow.ToString("o"),
-                    OptionIds = options.Select(c => c.Id).ToList(), OptionNames = options.Select(c => c.Name).ToList(), Files = planned.Count, Bytes = bytes };
+                    OptionIds = options.Select(c => c.Id).ToList(), OptionNames = options.Select(c => c.Name).ToList(), Files = planned.Count, Bytes = bytes,
+                    Music = options.Where(musicHosts.ContainsKey).Select(c => c.Name).ToList(), MusicWith = options.Where(musicHosts.ContainsKey).Select(c => musicHosts[c].Name).ToList(),
+                    MusicIds = options.Where(musicHosts.ContainsKey).Select(c => c.Id).ToList() };
+                // What happens to each script: written (new, or this install's own from before, unchanged), already there
+                // with the same content (used, not ours), or a different file there (kept, not ours). 19 Dec 2026 (review):
+                // a different file that is another installed stage's own script (an older version of this mod under another
+                // archive name) is used as it is too, so it stays when that stage goes; installing again then writes ours.
+                var writes = new List<KeyValuePair<string, string>>(); var kept = new List<string>(); var used = new List<string>();
+                var keptFrom = new List<KeyValuePair<string, string>>(); var leftChanged = new List<string>(); int written = 0;
+                StageInstallRecord before = previous != null ? previous.Record : null;
+                string staging = Safety.Under(temp, ScriptStaging);
+                foreach (NativeAsset a in scriptAssets)
+                {
+                    string rel = ScriptPath(a.DestinationPath);
+                    string source = Safety.Under(staging, rel), target = Safety.Under(gameRoot, rel), hash = SafeHttp.HashFile(source);
+                    if (File.Exists(target))
+                    {
+                        Safety.NoReparseChain(target);
+                        string now = SafeHttp.HashFile(target);
+                        int recorded = before == null ? -1 : before.Scripts.FindIndex(x => String.Equals(x, rel, StringComparison.OrdinalIgnoreCase));
+                        bool ours = recorded >= 0 && recorded < before.ScriptHashes.Count && String.Equals(before.ScriptHashes[recorded], now, StringComparison.OrdinalIgnoreCase) && !ReplaceOwns(gameRoot, rel);
+                        if (!ours)
+                        {
+                            StageInstall owner = String.Equals(now, hash, StringComparison.OrdinalIgnoreCase) ? null : OwnerOf(gameRoot, rel, now, previous == null ? null : previous.Folder);
+                            bool changedOwn = recorded >= 0 && (recorded >= before.ScriptHashes.Count || !String.Equals(before.ScriptHashes[recorded], now, StringComparison.OrdinalIgnoreCase));
+                            if (String.Equals(now, hash, StringComparison.OrdinalIgnoreCase)) used.Add(rel);
+                            else if (changedOwn) { }   // this stage's own script, changed since: the update leaves it and says so (RemoveScripts)
+                            else if (owner != null) { used.Add(rel); keptFrom.Add(new KeyValuePair<string, string>(rel, owner.Name)); }
+                            else kept.Add(rel);
+                            continue;
+                        }
+                    }
+                    writes.Add(new KeyValuePair<string, string>(rel, hash));
+                }
+                record.UsedScripts = used;
                 Json.Write(Path.Combine(temp, MarkerName), record);
                 OperationContext.ThrowIfCancellationRequested();
                 using (OperationContext.NonCancellable())
@@ -329,14 +555,58 @@ namespace SlotsInstaller
                         old = Safety.Under(root, ".old-" + Guid.NewGuid().ToString("N").Substring(0, 8));
                         Installer.MoveDirectory(dest, old);
                     }
-                    try { Installer.MoveDirectory(temp, dest); }
-                    catch { if (old != null && !Directory.Exists(dest)) { Installer.MoveDirectory(old, dest); old = null; } throw; }
-                    temp = null;
+                    // The staged scripts leave the folder before it moves into place (the loader never sees them).
+                    string scriptsTemp = null;
+                    if (Directory.Exists(staging)) { scriptsTemp = Safety.NewFolder(root, ".scripts-"); Directory.Delete(scriptsTemp); Directory.Move(staging, scriptsTemp); }
+                    try
+                    {
+                        try { Installer.MoveDirectory(temp, dest); }
+                        catch { if (old != null && !Directory.Exists(dest)) { Installer.MoveDirectory(old, dest); old = null; } throw; }
+                        temp = null;
+                        // An update: the scripts of the last install that this one no longer writes go (if unchanged). One
+                        // that can't be removed stays listed in the new record, so a later uninstall still removes it.
+                        if (before != null)
+                        {
+                            var stuck = new List<KeyValuePair<string, string>>();
+                            leftChanged = RemoveScripts(gameRoot, before, writes.Select(w => w.Key).ToList(), dest, stuck);
+                            foreach (var left in stuck) { record.Scripts.Add(left.Key); record.ScriptHashes.Add(left.Value); }
+                        }
+                        foreach (var w in writes)
+                        {
+                            string target = Safety.Under(gameRoot, w.Key);
+                            try
+                            {
+                                Directory.CreateDirectory(Path.GetDirectoryName(target));
+                                Safety.NoReparseChain(Path.GetDirectoryName(target));
+                                File.Copy(Safety.Under(scriptsTemp, w.Key), target, true);
+                                record.Scripts.Add(w.Key); record.ScriptHashes.Add(w.Value); written++;
+                            }
+                            catch (Exception ex)
+                            {
+                                if (ex is OutOfMemoryException) throw; Program.Log(ex); kept.Add(w.Key);
+                                // The last install's own script still in place (the copy failed): it stays this stage's.
+                                int b = before == null ? -1 : before.Scripts.FindIndex(x => String.Equals(x, w.Key, StringComparison.OrdinalIgnoreCase));
+                                try
+                                {
+                                    if (b >= 0 && b < before.ScriptHashes.Count && File.Exists(target) && String.Equals(SafeHttp.HashFile(target), before.ScriptHashes[b], StringComparison.OrdinalIgnoreCase))
+                                    { record.Scripts.Add(w.Key); record.ScriptHashes.Add(before.ScriptHashes[b]); }
+                                }
+                                catch (Exception again) { if (again is OutOfMemoryException) throw; Program.Log(again); }
+                            }
+                        }
+                        if (record.Scripts.Count > 0 || record.UsedScripts.Count > 0) Json.Write(Path.Combine(dest, MarkerName), record);
+                    }
+                    finally { if (scriptsTemp != null) try { Safety.DeleteGenerated(scriptsTemp, root); } catch (Exception ex) { Program.Log(ex); } }
                 }
-                string what = options.Count == 1 ? "1 variant" : options.Count + " variants";
+                scriptNote = ScriptNote(written, kept, keptFrom)
+                    + String.Concat(leftChanged.Select(c => " " + String.Format("Left {0} in the game folder: it changed after the install.", c.Replace('/', '\\'))));
+                scriptNote = String.Concat(options.Where(musicHosts.ContainsKey).Select(m => String.Format(" {0} goes in with {1}, so it plays on that stage.", m.Name, musicHosts[m].Name)))
+                    + String.Concat(musicClash) + scriptNote;
+                string what = foldered.Count == 1 ? "1 variant" : foldered.Count + " variants";
                 string fixNote = String.Concat(fixes.Where(x => x.Changed || x.Warning).Select(x => " " + x.Message.TrimEnd('.') + "."));
-                return new InstallResult { Folder = dest, FileCount = planned.Count, Bytes = bytes, PartsNote = fixNote.Trim(),
-                    Message = String.Format(previous != null ? "Updated {0} as an extra stage ({1})." : "Installed {0} as an extra stage ({1}).", name, what) + fixNote + " Restart SF6, then pick it with UP / DOWN on the stage select." };
+                if (textures > 0) fixNote += " " + (textures == 1 ? "Repaired the mip table of 1 texture." : String.Format("Repaired the mip tables of {0} textures.", textures));
+                return new InstallResult { Folder = dest, FileCount = planned.Count, Bytes = bytes, PartsNote = (fixNote + scriptNote).Trim(),
+                    Message = String.Format(previous != null ? "Updated {0} as an extra stage ({1})." : "Installed {0} as an extra stage ({1}).", name, what) + fixNote + scriptNote + " Restart SF6, then pick it with UP / DOWN on the stage select." };
             }
             finally
             {
@@ -344,6 +614,33 @@ namespace SlotsInstaller
                 if (old != null) try { Safety.DeleteGenerated(old, root); } catch (Exception ex) { Program.Log(ex); }
                 try { Safety.DeleteGenerated(scratch, Path.GetFullPath(Path.GetTempPath())); } catch { }
             }
+        }
+        private const string ScriptStaging = ".scripts";
+        private static int RepairTextures(string folder)
+        {
+            int count = 0;
+            foreach (string file in Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories).Where(f => Regex.IsMatch(Path.GetFileName(f), @"\.tex\.\d+$", RegexOptions.IgnoreCase)).ToList())
+            {
+                OperationContext.ThrowIfCancellationRequested();
+                List<FixResult> quick;
+                if (ModFixes.TextureFileOk(file, out quick)) continue;   // nothing to repair (header only)
+                byte[] data = File.ReadAllBytes(file);
+                int repaired; ModFixes.TextureMipCheck(data, true, out repaired);
+                if (repaired > 0) { File.WriteAllBytes(file, data); count++; }
+            }
+            return count;
+        }
+        // " Added its REFramework script to reframework\autorun." and the scripts kept as they were, each its own sentence.
+        private static string ScriptNote(int written, List<string> kept, List<KeyValuePair<string, string>> keptFrom)
+        {
+            var b = new StringBuilder();
+            if (written == 1) b.Append(" Added its REFramework script to reframework\\autorun.");
+            else if (written > 1) b.Append(String.Format(" Added its {0} REFramework scripts to reframework\\autorun.", written));
+            foreach (string k in kept.Distinct(StringComparer.OrdinalIgnoreCase))
+                b.Append(String.Format(" Kept the {0} already in the game folder: another mod's file, so it was not replaced.", k.Replace('/', '\\')));
+            foreach (var k in keptFrom)
+                b.Append(" " + String.Format("Kept the {0} of the installed stage {1}: uninstall that stage, then install this one again to use its own version.", k.Key.Replace('/', '\\'), k.Value));
+            return b.ToString();
         }
         private static string Free(string root, string name)
         {
@@ -365,8 +662,9 @@ namespace SlotsInstaller
             if (!Directory.Exists(full)) return "It was already gone.";
             StageInstallRecord record = ReadRecord(full);
             if (record == null) throw new IOException(Path.GetFileName(full) + " was not installed by the Manager, so it is left as it is.");
+            List<string> changed = RemoveScripts(gameRoot, record, null, full, null);
             Safety.DeleteGenerated(full, root);
-            return "";
+            return String.Join(" ", changed.Select(c => String.Format("Left {0} in the game folder: it changed after the install.", c.Replace('/', '\\'))));
         }
     }
 }

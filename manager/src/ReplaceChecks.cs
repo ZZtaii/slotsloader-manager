@@ -145,6 +145,9 @@ namespace SlotsInstaller
                 check("an unsuccessful preset journal write keeps its prior journal and drops unclaimed backups", delegate { PakOwnershipChecks.PresetBackups(Path.Combine(run, "preset-backups")); });
                 check("PAK mods (2.5.6): a mod's .pak is added as the next patch PAK (a pre-numbered name too); removing or disabling one below another PAK leaves an empty placeholder, at the top it is deleted; Undo and re-enabling fill the placeholder; a number another PAK took meanwhile is never overwritten; the other mod's patch PAK never changes", delegate { PakMods(Path.Combine(run, "pak-mods")); });
                 check("leftover patch PAKs (1.0.11): a patch PAK nothing claims is a leftover; the Manager's PAK mod (enabled or disabled), PAKs either external-manager root lists, the empty placeholder, Slotsloader's costume pak and an unreadable PAK are not; an unreadable installed.ini means none; status details and replace-status say so; Remove refuses while SF6 or the external manager runs and for a PAK that isn't a leftover; a middle one leaves the empty placeholder, the top one is deleted (no other PAK changes or is renumbered); Undo restores byte for byte, refuses while either runs and once the number holds another PAK; an ended Undo's copy goes to the Recycle Bin", delegate { LeftoverPakChecks.Engine(Path.Combine(run, "leftover-paks"), probe); });
+                check("rounded-up mip levels and sound codecs (19 Dec 2026): a mip level sized from a rounded-up height gets the game's size in place (both overloads, the fix report, a random size still broken); a sound in another codec than its event bank declares is warned about in the plan, from the mod's own event bank or the game's partner bank, and a matching one is not", delegate { MipRowsAndSoundCodecs(Path.Combine(run, "mip-rows-sound")); });
+                check("extra stage scripts (19 Dec 2026): a stage mod with an autorun script is a stage (a plugin or a script alone is not); the script goes to reframework\\autorun, is recorded, updated and removed with the stage; another mod's file is kept and never removed; one changed after the install stays; two stages with one script share it (it goes with the last of them), also when a newer version's script differs (named, used until the older stage goes); a script an update can't remove stays recorded, and uninstall says so and keeps the stage; a read-only own script is removed; an update names a script the user changed; a texture's rounded-up mip table is repaired on the way", delegate { StageModChecks.Scripts(Path.Combine(run, "stage-scripts")); });
+                check("extra stage music options (19 Dec 2026): a ticked option of music files only with no song of its own goes in with the stage option it belongs to (its file over the stage's copy, one variant, recorded); two of one file, one with a music bank, or one ticked alone stay apart", delegate { StageModChecks.Music(Path.Combine(run, "stage-music")); });
                 check("extra stages (25 Nov 2026): a stage mod is found by its natives paths or, for a PAK mod, by its PAK's hashes against the suite loader's stage list (never without it, never a fighter or interface mod); one option is ticked, several are not; the ticked options go to stage_mods\\<mod>\\<option> with a modinfo.ini each (picture, nameAsBundle) and the record; an update keeps the folder with only the ticked options and leaves nothing behind; a PAK is copied byte for byte; nothing ticked or no loader is refused without making stage_mods; Uninstall removes only the Manager's folder it names; the library lists a stage PAK as Stage (\"stage\" finds it) once the stage list is there", delegate { StageModChecks.Engine(Path.Combine(run, "extra-stages")); });
                 check("signature fixes (25 Nov 2026): documented old type signatures in loose scene/user/prefab files and inside a mod's .pak (stored, deflated, zlib-wrapped entries) move to the current one only when a game file confirms it; other entries and bytes unchanged, encrypted/odd PAKs untouched, unconfirmed ones warned", delegate { PakModFixChecks.Run(Path.Combine(run, "pak-signature-fixes")); });
                 check("signature fixes on install (25 Nov 2026): a stage PAK mod installed with Replace original lands as the fixed patch PAK and the plan reports it; the library copy is untouched", delegate { PakModFixChecks.Engine(Path.Combine(run, "pak-signature-engine")); });
@@ -477,6 +480,74 @@ namespace SlotsInstaller
                 Require(Installer.FixSwatches(stage, hashes, @"C:\Game\reframework\costume_mods") == 1 && File.ReadAllBytes(staged).SequenceEqual(expected) && hashes.Values.Single() == ReplaceEngine.Sha(expected), "extra outfit swatch not rebuilt");
             }
             finally { Installer.SwatchGameFile = before; try { Directory.Delete(stage, true); } catch { } }
+        }
+
+        // A 64x36 BC7 texture of four levels, pitch 256, whose last level (8x4, five pixels high rounded up) is sized for
+        // two block rows instead of the game's one: offsets 104, 2408, 3688, 4456, file end 4968.
+        internal static byte[] TexRoundedUp()
+        {
+            var b = new byte[4968];
+            Encoding.ASCII.GetBytes("TEX").CopyTo(b, 0); BitConverter.GetBytes((ushort)64).CopyTo(b, 8); BitConverter.GetBytes((ushort)36).CopyTo(b, 10);
+            b[14] = 1; b[15] = 0x40; BitConverter.GetBytes(99).CopyTo(b, 16);
+            int[] sizes = { 2304, 1280, 768, 512 }; long off = 104;
+            for (int i = 0; i < 4; i++) { BitConverter.GetBytes((ulong)off).CopyTo(b, 40 + 16 * i); BitConverter.GetBytes(256).CopyTo(b, 48 + 16 * i); BitConverter.GetBytes(sizes[i]).CopyTo(b, 52 + 16 * i); off += sizes[i]; }
+            for (int i = 104; i < b.Length; i++) b[i] = (byte)(i * 13);
+            return b;
+        }
+        // A Wwise bank of version 135: an event bank with one sound (plugin, media id) or a media bank with one WEM.
+        private static byte[] Chunk(string tag, byte[] data) { return Encoding.ASCII.GetBytes(tag).Concat(BitConverter.GetBytes(data.Length)).Concat(data).ToArray(); }
+        private static byte[] Bkhd(uint id) { return Chunk("BKHD", BitConverter.GetBytes(135u).Concat(BitConverter.GetBytes(id)).ToArray()); }
+        internal static byte[] EventBank(uint plugin, uint media)
+        {
+            byte[] sound = BitConverter.GetBytes(0x1234u).Concat(BitConverter.GetBytes(plugin)).Concat(new byte[] { 0 }).Concat(BitConverter.GetBytes(media)).Concat(BitConverter.GetBytes(4000u)).Concat(new byte[] { 0, 0, 0, 0, 0 }).ToArray();
+            byte[] hirc = BitConverter.GetBytes(1u).Concat(new byte[] { 2 }).Concat(BitConverter.GetBytes(sound.Length)).Concat(sound).ToArray();
+            return Bkhd(1).Concat(Chunk("HIRC", hirc)).ToArray();
+        }
+        internal static byte[] MediaBank(uint media, ushort tag)
+        {
+            byte[] fmt = Chunk("fmt ", BitConverter.GetBytes(tag).Concat(new byte[14]).ToArray());
+            byte[] wem = Encoding.ASCII.GetBytes("RIFF").Concat(BitConverter.GetBytes(4 + fmt.Length + 8)).Concat(Encoding.ASCII.GetBytes("WAVE")).Concat(fmt).Concat(Chunk("data", new byte[0])).ToArray();
+            byte[] didx = BitConverter.GetBytes(media).Concat(BitConverter.GetBytes(0u)).Concat(BitConverter.GetBytes((uint)wem.Length)).ToArray();
+            return Bkhd(2).Concat(Chunk("DIDX", didx)).Concat(Chunk("DATA", wem)).ToArray();
+        }
+
+        private static void MipRowsAndSoundCodecs(string root)
+        {
+            // The rounded-up level gets the game's size; nothing else changes.
+            byte[] tex = TexRoundedUp(); byte[] original = (byte[])tex.Clone();
+            int repaired, trimmed; int bad = ModFixes.TextureMipCheck(tex, true, out repaired, tex.Length, out trimmed);
+            Require(bad == 0 && repaired == 0 && trimmed == 1 && BitConverter.ToInt32(tex, 52 + 48) == 256 && BitConverter.ToUInt64(tex, 40 + 48) == 4456UL && tex.Length == original.Length, "rounded-up level: bad " + bad + ", repaired " + repaired + ", trimmed " + trimmed);
+            for (int i = 0; i < tex.Length; i++) if (i != 100 && i != 101 && tex[i] != original[i]) throw new InvalidOperationException("a byte other than the level size changed at " + i);
+            Require(ModFixes.TextureMipCheck(tex, true, out repaired) == 0 && repaired == 0, "the repaired table is not whole");
+            tex = TexRoundedUp(); Require(ModFixes.TextureMipCheck(tex, true, out repaired) == 0 && repaired == 1, "the four-argument check does not count the repair");
+            tex = TexRoundedUp(); Require(ModFixes.TextureMipCheck(tex, false, out repaired) == 1 && repaired == 0 && tex.SequenceEqual(original), "a check without repair changed the table or passed it");
+            tex = TexRoundedUp(); var fixes = ModFixes.UpgradeModFile(ref tex, null);
+            Require(fixes.Count == 1 && fixes[0].Kind == "miprows" && fixes[0].Changed && BitConverter.ToInt32(tex, 100) == 256, "fix report: " + String.Join("; ", fixes.Select(x => x.Kind + " " + x.Message)));
+            tex = TexRoundedUp(); BitConverter.GetBytes(999).CopyTo(tex, 100); Require(ModFixes.TextureMipCheck(tex, true, out repaired, tex.Length, out trimmed) == 1 && trimmed == 0, "a random size was taken for a rounded-up level");
+            tex = TexRoundedUp(); Require(ModFixes.TextureMipCheck(tex.Take(4800).ToArray(), true, out repaired, 4800, out trimmed) == 1 && trimmed == 0, "a level running past the file was repaired");
+
+            // Sound codecs: the mod's own event bank, the game's partner bank, a match.
+            string dir = Path.Combine(root, "banks"); Directory.CreateDirectory(dir);
+            Func<string, byte[], string> file = delegate(string name, byte[] data) { string path = Path.Combine(dir, name); File.WriteAllBytes(path, data); return path; };
+            const string es = "natives/stm/product/sound/wwise/fixture_voice_es.sbnk.1.x64", m = "natives/stm/product/sound/wwise/fixture_voice_m.sbnk.1.x64";
+            var own = new Dictionary<string, string> { { es, file("es", EventBank(0x00040001, 42)) }, { m, file("m-pcm", MediaBank(42, 0xFFFE)) } };
+            List<string> lines = SoundBanks.Mismatches(own, null);
+            Require(lines.Count == 1 && lines[0] == "fixture_voice_m.sbnk.1.x64: 1 sound is PCM where its event bank expects Vorbis; the game may play it silent.", "own event bank: " + String.Join(" | ", lines));
+            Require(SoundBanks.Mismatches(new Dictionary<string, string> { { es, own[es] }, { m, file("m-vorbis", MediaBank(42, 0xFFFF)) } }, null).Count == 0, "a matching codec was warned about");
+            Require(SoundBanks.Mismatches(new Dictionary<string, string> { { m, own[m] } }, null).Count == 0, "a media bank alone with no game file was warned about");
+            byte[] gameEs = EventBank(0x00040001, 42); string asked = null;
+            lines = SoundBanks.Mismatches(new Dictionary<string, string> { { m, own[m] } }, delegate(string path) { asked = asked ?? path; return path == es ? gameEs : null; });
+            Require(lines.Count == 1 && asked == es, "game partner bank: " + String.Join(" | ", lines) + " (asked " + asked + ")");
+            Require(SoundBanks.Mismatches(new Dictionary<string, string> { { m, file("m-other", MediaBank(43, 0xFFFE)) } }, delegate(string path) { return gameEs; }).Count == 0, "a sound the event bank does not name was warned about");
+            Require(SoundBanks.Declared(EventBank(0x00650002, 42)).Count == 0 && SoundBanks.Media(new byte[] { 1, 2, 3 }).Count == 0, "a source plugin or garbage was read as a codec");
+
+            // In the plan: a warning, never a refusal.
+            Fixture f = Create(Path.Combine(root, "fixture"), false, ReplaceMethods.Pak);
+            string voice = Path.Combine(root, "voice");
+            Put(voice, "modinfo.ini", Bytes("name=Voice\r\n")); Put(voice, es, EventBank(0x00040001, 42)); Put(voice, m, MediaBank(42, 0xFFFE));
+            ModPackage package = PackageReader.Load(voice, "");
+            ReplacePlan plan = ReplacePlanner.Check(Composer.Plan(package, Composer.DefaultSelection(package, true), true), "", f.Engine);
+            Require(plan.CanInstall && plan.Items.Any(x => x.Level == "warn" && x.Text.Contains("1 sound is PCM where its event bank expects Vorbis")), "plan: " + ReplacePlanner.Report(plan));
         }
 
         private static void Fixers()

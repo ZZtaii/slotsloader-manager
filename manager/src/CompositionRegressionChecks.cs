@@ -30,6 +30,8 @@ namespace SlotsInstaller
             Check("an option named after the game's main menu is not the mod's main files",delegate { MainMenuName(Path.Combine(run,"main-menu-name")); },ref failures);
             Check("'base' in an option's name does not make it main files",delegate { BaseInName(Path.Combine(run,"base-in-name")); },ref failures);
             Check("a pack of base textures outside outfit folders points to Replace original",delegate { SharedTextures(Path.Combine(run,"shared-textures")); },ref failures);
+            Check("a mod with no outfit (shared parts, a material, sounds, game data) says Replace original; outfit files, any model, outfit parameters and outfit-named files keep it an outfit",delegate { NoOutfit(Path.Combine(run,"no-outfit")); },ref failures);
+            Check("base textures as the default with the outfit's mesh in another option: the defaults stay the base alone and the error names the option with the mesh, or lists several",delegate { MeshOption(Path.Combine(run,"mesh-option")); },ref failures);
             Check("'choose one variant' wording never makes main files an alternative or refuses an install",delegate { ChooseOneWording(Path.Combine(run,"choose-one-wording")); },ref failures);
             Check("a choose-one group in the branch not taken asks for nothing",delegate { BranchNotTaken(Path.Combine(run,"branch-not-taken")); },ref failures);
             Check("a model whose material is only in a left-out group of options names that group",delegate { MaterialGroup(Path.Combine(run,"material-group")); },ref failures);
@@ -223,6 +225,67 @@ namespace SlotsInstaller
             CompositionPlan other=Composer.Plan(plain,Composer.DefaultSelection(plain));
             Require(other.Errors.Any(e=>e.StartsWith("The selection has no outfit mesh")) && !other.Errors.Contains(Composer.SharedTexturesHint),"Textures of an outfit folder: "+Errors(other));
             Require(!Composer.SharedTexturesOnly(new[]{"natives/stm/product/model/esf/esf028/C01/01/x.mdf2.31","natives/stm/product/model/esf/esf028/C01/01/x.tex.241101895"}),"A material counts as base textures.");
+        }
+        // 19 Dec 2026 (player reports: Ingrid's Monoid colours in esf032/000, a SiRN Bison material in esf026/000, voice and
+        // announcer banks, avatar battle data): no file of an outfit and no model = no outfit (Composer.NoOutfit). Extra
+        // outfit gives NoOutfitHint; Replace original takes it as it is.
+        // 19 Dec 2026 (player report: Elena BLACK STIGMA Sim): base textures as the default option, the outfit's mesh and
+        // material in another. The defaults stay the base alone; the error names the option(s) with the mesh.
+        private static void MeshOption(string root)
+        {
+            const string folder="natives/stm/product/model/esf/esf029/001/01/";
+            string one=Path.Combine(root,"one");
+            Put(one,"Base/modinfo.ini","name=Base Textures Pants Version (Need!!!)\n");
+            Put(one,"Base/natives/stm/product/model/SIM/ClothC_alb.tex.241101895","alb");
+            Put(one,"Base/natives/stm/streaming/product/model/esf/esf029/001/01/esf029_001_01_Body_ALBD.tex.241101895","body");
+            Put(one,"Base/natives/stm/product/model/esf/esf029/001/esf029_001_CMD_001.user.2","cmd");
+            Put(one,"Pants/modinfo.ini","name=Pants SFW\n");
+            Put(one,"Pants/"+folder+"esf029_001_01.mesh.230110883","mesh");
+            Put(one,"Pants/"+folder+"esf029_001_01_v00.mdf2.31","mdf");
+            Put(one,"Pants/natives/stm/product/model/esf/esf029/001/esf029_001_CMD_001.user.2","cmd");
+            Put(one,"Pants/natives/stm/streaming/product/model/esf/esf029/001/01/esf029_001_01_Body_ALBD.tex.241101895","body");
+            ModPackage pack=Load(one);
+            string baseId=pack.Components.Single(c=>c.Name=="Base Textures Pants Version (Need!!!)").Id;
+            List<string> extra=Composer.DefaultSelection(pack);
+            Require(extra.SequenceEqual(new[]{baseId}),"Extra outfit defaults changed: "+String.Join(", ",extra));
+            CompositionPlan alone=Composer.Plan(pack,extra);
+            Require(alone.Errors.Contains("The selection has no outfit mesh. Tick Pants SFW: it has the outfit's mesh."),"the base alone: "+Errors(alone));
+            Require(Composer.Plan(pack,new[]{baseId,pack.Components.Single(c=>c.Name=="Pants SFW").Id}).CanInstall,"the base with the pants does not install");
+            Put(one,"Skirt/modinfo.ini","name=Skirt\n");
+            Put(one,"Skirt/"+folder+"esf029_001_01.mesh.230110883","skirt");
+            Put(one,"Skirt/natives/stm/product/model/esf/esf029/001/esf029_001_CMD_001.user.2","cmd");
+            pack=Load(one);
+            CompositionPlan two=Composer.Plan(pack,Composer.DefaultSelection(pack));
+            Require(two.Errors.Contains("The selection has no outfit mesh. Tick one of the options that have one: Pants SFW, Skirt."),"two mesh options: "+Errors(two));
+        }
+
+        private static void NoOutfit(string root)
+        {
+            Func<string,string,ModPackage> mod=delegate(string name,string path) { string dir=Path.Combine(root,name); Put(dir,"modinfo.ini","name="+name+"\n"); Put(dir,path,"x"); return Load(dir); };
+            var none=new[]{
+                mod("monoid","natives/stm/product/model/esf/esf032/000/30/esf032_000_30_monad_albd.tex.241101895"),
+                mod("material","natives/stm/product/model/esf/esf026/000/40/esf026_000_40_v00.mdf2.31"),
+                mod("voice","natives/stm/product/sound/wwise/esf032_v_es.sbnk.1.x64"),
+                mod("battle","natives/stm/product/avatarroom/data/battledata/npc_9000101_30_battledata.user.2"),
+                mod("streamed","natives/stm/streaming/product/model/esf/esf032/000/30/esf032_000_30_monad_albd.tex.241101895") };
+            foreach (ModPackage p in none)
+            {
+                Require(Composer.NoOutfit(p),p.Name+" was taken for an outfit");
+                CompositionPlan extra=Composer.Plan(p,Composer.DefaultSelection(p));
+                Require(!extra.CanInstall && extra.Errors.Contains(Composer.NoOutfitHint),p.Name+" as an extra outfit: "+Errors(extra));
+                Require(Composer.Plan(p,Composer.DefaultSelection(p,true),true).CanInstall,p.Name+" as Replace original: "+Errors(Composer.Plan(p,Composer.DefaultSelection(p,true),true)));
+            }
+            var outfit=new[]{
+                mod("retexture","natives/stm/product/model/esf/esf032/001/01/esf032_001_01_albd.tex.241101895"),
+                mod("colours","natives/stm/product/model/esf/esf032/002/esf032_002_cmd_000.user.2"),
+                mod("sharedmesh","natives/stm/product/model/esf/esf032/000/30/esf032_000_30.mesh.230110883"),
+                mod("params","natives/stm/product/charparam/esf/esf032/esf032v01.scn.20"),
+                mod("named","natives/stm/product/gui/esf032_001_icon.tex.241101895") };
+            foreach (ModPackage p in outfit) Require(!Composer.NoOutfit(p),p.Name+" was taken for no outfit");
+            Require(!Composer.Plan(outfit[0],Composer.DefaultSelection(outfit[0])).Errors.Contains(Composer.NoOutfitHint),"a retexture of an outfit got the no-outfit message");
+            // Base textures in a fixed folder (esf028/C01) keep their own message.
+            ModPackage based=mod("based","natives/stm/product/model/esf/esf028/C01/01/esf028_000_01_Body_ALBD.tex.241101895");
+            Require(Composer.NoOutfit(based) && Composer.Plan(based,Composer.DefaultSelection(based)).Errors.Contains(Composer.SharedTexturesHint),"base textures: "+Errors(Composer.Plan(based,Composer.DefaultSelection(based))));
         }
         // 13 Nov 2026 (the user, of "Marisa Base Model - Hair and Clean": "why this mod has highlights for this? its a
         // wrong guess", then "I guess we should remove the base as a main files keyword"): two options with "Base" in
