@@ -34,6 +34,10 @@ namespace SlotsInstaller
             PortraitReport cold = null;
             var known = Characters.ByCode.Keys.OrderBy(k => k, StringComparer.Ordinal).ToList();
             string pakBefore = PakIdentity(gameRoot);
+            // 19 Dec 2026: the windows below refresh against the real game without writing there (MainForm.GameReadOnly);
+            // the files a refresh could write are compared at the end.
+            MainForm.GameReadOnly = true;
+            Dictionary<string, string> writable = GameWriteSnapshot(gameRoot);
             check("portraits from the real game (cold extraction into this run's Data)", delegate
             {
                 Require(Directory.Exists(gameRoot), "game folder not found: " + gameRoot);
@@ -149,10 +153,30 @@ namespace SlotsInstaller
                 foreach (string line in lines) report.Add("  " + line);
                 report.Add("  " + String.Join(", ", shots.Select(Path.GetFileName)));
             });
+            check("nothing written into the real game (installs list, names, parts, loader settings, swap repair flag, patch PAKs)", delegate
+            {
+                Dictionary<string, string> now = GameWriteSnapshot(gameRoot);
+                var changed = now.Keys.Union(writable.Keys, StringComparer.OrdinalIgnoreCase).Where(k => { string a, b; writable.TryGetValue(k, out a); now.TryGetValue(k, out b); return a != b; }).ToList();
+                Require(changed.Count == 0, "the window wrote into the game: " + String.Join(", ", changed.Select(Path.GetFileName)));
+            });
+            MainForm.GameReadOnly = false;
             report.Add(failures == 0 ? "ALL PASS" : failures + " FAILED");
             File.WriteAllLines(Path.Combine(output, "filter-real-check.txt"), report);
             File.WriteAllLines(Path.Combine(AppConfig.DataDir, "filter-real-check.txt"), report);
             return failures == 0 ? 0 : 1;
+        }
+
+        // The game's files a window refresh could write (MainFormReplace.LoadGameRows, MainFormUpdates, names): size and
+        // write time of each (only the Manager's: the loader's own files in that folder change when SF6 starts).
+        internal static Dictionary<string, string> GameWriteSnapshot(string gameRoot)
+        {
+            string folder = ManagerInstalls.Folder(gameRoot);
+            var files = new List<string> { Path.Combine(folder, "swap_repairs.txt"), Path.Combine(gameRoot, LoaderFlags.PluginSettingsRelative), Path.Combine(gameRoot, LoaderFlags.UpdateStateRelative) };
+            if (Directory.Exists(folder)) files.AddRange(Directory.GetFiles(folder, "manager_*"));
+            if (Directory.Exists(gameRoot)) files.AddRange(Directory.GetFiles(gameRoot, "re_chunk_000.pak.patch_*.pak"));
+            var snapshot = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string f in files) snapshot[f] = File.Exists(f) ? new FileInfo(f).Length + "|" + File.GetLastWriteTimeUtc(f).Ticks : "missing";
+            return snapshot;
         }
 
         // Reads only: the library list already scanned, ListInstalled on the game's costume_mods, the removed-outfit

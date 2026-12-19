@@ -84,6 +84,8 @@ namespace SlotsInstaller
                         full("Launch SF6 uses the launcher; the running indicator disables replacement changes", delegate { Launch(form, probe, launcher); });
                         check("Uninstall from the Installed page restores the clean game folder", delegate { Uninstall(form, f, clean); });
                         full("leftover PAK row (1.0.11): the fixture's unlisted patch PAK is a 'Leftover PAK' row ('not listed by any mod manager · size · name') with Remove PAK; SF6 running refuses inline; Remove PAK takes it out with no popup and offers Undo; Undo puts it back byte for byte; an Undo that ends unused sends its copy to the Recycle Bin", delegate { LeftoverPakRow(form, f, probe, clean); });
+                        full("leftover files row (19 Dec 2026): unlisted loose natives files are one 'Leftover files' row ('N loose files no mod manager lists · size · folders') with Remove files, pinned first under All, Extra and Installed and both Installed sorts; SF6 running refuses inline; Remove files takes them out with no popup (emptied folders go, a listed file stays) and offers Undo; Undo puts them back byte for byte; an ended Undo recycles the copy; SortInstalledRows puts a leftover PAK row and the leftover files row first under every sort", delegate { LeftoverFilesRow(form, f, fluffy, probe, clean); LeftoverRowsSortFirst(form); });
+                        full("clean up game files (1.5): gear → Restore lists it between Remove this Manager's mods and Restore game to vanilla; refused inline while the external manager lists a mod; one question with the plan, Cancel the default, Cancel changes nothing; Clean up with SF6 started meanwhile is refused inline and changes nothing", delegate { CleanupFlow(form, f, fluffy, probe); });
                         check("Extra stage (25 Nov 2026): a stage mod opens with INSTALL AS 'Extra stage', no character or outfit name, no Health; several options start unticked, alternatives can both be ticked, Install puts them in stage_mods and the library shows Uninstall; reopened, its installed options are ticked; Replace original keeps the label; a one-option mod starts ticked; the Installed page has an Extra stage row (not under Installed) whose Uninstall deletes only its folder", delegate { ExtraStageUi(form, f, root); });
                         full("library uninstall (2.0.3): right-click and footer offer Uninstall replacement for a source installed as a replacement, disabled with the reason while Fluffy runs, uninstall for good (no copy kept, 1.0.1); extra-outfit entries unchanged", delegate { LibraryReplacementUninstall(form, f, probe, clean); });
                         full("Settings: Game files & replacements tab shows method, store, Fluffy and tool status without hiding General", delegate { SettingsTab(form, root); });
@@ -735,7 +737,10 @@ namespace SlotsInstaller
             // 1.0.1: the type filter is All / Extra / Installed; Installed is every game-folder row (replacements, tool
             // mods, PAK mods and the external manager's rows), Extra none of them.
             Kind(form, "Extra");
-            Require(!list.Items.Cast<ListViewItem>().Any(i => i.Tag is GameModRow), "Extra filter lists game-folder rows");
+            // 19 Dec 2026: leftover rows (the fixture's unlisted patch_001) show under every filter, first; no other game-folder row.
+            List<GameModRow> extraGame = list.Items.Cast<ListViewItem>().Select(i => i.Tag as GameModRow).ToList();
+            int leftoverRows = extraGame.TakeWhile(r => r != null && r.IsLeftover).Count();
+            Require(leftoverRows > 0 && extraGame.Skip(leftoverRows).All(r => r == null), "Extra filter: game-folder rows other than leftovers first: " + String.Join(", ", extraGame.Select(r => r == null ? "outfit" : r.Kind)));
             Kind(form, "Installed");
             var shown = list.Items.Cast<ListViewItem>().ToList();
             // 1.0.11: the fixture's unlisted patch PAK is a leftover row too.

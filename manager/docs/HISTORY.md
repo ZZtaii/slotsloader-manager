@@ -2,6 +2,30 @@
 
 ## Next
 
+### Manager 1.5: leftover files, a release check that wrote into the game (19 Dec 2026, 1.5)
+
+After the 1.5 gate the user's Ingrid list showed two outfits of a mod named natives. Not external-manager residue: the
+gate's `filter-real` check opened the window on the real game with the run's empty Data, and its start-up refresh
+(`LoadGameRows(true)` -> `ManagerInstalls.Sync`) wrote an empty `manager_installs.json` into the game. SF6 started 14
+seconds later outside Manager mode, so the loader read the Manager's own 1,265 loose Replace files as one such mod.
+The user's Manager rewrote the list two minutes later; nothing else in the game changed. Reproduced on a scratch game.
+- `ManagerInstalls.Sync` writes nothing from a Data folder with no `replace-state.json` (a change still writes the list).
+- `MainForm.GameReadOnly`: set by `filter-real` and `tab-timing`, the window's refresh then writes nothing in the game
+  (installs list, loader flags, names, swap repair flag, gap fill, recovery). `filter-real` ends with a check that the
+  Manager's files in the game and the patch PAKs are as they were.
+- Leftover files (the user: what an "uninstall all" in the external mod manager leaves should be found and removable,
+  pinned at the top): loose files in `natives` no mod manager lists are one Installed row, **Leftover files**, with
+  Remove files and Undo (ReplaceLeftoverFiles.cs, MainFormLeftoverFiles.cs). While rows are left invalidated by another
+  tool, files no game PAK finds wait for Repair. Leftover PAK rows and this row stay first under every sort and filter.
+  The user's game had 103 (Physics Lab chain tests of November); its PAK had no leftover rows.
+- Clean up game files (the user: remove every extra PAK, even Slotsloader's, and the whole natives folder, with the
+  outfit mods turned off for the step so they come back on afterwards): gear → Restore, CLI `replace-cleanup`
+  (ReplaceCleanup.cs, MainFormCleanup.cs). Built on Turn outfit mods off (extended to records with natives or PAK
+  files), the orphan-row repair before anything is deleted, and the Recycle Bin. Restore game to vanilla stays as it
+  was: it uninstalls, deletes and repairs afterwards. Kept: re_chunk_000.pak, dlc, pdlc (re_pdlc_*.pak, which no code
+  knew of before), reframework. Refused while the external mod manager lists mods or a row can't be proven. CLI
+  `replace-mods-off` / `replace-mods-on` added for parity.
+
 ### Manager 1.5: mods that are no outfit, stage scripts and music, rounded-up mip tables, sound codecs (19 Dec 2026, 1.5)
 
 Player reports of mods that "don't work" in the Manager: Ingrid's Monoid Colour Pack, Holographic Rocinante, Avatar Arcade - Additional Intruders, Ingrid Round Win Voice Line Fix, Sirn Bison and Akuma Round Win Announcement (Extra outfit refused them: no outfit mesh), Mass Effect Virmire and Dotonbori At Night V2 (an autorun script beside the stage files made them tool mods, so Extra stage was never offered), Mass Effect Virmire's five 3840x2160 textures ("broken mip table"; the stage loader left them out).

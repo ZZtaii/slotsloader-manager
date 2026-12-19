@@ -287,14 +287,18 @@ Esto también quita REFramework y Slotsloader si los instaló el Manager, así q
 ### Sospechosos habituales
 - Un mod PAK hecho para una versión anterior del juego puede impedir que SF6 se inicie. Al desinstalarlo, el juego vuelve a estar como antes.
 - Una fila **PAK sobrante** en la página Instalados: un PAK de parche que ningún gestor de mods incluye y que SF6 sigue cargando. Consulta [[Leftover PAKs|PAK sobrantes]].
+- Una fila **Archivos sobrantes**: archivos sueltos en `natives` que ningún gestor de mods incluye. Consulta [[Leftover files|Archivos sobrantes]].
 - Un número que falta en los PAK de parche (`re_chunk_000.pak.patch_NNN.pak`) puede dejar el juego en una pantalla negra. El Manager rellena ese hueco con un marcador vacío al iniciarse y al actualizar, mientras SF6 y el gestor de mods externo están cerrados, y lo indica en la línea de estado.
 - Si la carga se atasca en la pantalla de selección de personaje, la causa puede ser un atuendo extra. Selecciónalo en la página Instalados y pulsa **Informe** para comprobar sus archivos instalados y el último resultado de Slotsloader, o **Desactivar atuendo** para probar sin él. Revisa `SF6_CostumeLoader.log` en la carpeta del juego por si hay advertencias del cargador.
 - SF6 se acaba de actualizar: consulta primero [[After an SF6 update|Tras una actualización de SF6]].
 
-### Paso 2: dejar el juego sin mods
+### Paso 2: limpiar los archivos del juego
+**Engranaje → Restaurar → Limpiar los archivos del juego** deja limpia la carpeta del juego y conserva tus mods. Consulta [[Clean up game files|Limpiar los archivos del juego]]. Si SF6 se inicia después, reactiva tus mods y revísalos uno a uno.
+
+### Paso 3: dejar el juego sin mods
 Si sigue sin iniciarse, **Engranaje → Restaurar → Dejar el juego sin mods** quita todos los mods (también los de tu gestor de mods externo), todos los PAK de parche y la carpeta `natives`. Los atuendos extra se quedan, y también REFramework y Slotsloader si los instaló el Manager. Un REFramework o Slotsloader que instaló tu gestor de mods externo se va con sus mods; vuelve a instalarlos desde la línea bajo **INSTALAR COMO**. No tiene Deshacer. Consulta [[Restore and undo#Restore game to vanilla|Dejar el juego sin mods]].
 
-### Paso 3: verificar los archivos del juego
+### Paso 4: verificar los archivos del juego
 Si el Manager dice que algunas entradas del juego «no se pudieron demostrar», o el juego sigue fallando, verifica los archivos de SF6 en Steam. Después, pulsa **Reaplicar** para volver a aplicar tus reemplazos.
 
 ## Tras una actualización de SF6
@@ -344,7 +348,7 @@ La cabecera muestra «● Juego en marcha». En el modo Reemplazar original, el 
 Un PAK de parche es un archivo llamado `re_chunk_000.pak.patch_NNN.pak` en la carpeta del juego, y SF6 los carga todos. A veces uno se queda atrás después de desinstalarlo todo en tu gestor de mods externo, así que el mod «desinstalado» sigue viéndose en el juego.
 
 ### Cómo detectarlo
-La página Instalados muestra cada uno como **PAK sobrante**, con «que ningún gestor de mods incluye», su tamaño y su nombre de archivo. Aparece en **Todo** e **Instalados**, y con el filtro **Manual**.
+La página Instalados muestra cada uno como **PAK sobrante**, con «que ningún gestor de mods incluye», su tamaño y su nombre de archivo. Las filas sobrantes se quedan arriba de la lista, con cualquier filtro y orden.
 
 ### Quitarlo
 - Cierra SF6 y tu gestor de mods externo.
@@ -358,6 +362,33 @@ La página Instalados muestra cada uno como **PAK sobrante**, con «que ningún 
 !! COMPRUEBA ANTES: Un PAK que copiaste a mano en la carpeta del juego se ve exactamente igual. No se quita nada sin tu clic, así que quita solo los PAK que no quieras.
 
 Los PAK sobrantes solo se buscan cuando el Manager encuentra tu gestor de mods externo, a través de su carpeta `Mods` en tus **Bibliotecas de mods**. Si no lo encuentra, o no puede leer su lista, nada cuenta como sobrante.
+
+## Archivos sobrantes
+> Archivos sueltos en la carpeta natives del juego que ningún gestor de mods incluye y cómo quitarlos.
+
+Archivos de la carpeta `natives` del juego que no incluyen ni este Manager ni tu gestor de mods externo: quedaron cuando una desinstalación allí se dejó algunos, o se añadieron a mano. SF6 lee un archivo así donde otra herramienta desactivó la copia propia del juego, y Slotsloader fuera del modo Manager los muestra como atuendos de un mod llamado natives.
+
+La página Instalados los muestra todos en una sola fila **Archivos sobrantes** arriba de la lista, con cuántos hay, su tamaño y sus carpetas.
+
+- Cierra SF6 y tu gestor de mods externo, selecciona la fila y pulsa **Quitar archivos**. El estado ofrece **Deshacer**; cuando el Deshacer termina, los archivos van a la papelera de reciclaje.
+- Un archivo que puede sustituir a un archivo del juego que otra herramienta desactivó se queda hasta que **Reparar** en el aviso restaure esa entrada del juego. Quitarlo antes dejaría a SF6 sin el archivo.
+- Los archivos que añadiste a mano se ven igual, así que quítalos solo si no los quieres. Como los PAK sobrantes, solo se buscan cuando el Manager encuentra tu gestor de mods externo.
+
+Para quitar de una vez todos los PAK de parche y toda la carpeta `natives`, usa [[Clean up game files|Limpiar los archivos del juego]].
+
+## Limpiar los archivos del juego
+> Una carpeta del juego limpia que conserva tus mods: vuelven con un clic.
+
+**Engranaje → Restaurar → Limpiar los archivos del juego**, con SF6 y tu gestor de mods externo cerrados:
+1. Tus mods de atuendos se desactivan, como hace **Desactivar mods de atuendos**, y también los mods de herramienta con archivos en `natives`.
+2. Se restauran las entradas del juego que otra herramienta dejó invalidadas.
+3. Todos los PAK de parche (`re_chunk_000.pak.patch_NNN.pak`) y la carpeta `natives` van a la papelera de reciclaje, también los PAK de Slotsloader: los vuelve a crear cuando SF6 arranca con tus mods activados.
+
+El `re_chunk_000.pak` del juego y las carpetas `dlc` y `pdlc` se quedan, igual que REFramework, tus atuendos extra y tu biblioteca. Primero una sola pregunta enumera lo que se va. Si la papelera de reciclaje no puede recibir los archivos, lo indica: se eliminan definitivamente.
+
+Después, pulsa **Reactivar mods** en el aviso: tus mods se vuelven a instalar y Slotsloader rehace sus PAK en el siguiente inicio.
+
+No se inicia mientras tu gestor de mods externo siga incluyendo mods (desinstálalos antes allí; sus archivos están en los mismos sitios), ni mientras una entrada del juego esté invalidada y nada demuestre su valor (verifica antes los archivos de SF6 en Steam).
 
 ## Los mods RAR o 7Z no se abren
 > Cómo encuentra el Manager 7-Zip y qué hacer cuando un archivo comprimido no se puede leer.
@@ -448,7 +479,7 @@ Puedes mover o cambiar el nombre de la carpeta entera, `Data` incluida, con el M
 - `history.jsonl`: la cronología de la página Historial.
 - `replace-state.json` y `replace-store`: tus reemplazos instalados y sus copias guardadas. El almacén se puede mover en **Ajustes → Archivos del juego y reemplazos**.
 - `replace-backups` y `pak-backups`: los archivos originales del juego y las tablas de PAK que restaura la desinstalación.
-- `downloads`, `leftover-paks`, `pak-repairs`, `portraits` y `updates`: descargas, PAK sobrantes quitados que se guardan para Deshacer, registros de reparaciones, retratos de luchadores y la versión anterior tras una actualización.
+- `downloads`, `leftover-paks`, `leftover-files`, `pak-repairs`, `portraits` y `updates`: descargas, PAK y archivos sobrantes quitados que se guardan para Deshacer, registros de reparaciones, retratos de luchadores y la versión anterior tras una actualización.
 
 ### En la carpeta del juego
 - `reframework\costume_mods\<Character>\<Outfit name>`: atuendos extra. Los desactivados esperan en `reframework\.slotsloader-installer-disabled`.

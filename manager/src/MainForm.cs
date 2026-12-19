@@ -504,6 +504,7 @@ namespace SlotsInstaller
             restoreMenu.ShowImageMargin = false; restoreMenu.BackColor = Palette.Surface; restoreMenu.ForeColor = Palette.Text;
             restoreMenu.Renderer = new ToolStripProfessionalRenderer(new DarkMenuColors());
             restoreItem.DropDownItems.Add("Remove this Manager's mods", null, delegate { RestoreOriginalGameFiles(); });
+            restoreItem.DropDownItems.Add(CleanupLabel, null, delegate { CleanUpGameFiles(); });   // 1.5 (MainFormCleanup.cs)
             restoreItem.DropDownItems.Add("Restore game to vanilla", null, delegate { RestoreGameToVanilla(); });
             toolsMenu.Items.Add(restoreItem);
             toolsMenu.Items.Add(new ToolStripSeparator());
@@ -3118,11 +3119,11 @@ namespace SlotsInstaller
                 editInstalledButton.Visible = toggleInstalledButton.Visible = own;
                 // 2.2.0: Fluffy's mods can be uninstalled here too (normal installs, with Fluffy closed).
                 // 1.0.11: a leftover patch PAK has Remove PAK (refused inline while SF6 or the external manager runs).
-                bool leftover = gameRow.Leftover != null, stage = gameRow.Stage != null;   // 25 Nov 2026: an extra stage has Uninstall (MainFormStages.cs)
+                bool leftover = gameRow.IsLeftover, stage = gameRow.Stage != null;   // 25 Nov 2026: an extra stage has Uninstall (MainFormStages.cs)
                 removeInstalledButton.Visible = own || gameRow.Fluffy != null || leftover || stage;
-                string fluffyBlocker = gameRow.Fluffy != null ? FluffyUninstallBlocker(gameRow.Fluffy) : leftover ? LeftoverBlocker : null;
+                string fluffyBlocker = gameRow.Fluffy != null ? FluffyUninstallBlocker(gameRow.Fluffy) : gameRow.Files != null ? LeftoverFilesBlocker : leftover ? LeftoverBlocker : null;
                 editInstalledButton.Enabled = idle && own; toggleInstalledButton.Enabled = own && !busy && (gameRow.Mod.Enabled || idle); removeInstalledButton.Enabled = own ? idle : leftover || stage ? !busy : gameRow.Fluffy != null && fluffyBlocker == null; removeInstalledButton.AccessibleDescription = fluffyBlocker ?? "";
-                editInstalledButton.Text = "Edit options"; toggleInstalledButton.Text = own && gameRow.Mod.Enabled ? "Report" : "Enable"; removeInstalledButton.Text = leftover ? LeftoverRemoveText : "Uninstall";
+                editInstalledButton.Text = "Edit options"; toggleInstalledButton.Text = own && gameRow.Mod.Enabled ? "Report" : "Enable"; removeInstalledButton.Text = gameRow.Files != null ? LeftoverFilesRemoveText : leftover ? LeftoverRemoveText : "Uninstall";
                 disableInstalledButton.Visible = own && gameRow.Mod.Enabled; disableInstalledButton.Enabled = idle && own; disableInstalledButton.Text = "Disable";
                 reinstallButton.Visible = own && SourceChanged(gameRow.Mod.SourcePath); reinstallButton.Enabled = idle && own;
                 LayoutInstalledActions(); ShowGameRow(gameRow);
@@ -3313,7 +3314,7 @@ namespace SlotsInstaller
             if (button == gameNameButton) return count == 1 && gameRow == null && outfit != null;   // one extra outfit (one it can't name says why)
             if (button == reinstallButton) return count == 1 && (gameRow != null ? gameRow.Mod != null && SourceChanged(gameRow.Mod.SourcePath) : outfit != null && outfit.Managed && SourceChanged(outfit.SourcePath));
             if (button == disableInstalledButton) return count == 1 && (gameRow != null ? gameRow.Mod != null && gameRow.Mod.Enabled : outfit != null && outfit.Managed && outfit.Enabled);
-            if (gameRow != null) return gameRow.Mod != null || (button == removeInstalledButton && (gameRow.Fluffy != null || gameRow.Leftover != null || gameRow.Stage != null));
+            if (gameRow != null) return gameRow.Mod != null || (button == removeInstalledButton && (gameRow.Fluffy != null || gameRow.IsLeftover || gameRow.Stage != null));
             if (button == moveUpButton || button == moveDownButton) return false;
             if (button == removeInstalledButton) return count > 0;
             return outfit != null && outfit.Managed;
@@ -3805,6 +3806,7 @@ namespace SlotsInstaller
         {
             if (row.Fluffy != null) return row.Fluffy.Root;
             if (row.Stage != null) return row.Stage.Folder;
+            if (row.Files != null) return ExistingPlace(Path.Combine(config.GameRoot, "natives")) ?? config.GameRoot;   // 19 Dec 2026
             return ExistingPlace(row.Mod != null ? row.Mod.SourcePath : row.Leftover != null ? row.Leftover.Path : null) ?? config.GameRoot;
         }
         // The same for an extra outfit: its library archive (the user: "have it be its archive source"). A manual

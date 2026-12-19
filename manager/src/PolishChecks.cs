@@ -532,6 +532,7 @@ namespace SlotsInstaller
             "Program.ShowError",            // an error the app cannot continue after (start-up, unhandled)
             "RecoveryForm.DeleteSelected",  // a recoverable copy is deleted for good (no Undo)
             "MainForm.ConfirmVanilla",      // 1.0.1: Restore game to vanilla removes every mod for good (no Undo)
+            "MainForm.ConfirmCleanup",      // 1.5 Clean up game files: every patch PAK and the natives folder leave the game (Recycle Bin, no Undo here); says which, and when they are deleted for good
             "MainForm.ConfirmLostParts",    // 1.0.18 Added parts Save: asked only when added parts are lost for good (their mods are gone); otherwise no question, Undo puts the list back
             "MainForm.ConvertArchives",     // 1.0.20 Convert RAR and 7Z to ZIP: what converts, the space, what is left out, before any file is written (the user's design: "offers to convert")
             "ConvertForm.AskRecycle",       // 1.0.20 the second question before the originals go to the Recycle Bin (the user: "offer the user to delete the original RARs")

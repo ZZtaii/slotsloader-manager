@@ -19,6 +19,7 @@ namespace SlotsInstaller
         {
             Directory.CreateDirectory(output);
             var lines = new List<string>();
+            MainForm.GameReadOnly = true;   // 19 Dec 2026: run against the real game, so its refresh writes nothing there
             bool previousAutoInstall = WindowsFormsSynchronizationContext.AutoInstall;
             WindowsFormsSynchronizationContext.AutoInstall = false;
             try

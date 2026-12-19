@@ -1589,6 +1589,7 @@ namespace SlotsInstaller
         internal void DeleteRemoved(string folder)
         {
             if (IsLeftoverCopy(folder)) { DiscardLeftoverCopy(folder, null); return; }   // 1.0.11: a leftover PAK's Undo copy goes to the Recycle Bin
+            if (IsLeftoverFilesCopy(folder)) { DiscardLeftoverFilesCopy(folder, null); return; }   // 19 Dec 2026: removed leftover files too
             RemovedReplacement removed = ReadRemoved(folder);
             if (removed == null && !Directory.Exists(folder)) return;
             Directory.Delete(Path.GetFullPath(folder), true);

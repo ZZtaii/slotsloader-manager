@@ -90,6 +90,7 @@ namespace SlotsInstaller
         // name typed in the window always wins. Only a loader that reads manager_names.json shows them.
         private static void SyncGameNameDefaults(string gameRoot, string costumeRoot)
         {
+            if (GameReadOnly) return;   // a check's window on the real game (MainFormReplace.cs)
             try { if (GameNameMap.SyncDefaults(gameRoot, costumeRoot)) Program.LogLine("Names in game: the short names were written to " + GameNameMap.FileName + "."); }
             catch (Exception ex) { if (ex is OutOfMemoryException) throw; Program.LogLine("Names in game: the short names were not written (" + ex.Message + ")."); }
         }

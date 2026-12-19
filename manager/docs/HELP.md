@@ -287,14 +287,18 @@ This also removes REFramework and Slotsloader if the Manager installed them, so 
 ### Usual suspects
 - A PAK mod made for an older game version can stop SF6 from starting. Uninstalling it puts the game back.
 - A **Leftover PAK** row on the Installed page: a patch PAK no mod manager lists, which SF6 still loads. See [[Leftover PAKs]].
+- A **Leftover files** row: loose files in `natives` no mod manager lists. See [[Leftover files]].
 - A missing number in the patch PAKs (`re_chunk_000.pak.patch_NNN.pak`) can stop the game at a black screen. The Manager fills such a gap with an empty placeholder at start-up and on refresh, while SF6 and the external mod manager are closed, and says so in the status line.
 - If loading stalls on the character select screen, an extra outfit may be the cause. Select it on the Installed page and click **Report** to check its installed files and last Slotsloader result, or **Disable outfit** to test without it. Check `SF6_CostumeLoader.log` in the game folder for loader warnings.
 - SF6 was just updated: see [[After an SF6 update]] first.
 
-### Step 2: restore the game to vanilla
+### Step 2: clean up the game files
+**Gear → Restore → Clean up game files** gives a clean game folder and keeps your mods. See [[Clean up game files]]. If SF6 starts after it, turn your mods back on and check them one by one.
+
+### Step 3: restore the game to vanilla
 If it still won't start, **Gear → Restore → Restore game to vanilla** removes all mods (your external mod manager's too), every patch PAK and the `natives` folder. Extra outfits stay, and so do REFramework and Slotsloader if the Manager installed them. A REFramework or Slotsloader your external mod manager installed goes with its mods; install them again from the line under **INSTALL AS**. It has no Undo. See [[Restore and undo#Restore game to vanilla]].
 
-### Step 3: verify the game files
+### Step 4: verify the game files
 If the Manager says some game entries "couldn't be proven", or the game still fails, verify SF6's files in Steam. Then **Reapply** your replacements.
 
 ## After an SF6 update
@@ -344,7 +348,7 @@ The header shows "● Game running". In Replace original mode the footer says "C
 A patch PAK is a file named `re_chunk_000.pak.patch_NNN.pak` in the game folder, and SF6 loads every one of them. Sometimes one stays behind after you uninstall everything in your external mod manager, so the "uninstalled" mod still shows in game.
 
 ### How to spot one
-The Installed page lists each one as **Leftover PAK**, with "not listed by any mod manager", its size and its file name. It shows under **All** and **Installed**, and under the **Manual** filter.
+The Installed page lists each one as **Leftover PAK**, with "not listed by any mod manager", its size and its file name. Leftover rows stay at the top of the list, under every filter and sort.
 
 ### Remove it
 - Close SF6 and your external mod manager.
@@ -358,6 +362,33 @@ The Installed page lists each one as **Leftover PAK**, with "not listed by any m
 !! CHECK FIRST: A PAK you copied into the game folder by hand looks exactly the same. Nothing is removed without your click, so remove only PAKs you don't want.
 
 Leftover PAKs are only looked for when the Manager finds your external mod manager, through its `Mods` folder in your **Mod libraries**. If it isn't found, or its list can't be read, nothing counts as leftover.
+
+## Leftover files
+> Loose files in the game's natives folder that no mod manager lists, and how to remove them.
+
+Files in the game's `natives` folder that neither this Manager nor your external mod manager lists: left behind when an uninstall there missed some, or added by hand. SF6 reads such a file where another tool turned off the game's own copy, and Slotsloader outside Manager mode shows them as outfits of a mod named natives.
+
+The Installed page shows them all as one **Leftover files** row at the top of the list, with how many there are, their size and their folders.
+
+- Close SF6 and your external mod manager, select the row and click **Remove files**. The status offers **Undo**; when the Undo ends, the files go to the Recycle Bin.
+- A file that may stand in for a game file another tool turned off stays until **Repair** on the banner restores that game entry. Removing it first would leave SF6 without the file.
+- Files you added by hand look the same, so remove them only if you don't want them. Like leftover PAKs, they are only looked for when the Manager finds your external mod manager.
+
+To clear every patch PAK and the whole `natives` folder at once, use [[Clean up game files]].
+
+## Clean up game files
+> A clean game folder that keeps your mods: they come back with one click.
+
+**Gear → Restore → Clean up game files**, with SF6 and your external mod manager closed:
+1. Your outfit mods are turned off, as **Turn outfit mods off** does, and so are tool mods with files in `natives`.
+2. Game entries another tool left invalidated are put back.
+3. Every patch PAK (`re_chunk_000.pak.patch_NNN.pak`) and the `natives` folder go to the Recycle Bin, Slotsloader's own PAKs too: it builds them again when SF6 starts with your mods on.
+
+The game's `re_chunk_000.pak` and the `dlc` and `pdlc` folders stay, and so do REFramework, your extra outfits and your library. One question first lists what goes. If the Recycle Bin can't take the files, it says they are deleted for good.
+
+Afterwards click **Turn mods back on** on the banner: your mods are installed again and Slotsloader rebuilds its PAKs at the next start.
+
+It won't start while your external mod manager still lists mods (uninstall them there first; their files are in the same places), or while a game entry is invalidated and nothing proves its value (verify SF6's files in Steam first).
 
 ## RAR or 7Z mods won't open
 > How the Manager finds 7-Zip, and what to do when an archive won't read.
@@ -448,7 +479,7 @@ Open it with **Settings → General → Open Data folder**.
 - `history.jsonl`: the timeline on the History page.
 - `replace-state.json` and `replace-store`: your installed replacements and their stored copies. The store can be moved in **Settings → Game files & replacements**.
 - `replace-backups` and `pak-backups`: the original game files and PAK tables that uninstall puts back.
-- `downloads`, `leftover-paks`, `pak-repairs`, `portraits` and `updates`: downloads, removed leftover PAKs kept for Undo, repair records, fighter portraits and the previous version after an update.
+- `downloads`, `leftover-paks`, `leftover-files`, `pak-repairs`, `portraits` and `updates`: downloads, removed leftover PAKs and files kept for Undo, repair records, fighter portraits and the previous version after an update.
 
 ### In the game folder
 - `reframework\costume_mods\<Character>\<Outfit name>`: extra outfits. Disabled ones wait in `reframework\.slotsloader-installer-disabled`.
