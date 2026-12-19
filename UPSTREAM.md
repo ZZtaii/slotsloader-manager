@@ -12,24 +12,25 @@ the public repository and the source from the same tag in the private one.
 
 Synced to: `cd5886fce236b0f7d15e72a27dd31eb358d82cb4` (release `v1.73.8`).
 
-Until they are in a suite release, this repository carries two changes on top of the commit above, and the
-Manager's loader zip is the pre-release `slotsloader-v1.42.0.1-fixes` (Slots Loader 1.42.0.1): Wael's 1.42.0 zip,
-slimmed, with `amd_ags_x64.dll` built from that source (`SF6_CostumeSlotsNative.dll` is his, unchanged) and
-`modinfo.ini` saying 1.42.0.1:
+**Source ahead of the Manager's loader (19 Dec 2026).** The source above is v1.73.8 (Slots Loader 1.43.0), but
+`dependencies.json` still offers Managers the carried pre-release `slotsloader-v1.42.0.1-fixes` (Slots Loader 1.42.0.1:
+Wael's 1.42.0 zip, slimmed, with `amd_ags_x64.dll` built from the source of that time and `modinfo.ini` saying
+1.42.0.1), held back on purpose so Managers are not asked to update before the next Manager release. Its two carried
+changes are in the suite now, and v1.73.8's `costumes/` and `common/` are byte for byte that source:
 
 - Wael3rd/SF6_ModSuite_Private#12, alternative lists (`costumes/loader/loader_core.cpp`, `docs/RUNTIME_OPTIONS.md`,
-  `costumes/tools/alternative_lists_test/`): in Manager mode, option groups that replace one same file are one list,
-  one outfit per option, not one per pairing.
-- The game update of 17 Dec 2026 (branch `update-crc-20261217` of the private repository, its pull request not yet
-  opened): five type signatures changed without their fields; mod scenes, prefabs and user files made before it, and
-  stage mods' ones, are brought to the current signatures (`common/crc_migrations.hpp`, `costumes/loader/patch.*`,
-  `costumes/loader/loader_core.cpp`, `stages/loader/stage_loader.cpp`). The Manager does the same for replacements
-  (`manager/src/PakModFixes.cs`).
+  `costumes/tools/alternative_lists_test/`), in v1.73.6.
+- The game update of 17 Dec 2026 (`common/crc_migrations.hpp`, `costumes/loader/patch.*`,
+  `costumes/loader/loader_core.cpp`, `stages/loader/stage_loader.cpp`), in v1.73.6. The Manager does the same for
+  replacements (`manager/src/PakModFixes.cs`).
 
-The sync leaves this release alone (a carried build: its pre-release tag has a name after the version). The next suite
-release is synced as always, so Managers are offered it as a normal update once its pull request is merged; that pull
-request says the carried changes may be gone, so check that the release has both before merging, or carry them again
-on that release. (The earlier carried change, #6, the names given in the Manager, is in the suite since it was merged on 4 Dec 2026.)
+To offer 1.43.0, take `packages.slots_loader` and `packages.native_core` from `dependencies.json` of commit 10e928d
+(sync pull request #99): Slots Loader 1.43.0 with its slim zip on the pre-release `slotsloader-v1.43.0`, Native Core
+0.9.79. If that pre-release was deleted in the meantime, run "Sync with the SF6 Mod Suite" with `v1.73.8` after moving
+the "Synced to" line back, or rebuild the slim zip by hand.
+
+Until then the sync treats v1.73.8 as done (a carried build: its pre-release tag has a name after the version) and
+opens nothing. The next suite release is synced as always, with `dependencies.json` moving to it.
 
 The paths in [.github/upstream-paths.txt](.github/upstream-paths.txt) are byte for byte that commit:
 
