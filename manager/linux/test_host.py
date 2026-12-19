@@ -266,6 +266,27 @@ class NativeFixtures(unittest.TestCase):
         pak.write_bytes(b"changed")
         self.assertFalse(self.bridge._disposable_app_copy(pak))
 
+    def test_leftover_files_copy_is_disposable_only_with_its_record(self):
+        folder = self.app / "Data/leftover-files/20261219-abcd"
+        store = folder / "SF6 leftover files"
+        (store / "natives/stm").mkdir(parents=True)
+        (store / "natives/stm/file.tex").write_bytes(b"fixture")
+        self.assertFalse(self.bridge._disposable_app_copy(store))   # no record yet
+        record = {"Format": "sf6-leftover-files-v1", "Files": [{"Path": "natives/stm/file.tex", "Length": 7}]}
+        (folder / "record.json").write_text(json.dumps(record))
+        self.assertTrue(self.bridge._disposable_app_copy(store))
+        self.assertFalse(self.bridge._disposable_app_copy(folder))           # the record's folder itself stays
+        self.assertFalse(self.bridge._disposable_app_copy(store / "natives"))
+        other = folder / "other"
+        other.mkdir()
+        self.assertFalse(self.bridge._disposable_app_copy(other))            # only the named copy folder
+        for bad in ({"Format": "sf6-leftover-files-v2", "Files": record["Files"]},
+                    {"Format": "sf6-leftover-files-v1", "Files": []},
+                    {"Format": "sf6-leftover-files-v1", "Files": [{"Path": "../settings.json"}]},
+                    {"Format": "sf6-leftover-files-v1", "Files": [{"Path": "reframework/x.dll"}]}):
+            (folder / "record.json").write_text(json.dumps(bad))
+            self.assertFalse(self.bridge._disposable_app_copy(store), bad)
+
     def test_inventoried_removed_copy_trash_preserves_other_data(self):
         removed = self.app / "Data/replace-store/.removed/abc123-20261022-001"
         (removed / "files").mkdir(parents=True)

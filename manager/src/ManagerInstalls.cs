@@ -46,9 +46,12 @@ namespace SlotsInstaller
         }
         // Start-up and every refresh: the list follows the state whatever changed it (an interrupted change recovered,
         // an older Manager, a game folder the loader was installed into since).
+        // 19 Dec 2026: never from a Data folder with no record of installs (a fresh one, a test run's): the release gate's
+        // window on the real game wrote an empty list once, and SF6 started 14 s later outside Manager mode, making the
+        // Manager's own loose files a "natives (Fluffy Mod Manager)" outfit. A change (Execute) still writes the list.
         internal static bool Sync(ReplaceEngine engine)
         {
-            try { return engine != null && Write(engine.GameRoot, engine.LoadState()); }
+            try { return engine != null && File.Exists(engine.StatePath) && Write(engine.GameRoot, engine.LoadState()); }
             catch (Exception ex) { if (ex is OutOfMemoryException) throw; Program.LogLine("manager_installs.json not synced (" + ex.GetType().Name + ")."); return false; }
         }
         private static bool SameContent(string a, string b) { return GeneratedLine.Replace(a, "") == GeneratedLine.Replace(b, ""); }

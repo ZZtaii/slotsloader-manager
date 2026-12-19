@@ -43,8 +43,9 @@ namespace SlotsInstaller
             get
             {
                 string done = Installed.Count == 0 ? "" : "Installed " + GameSetup.Join(Installed) + ".";
-                // Linux: under Proton, REFramework loads only with its Steam launch option (the launcher's Steam game setup).
-                string proton = LinuxPlatform.IsLinux && Installed.Contains("REFramework") ? " REFramework also needs its Steam launch option: right-click the Manager in your application menu and choose Steam game setup." : "";
+                // Linux: under Proton, REFramework and Slotsloader load only with the Steam launch option (the launcher's Steam
+                // game setup). Linux 1.5: Slotsloader too (its amd_ags_x64 proxy), after a player's outfits never loaded.
+                string proton = LinuxPlatform.IsLinux && (Installed.Contains("REFramework") || Installed.Contains("Slotsloader")) ? " Under Proton they also need the Steam launch option: right-click the Manager in your application menu and choose Steam game setup." : "";
                 if (Failed == null) return done + " Start SF6 to use them." + proton;
                 return (done.Length > 0 ? done + " " : "") + Failed;
             }

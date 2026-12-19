@@ -246,6 +246,16 @@ namespace SlotsInstaller
             }
             if (fixClock != null) fixClock.Dispose();
             plan.Fixed = fixedFiles + renamed.Count;
+            // 19 Dec 2026: a sound whose codec is not the one its event bank declares (SoundBanks.cs); a warning only.
+            var soundLines = new List<string>();
+            try
+            {
+                var banks = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                foreach (PreparedFile f in plan.Files.Where(x => x.Native && SoundBanks.IsBank(x.Path))) banks[ModFixes.NormalizeNativePath(f.Path)] = f.Source;
+                if (banks.Count > 0) soundLines = SoundBanks.Mismatches(banks, reference == null ? null : (Func<string, byte[]>)reference.ReadGameFile, reference == null || String.IsNullOrEmpty(reference.OfficialStamp) ? null : engine.GameRoot + "|" + reference.OfficialStamp);
+            }
+            catch (Exception ex) { if (ex is OutOfMemoryException || ex is OperationCanceledException) throw; Program.Log(ex); }
+            foreach (string line in soundLines) plan.Items.Add(new HealthItem("warn", line));
             foreach (var group in plan.Files.SelectMany(f => f.Fixes.Select(x => new { File = f, Fix = x })).GroupBy(x => x.Fix.Kind))
             {
                 var first = group.First();
@@ -253,6 +263,7 @@ namespace SlotsInstaller
                 string text = group.Key == "crc" ? N(group.Count(), "colour file") + " with an outdated type signature updated (colours now load)."
                     : group.Key == "layout" ? N(group.Count(), "colour file") + " from 2023 converted to the current layout."
                     : group.Key == "mip" ? N(group.Count(), "texture") + " with a wrong mip-table row pitch repaired."
+                    : group.Key == "miprows" ? String.Format(group.Count() == 1 ? "{0} texture had mip levels sized from a rounded-up height: its mip table was repaired." : "{0} textures had mip levels sized from a rounded-up height: their mip tables were repaired.", group.Count())   // 19 Dec 2026
                     : group.Key == "badmip" ? String.Format(group.Count() == 1 ? "{0} texture has a broken mip table that could not be repaired ({1}); it may not load." : "{0} textures have a broken mip table that could not be repaired ({1}); they may not load.", group.Count(), Path.GetFileName(first.File.Path) + (group.Count() > 1 ? " …" : ""))
                     : group.Key == "stale" ? String.Format(group.Count() == 1 ? "{0} ({1} file, e.g. {2})." : "{0} ({1} files, e.g. {2}).", first.Fix.Message, group.Count(), Path.GetFileName(first.File.Path))
                     : group.Key == "swatch" ? N(group.Count(), "outdated colour swatch file") + " rebuilt for the current game (the mod's swatch colours kept)."   // 2.5.5

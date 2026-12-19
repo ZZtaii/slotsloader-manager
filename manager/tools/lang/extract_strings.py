@@ -50,7 +50,7 @@ SKIP_CALLS = {
     'EnumerateFiles', 'GetFiles', 'GetDirectories', 'EnumerateDirectories', 'ChangeExtension', 'GetExtension',
     'SetWindowTheme', 'FindWindow', 'SendMessage', 'StringComparer', 'Escape', 'Unescape', 'FromName', 'Header',
     'AddHeader', 'Add_Header', 'TryAddWithoutValidation', 'MediaTypeHeaderValue', 'Uri', 'Json', 'JsonEscape',
-    'Font', 'FontFamily', 'FromHtml', 'ProcessStartInfo',
+    'Font', 'FontFamily', 'FromHtml', 'ProcessStartInfo', 'FourCC',
 }
 # Properties that hold names for code or screen readers, not text on screen.
 DATA_WORDS = {'Fluffy'}   # data keys, never shown (GameModRow.Kind)

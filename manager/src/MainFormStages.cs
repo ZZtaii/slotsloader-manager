@@ -113,8 +113,8 @@ namespace SlotsInstaller
             }
             else
             {
-                planSummary.Text = "Ready to install · " + ReplacePlanner.N(options.Count, "variant"); planSummary.ForeColor = Palette.Green;
-                planDetails.Text = installedRow != null ? "Installed with " + ReplacePlanner.N(installedRow.Stage.Record.OptionIds.Count, "variant") + " · Install updates it" : StagesText(2) + " · added to stage_mods";
+                planSummary.Text = "Ready to install · " + ReplacePlanner.N(StageMods.VariantCount(package, options), "variant"); planSummary.ForeColor = Palette.Green;
+                planDetails.Text = installedRow != null ? "Installed with " + ReplacePlanner.N(installedRow.Stage.Record.Variants, "variant") + " · Install updates it" : StagesText(2) + " · added to stage_mods";
                 planDetails.ForeColor = installedRow != null ? Palette.Accent : Palette.Muted;
             }
             UpdateStageInstallButton();
@@ -142,14 +142,14 @@ namespace SlotsInstaller
         internal static string StageRowText(GameModRow row)
         {
             StageInstallRecord r = row.Stage.Record;
-            return "Extra stage   ·   " + ReplacePlanner.N(r.OptionIds.Count, "variant") + "   ·   " + Utilities.FriendlyBytes(r.Bytes) + "   ·   stage_mods";
+            return "Extra stage   ·   " + ReplacePlanner.N(r.Variants, "variant") + "   ·   " + Utilities.FriendlyBytes(r.Bytes) + "   ·   stage_mods";
         }
 
         private void ShowStageRow(GameModRow row)
         {
             StageInstall s = row.Stage;
             installedTitle.Text = row.Name;
-            var chips = new List<ChipStrip.Chip> { ChipStrip.Neutral("Extra stage"), ChipStrip.Neutral(ReplacePlanner.N(s.Record.OptionIds.Count, "variant")) };
+            var chips = new List<ChipStrip.Chip> { ChipStrip.Neutral("Extra stage"), ChipStrip.Neutral(ReplacePlanner.N(s.Record.Variants, "variant")) };
             AddAuthorChip(chips, s.Record.SourcePath);
             string gone = SourceGoneNote(s.Record.SourcePath);
             if (gone != null) chips.Add(ChipStrip.Quiet(gone));
@@ -167,7 +167,20 @@ namespace SlotsInstaller
                 "",
                 "VARIANTS",
             };
-            lines.AddRange(s.Record.OptionNames.Select(n => "• " + n));
+            lines.AddRange(s.Record.OptionNames.Where((n, i) => i >= s.Record.OptionIds.Count || !s.Record.MusicIds.Contains(s.Record.OptionIds[i])).Select(n => "• " + n));
+            // 19 Dec 2026: music options installed in with their stage option (StageMods.MusicHosts).
+            if (s.Record.Music.Count > 0)
+            {
+                lines.Add(""); lines.Add("MUSIC");
+                lines.AddRange(s.Record.Music.Select((n, i) => "• " + n + (i < s.Record.MusicWith.Count ? ", " + String.Format("plays on {0}", s.Record.MusicWith[i]) : "")));
+            }
+            // 19 Dec 2026: REFramework scripts the stage brought (StageMods.IsStageScript).
+            if (s.Record.Scripts.Count > 0)
+            {
+                lines.Add(""); lines.Add("REFRAMEWORK SCRIPTS");
+                lines.AddRange(s.Record.Scripts.Select(x => "• " + x.Replace('/', '\\')));
+                lines.Add("Uninstall removes them too, unless they changed after the install.");
+            }
             if (!String.IsNullOrEmpty(s.Record.SourcePath)) { lines.Add(""); lines.Add("From " + s.Record.SourcePath); }
             installedHelp.Text = String.Join(Environment.NewLine, lines); installedHelp.Select(0, 0);
         }

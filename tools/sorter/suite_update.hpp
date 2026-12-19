@@ -66,6 +66,7 @@ struct SuiteCheck {
     SuiteBase base;
     bool base_present = false;       // the game folder has a dinput8.dll (any REFramework, any build): never touched
     bool manager = false;            // the Slotsloader Manager installed the Slots Loader (Manager mode)
+    bool auto_on = true;             // the automatic look-up's switch: state.json check_for_updates (true when nothing is installed)
     std::shared_ptr<SuitePlan> plan;      // the manifest read (NotInstalled, Current, Available)
 };
 
@@ -101,11 +102,12 @@ struct SuiteInstall {
 struct SelfCheck {
     enum State {
         Unknown,         // not looked up yet
-        Off,             // check_for_updates is false in the game folder's state.json and nobody asked
+        Off,             // its switch is off (self_auto) and nobody asked
         Failed,          // the latest release could not be read: why
         Current,         // the release ships this version, an older one, or no Manager at all
         Available        // latest: the version an install would bring
     } state = Unknown;
+    bool auto_on = true;             // its automatic look-up's switch (self_auto)
     std::string current;             // this exe's version (version.hpp)
     std::string latest;              // Current, Available: the release's version ("" when it ships none)
     std::string why;
@@ -134,6 +136,18 @@ struct SelfInstall {
 // "latest" (GitHub's latest lags a little after a publish); "" the latest release's. A manifest file (tests) wins over both.
 SuiteCheck suite_check(const std::wstring& game_dir, bool asked, const std::wstring& manifest_file = L"", SelfCheck* self = nullptr,
                        const std::string& tag = "");
+
+// The two update rows of the Options page are choices, < On / Off > (Wael 17/12: a player had them Off with no way to turn them on
+// but a file). Each row has its own switch, so that changing one never changes the other:
+// - the suite's: "check_for_updates" of the game folder's state.json, the very switch the game's own offer reads. Only where the
+//   suite is installed (its state.json is the game's); set_suite_auto writes it, the file's other keys kept.
+// - the Manager's own: "self_updates" of settings.ini, "1" / "0". Absent (every Manager before this one): it follows the game
+//   folder's switch, as it always did, so an update changes nobody's choice. set_suite_auto writes it down first as it was
+//   (absent), then the two go their own ways.
+// suite_check fills SuiteCheck::auto_on and SelfCheck::auto_on with what the switches say.
+constexpr const char* kSelfAutoSetting = "self_updates";
+bool set_suite_auto(const std::wstring& game_dir, bool on);   // false: no game folder, or state.json could not be written (unchanged)
+void set_self_auto(bool on);
 // Installs, looked at again first (the game may have updated itself since the check). Refused while the game runs (game_running:
 // the caller's look at it), and without a manifest whose signature was checked (c.plan). progress: written while it downloads.
 // chosen null: the update `c` offers (state Available), as the game's box installs it: the packages installed and older, the new

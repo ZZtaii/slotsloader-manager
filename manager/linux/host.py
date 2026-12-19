@@ -455,7 +455,9 @@ class HostBridge:
             parts = path.relative_to(self.app_root).parts
             replacement = (len(parts) == 4 and parts[:3] == ("Data", "replace-store", ".removed"))
             leftover = (len(parts) == 4 and parts[:2] == ("Data", "leftover-paks"))
-            if not replacement and not leftover:
+            # Linux 1.5 (Windows 1.5's Leftover files): the Undo copy "SF6 leftover files" beside its record.json.
+            leftover_files = (len(parts) == 4 and parts[:2] == ("Data", "leftover-files") and parts[3] == "SF6 leftover files")
+            if not replacement and not leftover and not leftover_files:
                 return False
             folder = path if replacement else path.parent
             record_path = self.validate(str(folder / "record.json"), "path")
@@ -473,6 +475,13 @@ class HostBridge:
                     return False
                 files = self.validate(str(folder / "files"), "path")
                 return files.is_dir() and path.is_dir()
+            if leftover_files:
+                entries = record.get("Files")
+                return (record.get("Format") == "sf6-leftover-files-v1" and isinstance(entries, list) and len(entries) > 0
+                        and all(isinstance(e, dict) and isinstance(e.get("Path"), str)
+                                and e["Path"].replace("\\", "/").lower().startswith("natives/") and ".." not in e["Path"]
+                                for e in entries)
+                        and path.is_dir())
             name = record.get("Name")
             return (record.get("Format") == "sf6-leftover-pak-v1" and isinstance(name, str)
                     and re.fullmatch(r"re_chunk_000\.pak\.patch_[0-9]+\.pak", name) is not None

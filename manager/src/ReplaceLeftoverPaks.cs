@@ -144,19 +144,22 @@ namespace SlotsInstaller
             Directory.Delete(full, true);
         }
         // Start-up and every refresh: every copy except the live Undo's. Skipped while a change holds the game lock.
+        // 19 Dec 2026: removed leftover files too (ReplaceLeftoverFiles.cs).
         internal int DiscardLeftoverCopiesExcept(IEnumerable<string> keep, IRecycleBin bin)
         {
-            if (!Directory.Exists(LeftoverCopyDir)) return 0;
+            if (!Directory.Exists(LeftoverCopyDir) && !Directory.Exists(LeftoverFilesCopyDir)) return 0;
             var kept = new HashSet<string>((keep ?? new string[0]).Select(k => Path.GetFullPath(k).TrimEnd('\\')), StringComparer.OrdinalIgnoreCase);
             IDisposable held;
             try { held = Lock(); } catch (IOException) { return 0; }
             int n = 0;
             using (held)
-                foreach (string folder in Directory.GetDirectories(LeftoverCopyDir))
-                {
-                    if (kept.Contains(Path.GetFullPath(folder).TrimEnd('\\'))) continue;
-                    try { DiscardLeftoverCopy(folder, bin); n++; } catch (Exception ex) { if (ex is OutOfMemoryException) throw; Program.Log(ex); }
-                }
+                foreach (string dir in new[] { LeftoverCopyDir, LeftoverFilesCopyDir }.Where(Directory.Exists))
+                    foreach (string folder in Directory.GetDirectories(dir))
+                    {
+                        if (kept.Contains(Path.GetFullPath(folder).TrimEnd('\\'))) continue;
+                        try { if (dir == LeftoverFilesCopyDir) DiscardLeftoverFilesCopy(folder, bin); else DiscardLeftoverCopy(folder, bin); n++; }
+                        catch (Exception ex) { if (ex is OutOfMemoryException) throw; Program.Log(ex); }
+                    }
             return n;
         }
     }

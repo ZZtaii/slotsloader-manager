@@ -21,7 +21,13 @@ Coming from 1.0.29 beta1 or earlier, install this ZIP once using the graphical i
 
 ## Playing SF6
 
-Manage mods in Desktop Mode, close Manager, and launch SF6 through Steam. Keep your existing Proton version and Steam launch options. The **Steam game setup** action in the application menu shows the REFramework launch-option guidance. If you already have launch options, preserve and merge them. Install the required loader tool mods through Manager as usual.
+Manage mods in Desktop Mode, close Manager, and launch SF6 through Steam. Keep your existing Proton version and Steam launch options. REFramework and Slotsloader each load through a DLL in the game folder, so Steam's Launch Options for SF6 must contain:
+
+```
+WINEDLLOVERRIDES="amd_ags_x64,dinput8=n,b" %command%
+```
+
+With only `dinput8`, REFramework opens but extra outfits never load. The **Steam game setup** action in the application menu shows this line to copy. If you already have launch options, preserve and merge them. Install the required loader tool mods through Manager as usual.
 
 Your game and mod folders can be on internal storage or a mounted microSD card. Reconnect missing drives before opening Manager. Use **Choose game and mod folders** from the application menu when adding a library on another drive. Access is granted to selected folders for this session, without global Flatpak permission changes.
 

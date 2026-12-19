@@ -21,9 +21,13 @@
 //     is counted and said once, the replay disarmed and our components taken off at the next LateUpdateBehavior.
 //   - app.battle.ReplayFlowMap.onEnd and app.battle.FGReplayFlowMap.onEnd (post): the replay's flow is over: disarmed, so no
 //     model built afterwards (the Replays menu's previews) is ever touched, and the byte is back whatever happened.
-// The offsets read in the game's code (SetupAppearance and Update, 30/11) are checked once against the type database: the
-// component's field +0x250, the player index +0x1D0 (_PlayerID), the battle's mode +0x18 (FBattleConfig._GameMode), the option's
-// cache +0x50 / +0x11. Any other: off, said once. The hot path reads raw memory at those offsets only: no call, no allocation.
+// The offsets the hot path reads come from the type database at run time (the game's own description of this build's layout):
+// the component's field in PlayerBehavior, the player index (_PlayerID), the battle's mode (FBattleConfig._GameMode), the option's
+// cache (OptionManager.<ValueProperty>, OptionValueProperty.<IsDamageExpressionOn>). Each is checked once against the game's
+// native code, read at run time: the displacement must appear in the method that uses it (SetupAppearance, IsDamageExp, the
+// component's Update; dmg_scan.hpp). One missing: off, said once. The hot path reads raw memory at those offsets only: no call,
+// no allocation. (History, read in the code on 30/11: +0x250, +0x1D0, +0x18, +0x50, +0x11; the update of 17/12 moved the
+// first two by 0x10, so no date-bound constant stays.)
 //
 // Options' "Character Damage Online" row (nsfw_option.cpp, settings.json "online_damage"; Wael 02/12), the same steps in live
 // online battles: with the row On, SetupAppearance's fighters are kept as above; at LateUpdateBehavior a fighter of a battle
@@ -34,6 +38,7 @@
 // restarts (said once). Nothing here runs in a battle with the row Off but a flag read in SetupAppearance and Update.
 #include "slots.hpp"
 #include "replay_damage.hpp"
+#include "dmg_scan.hpp"
 
 #include <algorithm>
 #include <mutex>
@@ -41,11 +46,11 @@
 namespace slots::replay {
 namespace {
 
-constexpr uint32_t kFieldDamage = 0x250;            // PlayerBehavior's PBDamageExpression (SetupAppearance, 0x143862D83)
-constexpr uint32_t kFieldPlayer = 0x1D0;            // the index it hands to Initialize (0x143862E00)
-constexpr uint32_t kFieldMode = 0x18;               // FBattleConfig._GameMode (IsDamageExp, 0x141872714)
-constexpr uint32_t kFieldValueProp = 0x50;          // OptionManager.<ValueProperty> (Update, 0x1451AC73F)
-constexpr uint32_t kFieldDamageOn = 0x11;           // OptionValueProperty.<IsDamageExpressionOn> (Update, 0x1451AC74C)
+// The offsets, from the type database in types() (0 = not known / not confirmed by the code: the hot path reads nothing).
+// Read on 30/11: damage +0x250 (PlayerBehavior's PBDamageExpression, SetupAppearance), player +0x1D0 (_PlayerID), mode +0x18
+// (FBattleConfig._GameMode, IsDamageExp), value property +0x50 (OptionManager.<ValueProperty>, Update), damage on +0x11
+// (OptionValueProperty.<IsDamageExpressionOn>, Update).
+uint32_t g_off_mode = 0, g_off_valueprop = 0, g_off_damageon = 0;
 constexpr uintptr_t kCtxExcHolder = 0x50, kCtxExc = 0x18;   // the thread context's pending exception (every method's check)
 constexpr size_t kPendingMax = 8;
 
@@ -95,6 +100,55 @@ uint32_t offset_of(TD* td, const char* name) {
     return f ? f->get_offset_from_base() : 0;
 }
 
+// A method's native code as the scan sees it (the hook's own jump skipped, never followed)
+struct Code {
+    std::vector<uint8_t> b;
+    int methods = 0;                                // how many methods of that name were read
+    size_t from = 0;
+};
+bool copy_safe(uint8_t* to, const uint8_t* from, size_t n) {
+    __try { memcpy(to, from, n); return true; }
+    __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+}
+// Every method of `td` with that name (an overload may be the one that reads the field)
+void read_code(TD* td, const char* name, std::vector<Code>& out) {
+    if (!td) return;
+    for (auto* m : td->get_methods()) {
+        if (!m || !m->get_name() || strcmp(m->get_name(), name) != 0) continue;
+        const uint8_t* fn = static_cast<const uint8_t*>(m->get_function_raw());
+        if (!fn) continue;
+        Code c;
+        c.b.resize(dmgscan::kBound);
+        size_t got = 0;
+        while (got < c.b.size()) {                  // (page by page: the method may end right before an unmapped one)
+            const uintptr_t at = reinterpret_cast<uintptr_t>(fn) + got;
+            const size_t n = std::min<size_t>(c.b.size() - got, 0x1000 - (at & 0xFFF));
+            if (!copy_safe(c.b.data() + got, fn + got, n)) break;
+            got += n;
+        }
+        c.from = dmgscan::code_start(c.b.data(), got);
+        c.b.resize(dmgscan::code_extent(c.b.data(), got, c.from));
+        c.methods = 1;
+        out.push_back(std::move(c));
+    }
+}
+// The displacement appears in one of those methods' code
+bool code_has(const std::vector<Code>& cs, uint32_t disp, int size) {
+    if (!disp) return false;
+    for (const auto& c : cs)
+        if (c.b.size() > c.from && dmgscan::has_disp(c.b.data() + c.from, c.b.size() - c.from, disp, size)) return true;
+    return false;
+}
+std::string code_said(const std::vector<Code>& cs, uint32_t disp, int size) {
+    if (!disp) return "no offset";
+    return code_has(cs, disp, size) ? "in the code" : "NOT in the code";
+}
+size_t code_bytes(const std::vector<Code>& cs) {
+    size_t n = 0;
+    for (const auto& c : cs) n += c.b.size() > c.from ? c.b.size() - c.from : 0;
+    return n;
+}
+
 bool types() {
     if (T.tried) return T.ok;
     T.tried = true;
@@ -118,14 +172,28 @@ bool types() {
     const uint32_t om = offset_of(tdb->find_type("app.FBattleConfig"), "_GameMode");
     const uint32_t ov = offset_of(tdb->find_type("app.OptionManager"), "<ValueProperty>k__BackingField");
     const uint32_t oo = offset_of(tdb->find_type("app.OptionManager.OptionValueProperty"), "<IsDamageExpressionOn>k__BackingField");
-    T.ids_ok = T.ok && od == kFieldDamage && op == kFieldPlayer && om == kFieldMode && ov == kFieldValueProp && oo == kFieldDamageOn;
+    // the game's code reads the same: each displacement in the method that uses it (disp32 in PlayerBehavior, disp8 for the others)
+    std::vector<Code> c_setup, c_mode, c_update;
+    read_code(pb, "SetupAppearance", c_setup);
+    read_code(tdb->find_type("app.FBattleConfig"), "IsDamageExp", c_mode);
+    read_code(T.dmg, "Update", c_update);
+    const bool kd = code_has(c_setup, od, 4), kp = code_has(c_setup, op, 4), km = code_has(c_mode, om, 1);
+    const bool kv = code_has(c_update, ov, 1), ko = code_has(c_update, oo, 1);
+    T.ids_ok = T.ok && od && op && om && ov && oo && kd && kp && km && kv && ko;
+    if (T.ids_ok) {                                 // (the hot path's: set before anything reads them)
+        g_off_mode = om;
+        g_off_valueprop = ov;
+        g_off_damageon = oo;
+    }
     if (T.ok) g_cfg_slot.store(reinterpret_cast<uintptr_t>(T.gb_config->get_data_raw(nullptr, false)));
-    logf("replay damage: PlayerBehavior.%s +0x%X (the code: +0x%X), _PlayerID +0x%X (+0x%X), FBattleConfig._GameMode +0x%X (+0x%X), "
-         "OptionManager.ValueProperty +0x%X (+0x%X), IsDamageExpressionOn +0x%X (+0x%X), gBattle Config %d Setting %d, .ctor %d, "
-         "Initialize %d: %s", T.f_dmg ? T.f_dmg->get_name() : "(no PBDamageExpression field)", od, kFieldDamage, op, kFieldPlayer,
-         om, kFieldMode, ov, kFieldValueProp, oo, kFieldDamageOn, T.gb_config != nullptr, T.gb_setting != nullptr,
-         T.m_ctor != nullptr, T.m_init != nullptr,
-         !T.ok ? "off" : T.ids_ok ? "as read in the game's code" : "NOT where the game's code reads them: off (a game update?)");
+    logf("replay damage: type database / game's code: PlayerBehavior.%s +0x%X (%s), _PlayerID +0x%X (%s), FBattleConfig._GameMode "
+         "+0x%X (%s), OptionManager.ValueProperty +0x%X (%s), IsDamageExpressionOn +0x%X (%s); searched SetupAppearance %zu bytes "
+         "(disp32), IsDamageExp %zu (disp8), PBDamageExpression.Update %zu (disp8); gBattle Config %d Setting %d, .ctor %d, "
+         "Initialize %d: %s", T.f_dmg ? T.f_dmg->get_name() : "(no PBDamageExpression field)", od, code_said(c_setup, od, 4).c_str(),
+         op, code_said(c_setup, op, 4).c_str(), om, code_said(c_mode, om, 1).c_str(), ov, code_said(c_update, ov, 1).c_str(), oo,
+         code_said(c_update, oo, 1).c_str(), code_bytes(c_setup), code_bytes(c_mode), code_bytes(c_update), T.gb_config != nullptr,
+         T.gb_setting != nullptr, T.m_ctor != nullptr, T.m_init != nullptr,
+         !T.ok ? "off" : T.ids_ok ? "the two agree: on" : "NOT where the game's code reads them: off (a game update?)");
     return T.ok;
 }
 
@@ -150,12 +218,12 @@ Obj* static_obj(API::Field* f) {                   // (custom_combos' and the Co
 int battle_mode_raw() {
     const uintptr_t slot = g_cfg_slot.load(std::memory_order_relaxed);
     const uint8_t* cfg = slot ? *reinterpret_cast<uint8_t* const*>(slot) : nullptr;
-    return cfg ? *reinterpret_cast<const int32_t*>(cfg + kFieldMode) : -1;
+    return cfg && g_off_mode ? *reinterpret_cast<const int32_t*>(cfg + g_off_mode) : -1;
 }
 uint8_t* option_byte_raw() {
     const uintptr_t om = g_om.load(std::memory_order_relaxed);
-    uint8_t* vp = om ? *reinterpret_cast<uint8_t**>(om + kFieldValueProp) : nullptr;
-    return vp ? vp + kFieldDamageOn : nullptr;
+    uint8_t* vp = om && g_off_valueprop ? *reinterpret_cast<uint8_t**>(om + g_off_valueprop) : nullptr;
+    return vp ? vp + g_off_damageon : nullptr;
 }
 uintptr_t pending_exception(uintptr_t ctx) {
     const uintptr_t holder = ctx ? *reinterpret_cast<const uintptr_t*>(ctx + kCtxExcHolder) : 0;
@@ -242,12 +310,12 @@ void build(Obj* pb) {
     get_i32(pb, "_PlayerID", pid);
     if (!g_om.load()) g_om.store(reinterpret_cast<uintptr_t>(api().get_managed_singleton("app.OptionManager")));
     bool ids_ok = T.ids_ok && slot != nullptr && g_om.load() != 0;
-    if (ids_ok && config && !has) {                 // the game's own test, against the one read in its code
+    if (ids_ok && config && !has) {                 // the game's own test, against the game-mode rule coded here
         bool called = false;
         const bool game_says = call_bool(config, "IsDamageExp", {}, &called);
         if (called && game_says != game_damage_mode(mode)) {
             say(DamageWhy::Fields, "the game's IsDamageExp() says " + std::string(game_says ? "yes" : "no") + " for game mode " +
-                std::to_string(mode) + ", its code read on 30/11 says otherwise: off (a game update?)", pid);
+                std::to_string(mode) + ", the rule coded here says otherwise: off (a game update?)", pid);
             ids_ok = false;
         }
     }

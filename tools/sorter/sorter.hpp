@@ -3,12 +3,13 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
 
 #include "texts.hpp"
 
-enum class Category { Unknown, Costume, Stage, UIPack, TitlePack, Colours, Music, Sound };
+enum class Category { Unknown, Costume, Stage, UIPack, TitlePack, Colours, Music, Sound, Vfx };
 enum class ItemKind { Missing, Folder, Archive, Pak, ColourFile, Audio, Other };
 
 const char* category_key(Category c);          // "costume", "stage", "ui_pack", "title_pack", "colours", "music", "unknown"
@@ -44,6 +45,10 @@ struct Classification {
     // Sound (reframework\sound_mods, the Slots Loader's sound_mods.hpp): its fighters' voice media banks (natives paths, lower case,
     // sorted). Several mods of one voice are all installed: each is a choice in the game's Character-Specific Settings
     std::vector<std::string> sound_banks;
+    // A pack that is something else (costume, colours, stage...) AND holds VFX files (natives/stm/product/vfx/...): the same item is
+    // also a VFX mod. place_item copies it a second time into reframework\vfx_mods (the VFX loader takes only the VFX files of a
+    // mod, the other loaders ignore them): one archive, two entries. Null: no VFX part (and for a VFX item itself).
+    std::shared_ptr<Classification> also_vfx;
 };
 
 // What classification needs, loaded once per game folder (the worker does it before the first item)

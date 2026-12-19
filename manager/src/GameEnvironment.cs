@@ -230,12 +230,16 @@ namespace SlotsInstaller
             return new UTF8Encoding(false).GetString(bytes, skip, bytes.Length - skip);
         }
 
+        // Keys of one mod's entry in installed.ini.
+        private static readonly HashSet<string> ModKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "file", "ModName", "installtype", "ModID_v1", "ShortModID_v1" };
+
         internal static List<FluffyMod> Parse(string text, string root, bool strict = false)
         {
             var mods = new List<FluffyMod>(); FluffyMod current = null;
-            foreach (string raw in (text ?? "").Replace("\r", "").Split('\n'))
+            // Lines end in CRLF, LF or a lone CR; a byte order mark inside the text (a joined or re-saved file) is no character.
+            foreach (string raw in (text ?? "").Replace("\r\n", "\n").Replace('\r', '\n').Split('\n'))
             {
-                string line = raw.Trim();
+                string line = raw.Replace("﻿", "").Trim();
                 if (line.Length == 0 || line.StartsWith(";")) continue;
                 if (line.StartsWith("[") && line.EndsWith("]"))
                 {
@@ -246,7 +250,11 @@ namespace SlotsInstaller
                     continue;
                 }
                 int eq = line.IndexOf('=');
-                if (strict && (line.StartsWith("[") || current == null || eq < 1))
+                // Newer versions of the other manager write their own settings (GameInstallService=, GameInstallPath=)
+                // above the first mod; they belong to no mod and are skipped. A mod's own keys there mean a lost [section]
+                // line, so a file listed before any mod still stops migration.
+                bool header = current == null && eq >= 1 && !line.StartsWith("[") && !ModKeys.Contains(line.Substring(0, eq).Trim());
+                if (strict && !header && (line.StartsWith("[") || current == null || eq < 1))
                     throw new IOException("The installed mod list is unreadable in " + root + ". Check this line before migrating: " + line);
                 if (current == null || eq < 1) continue;
                 string key = line.Substring(0, eq).Trim(), value = line.Substring(eq + 1).Trim();

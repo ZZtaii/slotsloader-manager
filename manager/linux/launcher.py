@@ -38,7 +38,9 @@ RENDERER_BACKUPS = 3
 RENDERER_BACKUP_LIMIT = 16 * 1024 * 1024
 START_TIMEOUT = 120
 HEARTBEAT_TIMEOUT = 45
-GAME_LAUNCH_OPTIONS = 'WINEDLLOVERRIDES="dinput8=n,b" %command%'
+# dinput8 loads REFramework; amd_ags_x64 is Slotsloader's proxy in the game folder. Without it Proton uses its own
+# amd_ags_x64 and Slotsloader never runs: REFramework opens, extra outfits don't load (player report, 19 Dec 2026).
+GAME_LAUNCH_OPTIONS = 'WINEDLLOVERRIDES="amd_ags_x64,dinput8=n,b" %command%'
 
 
 class SetupError(Exception):
@@ -472,11 +474,11 @@ def ensure_bottles(dialog):
 def game_setup(dialog):
     dialog.info("SF6 runs through Steam's own Proton environment.\n\n"
                 "1. In Steam, open Street Fighter 6 → Properties → General.\n"
-                "2. For REFramework, add its native DLL override to Launch Options. The next window lets you copy it.\n"
+                "2. For REFramework and Slotsloader, add their native DLL overrides to Launch Options. The next window lets you copy them. Both are needed: with only dinput8, REFramework opens but extra outfits don't load.\n"
                 "3. Install the required tool mod through Manager, then launch SF6 from Steam.\n\n"
                 "If Launch Options already contains anything, keep it. Merge the DLL override into your existing command instead of replacing it. This setup does not change Steam for you.\n\n"
                 "SF6 gameplay with the bundled Slots Loader and Steam Deck hardware still need tester confirmation.")
-    dialog.copy_text("REFramework launch options. Copy this only into an empty Launch Options field; preserve and merge any existing options.", GAME_LAUNCH_OPTIONS)
+    dialog.copy_text("REFramework and Slotsloader launch options. Copy this only into an empty Launch Options field; preserve and merge any existing options.", GAME_LAUNCH_OPTIONS)
 
 
 def configure(root, state, dialog):

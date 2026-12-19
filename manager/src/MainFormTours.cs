@@ -139,7 +139,7 @@ namespace SlotsInstaller
             return tour;
         }
 
-        private static bool TourElsewhere(ListViewItem row) { var game = row.Tag as GameModRow; return game != null && (game.Kind == "Fluffy" || game.Kind == "Leftover"); }
+        private static bool TourElsewhere(ListViewItem row) { var game = row.Tag as GameModRow; return game != null && (game.Kind == "Fluffy" || game.IsLeftover); }
         private Rectangle TourRows(IEnumerable<ListViewItem> rows)
         {
             Rectangle list = TourRect(installedList), all = Rectangle.Empty;

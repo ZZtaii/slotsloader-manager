@@ -507,10 +507,12 @@ EntryRule classify_entry(const std::string& raw) {
 }
 
 // ---- state -------------------------------------------------------------------------------------------------------------------------
+static constexpr size_t kMaxCleanup = 16384;   // the old copies one state.json lists (pending_cleanup)
+
 State parse_state(const std::string& text) {
     State s;
     s.raw = text;
-    if (text.empty() || text.size() > 256 * 1024 || json_depth(text) > 8) return s;
+    if (text.empty() || text.size() > 4 * 1024 * 1024 || json_depth(text) > 8) return s;   // 4 MB: pending_cleanup can list thousands of files
     try {
         json j = json::parse(text);
         if (!j.is_object()) return s;
@@ -519,7 +521,8 @@ State parse_state(const std::string& text) {
         if (auto it = j.find("ignored_suite_version"); it != j.end() && it->is_string()) s.ignored = it->get<std::string>();
         if (auto it = j.find("pending_cleanup"); it != j.end() && it->is_array())
             for (auto& e : *it)
-                if (e.is_string() && s.cleanup.size() < 256) s.cleanup.push_back(e.get<std::string>());
+                if (e.is_string() && s.cleanup.size() < kMaxCleanup) s.cleanup.push_back(e.get<std::string>());   // 256 before 1.73.7: an update
+                    // replacing more files (1.73.7: 553 combos) lost the rest of the list and left their .old- copies for good
         // the package ids of the answers about new packages: names only, 32 at most each
         auto ids = [&](const char* key, std::vector<std::string>* out) {
             auto it = j.find(key);

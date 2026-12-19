@@ -84,6 +84,8 @@ namespace SlotsInstaller
                         full("Launch SF6 uses the launcher; the running indicator disables replacement changes", delegate { Launch(form, probe, launcher); });
                         check("Uninstall from the Installed page restores the clean game folder", delegate { Uninstall(form, f, clean); });
                         full("leftover PAK row (1.0.11): the fixture's unlisted patch PAK is a 'Leftover PAK' row ('not listed by any mod manager · size · name') with Remove PAK; SF6 running refuses inline; Remove PAK takes it out with no popup and offers Undo; Undo puts it back byte for byte; an Undo that ends unused sends its copy to the Recycle Bin", delegate { LeftoverPakRow(form, f, probe, clean); });
+                        full("leftover files row (19 Dec 2026): unlisted loose natives files are one 'Leftover files' row ('N loose files no mod manager lists · size · folders') with Remove files, pinned first under All, Extra and Installed and both Installed sorts; SF6 running refuses inline; Remove files takes them out with no popup (emptied folders go, a listed file stays) and offers Undo; Undo puts them back byte for byte; an ended Undo recycles the copy; SortInstalledRows puts a leftover PAK row and the leftover files row first under every sort", delegate { LeftoverFilesRow(form, f, fluffy, probe, clean); LeftoverRowsSortFirst(form); });
+                        full("clean up game files (1.5): gear → Restore lists it between Remove this Manager's mods and Restore game to vanilla; refused inline while the external manager lists a mod; one question with the plan, Cancel the default, Cancel changes nothing; Clean up with SF6 started meanwhile is refused inline and changes nothing", delegate { CleanupFlow(form, f, fluffy, probe); });
                         check("Extra stage (25 Nov 2026): a stage mod opens with INSTALL AS 'Extra stage', no character or outfit name, no Health; several options start unticked, alternatives can both be ticked, Install puts them in stage_mods and the library shows Uninstall; reopened, its installed options are ticked; Replace original keeps the label; a one-option mod starts ticked; the Installed page has an Extra stage row (not under Installed) whose Uninstall deletes only its folder", delegate { ExtraStageUi(form, f, root); });
                         full("library uninstall (2.0.3): right-click and footer offer Uninstall replacement for a source installed as a replacement, disabled with the reason while Fluffy runs, uninstall for good (no copy kept, 1.0.1); extra-outfit entries unchanged", delegate { LibraryReplacementUninstall(form, f, probe, clean); });
                         full("Settings: Game files & replacements tab shows method, store, Fluffy and tool status without hiding General", delegate { SettingsTab(form, root); });
@@ -229,6 +231,85 @@ namespace SlotsInstaller
                 wait(delegate { return !File.Exists(ModMigration.Pending(f.Engine)); });
                 dialog.Close();
             }
+            // 18 Dec 2026 (user request): mods that need attention are listed first and can be skipped so the rest migrate.
+            var s = ReplaceChecks.Create(Path.Combine(root,"skip"),false,ReplaceMethods.Pak);
+            string skipSetup = Path.Combine(s.Root,"Games","SF6"), skipLib = Path.Combine(skipSetup,"Mods");
+            ReplaceChecks.Put(skipLib,"Example/modinfo.ini",Encoding.UTF8.GetBytes("name=Example"));
+            ReplaceChecks.Put(skipLib,"Example/"+file,Encoding.UTF8.GetBytes("-- example"));
+            ReplaceChecks.Put(s.Game,file,Encoding.UTF8.GetBytes("-- example"));
+            ReplaceChecks.Put(s.Game,"reframework/autorun/missing.lua",Encoding.UTF8.GetBytes("-- missing"));
+            File.WriteAllText(Path.Combine(skipSetup,"installed.ini"),"[Example]\nfile="+file+"\n[Missing]\nfile=reframework/autorun/missing.lua\n");
+            s.Engine.FluffyProvider = delegate { return FluffyInstalls.Load(new[] {skipSetup}); };
+            // A mod Start migration's checks refuse (its file in the game changed) is marked and moves to the top.
+            ReplaceChecks.Put(s.Game,file,Encoding.UTF8.GetBytes("-- changed"));
+            using (var dialog = new MigrationForm(s.Engine,Library.Scan(new[] {skipLib},null),null))
+            {
+                dialog.Opacity = 0; dialog.Show();
+                var list = Get<ListBox>(dialog,"rows"); var start = Get<FlatButton>(dialog,"action"); var skip = Get<FlatButton>(dialog,"skip");
+                wait(delegate { return list.Items.Count == 2 && skip.Visible; });
+                skip.PerformClick(); start.PerformClick();
+                wait(delegate { return Get<Label>(dialog,"title").Text == "Not ready to migrate yet" && skip.Enabled; });
+                Require(((string)list.Items[0]).StartsWith("1. Example") && ((string)list.Items[0]).EndsWith("Needs attention") && list.SelectedIndex == 0 &&
+                    !start.Enabled && skip.Visible && skip.Text == "Skip this mod" && Get<Label>(dialog,"status").Text.Contains("1 mod needs attention after checking"),
+                    "a mod refused at Start is not marked first: " + String.Join(" | ",list.Items.Cast<string>()) + "; " + Get<Label>(dialog,"status").Text);
+                dialog.Close();
+            }
+            ReplaceChecks.Put(s.Game,file,Encoding.UTF8.GetBytes("-- example"));
+            using (var dialog = new MigrationForm(s.Engine,Library.Scan(new[] {skipLib},null),null))
+            {
+                dialog.Opacity = 0; dialog.Show();
+                var list = Get<ListBox>(dialog,"rows"); var start = Get<FlatButton>(dialog,"action"); var skip = Get<FlatButton>(dialog,"skip");
+                wait(delegate { return list.Items.Count == 2 && !start.Text.StartsWith("Scan"); });
+                Require(((string)list.Items[0]).StartsWith("2. Missing") && list.SelectedIndex == 0 && !start.Enabled && skip.Visible && skip.Text == "Skip this mod",
+                    "the mod that needs attention is not first: " + String.Join(" | ",list.Items.Cast<string>()) + "; start " + start.Enabled + ", skip " + skip.Visible);
+                skip.PerformClick();
+                Require(start.Enabled && skip.Text == "Don't skip" && ((string)list.Items[0]).StartsWith("2. Missing") && ((string)list.Items[0]).EndsWith("Skipped") &&
+                    Get<Label>(dialog,"status").Text.Contains("1 skipped"),"skipping did not free Start migration: " + String.Join(" | ",list.Items.Cast<string>()));
+                skip.PerformClick();
+                Require(!start.Enabled && skip.Text == "Skip this mod","Don't skip did not take the mod back");
+                skip.PerformClick();
+                start.PerformClick();
+                wait(delegate { return start.Text == "Check now" && start.Enabled; });
+                var saved = ReplaceEngine.ReadJsonShared<ModMigration>(ModMigration.Pending(s.Engine));
+                Require(saved.Rows.Count == 2 && saved.Rows[1].Skipped && !skip.Visible,"the saved plan lost the skipped mod");
+                dialog.Close();
+            }
+            // 18 Dec 2026 (user request): Skip all with problems in one click; Shift/Ctrl selects several to skip or take back together.
+            var m = ReplaceChecks.Create(Path.Combine(root,"skip-many"),false,ReplaceMethods.Pak);
+            string manySetup = Path.Combine(m.Root,"Games","SF6"), manyLib = Path.Combine(manySetup,"Mods");
+            ReplaceChecks.Put(manyLib,"Example/modinfo.ini",Encoding.UTF8.GetBytes("name=Example"));
+            ReplaceChecks.Put(manyLib,"Example/"+file,Encoding.UTF8.GetBytes("-- example"));
+            ReplaceChecks.Put(m.Game,file,Encoding.UTF8.GetBytes("-- example"));
+            File.WriteAllText(Path.Combine(manySetup,"installed.ini"),"[Example]\nfile="+file+"\n[Missing One]\nfile=reframework/autorun/one.lua\n[Missing Two]\nfile=reframework/autorun/two.lua\n");
+            m.Engine.FluffyProvider = delegate { return FluffyInstalls.Load(new[] {manySetup}); };
+            using (var dialog = new MigrationForm(m.Engine,Library.Scan(new[] {manyLib},null),null))
+            {
+                dialog.Opacity = 0; dialog.Show();
+                var list = Get<ListBox>(dialog,"rows"); var start = Get<FlatButton>(dialog,"action"); var skip = Get<FlatButton>(dialog,"skip");
+                var skipAll = Get<FlatButton>(dialog,"skipAll"); var skipAllHost = Get<Panel>(dialog,"skipAllHost");
+                wait(delegate { return list.Items.Count == 3 && skip.Visible; });
+                Require(list.SelectionMode == SelectionMode.MultiExtended && skipAllHost.Visible && !start.Enabled,"skip all is not offered, or the list selects one only");
+                if (TestTier.Render)
+                using (var image = new Bitmap(dialog.Width,dialog.Height))
+                {
+                    dialog.DrawToBitmap(image,new Rectangle(0,0,image.Width,image.Height));
+                    image.Save(Path.Combine(root,"migration-skip-all.png"));
+                }
+                skipAll.PerformClick();
+                Func<string> rowsText = delegate { return String.Join(" | ",list.Items.Cast<string>()); };
+                Require(start.Enabled && !skipAllHost.Visible && list.Items.Cast<string>().Count(t => t.EndsWith("Skipped")) == 2,"Skip all with problems: " + rowsText());
+                list.ClearSelected(); list.SetSelected(0,true); list.SetSelected(1,true);
+                Require(skip.Visible && skip.Text == "Don't skip (2)" && !Get<FlatButton>(dialog,"locate").Visible,"two skipped selected: " + skip.Text);
+                skip.PerformClick();
+                Require(!start.Enabled && skipAllHost.Visible && list.SelectedIndices.Count == 2 && list.Items.Cast<string>().Count(t => t.EndsWith("Needs attention")) == 2,
+                    "Don't skip (2) did not take both back: " + rowsText());
+                list.SetSelected(2,true);   // the ready mod too: Skip leaves it alone
+                Require(skip.Text == "Skip selected (2)","three selected, two with problems: " + skip.Text);
+                skip.PerformClick();
+                Require(start.Enabled && list.Items.Cast<string>().Count(t => t.EndsWith("Skipped")) == 2 && list.Items.Cast<string>().Count(t => t.EndsWith("Ready")) == 1,
+                    "Skip selected changed the wrong mods: " + rowsText());
+                dialog.Close();
+            }
         }
 
         private static void Render(MainForm form, string file)
@@ -297,6 +378,15 @@ namespace SlotsInstaller
             // The next costume returns to the remembered Extra outfit.
             Call(form, "LoadPackage", new LibraryEntry { SourcePath = f.Mod("modB"), Name = "modB" }); WaitIdle(form);
             Require(!form.IsReplaceMode && !toggle.Locked && toggle.SelectedIndex == 0 && Get<Label>(form, "modeLockHint").Text == "", "the remembered mode did not come back after the tool mod (or a hint is still shown)");
+            // 19 Dec 2026: a mod with no outfit (a game file outside outfit folders) opens in Replace original, unlocked,
+            // with the reason by INSTALL AS; the remembered choice stays, Extra outfit can still be picked, and the next
+            // costume returns to the remembered mode.
+            Call(form, "LoadPackage", new LibraryEntry { SourcePath = f.Mod("modPatch"), Name = "modPatch" }); WaitIdle(form);
+            Require(form.IsReplaceMode && !toggle.Locked && toggle.SelectedIndex == 1 && Get<Label>(form, "modeLockHint").Text == "· no outfit in this mod" && ReplaceSettings.Load().LastMode == InstallModes.Slot && (string)Call(form, "BatchStartMode") == InstallModes.Slot, "no outfit: " + Get<Label>(form, "modeLockHint").Text + " / " + ReplaceSettings.Load().LastMode);
+            typeof(Control).GetMethod("OnKeyDown", BindingFlags.NonPublic | BindingFlags.Instance).Invoke(toggle, new object[] { new KeyEventArgs(Keys.Left) }); Application.DoEvents();
+            Require(!form.IsReplaceMode && Get<Label>(form, "modeLockHint").Text == "" && ReplaceSettings.Load().LastMode == InstallModes.Slot, "Extra outfit could not be picked for a mod with no outfit");
+            Call(form, "LoadPackage", new LibraryEntry { SourcePath = f.Mod("modB"), Name = "modB" }); WaitIdle(form);
+            Require(!form.IsReplaceMode && Get<Label>(form, "modeLockHint").Text == "", "the remembered mode did not come back after a mod with no outfit");
             Require(typeof(MainForm).GetField("settingsDefaultMode", BindingFlags.NonPublic | BindingFlags.Instance) == null, "Settings still has Default install mode");
             // Leave Replace selected for the following checks (as the earlier toggle check did).
             Call(form, "SetInstallMode", InstallModes.Replace, true); Application.DoEvents();
@@ -647,7 +737,10 @@ namespace SlotsInstaller
             // 1.0.1: the type filter is All / Extra / Installed; Installed is every game-folder row (replacements, tool
             // mods, PAK mods and the external manager's rows), Extra none of them.
             Kind(form, "Extra");
-            Require(!list.Items.Cast<ListViewItem>().Any(i => i.Tag is GameModRow), "Extra filter lists game-folder rows");
+            // 19 Dec 2026: leftover rows (the fixture's unlisted patch_001) show under every filter, first; no other game-folder row.
+            List<GameModRow> extraGame = list.Items.Cast<ListViewItem>().Select(i => i.Tag as GameModRow).ToList();
+            int leftoverRows = extraGame.TakeWhile(r => r != null && r.IsLeftover).Count();
+            Require(leftoverRows > 0 && extraGame.Skip(leftoverRows).All(r => r == null), "Extra filter: game-folder rows other than leftovers first: " + String.Join(", ", extraGame.Select(r => r == null ? "outfit" : r.Kind)));
             Kind(form, "Installed");
             var shown = list.Items.Cast<ListViewItem>().ToList();
             // 1.0.11: the fixture's unlisted patch PAK is a leftover row too.

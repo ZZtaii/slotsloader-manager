@@ -1,4 +1,4 @@
-# Slotsloader Manager 1.4
+# Slotsloader Manager 1.5
 
 A Windows mod manager for Street Fighter 6. It installs mods from your ZIP, RAR, 7Z and folder libraries two ways:
 - as **extra outfits** through Slotsloader;
@@ -11,6 +11,24 @@ A Windows mod manager for Street Fighter 6. It installs mods from your ZIP, RAR,
 **Keep the `Data` folder** when you update: it holds your settings and the backups of replaced game files. The whole app folder can be moved or renamed; see [Move the app folder](#move-the-app-folder).
 
 ## What changed
+
+- 1.5:
+  - Mods with no outfit of their own (sounds, shared parts, game data) open in Replace original; an Extra outfit install queue installs them that way instead of failing.
+  - Stage mods with a REFramework script install as an extra stage; the script is removed with the stage.
+  - A stage mod's music option that picks one of the game's songs plays on its extra stage.
+  - Textures with a mip table one row too tall are repaired, so the stage no longer loads without them.
+  - Replace original warns when a mod's sound is in another format than its sound bank expects: the game may play it silent.
+  - When a mod keeps the outfit's mesh in an option of its own, Extra outfit names the option to tick.
+  - Leftover files: loose files no mod manager lists show at the top of the Installed page, with Remove files and Undo.
+  - Gear → Restore → Clean up game files: your mods are turned off, then every patch PAK and the natives folder go to the Recycle Bin. Turn mods back on brings the mods back.
+
+- 1.4.2:
+  - Migrate installed mods works when your other mod manager keeps its game settings (the store and game folder) at the top of its installed mod list. Before, migration stopped and said the list was unreadable.
+  - Migrate installed mods works when your other mod manager's Mods folder keeps two copies of one mod, and when its list has entries with no files. It no longer waits forever on a save your other mod manager never finished.
+  - Migrate installed mods lists mods that need attention first, including every one Start migration finds a problem with. Skip one, several (Shift-click or Ctrl-click) or all of them, and the rest move: skipped mods are uninstalled in your other mod manager with the others, and you install them here yourself.
+
+- 1.4.1:
+  - Migrate installed mods brings each mod over as one entry with all the options you had, so its Options tab shows them ticked and you can change them there. Before, every option came over as its own entry. Alternatives your other mod manager installed one over another come over as the one on top, the only one the game showed.
 
 - 1.4:
   - Works with the SF6 update of 17 December 2026. Mods made before it no longer get stuck loading: extra outfits and stage mods are fixed each time the game starts, and mods you installed with Replace original are fixed on install and by Reapply all.

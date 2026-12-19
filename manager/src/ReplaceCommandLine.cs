@@ -11,7 +11,7 @@ namespace SlotsInstaller
     // Data folder (beside the executable) and safety checks as the app window.
     internal static class ReplaceCommandLine
     {
-        internal static readonly string[] Commands = { "replace-plan", "replace-install", "replace-status", "replace-list", "replace-enable", "replace-disable", "replace-move", "replace-restore-all", "replace-vanilla", "replace-method", "replace-uninstall", "replace-reapply", "replace-keep-changes", "preset-map", "replace-restore-original", "manager-status", "manager-uninstall", "manager-restore", "loader-fetch", "setup-tools","loader-pak-remove", "update-check", "update-install", "update-rollback", "pak-repair", "variants", "loader-flags", "fluffy-status", "fluffy-uninstall", "fluffy-restore" };
+        internal static readonly string[] Commands = { "replace-plan", "replace-install", "replace-status", "replace-list", "replace-enable", "replace-disable", "replace-move", "replace-restore-all", "replace-vanilla", "replace-cleanup", "replace-mods-off", "replace-mods-on", "replace-method", "replace-uninstall", "replace-reapply", "replace-keep-changes", "preset-map", "replace-restore-original", "manager-status", "manager-uninstall", "manager-restore", "loader-fetch", "setup-tools","loader-pak-remove", "update-check", "update-install", "update-rollback", "pak-repair", "variants", "loader-flags", "fluffy-status", "fluffy-uninstall", "fluffy-restore" };
         // 2.5.1: the fluffy-* names keep working (left out of the help).
         internal static readonly Dictionary<string, string> Aliases = new Dictionary<string, string> { { "fluffy-status", "manager-status" }, { "fluffy-uninstall", "manager-uninstall" }, { "fluffy-restore", "manager-restore" } };
 
@@ -20,7 +20,7 @@ namespace SlotsInstaller
             internal string Command, Source, Game, Name, Method, Set, Json, Target, Root, SevenZip = @"C:\Program Files\7-Zip\7z.exe", SelectionFile, Mod;
             internal bool All, CheckAgain;   // 1.0.22: replace-keep-changes
             internal List<string> Selected = new List<string>(), Libraries = new List<string>();
-            internal bool HasSelection, Yes, NoLoader, RestoreOriginals, KeepCurrent, NoDownload, IncludePrereleases;
+            internal bool HasSelection, Yes, Permanent, NoLoader, RestoreOriginals, KeepCurrent, NoDownload, IncludePrereleases;
             // 27 Nov 2026: replace-install --update, replace-enable/-disable (several targets), replace-move, replace-list --character.
             internal string Update, Above, Below, Character;
             internal int To, Up, Down;
@@ -61,6 +61,7 @@ namespace SlotsInstaller
             {
                 string key = args[i];
                 if (key == "--yes") { a.Yes = true; continue; }
+                if (key == "--permanent") { a.Permanent = true; continue; }
                 if (key == "--top") { a.Top = true; continue; }
                 if (key == "--bottom") { a.Bottom = true; continue; }
                 if (key == "--no-loader") { a.NoLoader = true; continue; }
@@ -135,7 +136,7 @@ namespace SlotsInstaller
             if (a.Command == "update-install" && !String.Equals(a.Target, "loader", StringComparison.OrdinalIgnoreCase)) return UpdateInstallManager(a);
             ReplaceEngine engine = Engine(a, out config);
             // A moved app folder: corrected Data paths are saved before a change (replace-status stays read-only).
-            if (new[] { "replace-install", "replace-uninstall", "replace-enable", "replace-disable", "replace-move", "replace-reapply", "replace-restore-all", "replace-vanilla", "replace-restore-original", "manager-uninstall", "manager-restore" }.Contains(a.Command) || (a.Command == "replace-method" && a.Set != null))
+            if (new[] { "replace-install", "replace-uninstall", "replace-enable", "replace-disable", "replace-move", "replace-reapply", "replace-restore-all", "replace-vanilla", "replace-cleanup", "replace-mods-off", "replace-mods-on", "replace-restore-original", "manager-uninstall", "manager-restore" }.Contains(a.Command) || (a.Command == "replace-method" && a.Set != null))
             { string moved = engine.PersistRelocation(); if (moved != null) Console.WriteLine(moved); }
             switch (a.Command)
             {
@@ -311,6 +312,25 @@ namespace SlotsInstaller
                     Console.WriteLine(engine.RestoreVanilla());
                     return Status(engine, config);
                 }
+                case "replace-cleanup":   // 1.5: gear → Restore → Clean up game files (ReplaceCleanup.cs); without --yes a dry run
+                {
+                    CleanupPlan plan = engine.PlanCleanup();
+                    if (plan.Blocker != null) throw new IOException(plan.Blocker);
+                    if (plan.Nothing) { Console.WriteLine("The game files are already clean: no patch PAK, no natives folder and no mod to turn off."); return 0; }
+                    if (!a.Yes) { Console.WriteLine("Clean up game files would do this (nothing changed yet):"); Console.WriteLine(ReplaceEngine.CleanupPlanText(plan)); Console.WriteLine("Add --yes to clean up."); return 0; }
+                    // 1.5 review: a deletion for good is asked for in so many words, never implied by --yes.
+                    if (plan.BinUnavailable != null && !a.Permanent) { Console.WriteLine("The Recycle Bin can't take them (" + plan.BinUnavailable + "). Add --permanent to delete them for good. Nothing was changed."); return 1; }
+                    string message = WithDrift(a, delegate(DriftChoice c) { return engine.CleanupGameFiles(c, a.Permanent); });
+                    if (message == null) return 1;
+                    Console.WriteLine(message);
+                    return Status(engine, config);
+                }
+                case "replace-mods-off":   // 1.5: Settings → Turn outfit mods off (ReplaceEngineModsOff.cs)
+                    Console.WriteLine(engine.SetModsOff(true));
+                    return Status(engine, config);
+                case "replace-mods-on":    // 1.5: the banner's Turn mods back on
+                    Console.WriteLine(engine.SetModsOff(false)); UnownedSlotsFlag.Ensure(engine.GameRoot);
+                    return Status(engine, config);
                 case "replace-method":
                 {
                     ReplaceState state = engine.LoadState();
@@ -508,6 +528,8 @@ namespace SlotsInstaller
             if (status.OrphanCostumePaks.Count > 0) Console.WriteLine(LoaderCostumePak.OrphanText + ": " + String.Join(", ", status.OrphanCostumePaks) + " (remove it: loader-pak-remove, or the Installed page's Remove it).");
             if (status.OrphanedRows > 0) Console.WriteLine(PakRepair.OrphanText(status.OrphanedRows) + ": " + String.Join(", ", status.OrphanedRowsWhere.Take(12)) + (status.OrphanedRowsWhere.Count > 12 ? ", …" : "") + " (repair: pak-repair, or the Installed page's Repair).");   // 2.4.2
             if (status.LeftoverPaks.Count > 0) Console.WriteLine(ReplaceEngine.LeftoverStatusText(status.LeftoverPaks) + " (remove: select it on the Installed page, then Remove PAK).");   // 1.0.11
+            LeftoverFileSet leftoverFiles = engine.FindLeftoverFiles();   // 19 Dec 2026 (ReplaceLeftoverFiles.cs)
+            if (leftoverFiles.Files.Count > 0) Console.WriteLine(ReplaceEngine.LeftoverFilesStatusText(leftoverFiles) + " (remove: select Leftover files on the Installed page, then Remove files)." + (leftoverFiles.Waiting > 0 ? " " + leftoverFiles.Waiting + " wait for pak-repair." : ""));
             if (status.OwnDataChanged > 0) Console.WriteLine("Data files updated by their own mod: " + status.OwnDataChanged + " (left as they are)");   // 1.0.22 (ReplaceEngine.IsModData)
             if (state.KeptChanged.Count > 0) Console.WriteLine("Kept as changed (replace-keep-changes): " + String.Join(", ", state.KeptChanged) + (status.KeptChanged.Count > 0 ? " · changed now: " + status.KeptChanged.Count : ""));
             foreach (ReplaceMod m in state.Mods.Where(m => m.KeepChanges)) Console.WriteLine("Changed files kept for the whole mod: " + m.Name);

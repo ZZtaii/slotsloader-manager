@@ -131,6 +131,180 @@ namespace SlotsInstaller
             finally { StageMods.LibraryGameRoot = saved; }
         }
 
+        // 19 Dec 2026 (Mass Effect Virmire, Dotonbori At Night V2): a stage mod with an autorun script is an Extra stage.
+        // The script goes to reframework\autorun, is recorded and leaves with the stage; another mod's file is never
+        // replaced or removed; one the user changed after the install stays.
+        internal static void Scripts(string root)
+        {
+            string game = Game(root, true), mods = Path.Combine(root, "mods");
+            Directory.CreateDirectory(Path.Combine(game, "reframework", "autorun"));
+            const string texPath = "natives/stm/product/environment/ess0000/ess0000_screen.tex.241101895";
+            string movie = Path.Combine(mods, "Movie Stage");
+            Write(Path.Combine(movie, "modinfo.ini"), "name=Movie Stage\r\n");
+            Write(Path.Combine(movie, LevelPath.Replace('/', '\\')), "level");
+            Write(Path.Combine(movie, texPath.Replace('/', '\\')), ReplaceChecks.TexRoundedUp());
+            Write(Path.Combine(movie, "reframework", "autorun", "movie_stage.lua"), "-- plays the screen");
+            ModPackage p = PackageReader.Load(movie, "");
+            StageInfo s = StageMods.Detect(p, null, game);
+            Require(s != null && s.Keys.SequenceEqual(new[] { "0000" }), "a stage with a script: " + (s == null ? "none" : String.Join(",", s.Keys)));
+            string plugin = Path.Combine(mods, "Plugin Stage");
+            Write(Path.Combine(plugin, "modinfo.ini"), "name=Plugin Stage\r\n");
+            Write(Path.Combine(plugin, LevelPath.Replace('/', '\\')), "level");
+            Write(Path.Combine(plugin, "reframework", "plugins", "stage.dll"), "dll");
+            Require(StageMods.Detect(PackageReader.Load(plugin, ""), null, game) == null, "a plugin beside stage files made a stage mod");
+            string alone = Path.Combine(mods, "Script Only");
+            Write(Path.Combine(alone, "modinfo.ini"), "name=Script Only\r\n");
+            Write(Path.Combine(alone, "reframework", "autorun", "only.lua"), "-- only");
+            Require(StageMods.Detect(PackageReader.Load(alone, ""), null, game) == null, "a script alone made a stage mod");
+
+            string script = Path.Combine(game, "reframework", "autorun", "movie_stage.lua"), stageRoot = StageMods.Root(game);
+            Func<InstallResult> install = delegate { ModPackage again = PackageReader.Load(movie, ""); return StageMods.Install(again, MainForm.StageDefaults(again), game, "", "Movie Stage"); };
+            Func<StageInstall> only = delegate { return StageMods.List(game).Single(); };
+            InstallResult r = install();
+            Require(File.ReadAllText(script) == "-- plays the screen" && only().Record.Scripts.SequenceEqual(new[] { "reframework/autorun/movie_stage.lua" }) && only().Record.ScriptHashes.Count == 1, "script not installed: " + r.Message);
+            Require(r.Message.Contains("Added its REFramework script to reframework\\autorun.") && r.Message.Contains("Repaired the mip table of 1 texture."), "install message: " + r.Message);
+            Require(!Directory.EnumerateFiles(only().Folder, "*.lua", SearchOption.AllDirectories).Any() && !Directory.EnumerateDirectories(stageRoot).Any(d => Path.GetFileName(d).StartsWith(".")), "a script or a working folder was left in stage_mods");
+            byte[] tex = File.ReadAllBytes(Path.Combine(only().Folder, "Movie Stage", texPath.Replace('/', '\\'))); int repaired;
+            Require(ModFixes.TextureMipCheck(tex, false, out repaired) == 0 && BitConverter.ToInt32(tex, 100) == 256, "the stage's texture was not repaired");
+            Require(File.ReadAllBytes(Path.Combine(movie, texPath.Replace('/', '\\'))).SequenceEqual(ReplaceChecks.TexRoundedUp()), "the source texture changed");
+            // An update writes the new script over its own.
+            Write(Path.Combine(movie, "reframework", "autorun", "movie_stage.lua"), "-- plays the screen v2");
+            install();
+            Require(File.ReadAllText(script) == "-- plays the screen v2" && only().Record.Scripts.Count == 1, "an update did not write its script");
+            StageMods.Uninstall(game, only().Folder);
+            Require(!File.Exists(script) && Directory.Exists(Path.GetDirectoryName(script)) && StageMods.List(game).Count == 0, "uninstall left the script, removed autorun or kept the stage");
+            // Another mod's file of the same name: kept, named, not recorded, not removed.
+            Write(script, "-- someone else's");
+            r = install();
+            Require(File.ReadAllText(script) == "-- someone else's" && only().Record.Scripts.Count == 0 && r.Message.Contains("Kept the reframework\\autorun\\movie_stage.lua already in the game folder"), "another mod's script: " + r.Message);
+            StageMods.Uninstall(game, only().Folder);
+            Require(File.ReadAllText(script) == "-- someone else's", "uninstall removed another mod's script");
+            // The same file already there: used as it is, still not ours.
+            Write(script, "-- plays the screen v2");
+            r = install();
+            Require(only().Record.Scripts.Count == 0 && !r.Message.Contains("Kept the") && !r.Message.Contains("Added its"), "the same file already there: " + r.Message);
+            StageMods.Uninstall(game, only().Folder);
+            Require(File.Exists(script), "uninstall removed a script the stage did not put there");
+            File.Delete(script);
+            // Changed after the install: it stays, and uninstall says so.
+            install(); Write(script, "-- edited by the user");
+            string note = StageMods.Uninstall(game, only().Folder);
+            Require(File.ReadAllText(script) == "-- edited by the user" && note.Contains("changed after the install") && StageMods.List(game).Count == 0, "a changed script: " + note);
+            File.Delete(script);
+            // A script in a folder of its own: the folder goes with it, autorun stays.
+            Write(Path.Combine(movie, "reframework", "autorun", "movie", "screen.lua"), "-- screen");
+            install();
+            string nested = Path.Combine(game, "reframework", "autorun", "movie", "screen.lua");
+            Require(File.Exists(nested) && only().Record.Scripts.Count == 2, "two scripts: " + String.Join(", ", only().Record.Scripts));
+            StageMods.Uninstall(game, only().Folder);
+            Require(!Directory.Exists(Path.GetDirectoryName(nested)) && Directory.Exists(Path.Combine(game, "reframework", "autorun")), "the script's own folder stayed or autorun went");
+            File.Delete(Path.Combine(movie, "reframework", "autorun", "movie", "screen.lua"));
+
+            // 19 Dec 2026 (review): two stages with one script (a newer download of the mod under another name). The second
+            // finds the same file and uses it; uninstalling the first hands the script to the second instead of deleting it.
+            string copy = Path.Combine(mods, "Movie Stage v2");
+            foreach (string f in Directory.GetFiles(movie, "*", SearchOption.AllDirectories)) Write(copy + f.Substring(movie.Length), File.ReadAllBytes(f));
+            Func<string, StageInstall> stage = delegate(string source) { return StageMods.List(game).Single(x => String.Equals(x.Record.SourcePath, source, StringComparison.OrdinalIgnoreCase)); };
+            install();
+            ModPackage second = PackageReader.Load(copy, "");
+            StageMods.Install(second, MainForm.StageDefaults(second), game, "", "Movie Stage v2");
+            Require(stage(copy).Record.Scripts.Count == 0 && stage(copy).Record.UsedScripts.SequenceEqual(new[] { "reframework/autorun/movie_stage.lua" }), "the second stage did not note the script it uses: " + String.Join(", ", stage(copy).Record.UsedScripts));
+            StageMods.Uninstall(game, stage(movie).Folder);
+            Require(File.ReadAllText(script) == "-- plays the screen v2", "uninstalling one stage removed the script another still uses");
+            Require(stage(copy).Record.Scripts.SequenceEqual(new[] { "reframework/autorun/movie_stage.lua" }) && stage(copy).Record.ScriptHashes.Count == 1 && stage(copy).Record.UsedScripts.Count == 0, "the script was not handed to the other stage");
+            StageMods.Uninstall(game, stage(copy).Folder);
+            Require(!File.Exists(script) && StageMods.List(game).Count == 0, "the last stage using the script left it behind");
+            // The second stage goes first: the first one's script stays.
+            install(); StageMods.Install(second, MainForm.StageDefaults(second), game, "", "Movie Stage v2");
+            StageMods.Uninstall(game, stage(copy).Folder);
+            Require(File.ReadAllText(script) == "-- plays the screen v2" && stage(movie).Record.Scripts.Count == 1, "uninstalling the stage that only used the script changed it");
+            StageMods.Uninstall(game, stage(movie).Folder);
+            Require(!File.Exists(script), "the stage that wrote the script left it");
+            // A newer version whose script changed: the older stage's script is used as it is and named; uninstalling the
+            // older stage hands it over; installing the newer one again writes its own version.
+            Write(Path.Combine(copy, "reframework", "autorun", "movie_stage.lua"), "-- plays the screen v3");
+            install(); second = PackageReader.Load(copy, "");
+            r = StageMods.Install(second, MainForm.StageDefaults(second), game, "", "Movie Stage v2");
+            Require(File.ReadAllText(script) == "-- plays the screen v2" && stage(copy).Record.UsedScripts.Count == 1 && r.Message.Contains("Kept the reframework\\autorun\\movie_stage.lua of the installed stage Movie Stage: uninstall that stage, then install this one again"), "a newer version's script: " + r.Message);
+            StageMods.Uninstall(game, stage(movie).Folder);
+            Require(File.ReadAllText(script) == "-- plays the screen v2" && stage(copy).Record.Scripts.Count == 1, "uninstalling the older version removed the script the newer one runs");
+            second = PackageReader.Load(copy, "");
+            StageMods.Install(second, MainForm.StageDefaults(second), game, "", "Movie Stage v2");
+            Require(File.ReadAllText(script) == "-- plays the screen v3" && stage(copy).Record.Scripts.Count == 1, "installing the newer version again did not write its script");
+            StageMods.Uninstall(game, stage(copy).Folder);
+            Require(!File.Exists(script) && StageMods.List(game).Count == 0, "the newer version left its script");
+
+            // An update that no longer has a script it can't remove (open elsewhere): the update goes through and the new
+            // record keeps the script, so a later uninstall still takes it; uninstall while it is open says so and keeps
+            // the stage. A read-only mark on the stage's own script does not stop the uninstall.
+            install();
+            File.Delete(Path.Combine(movie, "reframework", "autorun", "movie_stage.lua"));
+            using (new FileStream(script, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                r = install();
+                Require(File.Exists(script) && only().Record.Scripts.SequenceEqual(new[] { "reframework/autorun/movie_stage.lua" }) && r.Message.StartsWith("Updated"), "a script the update could not remove: " + r.Message + " / " + String.Join(", ", only().Record.Scripts));
+                string refused = null;
+                try { StageMods.Uninstall(game, only().Folder); } catch (IOException ex) { refused = ex.Message; }
+                Require(refused != null && refused.StartsWith("Couldn't remove reframework\\autorun\\movie_stage.lua from the game folder, so the stage stays installed") && StageMods.List(game).Count == 1, "uninstall with the script open: " + refused);
+            }
+            File.SetAttributes(script, FileAttributes.ReadOnly);
+            StageMods.Uninstall(game, only().Folder);
+            Require(!File.Exists(script) && StageMods.List(game).Count == 0, "the kept or read-only script was not removed with the stage");
+            // An update leaves a script the user changed and says so.
+            Write(Path.Combine(movie, "reframework", "autorun", "movie_stage.lua"), "-- plays the screen v2");
+            install(); Write(script, "-- edited by the user");
+            File.Delete(Path.Combine(movie, "reframework", "autorun", "movie_stage.lua"));
+            r = install();
+            Require(File.ReadAllText(script) == "-- edited by the user" && r.Message.Contains("Left reframework\\autorun\\movie_stage.lua in the game folder: it changed after the install."), "an update and a changed script: " + r.Message);
+            StageMods.Uninstall(game, only().Folder); File.Delete(script);
+            // The same while the mod still has the script: named once, as changed, not as another mod's file.
+            Write(Path.Combine(movie, "reframework", "autorun", "movie_stage.lua"), "-- plays the screen v2");
+            install(); Write(script, "-- edited by the user");
+            r = install();
+            Require(File.ReadAllText(script) == "-- edited by the user" && r.Message.Contains("it changed after the install.") && !r.Message.Contains("another mod's file") && only().Record.Scripts.Count == 0, "an update of a stage whose script the user changed: " + r.Message);
+            StageMods.Uninstall(game, only().Folder); File.Delete(script);
+        }
+
+        // 19 Dec 2026 (SiRN Training Room): a music option with no song of its own goes in with its ticked stage option.
+        internal static void Music(string root)
+        {
+            string game = Game(root, true), mod = Path.Combine(root, "mods", "Lab Stage");
+            const string bgm = "natives/stm/product/sound/resource/snd_container/cnt_bgm/snd_cnt_bgm_battle_ess0000_00.user.2";
+            Write(Path.Combine(mod, "Lab", "modinfo.ini"), "name=Lab Stage 1.2\r\n");
+            Write(Path.Combine(mod, "Lab", LevelPath.Replace('/', '\\')), "level");
+            Write(Path.Combine(mod, "Lab", bgm.Replace('/', '\\')), "host");
+            Write(Path.Combine(mod, "Menu", "modinfo.ini"), "name=Choose BGM\r\nAddonFor=Lab Stage 1.2\r\nDummyMod=True\r\n");
+            Write(Path.Combine(mod, "Alert", "modinfo.ini"), "name=Alert BGM\r\nAddonFor=Choose BGM\r\n");
+            Write(Path.Combine(mod, "Alert", bgm.Replace('/', '\\')), "alert");
+            Write(Path.Combine(mod, "Bison", "modinfo.ini"), "name=Bison BGM\r\nAddonFor=Choose BGM\r\n");
+            Write(Path.Combine(mod, "Bison", bgm.Replace('/', '\\')), "bison");
+            Write(Path.Combine(mod, "Song", "modinfo.ini"), "name=New Song\r\nAddonFor=Choose BGM\r\n");
+            Write(Path.Combine(mod, "Song", "natives", "stm", "product", "sound", "wwise", "bgm_new_song.sbnk.1.x64"), "bank");
+            ModPackage p = PackageReader.Load(mod, "");
+            Func<string, string> id = n => p.Components.Single(c => c.Name == n).Id;
+            Require(StageMods.MusicFile(bgm) && !StageMods.MusicFile("natives/stm/product/sound/sound_scene/wtc/wtc0404/wtc0404_bgm.scn.20") && !StageMods.MusicFile(LevelPath), "music files");
+            Require(StageMods.MusicPick(p.Find(id("Alert BGM"))) && !StageMods.MusicPick(p.Find(id("New Song"))) && !StageMods.MusicPick(p.Find(id("Lab Stage 1.2"))), "music picks");
+            Func<string[], InstallResult> install = names => StageMods.Install(PackageReader.Load(mod, ""), names.Select(id).ToList(), game, "", "Lab Stage");
+            Func<StageInstall> only = delegate { return StageMods.List(game).Single(); };
+            Func<string> folders = delegate { return String.Join(",", Directory.GetDirectories(only().Folder).Select(Path.GetFileName).OrderBy(n => n)); };
+            Func<string, string> read = delegate(string folder) { string f = Path.Combine(only().Folder, folder, bgm.Replace('/', '\\')); return File.Exists(f) ? File.ReadAllText(f) : "none"; };
+            // The stage and one song: one folder, the song's file over the stage's own copy.
+            Require(StageMods.VariantCount(p, StageMods.Options(p, new[] { id("Lab Stage 1.2"), id("Alert BGM") })) == 1, "the footer's variant count");
+            InstallResult r = install(new[] { "Lab Stage 1.2", "Alert BGM" });
+            Require(folders() == "Lab Stage" && read("Lab Stage") == "alert" && r.Message.Contains("(1 variant)") && r.Message.Contains("Alert BGM goes in with Lab Stage 1.2, so it plays on that stage."), "stage + one song: " + folders() + " / " + read("Lab Stage") + " / " + r.Message);
+            Require(only().Record.Music.SequenceEqual(new[] { "Alert BGM" }) && only().Record.MusicWith.SequenceEqual(new[] { "Lab Stage 1.2" }) && only().Record.Variants == 1 && only().Record.OptionIds.Count == 2 && only().Record.MusicIds.Count == 1 && only().Record.OptionIds.Contains(only().Record.MusicIds[0]), "the record of the song");
+            // Two songs of the same file: both stay apart, said; the stage keeps its own music.
+            r = install(new[] { "Lab Stage 1.2", "Alert BGM", "Bison BGM" });
+            Require(folders() == "Alert BGM,Bison BGM,Lab Stage 1.2" && read("Lab Stage 1.2") == "host" && r.Message.Contains("Alert BGM and Bison BGM change the same music of Lab Stage 1.2: tick one of them") && only().Record.Music.Count == 0, "two songs: " + folders() + " / " + r.Message);
+            // A song of its own (a music bank) stays apart: the loader adds it to the music list.
+            r = install(new[] { "Lab Stage 1.2", "New Song" });
+            Require(folders() == "Lab Stage 1.2,New Song" && read("Lab Stage 1.2") == "host" && !r.Message.Contains("goes in with"), "a song with a bank: " + folders());
+            // A song ticked without its stage stays as it was.
+            r = install(new[] { "Alert BGM" });
+            Require(folders() == "Lab Stage" && read("Lab Stage") == "alert" && only().Record.Music.Count == 0, "a song alone: " + folders());
+            StageMods.Uninstall(game, only().Folder);
+        }
+
         internal static void Refused(Action action, string expected)
         {
             try { action(); }

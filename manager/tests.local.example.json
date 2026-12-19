@@ -8,6 +8,7 @@
     "FluffyRoots":  [
                         "\u003cmod manager\u003e\\Games\\SF6"
                     ],
+    "FluffyInstalledSamples":  [ "\u003canother mod manager or game\u003e\\Games\\\u003cgame\u003e\\installed.ini" ],
     "Archives":  {
                      "juri":  "\u003cmod manager\u003e\\Games\\SF6\\Mods\\(Goth Juri C1) EA.zip",
                      "ingrid":  "\u003clibrary\u003e\\Ingrid C.C. Barefoot C1.zip",

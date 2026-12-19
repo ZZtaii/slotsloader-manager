@@ -278,10 +278,11 @@ namespace SlotsInstaller
             foreach (ListViewItem row in batchList.Items) if (row.Tag == item) { batchList.Invalidate(row.Bounds); if (state == BatchStates.Working) row.EnsureVisible(); break; }
         }
 
-        // The mode the queue starts in: the toggle's, or the remembered one while an open PAK/tool mod forces Replace.
+        // The mode the queue starts in: the toggle's, or the remembered one while an open PAK/tool mod forces Replace
+        // (19 Dec 2026: or a mod with no outfit opened in it).
         private string BatchStartMode()
         {
-            if (forcedReplaceReason == null) return installMode;
+            if (forcedReplaceReason == null && !noOutfitOpened) return installMode;
             try { return ReplaceSettings.Load().StartMode(); } catch (Exception ex) { Program.Log(ex); return InstallModes.Slot; }
         }
         private void BatchModeChosen(string mode)
@@ -384,7 +385,8 @@ namespace SlotsInstaller
                 state = BatchStates.Installed; detail = "Extra stage · " + ReplacePlanner.N(staged.FileCount, "file");
                 return;
             }
-            bool replace = ctx.Replace || IsToolPackage(p) || IsPakPackage(p);
+            // 19 Dec 2026: a mod with no outfit (sounds, shared parts, game data) installs with Replace original in an Extra queue too.
+            bool replace = ctx.Replace || IsToolPackage(p) || IsPakPackage(p) || Composer.NoOutfit(p);
             if (replace ? ctx.ReplacedSources.Contains(entry.SourcePath) : ctx.ExtraSources.Contains(entry.SourcePath)) { state = BatchStates.Skipped; detail = replace ? "Already installed (Replace original)" : "Already installed as an extra outfit"; return; }
             List<string> ids = BatchDefaults.Selection(p, replace);
             CompositionPlan plan = Composer.Plan(p, ids, replace);

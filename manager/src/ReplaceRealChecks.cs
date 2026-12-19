@@ -63,21 +63,56 @@ namespace SlotsInstaller
                 ReplaceChecks.Require(referenceCmd != null, "reference colour file not found");
                 bool sameReference = ReplaceEngine.Sha(referenceCmd).ToUpperInvariant() == ReferenceSha;
                 GameReference reference = GameReference.FromCmd(referenceCmd);
-                int compared = 0;
+                int compared = 0, roundedUp = 0;
                 foreach (string[] g in Golden)
                 {
                     if (!File.Exists(g[1])) continue;
                     byte[] data;
                     using (var zip = ZipFile.OpenRead(g[1])) { var e = zip.GetEntry(g[2]); if (e == null) continue; using (var s = e.Open()) using (var m = new MemoryStream()) { s.CopyTo(m); data = m.ToArray(); } }
                     if (ReplaceEngine.Sha(data).ToUpperInvariant() != g[3]) continue;
+                    byte[] original = (byte[])data.Clone();
                     var fixes = ModFixes.UpgradeModFile(ref data, reference);
                     string kind = fixes.Count == 0 ? "" : fixes[0].Kind;
+                    // 19 Dec 2026 (1.5): a table with levels sized from the rounded-up height (ModFixes.RoundedUpLevel) is
+                    // repaired by the Manager only; the loader still calls it unrepairable. Such a "badmip" sample now gives
+                    // "miprows": only sizes in the mip table change, and the result passes the loader's strict rule.
+                    if (g[0] == "badmip" && kind == "miprows")
+                    {
+                        int table = 40 + 16 * (original[15] / 16) * (original[14] != 0 ? original[14] : 1), unused;
+                        ReplaceChecks.Require(data.Length == original.Length && data.Skip(table).SequenceEqual(original.Skip(table)) && data.Take(40).SequenceEqual(original.Take(40)), "the rounded-up repair changed more than the mip table of " + Path.GetFileName(g[2]));
+                        ReplaceChecks.Require(ModFixes.TextureMipCheck(data, false, out unused) == 0, "the rounded-up repair left a bad level in " + Path.GetFileName(g[2]));
+                        compared++; roundedUp++;
+                        continue;
+                    }
                     ReplaceChecks.Require(kind == g[0], "fix kind for " + Path.GetFileName(g[2]) + ": " + kind);
                     if (sameReference) ReplaceChecks.Require(ReplaceEngine.Sha(data).ToUpperInvariant() == g[4], "output differs from C++ for " + Path.GetFileName(g[2]));
                     compared++;
                 }
                 if (compared == 0) throw new SkipException("sample archives not available");
-                return compared + " samples (CRC x3, 2023 layout, mip x2, unrepairable mip)" + (sameReference ? ", byte-identical to C++" : ", kinds only (game reference changed since the C++ outputs were recorded)");
+                return compared + " samples (CRC x3, 2023 layout, mip x2, unrepairable mip)" + (roundedUp > 0 ? ", " + roundedUp + " unrepairable to the loader repaired as a rounded-up table" : "") + (sameReference ? ", byte-identical to C++" : ", kinds only (game reference changed since the C++ outputs were recorded)");
+            });
+            // 17 Dec 2026: migration reads installed.ini strictly, and no real check did, so a newer version's settings lines
+            // reached a player first. Every real installed.ini here is read as migration reads it and cut by section, read only.
+            check("real installed.ini files (FluffyRoots, FluffyInstalledSamples) read the way migration reads them; every section found by its byte range", delegate
+            {
+                var inis = FluffyRoots.Select(r => Path.Combine(r, "installed.ini"))
+                    .Concat(LocalTestConfig.Current.FluffyInstalledSamples ?? new List<string>()).Where(File.Exists).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                if (inis.Count == 0) throw new SkipException("no installed.ini in FluffyRoots or FluffyInstalledSamples");
+                var lines = new List<string>();
+                foreach (string ini in inis)
+                {
+                    byte[] bytes = FluffyInstalls.ReadShared(ini, true);
+                    var mods = FluffyInstalls.Parse(FluffyInstalls.DecodeIni(bytes), Path.GetDirectoryName(ini), true);
+                    foreach (FluffyMod mod in mods)
+                    {
+                        int start, end;
+                        ReplaceChecks.Require(ReplaceEngine.SectionRange(bytes, mod.Section, out start, out end), ini + ": [" + mod.Section + "] not found by its byte range");
+                    }
+                    string text = FluffyInstalls.DecodeIni(bytes);
+                    lines.Add(Path.GetFileName(Path.GetDirectoryName(ini)) + ": " + mods.Count + " mods, " + mods.Sum(m => m.Files.Count) + " files" +
+                        (text.StartsWith("GameInstall", StringComparison.OrdinalIgnoreCase) ? ", settings lines" : "") + (text.Contains("\r\n") ? ", CRLF" : ", LF"));
+                }
+                return String.Join("; ", lines);
             });
             check("replace-plan dry run against the real game (read-only): rows to invalidate, fixes, no game write", delegate
             {

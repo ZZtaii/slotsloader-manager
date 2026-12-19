@@ -266,11 +266,14 @@ def main():
 
     print("5. an older part install (Slots Loader and Native Core of the old release): INSTALL from the Home, everything chosen")
     g = new_game(a.work, "old_part")
+    same = 0   # a part whose zip the new release ships unchanged (1.73.7: the Slots Loader) is current: not installed again
     for n in zips(a.old):
         if proof_of(os.path.join(a.old, n)) in ("slots_loader", "native_core"):
             unzip_payload(os.path.join(a.old, n), g)
+            same += os.path.isfile(os.path.join(a.new, n)) and open(os.path.join(a.old, n), "rb").read() == open(os.path.join(a.new, n), "rb").read()
     rc, out = run(a, g, "--choose", "all", *src)
-    check(rc == 0 and out[-1]["installed"] and out[-1]["count"] == len(m["packages"]) + 1, "installed: %d zips (2 updated, the rest and REFramework new)" % out[-1]["count"])
+    check(rc == 0 and out[-1]["installed"] and out[-1]["count"] == len(m["packages"]) + 1 - same,
+          "installed: %d zips (%d updated, %d already current, the rest and REFramework new)" % (out[-1]["count"], 2 - same, same))
     got = {k: v for k, v in tree(g).items() if ".old-" not in k}
     check(got == fresh_tree, "the files end as INSTALL EVERYTHING's")
 

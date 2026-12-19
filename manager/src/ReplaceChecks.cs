@@ -48,6 +48,10 @@ namespace SlotsInstaller
             try
             {
                 check("migration: verified handoff, saved plan, original priority, rollback and idempotent resume", delegate { ModMigrationChecks.Run(Path.Combine(run,"migration"),probe); });
+                check("migration (17 Dec 2026): installed.ini as each version of the other manager writes it (settings lines, BOM, LF, CR), read strictly and cut by section; lost section lines refused", ModMigrationChecks.Formats);
+                check("migration (17 Dec 2026 review): a covered mod kept twice in the other manager's Mods folder migrates from the copy picked; a copy with other bytes is refused", delegate { ModMigrationChecks.TwoCopies(Path.Combine(run,"migration-copies")); });
+                check("migration (18 Dec 2026): a mod that needs attention can be skipped and the rest migrate; a mod under it is checked against the other manager's Mods folder and its file must be back to the original first", delegate { ModMigrationChecks.Skipped(Path.Combine(run,"migration-skip")); });
+                check("migration (17 Dec 2026): one download's options (one entry each in the other manager) come over as one ordinary record on top, whose options switch from the Mod library; they stay apart as layers when another mod between them wins a shared file", delegate { ModMigrationChecks.Joined(Path.Combine(run,"migration-joined")); });
                 full("migration: compatibility before uninstall and restoring REFramework with loose outfits", delegate { ModMigrationChecks.Compatibility(Path.Combine(run,"migration-ready")); });
                 full("migration (1.0.15 review): renamed old suffixes and repaired files match their download; a kept path goes to the migrated winner", delegate { ModMigrationChecks.Recorded(Path.Combine(run,"migration-recorded")); });
                 full("loader contract (1.0.14): upstream contract 2+ accepted without an extension; missing, old or malformed contracts refused; fork unchanged", delegate { LoaderContractChecks.Run(Path.Combine(run, "loader-contract")); });
@@ -141,6 +145,11 @@ namespace SlotsInstaller
                 check("an unsuccessful preset journal write keeps its prior journal and drops unclaimed backups", delegate { PakOwnershipChecks.PresetBackups(Path.Combine(run, "preset-backups")); });
                 check("PAK mods (2.5.6): a mod's .pak is added as the next patch PAK (a pre-numbered name too); removing or disabling one below another PAK leaves an empty placeholder, at the top it is deleted; Undo and re-enabling fill the placeholder; a number another PAK took meanwhile is never overwritten; the other mod's patch PAK never changes", delegate { PakMods(Path.Combine(run, "pak-mods")); });
                 check("leftover patch PAKs (1.0.11): a patch PAK nothing claims is a leftover; the Manager's PAK mod (enabled or disabled), PAKs either external-manager root lists, the empty placeholder, Slotsloader's costume pak and an unreadable PAK are not; an unreadable installed.ini means none; status details and replace-status say so; Remove refuses while SF6 or the external manager runs and for a PAK that isn't a leftover; a middle one leaves the empty placeholder, the top one is deleted (no other PAK changes or is renumbered); Undo restores byte for byte, refuses while either runs and once the number holds another PAK; an ended Undo's copy goes to the Recycle Bin", delegate { LeftoverPakChecks.Engine(Path.Combine(run, "leftover-paks"), probe); });
+                check("leftover files (19 Dec 2026): a loose natives file nothing lists is a leftover; the Manager's deployed and recorded files (Released, ForeignCopies), files either installed.ini lists, a change's temporary file and files behind a junction are not; no external manager, an unreadable installed.ini or a pending journal means none; replace-status says so; Remove refuses while SF6 or the external manager runs (nothing changes), moves every leftover with its record and deletes the emptied folders, never natives; Undo restores byte for byte, refuses while either runs, leaves out a file whose place is taken and recycles its copy; DiscardLeftoverCopiesExcept keeps the live Undo's copy and recycles others; DeleteRemoved discards; WaitsForRepair only with an orphaned row, for paths no PAK finds", delegate { LeftoverFileChecks.Engine(Path.Combine(run, "leftover-files"), probe); });
+                check("clean up game files (1.5): refused with nothing changed while SF6 or the external manager runs, its list is unreadable or lists a mod, an entry nothing proves, or the Recycle Bin can't take the files without consent; the plan and its question; the mods off into the Turn outfit mods off record, the proven orphan put back, every patch PAK, its stale .undo and natives to the Recycle Bin, the game folder as before any mod (dlc, pdlc, REFramework, costume_mods kept); Turn mods back on redeploys; with mods already off, deleted for good with consent", delegate { CleanupChecks.Engine(Path.Combine(run, "cleanup"), probe); });
+                check("rounded-up mip levels and sound codecs (19 Dec 2026): a mip level sized from a rounded-up height gets the game's size in place (both overloads, the fix report, a random size still broken); a sound in another codec than its event bank declares is warned about in the plan, from the mod's own event bank or the game's partner bank, and a matching one is not", delegate { MipRowsAndSoundCodecs(Path.Combine(run, "mip-rows-sound")); });
+                check("extra stage scripts (19 Dec 2026): a stage mod with an autorun script is a stage (a plugin or a script alone is not); the script goes to reframework\\autorun, is recorded, updated and removed with the stage; another mod's file is kept and never removed; one changed after the install stays; two stages with one script share it (it goes with the last of them), also when a newer version's script differs (named, used until the older stage goes); a script an update can't remove stays recorded, and uninstall says so and keeps the stage; a read-only own script is removed; an update names a script the user changed; a texture's rounded-up mip table is repaired on the way", delegate { StageModChecks.Scripts(Path.Combine(run, "stage-scripts")); });
+                check("extra stage music options (19 Dec 2026): a ticked option of music files only with no song of its own goes in with the stage option it belongs to (its file over the stage's copy, one variant, recorded); two of one file, one with a music bank, or one ticked alone stay apart", delegate { StageModChecks.Music(Path.Combine(run, "stage-music")); });
                 check("extra stages (25 Nov 2026): a stage mod is found by its natives paths or, for a PAK mod, by its PAK's hashes against the suite loader's stage list (never without it, never a fighter or interface mod); one option is ticked, several are not; the ticked options go to stage_mods\\<mod>\\<option> with a modinfo.ini each (picture, nameAsBundle) and the record; an update keeps the folder with only the ticked options and leaves nothing behind; a PAK is copied byte for byte; nothing ticked or no loader is refused without making stage_mods; Uninstall removes only the Manager's folder it names; the library lists a stage PAK as Stage (\"stage\" finds it) once the stage list is there", delegate { StageModChecks.Engine(Path.Combine(run, "extra-stages")); });
                 check("signature fixes (25 Nov 2026): documented old type signatures in loose scene/user/prefab files and inside a mod's .pak (stored, deflated, zlib-wrapped entries) move to the current one only when a game file confirms it; other entries and bytes unchanged, encrypted/odd PAKs untouched, unconfirmed ones warned", delegate { PakModFixChecks.Run(Path.Combine(run, "pak-signature-fixes")); });
                 check("signature fixes on install (25 Nov 2026): a stage PAK mod installed with Replace original lands as the fixed patch PAK and the plan reports it; the library copy is untouched", delegate { PakModFixChecks.Engine(Path.Combine(run, "pak-signature-engine")); });
@@ -475,6 +484,74 @@ namespace SlotsInstaller
             finally { Installer.SwatchGameFile = before; try { Directory.Delete(stage, true); } catch { } }
         }
 
+        // A 64x36 BC7 texture of four levels, pitch 256, whose last level (8x4, five pixels high rounded up) is sized for
+        // two block rows instead of the game's one: offsets 104, 2408, 3688, 4456, file end 4968.
+        internal static byte[] TexRoundedUp()
+        {
+            var b = new byte[4968];
+            Encoding.ASCII.GetBytes("TEX").CopyTo(b, 0); BitConverter.GetBytes((ushort)64).CopyTo(b, 8); BitConverter.GetBytes((ushort)36).CopyTo(b, 10);
+            b[14] = 1; b[15] = 0x40; BitConverter.GetBytes(99).CopyTo(b, 16);
+            int[] sizes = { 2304, 1280, 768, 512 }; long off = 104;
+            for (int i = 0; i < 4; i++) { BitConverter.GetBytes((ulong)off).CopyTo(b, 40 + 16 * i); BitConverter.GetBytes(256).CopyTo(b, 48 + 16 * i); BitConverter.GetBytes(sizes[i]).CopyTo(b, 52 + 16 * i); off += sizes[i]; }
+            for (int i = 104; i < b.Length; i++) b[i] = (byte)(i * 13);
+            return b;
+        }
+        // A Wwise bank of version 135: an event bank with one sound (plugin, media id) or a media bank with one WEM.
+        private static byte[] Chunk(string tag, byte[] data) { return Encoding.ASCII.GetBytes(tag).Concat(BitConverter.GetBytes(data.Length)).Concat(data).ToArray(); }
+        private static byte[] Bkhd(uint id) { return Chunk("BKHD", BitConverter.GetBytes(135u).Concat(BitConverter.GetBytes(id)).ToArray()); }
+        internal static byte[] EventBank(uint plugin, uint media)
+        {
+            byte[] sound = BitConverter.GetBytes(0x1234u).Concat(BitConverter.GetBytes(plugin)).Concat(new byte[] { 0 }).Concat(BitConverter.GetBytes(media)).Concat(BitConverter.GetBytes(4000u)).Concat(new byte[] { 0, 0, 0, 0, 0 }).ToArray();
+            byte[] hirc = BitConverter.GetBytes(1u).Concat(new byte[] { 2 }).Concat(BitConverter.GetBytes(sound.Length)).Concat(sound).ToArray();
+            return Bkhd(1).Concat(Chunk("HIRC", hirc)).ToArray();
+        }
+        internal static byte[] MediaBank(uint media, ushort tag)
+        {
+            byte[] fmt = Chunk("fmt ", BitConverter.GetBytes(tag).Concat(new byte[14]).ToArray());
+            byte[] wem = Encoding.ASCII.GetBytes("RIFF").Concat(BitConverter.GetBytes(4 + fmt.Length + 8)).Concat(Encoding.ASCII.GetBytes("WAVE")).Concat(fmt).Concat(Chunk("data", new byte[0])).ToArray();
+            byte[] didx = BitConverter.GetBytes(media).Concat(BitConverter.GetBytes(0u)).Concat(BitConverter.GetBytes((uint)wem.Length)).ToArray();
+            return Bkhd(2).Concat(Chunk("DIDX", didx)).Concat(Chunk("DATA", wem)).ToArray();
+        }
+
+        private static void MipRowsAndSoundCodecs(string root)
+        {
+            // The rounded-up level gets the game's size; nothing else changes.
+            byte[] tex = TexRoundedUp(); byte[] original = (byte[])tex.Clone();
+            int repaired, trimmed; int bad = ModFixes.TextureMipCheck(tex, true, out repaired, tex.Length, out trimmed);
+            Require(bad == 0 && repaired == 0 && trimmed == 1 && BitConverter.ToInt32(tex, 52 + 48) == 256 && BitConverter.ToUInt64(tex, 40 + 48) == 4456UL && tex.Length == original.Length, "rounded-up level: bad " + bad + ", repaired " + repaired + ", trimmed " + trimmed);
+            for (int i = 0; i < tex.Length; i++) if (i != 100 && i != 101 && tex[i] != original[i]) throw new InvalidOperationException("a byte other than the level size changed at " + i);
+            Require(ModFixes.TextureMipCheck(tex, true, out repaired) == 0 && repaired == 0, "the repaired table is not whole");
+            tex = TexRoundedUp(); Require(ModFixes.TextureMipCheck(tex, true, out repaired) == 0 && repaired == 1, "the four-argument check does not count the repair");
+            tex = TexRoundedUp(); Require(ModFixes.TextureMipCheck(tex, false, out repaired) == 1 && repaired == 0 && tex.SequenceEqual(original), "a check without repair changed the table or passed it");
+            tex = TexRoundedUp(); var fixes = ModFixes.UpgradeModFile(ref tex, null);
+            Require(fixes.Count == 1 && fixes[0].Kind == "miprows" && fixes[0].Changed && BitConverter.ToInt32(tex, 100) == 256, "fix report: " + String.Join("; ", fixes.Select(x => x.Kind + " " + x.Message)));
+            tex = TexRoundedUp(); BitConverter.GetBytes(999).CopyTo(tex, 100); Require(ModFixes.TextureMipCheck(tex, true, out repaired, tex.Length, out trimmed) == 1 && trimmed == 0, "a random size was taken for a rounded-up level");
+            tex = TexRoundedUp(); Require(ModFixes.TextureMipCheck(tex.Take(4800).ToArray(), true, out repaired, 4800, out trimmed) == 1 && trimmed == 0, "a level running past the file was repaired");
+
+            // Sound codecs: the mod's own event bank, the game's partner bank, a match.
+            string dir = Path.Combine(root, "banks"); Directory.CreateDirectory(dir);
+            Func<string, byte[], string> file = delegate(string name, byte[] data) { string path = Path.Combine(dir, name); File.WriteAllBytes(path, data); return path; };
+            const string es = "natives/stm/product/sound/wwise/fixture_voice_es.sbnk.1.x64", m = "natives/stm/product/sound/wwise/fixture_voice_m.sbnk.1.x64";
+            var own = new Dictionary<string, string> { { es, file("es", EventBank(0x00040001, 42)) }, { m, file("m-pcm", MediaBank(42, 0xFFFE)) } };
+            List<string> lines = SoundBanks.Mismatches(own, null);
+            Require(lines.Count == 1 && lines[0] == "fixture_voice_m.sbnk.1.x64: 1 sound is PCM where its event bank expects Vorbis; the game may play it silent.", "own event bank: " + String.Join(" | ", lines));
+            Require(SoundBanks.Mismatches(new Dictionary<string, string> { { es, own[es] }, { m, file("m-vorbis", MediaBank(42, 0xFFFF)) } }, null).Count == 0, "a matching codec was warned about");
+            Require(SoundBanks.Mismatches(new Dictionary<string, string> { { m, own[m] } }, null).Count == 0, "a media bank alone with no game file was warned about");
+            byte[] gameEs = EventBank(0x00040001, 42); string asked = null;
+            lines = SoundBanks.Mismatches(new Dictionary<string, string> { { m, own[m] } }, delegate(string path) { asked = asked ?? path; return path == es ? gameEs : null; });
+            Require(lines.Count == 1 && asked == es, "game partner bank: " + String.Join(" | ", lines) + " (asked " + asked + ")");
+            Require(SoundBanks.Mismatches(new Dictionary<string, string> { { m, file("m-other", MediaBank(43, 0xFFFE)) } }, delegate(string path) { return gameEs; }).Count == 0, "a sound the event bank does not name was warned about");
+            Require(SoundBanks.Declared(EventBank(0x00650002, 42)).Count == 0 && SoundBanks.Media(new byte[] { 1, 2, 3 }).Count == 0, "a source plugin or garbage was read as a codec");
+
+            // In the plan: a warning, never a refusal.
+            Fixture f = Create(Path.Combine(root, "fixture"), false, ReplaceMethods.Pak);
+            string voice = Path.Combine(root, "voice");
+            Put(voice, "modinfo.ini", Bytes("name=Voice\r\n")); Put(voice, es, EventBank(0x00040001, 42)); Put(voice, m, MediaBank(42, 0xFFFE));
+            ModPackage package = PackageReader.Load(voice, "");
+            ReplacePlan plan = ReplacePlanner.Check(Composer.Plan(package, Composer.DefaultSelection(package, true), true), "", f.Engine);
+            Require(plan.CanInstall && plan.Items.Any(x => x.Level == "warn" && x.Text.Contains("1 sound is PCM where its event bank expects Vorbis")), "plan: " + ReplacePlanner.Report(plan));
+        }
+
         private static void Fixers()
         {
             GameReference reference = GameReference.FromCmd(ReferenceCmd());
@@ -653,6 +730,10 @@ namespace SlotsInstaller
             // Nothing changed: not rewritten (no new "generated").
             DateTime written = File.GetLastWriteTimeUtc(list); File.SetLastWriteTimeUtc(list, written.AddMinutes(-5));
             Require(!ManagerInstalls.Sync(f.Engine) && File.ReadAllBytes(list).SequenceEqual(raw) && File.GetLastWriteTimeUtc(list) == written.AddMinutes(-5), "rewritten although nothing changed");
+            // 19 Dec 2026: a Data folder with no record of installs (a fresh one, a test run's) leaves the list alone.
+            string emptyData = Path.Combine(root, "installs-list-empty-data"); Directory.CreateDirectory(emptyData);
+            var stranger = new ReplaceEngine(f.Game, emptyData, new ReplaceSettings { Method = ReplaceMethods.Pak, StoreLocation = Path.Combine(emptyData, "store") });
+            Require(!File.Exists(stranger.StatePath) && !ManagerInstalls.Sync(stranger) && File.ReadAllBytes(list).SequenceEqual(raw), "a Data folder with no installs rewrote the list");
             // Kept files ("Keep current file") are not listed; names are escaped, times in UTC.
             var state = new ReplaceState();
             state.Mods.Add(new ReplaceMod { Id = "x", Name = "Quote \" back\\slash ü", InstalledUtc = "2026-10-20T22:58:12.1234567+02:00", Files = new List<ModFile> { new ModFile { Path = "natives\\stm\\kept.tex", Size = 1 }, new ModFile { Path = "natives/stm/mine.tex", Sha256 = "AB", Size = 2 } } });
@@ -701,6 +782,26 @@ namespace SlotsInstaller
             // The next PAK mod goes above every number in use.
             Require(f.Engine.NextPatchNumber(f.Engine.LoadState()) == 4, "next number: " + f.Engine.NextPatchNumber(f.Engine.LoadState()));
             Require(File.ReadAllBytes(GameFile(f, "re_chunk_000.pak.patch_001.pak")).SequenceEqual(patch1), "the other mod's patch_001 changed");
+            // 1.5 review: Clean up game files takes every patch PAK; while mods are off another tool may write its PAK at the
+            // number a turned-off PAK mod holds. Turn mods back on moves that mod to the next free number instead of refusing.
+            f.Engine.SetModsOff(true);
+            Require(!f.Engine.LoadState().Find(restored.Id).Enabled && (!File.Exists(p2) || ReplaceEngine.IsFluffyDummy(p2)), "the PAK mod is not off");
+            File.Delete(p3); if (File.Exists(p2)) File.Delete(p2);   // what Clean up game files leaves
+            File.WriteAllBytes(p2, Bytes("a pak another tool built meanwhile"));
+            string turnedOn = f.Engine.SetModsOff(false);
+            ReplaceMod renumbered = f.Engine.LoadState().Find(restored.Id);
+            Require(renumbered.Enabled && renumbered.Files.Single().Path == "re_chunk_000.pak.patch_003.pak" && File.ReadAllBytes(p3).SequenceEqual(stage)
+                && File.ReadAllBytes(p2).SequenceEqual(Bytes("a pak another tool built meanwhile")) && turnedOn.Contains("so it moved to the next free number"), "taken number on Turn mods back on: " + turnedOn);
+            Require(File.Exists(f.Engine.StoreFile(f.Engine.LoadState(), renumbered, renumbered.Files.Single())), "the stored copy did not move with the record");
+            // A copy of the mod's own PAK put back at its number (from the Recycle Bin) counts as taken: no refusal either.
+            string p4 = GameFile(f, "re_chunk_000.pak.patch_004.pak");
+            f.Engine.SetModsOff(true);
+            if (File.Exists(p3)) File.Delete(p3);
+            File.WriteAllBytes(p3, stage);
+            turnedOn = f.Engine.SetModsOff(false);
+            renumbered = f.Engine.LoadState().Find(restored.Id);
+            Require(renumbered.Enabled && renumbered.Files.Single().Path == "re_chunk_000.pak.patch_004.pak" && File.ReadAllBytes(p4).SequenceEqual(stage) && File.ReadAllBytes(p3).SequenceEqual(stage)
+                && turnedOn.Contains("so it moved to the next free number"), "own copy at the number on Turn mods back on: " + turnedOn);
 
             // 2.5.7: a PAK-method replacement of a file the PAK mod also holds is a warned overlap, never a block (the
             // user's NULSPACE + Stage Lighting Overhaul could not be uninstalled in 2.5.6); reinstalling keeps the number.

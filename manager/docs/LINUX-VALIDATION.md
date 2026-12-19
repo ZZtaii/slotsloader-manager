@@ -127,10 +127,14 @@ or render a fight, and does not establish a need for an additional AGS override.
    operation. Use **Save diagnostic report** from the application-menu entry;
    do not send API keys or private mod archives.
 
-REFramework documents this Proton launch option:
+REFramework documents `dinput8=n,b` as its Proton launch option. Slotsloader also
+loads through a proxy in the game folder (`amd_ags_x64.dll`, the game's own copy
+renamed `amd_ags_x64_real.dll`), so since Linux 1.5 the launch option names both
+(confirmed by a player on 19 Dec 2026: with `dinput8` alone REFramework opened
+but no extra outfit loaded; adding `amd_ags_x64` fixed it):
 
 ```text
-WINEDLLOVERRIDES="dinput8=n,b" %command%
+WINEDLLOVERRIDES="amd_ags_x64,dinput8=n,b" %command%
 ```
 
 Copy it only into an empty Steam Launch Options field. Preserve and merge any

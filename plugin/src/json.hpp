@@ -27,5 +27,10 @@ std::string json_write(const Json& j, int indent = 0);
 // The text of a JSON object (settings.json) with one key set and every other key kept as it is: a key not there yet comes
 // first. A text that is not an object (empty, unreadable): `fallback` with the key. A BOM in front is dropped.
 std::string json_with_key(const std::string& text, const char* key, const Json& v, const char* fallback);
+// The one-time move of the costume options' pad button from R1 to R2 (18/12: the game's character select uses L1 / R1 for
+// its advantage section). `text` is settings.json: a valid object without "select_options_button_v" (>= 2) is rewritten
+// into `out` with the marker set to 2 and, when the button says R1 (the old default), "R2"; every other key kept. A
+// player who sets R1 later keeps it (the marker is there). Returns false (out untouched) when nothing is to be written.
+bool json_migrate_select_button(const std::string& text, std::string& out);
 
 } // namespace slots
