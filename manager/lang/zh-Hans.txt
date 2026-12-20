@@ -2498,7 +2498,7 @@ tr: Claude返回的布局无效。草稿完好无损。
 
 # b25f087d  Composition.cs:197  Add()
 #     if (selected.Any(c=>c==null)) p.Errors.Add("An option no longer exists in this mod. Reload it.");
-# b25f087d  InstallerParts.cs:42  Add()
+# b25f087d  InstallerParts.cs:45  Add()
 #     if (c == null) { plan.Errors.Add("An option no longer exists in this mod. Reload it."); continue; }
 en: An option no longer exists in this mod. Reload it.
 tr: 这个MOD中的某个选项已不存在。请重新加载。
@@ -2820,6 +2820,8 @@ tr: 游戏文件夹的一项更改没有完成。请先重启管理器完成它�
 
 # bb5a1e6b  ConvertRecords.cs:39  
 #     if (File.Exists(ModMigration.Pending(c.Engine))) return "A migration from another mod manager is in progress. Finish or forget it first (Settings →...
+# bb5a1e6b  ReplaceLeftoverFiles.cs:112  MigrationPendingReason =
+#     internal const string MigrationPendingReason = "A migration from another mod manager is in progress. Finish or forget it first (Settings → Migrate ...
 en: A migration from another mod manager is in progress. Finish or forget it first (Settings → Migrate installed mods).
 tr: 正在从其他MOD管理器迁移。请先完成或放弃迁移（设置 → 迁移已安装的MOD）。
 
@@ -3092,7 +3094,7 @@ tr: 服装名称不能以句点开头，也不能是“natives”（Slotsloader�
 
 # 935a97c6  Core.cs:1079  IOException()  | {0} = String.Join(", ",actualCodes.Select(c=>Characters.ByCode.ContainsKey(c) ? Charac; {1} = character
 #     if (actualCodes.Any(c=>c!=expected)) throw new IOException("These files belong to "+String.Join(", ",actualCodes.Select(c=>Characters.ByCode.Contai...
-# 935a97c6  InstallerParts.cs:158  IOException()  | {0} = String.Join(", ", codes.Where(c => c != code).Select(c => Characters.ByCode.Cont; {1} = m.Character
+# 935a97c6  InstallerParts.cs:317  IOException()  | {0} = String.Join(", ", codes.Where(c => c != code).Select(c => Characters.ByCode.Cont; {1} = m.Character
 #     if (codes.Any(c => c != code)) throw new IOException("These files belong to " + String.Join(", ", codes.Where(c => c != code).Select(c => Character...
 en: These files belong to {0}, not {1}; the Manager can't retarget mods.
 tr: 这些文件属于{0}，不属于{1}；管理器无法把MOD改到其他角色。
@@ -3288,9 +3290,9 @@ tr: 其他服装
 
 # 7b30a385  CostumeSwaps.cs:84  Format()
 #     return numbers.Count == 1 ? String.Format("Outfit {0}", numbers[0]) : String.Format("Outfits {0} and {1}", String.Join(Lang.ListComma, numbers.Take...
-# 7b30a385  InstallerParts.cs:144  Select()  | {0} = Int32.Parse(f)
+# 7b30a385  InstallerParts.cs:303  Select()  | {0} = Int32.Parse(f)
 #     internal static string SlotText(IEnumerable<string> folders) { return String.Join(", ", folders.Select(f => "Outfit " + Int32.Parse(f))); }
-# 7b30a385  MainFormAddParts.cs:284  Select()  | {0} = Int32.Parse(f)
+# 7b30a385  MainFormAddParts.cs:289  Select()  | {0} = Int32.Parse(f)
 #     string slot = built.Count == 0 ? "No outfit body" : String.Join(", ", built.Select(f => "Outfit " + Int32.Parse(f)));
 en: Outfit {0}
 tr: 服装{0}
@@ -3845,28 +3847,28 @@ tr: ，已恢复{0}
 
 # b892a286  FluffyLink.cs:424  N()  | {0} = a number. English says "1 patch PAK", "2 patch PAKs"
 #     string pakText = (record.Rows.Count > 0 ? ", " + ReplacePlanner.N(record.Rows.Count, "game entry") + " restored" : "") + (paks > 0 ? ", " + Replace...
-# b892a286  ReplaceCleanup.cs:196  N()  | {0} = a number. English says "1 patch PAK", "2 patch PAKs"
-#     if (paks > 0 && nativesFiles > 0) done.Add(String.Format(why == null ? "Moved {0} ({1}) and the natives folder ({2}, {3}) to the Recycle Bin." : "D...
-# b892a286  ReplaceCleanup.cs:197  N()  | {0} = a number. English says "1 patch PAK", "2 patch PAKs"
-#     else if (paks > 0) done.Add(String.Format(why == null ? "Moved {0} ({1}) to the Recycle Bin." : "Deleted {0} ({1}).", ReplacePlanner.N(paks, "patch...
+# b892a286  ReplaceCleanup.cs:285  N()  | {0} = a number. English says "1 patch PAK", "2 patch PAKs"
+#     if (paks > 0) said.Add(String.Format(why == null ? "Moved {0} ({1}) to the Recycle Bin." : "Deleted {0} ({1}).", ReplacePlanner.N(paks, "patch PAK"...
+# b892a286  ReplaceCleanup.cs:290  N()  | {0} = a number. English says "1 patch PAK", "2 patch PAKs"
+#     string pakPart = String.Format("{0} ({1})", ReplacePlanner.N(paks, "patch PAK"), Utilities.FriendlyBytes(pakBytes));
 en: {0} patch PAK
 tr: {0}个补丁PAK
 
 # 264774d6  FluffyLink.cs:424  N()  | {0} = a number. English says "1 patch PAK", "2 patch PAKs"
 #     string pakText = (record.Rows.Count > 0 ? ", " + ReplacePlanner.N(record.Rows.Count, "game entry") + " restored" : "") + (paks > 0 ? ", " + Replace...
-# 264774d6  ReplaceCleanup.cs:196  N()  | {0} = a number. English says "1 patch PAK", "2 patch PAKs"
-#     if (paks > 0 && nativesFiles > 0) done.Add(String.Format(why == null ? "Moved {0} ({1}) and the natives folder ({2}, {3}) to the Recycle Bin." : "D...
-# 264774d6  ReplaceCleanup.cs:197  N()  | {0} = a number. English says "1 patch PAK", "2 patch PAKs"
-#     else if (paks > 0) done.Add(String.Format(why == null ? "Moved {0} ({1}) to the Recycle Bin." : "Deleted {0} ({1}).", ReplacePlanner.N(paks, "patch...
+# 264774d6  ReplaceCleanup.cs:285  N()  | {0} = a number. English says "1 patch PAK", "2 patch PAKs"
+#     if (paks > 0) said.Add(String.Format(why == null ? "Moved {0} ({1}) to the Recycle Bin." : "Deleted {0} ({1}).", ReplacePlanner.N(paks, "patch PAK"...
+# 264774d6  ReplaceCleanup.cs:290  N()  | {0} = a number. English says "1 patch PAK", "2 patch PAKs"
+#     string pakPart = String.Format("{0} ({1})", ReplacePlanner.N(paks, "patch PAK"), Utilities.FriendlyBytes(pakBytes));
 en: {0} patch PAKs
 tr: {0}个补丁PAK
 
 # a2322e2d  FluffyLink.cs:424  N()
 #     string pakText = (record.Rows.Count > 0 ? ", " + ReplacePlanner.N(record.Rows.Count, "game entry") + " restored" : "") + (paks > 0 ? ", " + Replace...
-# a2322e2d  ReplaceCleanup.cs:196  N()
-#     if (paks > 0 && nativesFiles > 0) done.Add(String.Format(why == null ? "Moved {0} ({1}) and the natives folder ({2}, {3}) to the Recycle Bin." : "D...
-# a2322e2d  ReplaceCleanup.cs:197  N()
-#     else if (paks > 0) done.Add(String.Format(why == null ? "Moved {0} ({1}) to the Recycle Bin." : "Deleted {0} ({1}).", ReplacePlanner.N(paks, "patch...
+# a2322e2d  ReplaceCleanup.cs:285  N()
+#     if (paks > 0) said.Add(String.Format(why == null ? "Moved {0} ({1}) to the Recycle Bin." : "Deleted {0} ({1}).", ReplacePlanner.N(paks, "patch PAK"...
+# a2322e2d  ReplaceCleanup.cs:290  N()
+#     string pakPart = String.Format("{0} ({1})", ReplacePlanner.N(paks, "patch PAK"), Utilities.FriendlyBytes(pakBytes));
 en: patch PAK
 tr: 个补丁PAK
 
@@ -4513,6 +4515,8 @@ tr: {0}启动SF6即可使用。
 
 # f4c667a4  GameSetup.cs:57    | {0} = String.Join(", ", names.Take(names.Count - 1)); {1} = names[names.Count - 1]
 #     return String.Join(", ", names.Take(names.Count - 1)) + " and " + names[names.Count - 1];
+# f4c667a4  ReplaceCleanup.cs:293    | {0} = pakPart; {1} = nativesPart
+#     string gonePart = paks > 0 && nativesFiles > 0 ? pakPart + " and " + nativesPart : paks > 0 ? pakPart : nativesFiles > 0 ? nativesPart : null;
 # f4c667a4  ReplacePlanner.cs:24    | {0} = String.Join(Lang.ListComma, names); {1} = rest
 #     return rest == null ? names[0] : String.Join(Lang.ListComma, names) + " and " + rest;
 en: {0} and {1}
@@ -4847,116 +4851,131 @@ tr: ，名称过长时会在游戏中滚动显示
 en: Street Fighter 6
 tr: Street Fighter 6
 
-# 0bc4558b  InstallerParts.cs:47  Add()
+# 0bc4558b  InstallerParts.cs:50  Add()
 #     if (plan.Files.Count == 0 && plan.Errors.Count == 0) plan.Errors.Add("Tick the options to add; they need files under natives.");
 en: Tick the options to add; they need files under natives.
 tr: 勾选要添加的选项；它们需要有natives下的文件。
 
-# cc7d41a0  InstallerParts.cs:154  IOException()
+# 13abeb4b  InstallerParts.cs:252  IOException()  | {0} = Path.GetFileName(path); {1} = Path.GetFileName(plan.Package.SourcePath ?? "")
+#     if (found == null) throw new IOException("Couldn't read " + Path.GetFileName(path) + " in " + Path.GetFileName(plan.Package.SourcePath ?? "") + ".");
+en: Couldn't read {0} in {1}.
+tr: 无法读取{1}中的{0}。
+
+# cc7d41a0  InstallerParts.cs:313  IOException()
 #     if (selection == null || selection.Files.Count == 0 || selection.Errors.Count > 0) throw new IOException(selection == null ? "Open a mod first." : ...
 # cc7d41a0  MainFormAddParts.cs:228  SetPageStatus()
 #     if (selection == null || selection.Errors.Count > 0 || selection.Files.Count == 0) { SetPageStatus(libraryPage, selection == null ? "Open a mod fir...
 en: Open a mod first.
 tr: 请先打开一个MOD。
 
-# a1b77d6e  InstallerParts.cs:154  DefaultIfEmpty()
+# a1b77d6e  InstallerParts.cs:313  DefaultIfEmpty()
 #     if (selection == null || selection.Files.Count == 0 || selection.Errors.Count > 0) throw new IOException(selection == null ? "Open a mod first." : ...
-# a1b77d6e  InstallerParts.cs:223  DefaultIfEmpty()
+# a1b77d6e  InstallerParts.cs:388  DefaultIfEmpty()
 #     if (selection.Files.Count == 0 || selection.Errors.Count > 0) throw new IOException(from + ": " + String.Join(" ", selection.Errors.DefaultIfEmpty(...
 # a1b77d6e  MainFormAddParts.cs:228  DefaultIfEmpty()
 #     if (selection == null || selection.Errors.Count > 0 || selection.Files.Count == 0) { SetPageStatus(libraryPage, selection == null ? "Open a mod fir...
 en: Tick the options to add.
 tr: 请勾选要添加的选项。
 
-# 8b5171c4  InstallerParts.cs:161    | {0} = SlotText(folders)
-#     if (mismatch != null) throw new IOException("Can't add to " + m.Name + ": these files are made for " + mismatch + (folders.Count == 0 ? "" : " and ...
+# 8b5171c4  InstallerParts.cs:320    | {0} = SlotText(folders)
+#     if (fitted == null) throw new IOException("Can't add to " + m.Name + ": these files are made for " + SlotMismatch(selection.Files.Keys, folders, Sc...
 en: and it is built on {0}
 tr: ，而且它基于{0}制作
 
-# a663dd31  InstallerParts.cs:161  IOException()  | {0} = m.Name; {1} = mismatch + (folders.Count == 0 ? "" : " and it is built on " + SlotText(folders)
-#     if (mismatch != null) throw new IOException("Can't add to " + m.Name + ": these files are made for " + mismatch + (folders.Count == 0 ? "" : " and ...
+# a663dd31  InstallerParts.cs:320  IOException()  | {0} = m.Name; {1} = SlotMismatch(selection.Files.Keys, folders, SceneOn(outfit.Folder)) + (folders.C
+#     if (fitted == null) throw new IOException("Can't add to " + m.Name + ": these files are made for " + SlotMismatch(selection.Files.Keys, folders, Sc...
 en: Can't add to {0}: these files are made for {1}. Materials point at their own outfit slot's files.
 tr: 无法添加到“{0}”：这些文件是为{1}制作的。材质指向它们自己服装槽位的文件。
 
-# ed467f89  InstallerParts.cs:194  IOException()
+# ed467f89  InstallerParts.cs:359  IOException()
 #     if (now == null || now.Id != m.Id || File.ReadAllText(Path.Combine(outfit.Folder, ManifestName)) != reviewedManifest) throw new IOException("The ou...
 en: The outfit changed while adding. Refresh and try again.
 tr: 添加期间服装发生了变化。请刷新后重试。
 
-# 46537007  InstallerParts.cs:200  Changed()  | {0} = OptionText(selection); {1} = graft.Mod
+# 46537007  InstallerParts.cs:365  Changed()  | {0} = OptionText(selection); {1} = graft.Mod
 #     OutfitHistory.Changed(HistoryKinds.Update, outfit, "Added " + OptionText(selection) + " from " + graft.Mod);
 en: Added {0} from {1}
 tr: 已从“{1}”添加{0}
 
-# 57e996cc  InstallerParts.cs:202  Message =  | {0} = OptionText(selection); {1} = graft.Mod; {2} = m.Name; {3} = ReplacePlanner.N(fileCount, "file")
+# 57e996cc  InstallerParts.cs:367  Message =  | {0} = OptionText(selection); {1} = graft.Mod; {2} = m.Name; {3} = ReplacePlanner.N(fileCount, "file")
 #     return new InstallResult { Folder = outfit.Folder, FileCount = fileCount, Message = "Added " + OptionText(selection) + " from " + graft.Mod + " to ...
 en: Added {0} from {1} to {2} · {3}. Restart SF6 to load it.
 tr: 已从“{1}”添加{0}到“{2}” · {3}。重启SF6即可加载。
 
-# 12cdbf1f  InstallerParts.cs:225  IOException()  | {0} = from; {1} = String.Join(", ", codes.Where(c => c != code).Select(c => Characters.ByCode.Cont
+# 12cdbf1f  InstallerParts.cs:390  IOException()  | {0} = from; {1} = String.Join(", ", codes.Where(c => c != code).Select(c => Characters.ByCode.Cont
 #     if (codes.Any(c => c != code)) throw new IOException(from + ": these files belong to " + String.Join(", ", codes.Where(c => c != code).Select(c => ...
 en: {0}: these files belong to {1}; the Manager can't retarget mods.
 tr: {0}：这些文件属于{1}；管理器无法把MOD改到其他角色。
 
-# 55d3259b  InstallerParts.cs:227    | {0} = SlotText(folders)
+# 55d3259b  InstallerParts.cs:392    | {0} = SlotText(folders)
 #     if (mismatch != null) throw new IOException("Can't add " + OptionText(selection) + " from " + from + ": these files are made for " + mismatch + (fo...
 en: and the outfit is built on {0}
 tr: ，而这套服装基于{0}制作
 
-# a70810ed  InstallerParts.cs:227  IOException()  | {0} = OptionText(selection); {1} = from; {2} = mismatch + (folders.Count == 0 ? "" : " and the outfit is built on " + SlotText(
+# a70810ed  InstallerParts.cs:392  IOException()  | {0} = OptionText(selection); {1} = from; {2} = mismatch + (folders.Count == 0 ? "" : " and the outfit is built on " + SlotText(
 #     if (mismatch != null) throw new IOException("Can't add " + OptionText(selection) + " from " + from + ": these files are made for " + mismatch + (fo...
 en: Can't add {0} from {1}: these files are made for {2}. Materials point at their own outfit slot's files.
 tr: 无法从“{1}”添加{0}：这些文件是为{2}制作的。材质指向它们自己服装槽位的文件。
 
-# 8613c5cb  InstallerParts.cs:257  IOException()
+# 0d8aa648  InstallerParts.cs:424  IOException()
+#     if (current.Files.Count == 0) throw new IOException("none of its files are for this outfit any more");
+en: none of its files are for this outfit any more
+tr: 它已没有任何属于这套服装的文件
+
+# c94fd90d  InstallerParts.cs:428  
+#     if (fit == null || leftOut != null) throw new IOException("made for " + (SlotMismatch(current.Files.Keys, checkFolders, SceneOn(stage)) ?? "another...
+en: another outfit
+tr: 另一套服装
+
+# 86fd63e4  InstallerParts.cs:428  IOException()  | {0} = (SlotMismatch(current.Files.Keys, checkFolders, SceneOn(stage)) ?? "another outf
+#     if (fit == null || leftOut != null) throw new IOException("made for " + (SlotMismatch(current.Files.Keys, checkFolders, SceneOn(stage)) ?? "another...
+en: made for {0}
+tr: 为{0}制作
+
+# 8613c5cb  InstallerParts.cs:431  IOException()
 #     throw new IOException("The mod changed after it was opened. Reload it and try again.");
 en: The mod changed after it was opened. Reload it and try again.
 tr: 打开之后MOD发生了变化。请重新加载并重试。
 
-# ab675f74  InstallerParts.cs:278  IOException()
+# ab675f74  InstallerParts.cs:452  IOException()
 #     if (outfit == null || !outfit.Managed || part == null) throw new IOException("Select an outfit the Manager installed.");
-# ab675f74  InstallerParts.cs:289  IOException()
+# ab675f74  InstallerParts.cs:463  IOException()
 #     if (outfit == null || !outfit.Managed) throw new IOException("Select an outfit the Manager installed.");
 en: Select an outfit the Manager installed.
 tr: 请选择一套由管理器安装的服装。
 
-# 30a4c58c  InstallerParts.cs:279  IOException()
+# 30a4c58c  InstallerParts.cs:453  IOException()
 #     if (outfit.Parts == null || !outfit.Parts.Any(g => SamePart(g, part))) throw new IOException("That part is no longer on the outfit. Refresh and try...
 en: That part is no longer on the outfit. Refresh and try again.
 tr: 那个部件已不在这套服装上。请刷新后重试。
 
-# 170a2065  InstallerParts.cs:281  Message =  | {0} = GraftText(part); {1} = outfit.Name + result.PartsNote
+# 170a2065  InstallerParts.cs:455  Message =  | {0} = GraftText(part); {1} = outfit.Name + result.PartsNote
 #     result.Message = "Removed " + GraftText(part) + " from " + outfit.Name + result.PartsNote + ". Restart SF6 to load it.";
 en: Removed {0} from {1}. Restart SF6 to load it.
 tr: 已从“{1}”移除{0}。重启SF6即可加载。
 
-# 41fd0790  InstallerParts.cs:291  Message =  | {0} = outfit.Name + result.PartsNote.Replace(" · kept ", " · on it: ")
+# 41fd0790  InstallerParts.cs:465  Message =  | {0} = outfit.Name + result.PartsNote.Replace(" · kept ", " · on it: ")
 #     result.Message = "Saved the added parts of " + outfit.Name + result.PartsNote.Replace(" · kept ", " · on it: ") + ". Restart SF6 to load it.";
 en: Saved the added parts of {0}. Restart SF6 to load it.
 tr: 已保存“{0}”的已添加部件。重启SF6即可加载。
 
-# fa74e9aa  InstallerParts.cs:318    | {0} = options; {1} = (String.IsNullOrEmpty(g.Mod) ? Path.GetFileName(g.SourcePath ?? "") : g.Mod)
+# fa74e9aa  InstallerParts.cs:492    | {0} = options; {1} = (String.IsNullOrEmpty(g.Mod) ? Path.GetFileName(g.SourcePath ?? "") : g.Mod)
 #     return options + " from " + (String.IsNullOrEmpty(g.Mod) ? Path.GetFileName(g.SourcePath ?? "") : g.Mod);
-# fa74e9aa  MainFormAddParts.cs:276  Text =  | {0} = ReplacePlanner.N(fileCount, "file"); {1} = modName
+# fa74e9aa  MainFormAddParts.cs:279  Text =  | {0} = ReplacePlanner.N(fileCount, "file"); {1} = modName
 #     var source = new Label { UseMnemonic = false, Dock = DockStyle.Top, Height = 22, ForeColor = Palette.Muted, Font = Palette.Small, AutoEllipsis = tr...
 # fa74e9aa  MaterialCheck.cs:78    | {0} = String.Join(" + ", options); {1} = l.ModName
 #     layers.Add(new Layer { Shown = whole ? l.ModName : String.Join(" + ", options) + " from " + l.ModName, Mod = l.ModName, Source = l.SourcePath ?? ""...
 en: {0} from {1}
 tr: {0}，来自{1}
 
-# 00cf43c6  InstallerParts.cs:333  IOException()
+# 00cf43c6  InstallerParts.cs:507  IOException()
 #     if (!File.Exists(graft.SourcePath) && !Directory.Exists(graft.SourcePath)) throw new IOException("its mod is gone");
 # 00cf43c6  MainFormAddParts.cs:135  
 #     Note = PartSourceGone(r.Key) ? "its mod is gone" : r.Value ? ReplacePlanner.N((r.Key.Files ?? new List<string>()).Count, "file") : "off", NoteAccen...
 en: its mod is gone
 tr: 它的MOD已不在
 
-# 86fd63e4  InstallerParts.cs:335  IOException()  | {0} = mismatch
-#     if (mismatch != null) throw new IOException("made for " + mismatch);
-en: made for {0}
-tr: 为{0}制作
-
-# e879dd7c  InstallerParts.cs:351  IOException()
+# e879dd7c  InstallerParts.cs:523  IOException()
 #     if ((File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0) throw new IOException("The outfit folder contains a link; the Manager won't...
 en: The outfit folder contains a link; the Manager won't copy it.
 tr: 服装文件夹中含有链接，管理器不会复制它。
@@ -7682,57 +7701,64 @@ tr: 在这些选项中没有找到角色。
 en: Adding {0} to {1}…
 tr: 正在把{0}添加到“{1}”…
 
-# 862d84f7  MainFormAddParts.cs:272  Text =
+# 862d84f7  MainFormAddParts.cs:275  Text =
 #     Text = "Add to an installed outfit"; StartPosition = FormStartPosition.CenterParent;
 en: Add to an installed outfit
 tr: 添加到已安装的服装
 
-# 8a70ec3b  MainFormAddParts.cs:277  Text =
+# 8a70ec3b  MainFormAddParts.cs:280  Text =
 #     var note = new Label { UseMnemonic = false, Dock = DockStyle.Top, Height = 44, ForeColor = Palette.Muted, Font = Palette.Small, Padding = new Paddi...
 en: Copied into the outfit you pick; its files with the same names are replaced. Edit options and reinstalls of that outfit keep them.
 tr: 复制到你选择的服装中，同名文件会被替换。之后编辑这套服装的选项或重新安装时，这些文件都会保留。
 
-# 477fbac6  MainFormAddParts.cs:278  Text =  | {0} = character.ToUpperInvariant()
+# 477fbac6  MainFormAddParts.cs:281  Text =  | {0} = character.ToUpperInvariant()
 #     var caption = new Label { UseMnemonic = false, Dock = DockStyle.Top, Height = 28, Font = new Font(Lang.UiFont, 8F, FontStyle.Bold), ForeColor = Pal...
 en: {0} OUTFITS
 tr: {0}的服装
 
-# adfe5f9a  MainFormAddParts.cs:279  Empty =  | {0} = character
+# adfe5f9a  MainFormAddParts.cs:282  Empty =  | {0} = character
 #     rows = new OutfitRows(rowHeight) { Dock = DockStyle.Top, Name = "addPartsOutfits", AccessibleName = character + " outfits", Empty = "No " + charact...
 en: No {0} outfit installed by the Manager yet. Install one first.
 tr: 管理器还没有安装过{0}的服装。请先安装一套。
 
-# f0171c60  MainFormAddParts.cs:284  
+# f0171c60  MainFormAddParts.cs:289  
 #     string slot = built.Count == 0 ? "No outfit body" : String.Join(", ", built.Select(f => "Outfit " + Int32.Parse(f)));
 en: No outfit body
 tr: 没有服装身体
 
-# eaa81bfb  MainFormAddParts.cs:285  
-#     rows.Add(o, o.Name, slot + (o.Enabled ? "" : " · disabled") + (mismatch == null ? "" : " · these files are for " + mismatch), mismatch == null);
-en: · disabled
-tr: · 已禁用
-
-# 11ee073e  MainFormAddParts.cs:285    | {0} = mismatch
-#     rows.Add(o, o.Name, slot + (o.Enabled ? "" : " · disabled") + (mismatch == null ? "" : " · these files are for " + mismatch), mismatch == null);
+# 11ee073e  MainFormAddParts.cs:290    | {0} = mismatch
+#     string why = mismatch != null ? " · these files are for " + mismatch : leftOut != null ? " · adds its " + ReplacePlanner.N(fit.Count, "file") + ", ...
 en: · these files are for {0}
 tr: · 这些文件属于{0}
 
-# cf87367b  MainFormAddParts.cs:292  FlatButton()  | {0} = ReplacePlanner.N(fileCount, "file")
+# 3cd1565a  MainFormAddParts.cs:290    | {0} = ReplacePlanner.N(fit.Count, "file"); {1} = leftOut
+#     string why = mismatch != null ? " · these files are for " + mismatch : leftOut != null ? " · adds its " + ReplacePlanner.N(fit.Count, "file") + ", ...
+en: · adds its {0}, not the ones for {1}
+tr: · 只添加它的{0}，不添加属于{1}的文件
+
+# eaa81bfb  MainFormAddParts.cs:291  
+#     rows.Add(o, o.Name, slot + (o.Enabled ? "" : " · disabled") + why, fit != null, fit == null ? 0 : fit.Count);
+en: · disabled
+tr: · 已禁用
+
+# cf87367b  MainFormAddParts.cs:299  FlatButton()  | {0} = ReplacePlanner.N(fileCount, "file")
 #     addButton = new FlatButton("Add " + ReplacePlanner.N(fileCount, "file"), true) { Width = 150, Dock = DockStyle.Right, Font = Palette.Small, Name = ...
+# cf87367b  MainFormAddParts.cs:318  Text =  | {0} = ReplacePlanner.N(target == null ? fileCount : rows.SelectedFiles, "file")
+#     addButton.Text = "Add " + ReplacePlanner.N(target == null ? fileCount : rows.SelectedFiles, "file");
 en: Add {0}
 tr: 添加{0}
 
-# bc5928fd  MainFormAddParts.cs:311  
+# bc5928fd  MainFormAddParts.cs:319  
 #     summary.Text = target == null ? (rows.Count == 0 ? "" : "Choose an outfit.") : "Into " + target.Name;
 en: Choose an outfit.
 tr: 请选择一套服装。
 
-# 7ac51bde  MainFormAddParts.cs:311    | {0} = target.Name
+# 7ac51bde  MainFormAddParts.cs:319    | {0} = target.Name
 #     summary.Text = target == null ? (rows.Count == 0 ? "" : "Choose an outfit.") : "Into " + target.Name;
 en: Into {0}
 tr: 加到“{0}”
 
-# 03b3c110  MainFormAddParts.cs:337  
+# 03b3c110  MainFormAddParts.cs:345  
 #     internal string RowTextForTest(int index) { Row r = items[index]; return r.Title + " | " + r.Detail + (r.Usable ? "" : " | muted"); }
 en: | muted
 tr: | muted
@@ -8075,7 +8101,7 @@ tr: 重置选项
 
 # 03406a83  MainFormCleanup.cs:11  CleanupLabel =
 #     internal const string CleanupLabel = "Clean up game files";
-# 03406a83  ReplaceCleanup.cs:125  Change()
+# 03406a83  ReplaceCleanup.cs:199  Change()
 #     Change("Clean up game files", true, delegate(ReplaceState s)
 en: Clean up game files
 tr: 清理游戏文件
@@ -8502,6 +8528,8 @@ tr: 已永久删除“{0}”。
 
 # 8aa43902  MainFormDelete.cs:364  FinishLibraryDelete()  | {0} = label
 #     FinishLibraryDelete(group, outcome.Full, outcome.Permanent ? "Deleted " + label + " permanently." : "Moved " + label + " to the Recycle Bin.");
+# 8aa43902  ReplaceCleanup.cs:294  Add()  | {0} = gonePart
+#     if (gonePart != null) done.Add(why == null ? "Moved " + gonePart + " to the Recycle Bin." : "Deleted " + gonePart + ".");
 en: Moved {0} to the Recycle Bin.
 tr: 已把“{0}”移至回收站。
 
@@ -9480,7 +9508,7 @@ tr: 移除文件
 
 # 02fa3b0e  MainFormLeftoverFiles.cs:22    | {0} = ReplaceEngine.LeftoverFilesRemoveAction
 #     : fluffyRunning ? "Close the external mod manager to " + ReplaceEngine.LeftoverFilesRemoveAction + ": it may be installing or uninstalling them." :...
-# 02fa3b0e  ReplaceLeftoverFiles.cs:128  IOException()  | {0} = action
+# 02fa3b0e  ReplaceLeftoverFiles.cs:140  IOException()  | {0} = action
 #     if (GameProcesses.Probe.IsFluffyRunning()) throw new IOException("Close the external mod manager to " + action + ": it may be installing or uninsta...
 en: Close the external mod manager to {0}: it may be installing or uninstalling them.
 tr: 请关闭外部MOD管理器后再{0}：它可能正在安装或卸载这些文件。
@@ -12479,27 +12507,27 @@ tr: 部件“{0}”所属的MOD
 en: {0} no longer has what was added ({1})
 tr: {0}已没有当时添加的内容（{1}）
 
-# 162908c6  ManagerParts.cs:435  IOException()  | {0} = Path.GetFileName(path); {1} = Title(g)
+# 162908c6  ManagerParts.cs:436  IOException()  | {0} = Path.GetFileName(path); {1} = Title(g)
 #     if (size < 0 || !recorded.TryGetValue(path, out sha)) throw new IOException("the outfit's folder no longer has " + Path.GetFileName(path) + " of th...
 en: the outfit's folder no longer has {0} of the part {1}
 tr: 服装文件夹中已没有部件“{1}”的{0}
 
-# d7183763  ManagerParts.cs:441  IOException()  | {0} = label; {1} = Path.GetFileName(path)
+# d7183763  ManagerParts.cs:442  IOException()  | {0} = label; {1} = Path.GetFileName(path)
 #     if (!read().TryGetValue(path, out f)) throw new IOException(label + " no longer has " + Path.GetFileName(path));
 en: {0} no longer has {1}
 tr: {0}已没有{1}
 
-# ac934b05  ManagerParts.cs:446  IOException()
+# ac934b05  ManagerParts.cs:447  IOException()
 #     if (wants.Count == 0) throw new IOException("its parts have no files");
 en: its parts have no files
 tr: 它的部件没有文件
 
-# 9ecde5d5  ManagerParts.cs:476  IOException()
+# 9ecde5d5  ManagerParts.cs:477  IOException()
 #     if (SizeOf(temporary) != w.Size) throw new IOException("the outfit's folder changed while its parts were read");
 en: the outfit's folder changed while its parts were read
 tr: 读取部件期间服装文件夹发生了变化
 
-# 1f74d537  ManagerParts.cs:490  IOException()
+# 1f74d537  ManagerParts.cs:491  IOException()
 #     if (SizeOf(got) != w.Size) throw new IOException("a mod changed while its part was read");
 en: a mod changed while its part was read
 tr: 读取部件期间某个MOD发生了变化
@@ -16340,204 +16368,278 @@ tr: 无法下载{0}：{1}。\n\n请从{2}下载REFramework.zip，然后拖到这
 en: Upscaler
 tr: Upscaler
 
-# 8c191813  ReplaceCleanup.cs:30  CleanupAction =
+# 8c191813  ReplaceCleanup.cs:37  CleanupAction =
 #     internal const string CleanupAction = "clean up the game files";
 en: clean up the game files
 tr: 清理游戏文件
 
-# 726ef49c  ReplaceCleanup.cs:54  
+# 12652e1a  ReplaceCleanup.cs:75  IOException()  | {0} = dir; {1} = ex.Message.TrimEnd('.')
+#     throw new IOException("Can't read " + dir + " to look for linked folders in it (" + ex.Message.TrimEnd('.') + "), so nothing in natives was removed...
+en: Can't read {0} to look for linked folders in it ({1}), so nothing in natives was removed.
+tr: 无法读取{0}以查找其中的链接文件夹（{1}），因此natives中没有移除任何内容。
+
+# 2874833a  ReplaceCleanup.cs:102  IOException()  | {0} = Path.GetFileName(entry)
+#     if (!permanent) throw new IOException("Windows didn't move " + Path.GetFileName(entry) + " to the Recycle Bin; nothing more was deleted.");
+# 2874833a  ReplaceCleanup.cs:255  IOException()  | {0} = Path.GetFileName(pak)
+#     if (why == null) throw new IOException("Windows didn't move " + Path.GetFileName(pak) + " to the Recycle Bin; nothing more was deleted.");
+en: Windows didn't move {0} to the Recycle Bin; nothing more was deleted.
+tr: Windows没有把{0}移至回收站；没有再删除其他内容。
+
+# 726ef49c  ReplaceCleanup.cs:114  
 #     if (GameProcesses.Probe.IsGameRunning()) return "Close SF6 to clean up the game files.";
 en: Close SF6 to clean up the game files.
 tr: 请关闭SF6后再清理游戏文件。
 
-# ed0ea22a  ReplaceCleanup.cs:55  
+# ed0ea22a  ReplaceCleanup.cs:115  
 #     if (GameProcesses.Probe.IsFluffyRunning()) return "Close the external mod manager to clean up the game files.";
 en: Close the external mod manager to clean up the game files.
 tr: 请关闭外部MOD管理器后再清理游戏文件。
 
-# ffabe230  ReplaceCleanup.cs:56  
+# ffabe230  ReplaceCleanup.cs:116  
 #     if (JournalPending) return "An interrupted change has to finish first. Refresh and try again.";
 # ffabe230  ReplaceEngine.cs:1220  IOException()
 #     if (JournalPending) throw new IOException("An interrupted change has to finish first. Refresh and try again.");
 en: An interrupted change has to finish first. Refresh and try again.
 tr: 需要先完成被中断的更改。请刷新后重试。
 
-# a93a645a  ReplaceCleanup.cs:58    | {0} = fluffy.Warnings[0].TrimEnd('.')
+# a93a645a  ReplaceCleanup.cs:122    | {0} = fluffy.Warnings[0].TrimEnd('.')
 #     if (fluffy.Warnings.Count > 0) return "The external mod manager's list can't be read, so its files can't be told apart: " + fluffy.Warnings[0].Trim...
 en: The external mod manager's list can't be read, so its files can't be told apart: {0}.
 tr: 无法读取外部MOD管理器的列表，因此无法区分它的文件：{0}。
 
-# 9ef34451  ReplaceCleanup.cs:60  Format()
+# 9ef34451  ReplaceCleanup.cs:124  Format()
 #     return String.Format(fluffy.Mods.Count == 1 ? "Uninstall the mod your external mod manager lists first ({1}): its files are in the patch PAKs and t...
 en: Uninstall the mod your external mod manager lists first ({1}): its files are in the patch PAKs and the natives folder too.
 tr: 请先卸载外部MOD管理器列出的MOD（{1}）：它的文件也在补丁PAK和natives文件夹中。
 
-# fd3cd8ff  ReplaceCleanup.cs:60  Format()
+# fd3cd8ff  ReplaceCleanup.cs:124  Format()
 #     return String.Format(fluffy.Mods.Count == 1 ? "Uninstall the mod your external mod manager lists first ({1}): its files are in the patch PAKs and t...
 en: Uninstall the {0} mods your external mod manager lists first: their files are in the patch PAKs and the natives folder too.
 tr: 请先卸载外部MOD管理器列出的{0}个MOD：它们的文件也在补丁PAK和natives文件夹中。
 
-# 5ab809e9  ReplaceCleanup.cs:64  Format()
+# 5ab809e9  ReplaceCleanup.cs:128  Format()
 #     return String.Format(dry.Unproven.Count == 1 ? "{0} game entry is invalidated and nothing proves its value, so a file in natives may stand in for i...
 en: {0} game entry is invalidated and nothing proves its value, so a file in natives may stand in for it: verify SF6's files in Steam first.
 tr: {0}个游戏条目已失效，且没有依据能证明其值，因此natives中的文件可能在替代它：请先在Steam中验证SF6的文件完整性。
 
-# 5fe2b6bc  ReplaceCleanup.cs:64  Format()
+# 5fe2b6bc  ReplaceCleanup.cs:128  Format()
 #     return String.Format(dry.Unproven.Count == 1 ? "{0} game entry is invalidated and nothing proves its value, so a file in natives may stand in for i...
 en: {0} game entries are invalidated and nothing proves their values, so files in natives may stand in for them: verify SF6's files in Steam first.
 tr: {0}个游戏条目已失效，且没有依据能证明其值，因此natives中的文件可能在替代它们：请先在Steam中验证SF6的文件完整性。
 
-# 78479e93  ReplaceCleanup.cs:101  Format()
+# 78479e93  ReplaceCleanup.cs:174  Format()
 #     if (plan.TurnOff > 0) lines.Add(String.Format(plan.TurnOff == 1 ? "• 1 mod is turned off first, as Turn outfit mods off does. Turn mods back on bri...
 en: • 1 mod is turned off first, as Turn outfit mods off does. Turn mods back on brings it back.
 tr: • 先像“关闭服装MOD”那样关闭1个MOD。“重新开启MOD”可以恢复它。
 
-# c52e8ef9  ReplaceCleanup.cs:101  Format()
+# c52e8ef9  ReplaceCleanup.cs:174  Format()
 #     if (plan.TurnOff > 0) lines.Add(String.Format(plan.TurnOff == 1 ? "• 1 mod is turned off first, as Turn outfit mods off does. Turn mods back on bri...
 en: • {0} mods are turned off first, as Turn outfit mods off does. Turn mods back on brings them back.
 tr: • 先像“关闭服装MOD”那样关闭{0}个MOD。“重新开启MOD”可以恢复它们。
 
-# 878e9d29  ReplaceCleanup.cs:102  Format()
+# 878e9d29  ReplaceCleanup.cs:175  Format()
 #     if (plan.Repair > 0) lines.Add(String.Format(plan.Repair == 1 ? "• 1 game entry another tool invalidated is put back." : "• {0} game entries anothe...
 en: • 1 game entry another tool invalidated is put back.
 tr: • 放回1个被其他工具设为失效的游戏条目。
 
-# a7e808d6  ReplaceCleanup.cs:102  Format()
+# a7e808d6  ReplaceCleanup.cs:175  Format()
 #     if (plan.Repair > 0) lines.Add(String.Format(plan.Repair == 1 ? "• 1 game entry another tool invalidated is put back." : "• {0} game entries anothe...
 en: • {0} game entries another tool invalidated are put back.
 tr: • 放回{0}个被其他工具设为失效的游戏条目。
 
-# df1324ff  ReplaceCleanup.cs:103  Format()
+# df1324ff  ReplaceCleanup.cs:176  Format()
 #     if (plan.Paks.Count > 0) lines.Add(String.Format(plan.Paks.Count == 1 ? "• 1 patch PAK goes ({1}). Slotsloader builds its own again when SF6 starts...
 en: • 1 patch PAK goes ({1}). Slotsloader builds its own again when SF6 starts with your mods on.
 tr: • 移走1个补丁PAK（{1}）。在开启MOD的情况下启动SF6时，Slotsloader会重新生成自己的PAK。
 
-# 0486c10a  ReplaceCleanup.cs:103  Format()
+# 0486c10a  ReplaceCleanup.cs:176  Format()
 #     if (plan.Paks.Count > 0) lines.Add(String.Format(plan.Paks.Count == 1 ? "• 1 patch PAK goes ({1}). Slotsloader builds its own again when SF6 starts...
 en: • {0} patch PAKs go ({1}). Slotsloader builds its own again when SF6 starts with your mods on.
 tr: • 移走{0}个补丁PAK（{1}）。在开启MOD的情况下启动SF6时，Slotsloader会重新生成自己的PAK。
 
-# 0009d22f  ReplaceCleanup.cs:104  Add()
+# 0009d22f  ReplaceCleanup.cs:177  Add()
 #     if (plan.NativesExists) lines.Add(plan.NativesFiles == 0 ? "• The natives folder goes; only your mods' files are in it." : String.Format(plan.Nativ...
 en: • The natives folder goes; only your mods' files are in it.
 tr: • 移走natives文件夹；里面只有你的MOD的文件。
 
-# d2273bdc  ReplaceCleanup.cs:104  Format()
+# d2273bdc  ReplaceCleanup.cs:177  Format()
 #     if (plan.NativesExists) lines.Add(plan.NativesFiles == 0 ? "• The natives folder goes; only your mods' files are in it." : String.Format(plan.Nativ...
 en: • The natives folder goes, with 1 file that is not this Manager's ({1}).
 tr: • 移走natives文件夹，其中有1个文件不属于本管理器（{1}）。
 
-# 552fc73a  ReplaceCleanup.cs:104  Format()
+# 552fc73a  ReplaceCleanup.cs:177  Format()
 #     if (plan.NativesExists) lines.Add(plan.NativesFiles == 0 ? "• The natives folder goes; only your mods' files are in it." : String.Format(plan.Nativ...
 en: • The natives folder goes, with {0} files that are not this Manager's ({1}).
 tr: • 移走natives文件夹，其中有{0}个文件不属于本管理器（{1}）。
 
-# 827d0f4f  ReplaceCleanup.cs:105  Add()
+# 88d3407a  ReplaceCleanup.cs:178  Format()
+#     if (plan.Links.Count > 0) lines.Add(String.Format(plan.Links.Count == 1 ? "• The linked folder {0} stays, and what it points to is not touched." : ...
+en: • The linked folder {0} stays, and what it points to is not touched.
+tr: • 链接文件夹{0}会保留，其指向的内容不受影响。
+
+# 9a81aac1  ReplaceCleanup.cs:178  Format()
+#     if (plan.Links.Count > 0) lines.Add(String.Format(plan.Links.Count == 1 ? "• The linked folder {0} stays, and what it points to is not touched." : ...
+en: • The linked folders {0} stay, and what they point to is not touched.
+tr: • 链接文件夹{0}会保留，其指向的内容不受影响。
+
+# 827d0f4f  ReplaceCleanup.cs:179  Add()
 #     lines.Add(plan.BinUnavailable == null ? "They go to the Recycle Bin. The game's re_chunk_000.pak and its DLC stay, and so do REFramework, your extr...
 en: They go to the Recycle Bin. The game's re_chunk_000.pak and its DLC stay, and so do REFramework, your extra outfits and your library.
 tr: 它们会移至回收站。游戏的re_chunk_000.pak及其DLC会保留，REFramework、你的额外服装和MOD库也会保留。
 
-# b63b6d68  ReplaceCleanup.cs:105  Add()  | {0} = plan.BinUnavailable
+# b63b6d68  ReplaceCleanup.cs:179  Add()  | {0} = plan.BinUnavailable
 #     lines.Add(plan.BinUnavailable == null ? "They go to the Recycle Bin. The game's re_chunk_000.pak and its DLC stay, and so do REFramework, your extr...
 en: The Recycle Bin can't take them ({0}), so they are deleted for good. The game's re_chunk_000.pak and its DLC stay, and so do REFramework, your extra outfits and your library.
 tr: 回收站无法接收它们（{0}），因此会被永久删除。游戏的re_chunk_000.pak及其DLC会保留，REFramework、你的额外服装和MOD库也会保留。
 
-# ba6be77e  ReplaceCleanup.cs:116  IOException()  | {0} = plan.BinUnavailable
+# ba6be77e  ReplaceCleanup.cs:190  IOException()  | {0} = plan.BinUnavailable
 #     if (plan.BinUnavailable != null && !allowPermanent) throw new IOException("The Recycle Bin can't take the files (" + plan.BinUnavailable + "), so n...
 en: The Recycle Bin can't take the files ({0}), so nothing was changed.
 tr: 回收站无法接收这些文件（{0}），因此未做任何更改。
 
-# 26212f7e  ReplaceCleanup.cs:138  Format()
+# 26212f7e  ReplaceCleanup.cs:212  Format()
 #     done.Add(String.Format(off == 1 ? "Turned 1 mod off (Turn mods back on brings it back)." : "Turned {0} mods off (Turn mods back on brings them back...
 en: Turned 1 mod off (Turn mods back on brings it back).
 tr: 已关闭1个MOD（“重新开启MOD”可以恢复它）。
 
-# 71ffdd4a  ReplaceCleanup.cs:138  Format()
+# 71ffdd4a  ReplaceCleanup.cs:212  Format()
 #     done.Add(String.Format(off == 1 ? "Turned 1 mod off (Turn mods back on brings it back)." : "Turned {0} mods off (Turn mods back on brings them back...
 en: Turned {0} mods off (Turn mods back on brings them back).
 tr: 已关闭{0}个MOD（“重新开启MOD”可以恢复它们）。
 
-# b8f46b8b  ReplaceCleanup.cs:147    | {0} = ex.Message
-#     catch (IOException ex) { throw new IOException(String.Join(" ", done.Concat(new[] { "Stopped before deleting anything: " + ex.Message }))); }
-# b8f46b8b  ReplaceCleanup.cs:148    | {0} = r.Message
-#     if (r.Unproven.Count > 0) throw new IOException(String.Join(" ", done.Concat(new[] { "Stopped before deleting anything: " + r.Message })));
+# b8f46b8b  ReplaceCleanup.cs:221  Stopped()  | {0} = ex.Message
+#     catch (IOException ex) { throw Stopped(done, "Stopped before deleting anything: " + ex.Message, ex); }
+# b8f46b8b  ReplaceCleanup.cs:222  Stopped()  | {0} = r.Message
+#     if (r.Unproven.Count > 0) throw Stopped(done, "Stopped before deleting anything: " + r.Message, null);
 en: Stopped before deleting anything: {0}
 tr: 在删除任何内容之前已停止：{0}
 
-# 8e1aa730  ReplaceCleanup.cs:149  Format()
+# 8e1aa730  ReplaceCleanup.cs:223  Format()
 #     if (r.Repaired.Count > 0) done.Add(String.Format(r.Repaired.Count == 1 ? "Put back 1 game entry another tool invalidated." : "Put back {0} game ent...
 en: Put back 1 game entry another tool invalidated.
 tr: 已放回1个被其他工具设为失效的游戏条目。
 
-# 5162f880  ReplaceCleanup.cs:149  Format()
+# 5162f880  ReplaceCleanup.cs:223  Format()
 #     if (r.Repaired.Count > 0) done.Add(String.Format(r.Repaired.Count == 1 ? "Put back 1 game entry another tool invalidated." : "Put back {0} game ent...
 en: Put back {0} game entries other tools invalidated.
 tr: 已放回{0}个被其他工具设为失效的游戏条目。
 
-# b4e3c991  ReplaceCleanup.cs:168    | {0} = why
-#     throw new IOException(String.Join(" ", done.Concat(new[] { "The Recycle Bin can't take the files (" + why + "), so nothing was deleted." })));
+# b4e3c991  ReplaceCleanup.cs:245  IOException()  | {0} = why
+#     throw new IOException("The Recycle Bin can't take the files (" + why + "), so nothing was deleted.");
 en: The Recycle Bin can't take the files ({0}), so nothing was deleted.
 tr: 回收站无法接收这些文件（{0}），因此未删除任何内容。
 
-# 2874833a  ReplaceCleanup.cs:178    | {0} = Path.GetFileName(pak)
-#     if (why == null) throw new IOException(String.Join(" ", done.Concat(new[] { "Windows didn't move " + Path.GetFileName(pak) + " to the Recycle Bin; ...
-en: Windows didn't move {0} to the Recycle Bin; nothing more was deleted.
-tr: Windows没有把{0}移至回收站；没有再删除其他内容。
-
-# faa9e155  ReplaceCleanup.cs:190  
-#     if (why == null) throw new IOException(String.Join(" ", done.Concat(new[] { "Windows didn't move the natives folder to the Recycle Bin; it stays." ...
+# faa9e155  ReplaceCleanup.cs:270  IOException()
+#     if (why == null) throw new IOException("Windows didn't move the natives folder to the Recycle Bin; it stays.");
 en: Windows didn't move the natives folder to the Recycle Bin; it stays.
 tr: Windows没有把natives文件夹移至回收站；它会保留。
 
-# 445c4738  ReplaceCleanup.cs:195  
+# 8013fec9  ReplaceCleanup.cs:283  IOException()
+#     if (done.Count == 0 && paks == 0 && nativesGone == 0 && !nativesWhole) { if (ex is OperationCanceledException) throw new IOException("Cancelled: no...
+en: Cancelled: nothing was changed.
+tr: 已取消：没有做任何更改。
+
+# be92a003  ReplaceCleanup.cs:285  Format()
+#     if (paks > 0) said.Add(String.Format(why == null ? "Moved {0} ({1}) to the Recycle Bin." : "Deleted {0} ({1}).", ReplacePlanner.N(paks, "patch PAK"...
+en: Moved {0} ({1}) to the Recycle Bin.
+tr: 已将{0}（{1}）移至回收站。
+
+# ff0d6877  ReplaceCleanup.cs:285  Format()
+#     if (paks > 0) said.Add(String.Format(why == null ? "Moved {0} ({1}) to the Recycle Bin." : "Deleted {0} ({1}).", ReplacePlanner.N(paks, "patch PAK"...
+en: Deleted {0} ({1}).
+tr: 已删除{0}（{1}）。
+
+# da63ce40  ReplaceCleanup.cs:286  Format()
+#     if (nativesGone > 0) said.Add(String.Format(why == null ? "Moved {0} from the natives folder to the Recycle Bin." : "Deleted {0} from the natives f...
+en: Moved {0} from the natives folder to the Recycle Bin.
+tr: 已将natives文件夹中的{0}移至回收站。
+
+# 4b32ca89  ReplaceCleanup.cs:286  Format()
+#     if (nativesGone > 0) said.Add(String.Format(why == null ? "Moved {0} from the natives folder to the Recycle Bin." : "Deleted {0} from the natives f...
+en: Deleted {0} from the natives folder.
+tr: 已删除natives文件夹中的{0}。
+
+# 66c8010e  ReplaceCleanup.cs:286  Format()
+#     if (nativesGone > 0) said.Add(String.Format(why == null ? "Moved {0} from the natives folder to the Recycle Bin." : "Deleted {0} from the natives f...
+en: 1 file or folder
+tr: 1个文件或文件夹
+
+# 22410fde  ReplaceCleanup.cs:286  Format()  | {0} = nativesGone
+#     if (nativesGone > 0) said.Add(String.Format(why == null ? "Moved {0} from the natives folder to the Recycle Bin." : "Deleted {0} from the natives f...
+en: {0} files and folders
+tr: {0}个文件和文件夹
+
+# 54a93f9e  ReplaceCleanup.cs:287  
+#     throw Stopped(said, "Stopped: " + (ex is OperationCanceledException ? "the move to the Recycle Bin was cancelled." : ex.Message), ex);
+en: the move to the Recycle Bin was cancelled.
+tr: 移至回收站的操作已取消。
+
+# 983be4e7  ReplaceCleanup.cs:287  Stopped()  | {0} = (ex is OperationCanceledException ? "the move to the Recycle Bin was cancelled."
+#     throw Stopped(said, "Stopped: " + (ex is OperationCanceledException ? "the move to the Recycle Bin was cancelled." : ex.Message), ex);
+en: Stopped: {0}
+tr: 已停止：{0}
+
+# 445c4738  ReplaceCleanup.cs:289  
 #     string where = why == null ? "to the Recycle Bin" : "for good";
 en: to the Recycle Bin
 tr: 移至回收站
 
-# 45365e3f  ReplaceCleanup.cs:195  
+# 45365e3f  ReplaceCleanup.cs:289  
 #     string where = why == null ? "to the Recycle Bin" : "for good";
 en: for good
 tr: 永久删除
 
-# 6f92921e  ReplaceCleanup.cs:196  Format()
-#     if (paks > 0 && nativesFiles > 0) done.Add(String.Format(why == null ? "Moved {0} ({1}) and the natives folder ({2}, {3}) to the Recycle Bin." : "D...
-en: Moved {0} ({1}) and the natives folder ({2}, {3}) to the Recycle Bin.
-tr: 已将{0}（{1}）和natives文件夹（{2}，{3}）移至回收站。
+# 86f3db89  ReplaceCleanup.cs:291  Format()
+#     string nativesPart = kept.Count > 0 ? String.Format("{0} ({1}) from the natives folder", ReplacePlanner.N(nativesFiles, "file"), Utilities.Friendly...
+en: {0} ({1}) from the natives folder
+tr: natives文件夹中的{0}（{1}）
 
-# 4928c6b3  ReplaceCleanup.cs:196  Format()
-#     if (paks > 0 && nativesFiles > 0) done.Add(String.Format(why == null ? "Moved {0} ({1}) and the natives folder ({2}, {3}) to the Recycle Bin." : "D...
-en: Deleted {0} ({1}) and the natives folder ({2}, {3}).
-tr: 已删除{0}（{1}）和natives文件夹（{2}，{3}）。
+# c91209c2  ReplaceCleanup.cs:292  Format()
+#     : String.Format("the natives folder ({0}, {1})", ReplacePlanner.N(nativesFiles, "file"), Utilities.FriendlyBytes(nativesBytes));
+en: the natives folder ({0}, {1})
+tr: natives文件夹（{0}，{1}）
 
-# be92a003  ReplaceCleanup.cs:197  Format()
-#     else if (paks > 0) done.Add(String.Format(why == null ? "Moved {0} ({1}) to the Recycle Bin." : "Deleted {0} ({1}).", ReplacePlanner.N(paks, "patch...
-en: Moved {0} ({1}) to the Recycle Bin.
-tr: 已将{0}（{1}）移至回收站。
+# 9cb165b6  ReplaceCleanup.cs:294  Add()  | {0} = gonePart
+#     if (gonePart != null) done.Add(why == null ? "Moved " + gonePart + " to the Recycle Bin." : "Deleted " + gonePart + ".");
+# 9cb165b6  ReplaceEngineVanilla.cs:68  Add()  | {0} = ReplacePlanner.N(paks, "patch PAK")
+#     if (paks > 0) done.Add("Deleted " + ReplacePlanner.N(paks, "patch PAK") + ".");
+en: Deleted {0}.
+tr: 已删除{0}。
 
-# ff0d6877  ReplaceCleanup.cs:197  Format()
-#     else if (paks > 0) done.Add(String.Format(why == null ? "Moved {0} ({1}) to the Recycle Bin." : "Deleted {0} ({1}).", ReplacePlanner.N(paks, "patch...
-en: Deleted {0} ({1}).
-tr: 已删除{0}（{1}）。
+# 9f93e30d  ReplaceCleanup.cs:299  Format()
+#     done.Add(String.Format(kept.Count == 1 ? "The linked folder {0} stays." : "The linked folders {0} stay.", names));
+en: The linked folder {0} stays.
+tr: 链接文件夹{0}保留。
 
-# 837c7b31  ReplaceCleanup.cs:198  Format()
-#     else if (nativesFiles > 0) done.Add(String.Format(why == null ? "Moved the natives folder ({0}, {1}) to the Recycle Bin." : "Deleted the natives fo...
-en: Moved the natives folder ({0}, {1}) to the Recycle Bin.
-tr: 已将natives文件夹（{0}，{1}）移至回收站。
+# e24c5cd2  ReplaceCleanup.cs:299  Format()
+#     done.Add(String.Format(kept.Count == 1 ? "The linked folder {0} stays." : "The linked folders {0} stay.", names));
+en: The linked folders {0} stay.
+tr: 链接文件夹{0}保留。
 
-# 1670a16c  ReplaceCleanup.cs:198  Format()
-#     else if (nativesFiles > 0) done.Add(String.Format(why == null ? "Moved the natives folder ({0}, {1}) to the Recycle Bin." : "Deleted the natives fo...
-en: Deleted the natives folder ({0}, {1}).
-tr: 已删除natives文件夹（{0}，{1}）。
+# f1fe2a47  ReplaceCleanup.cs:312  Stopped()  | {0} = ex.Message
+#     catch (IOException ex) { throw Stopped(done, "Stopped before the Manager's records were updated: " + ex.Message, ex); }
+en: Stopped before the Manager's records were updated: {0}
+tr: 在更新管理器记录之前停止：{0}
 
-# 350fcfc5  ReplaceCleanup.cs:208  Add()
+# 350fcfc5  ReplaceCleanup.cs:314  Add()
 #     if (LoaderCostumePak.LoaderPresent(GameRoot)) done.Add("Slotsloader was not installed by this Manager, so it stays: it builds its paks again when S...
 en: Slotsloader was not installed by this Manager, so it stays: it builds its paks again when SF6 starts.
 tr: Slotsloader不是由本管理器安装的，因此会保留：SF6启动时它会重新生成自己的PAK。
 
-# e70fa8c9  ReplaceCleanup.cs:209  Add()
-#     done.Add("The game files are clean.");
+# 4e800aed  ReplaceCleanup.cs:315  Add()
+#     done.Add(kept.Count > 0 ? "The game files are clean, apart from the linked folders." : "The game files are clean.");
+en: The game files are clean, apart from the linked folders.
+tr: 除链接文件夹外，游戏文件已清理干净。
+
+# e70fa8c9  ReplaceCleanup.cs:315  Add()
+#     done.Add(kept.Count > 0 ? "The game files are clean, apart from the linked folders." : "The game files are clean.");
 en: The game files are clean.
 tr: 游戏文件是干净的。
+
+# ebe7303c  ReplaceCleanup.cs:322  
+#     string text = String.Join(" ", done.Concat(new[] { why, "The game files are not clean yet: Clean up game files again finishes it." }));
+en: The game files are not clean yet: Clean up game files again finishes it.
+tr: 游戏文件尚未清理干净：再次运行“清理游戏文件”即可完成。
 
 # 513de4fb  ReplaceEngine.cs:135  base()
 #     internal sealed class SimulatedCrashException : Exception { internal SimulatedCrashException() : base("Simulated crash for a recovery test.") { } }
@@ -17303,30 +17405,55 @@ tr: 保持开启，因为它也是工具类MOD：{0}。
 en: Left on, because they are also a tool mod: {0}.
 tr: 保持开启，因为它们也是工具类MOD：{0}。
 
-# df261826  ReplaceEngineModsOff.cs:44  Change()
+# df261826  ReplaceEngineModsOff.cs:46  Change()
 #     string on = Change("Turn outfit mods back on", true, delegate(ReplaceState s)
 en: Turn outfit mods back on
 tr: 重新开启服装MOD
 
-# afbb6fae  ReplaceEngineModsOff.cs:46  IOException()
+# afbb6fae  ReplaceEngineModsOff.cs:48  IOException()
 #     if (s.ModsOff == null) throw new IOException("Outfit mods are not off.");
 en: Outfit mods are not off.
 tr: 服装MOD没有关闭。
 
-# 22a7a3f5  ReplaceEngineModsOff.cs:54  Add()
+# 07445082  ReplaceEngineModsOff.cs:56  Add()
+#     if (renumbered > 0) said.Add(renumbered == 1 ? "Another PAK took the patch number of 1 PAK mod file meanwhile, so it moved to the next free number."
+en: Another PAK took the patch number of 1 PAK mod file meanwhile, so it moved to the next free number.
+tr: 在此期间另一个PAK占用了1个PAK MOD文件的补丁编号，因此它已移到下一个空闲编号。
+
+# 9a1daf78  ReplaceEngineModsOff.cs:57  Format()
+#     : String.Format(taken == 1 ? "Another PAK took the patch number of 1 PAK mod file meanwhile, so {1} PAK mod files moved to the next free numbers (t...
+en: Another PAK took the patch number of 1 PAK mod file meanwhile, so {1} PAK mod files moved to the next free numbers (their order stays).
+tr: 在此期间另一个PAK占用了1个PAK MOD文件的补丁编号，因此{1}个PAK MOD文件已移到之后的空闲编号（顺序不变）。
+
+# 546a54ec  ReplaceEngineModsOff.cs:57  Format()
+#     : String.Format(taken == 1 ? "Another PAK took the patch number of 1 PAK mod file meanwhile, so {1} PAK mod files moved to the next free numbers (t...
+en: Other PAKs took the patch numbers of {0} PAK mod files meanwhile, so {1} PAK mod files moved to the next free numbers (their order stays).
+tr: 在此期间其他PAK占用了{0}个PAK MOD文件的补丁编号，因此{1}个PAK MOD文件已移到之后的空闲编号（顺序不变）。
+
+# 22a7a3f5  ReplaceEngineModsOff.cs:58  Add()
 #     if (loader) said.Add("Slotsloader builds its costume pak again when SF6 starts.");
 en: Slotsloader builds its costume pak again when SF6 starts.
 tr: SF6启动时，Slotsloader会重新生成它的服装PAK。
 
-# ae06a2fe  ReplaceEngineModsOff.cs:55  Format()
+# ae06a2fe  ReplaceEngineModsOff.cs:59  Format()
 #     if (gone > 0) said.Add(String.Format(gone == 1 ? "{0} mod uninstalled meanwhile was skipped." : "{0} mods uninstalled meanwhile were skipped.", gon...
 en: {0} mod uninstalled meanwhile was skipped.
 tr: 有{0}个MOD在此期间已被卸载，已跳过。
 
-# 13ea2bfa  ReplaceEngineModsOff.cs:55  Format()
+# 13ea2bfa  ReplaceEngineModsOff.cs:59  Format()
 #     if (gone > 0) said.Add(String.Format(gone == 1 ? "{0} mod uninstalled meanwhile was skipped." : "{0} mods uninstalled meanwhile were skipped.", gon...
 en: {0} mods uninstalled meanwhile were skipped.
 tr: 有{0}个MOD在此期间已被卸载，已跳过。
+
+# 6540189e  ReplaceEngineModsOff.cs:97  IOException()  | {0} = p.Key.Name; {1} = name
+#     if (File.Exists(to)) throw new IOException("The stored copy of " + p.Key.Name + " can't move to " + name + ": a file is there.");
+en: The stored copy of {0} can't move to {1}: a file is there.
+tr: {0}的存储副本无法移到{1}：那里已有文件。
+
+# 228d995c  ReplaceEngineModsOff.cs:98  IOException()  | {0} = p.Key.Name; {1} = p.Value.Path
+#     if (!File.Exists(from)) throw new IOException("The stored copy of " + p.Key.Name + " (" + p.Value.Path + ") is missing: reinstall it from its sourc...
+en: The stored copy of {0} ({1}) is missing: reinstall it from its source.
+tr: {0}的存储副本（{1}）丢失：请从其来源重新安装。
 
 # a633884d  ReplaceEngineRecovery.cs:64  TrashFailedStart =
 #     internal const string TrashFailedStart = "The copy for Undo and Recovery wasn't saved";
@@ -17417,7 +17544,7 @@ tr: {0}它的来源已不存在，因此剩余文件已移至回收站。
 
 # f3c28db7  ReplaceEngineUninstall.cs:96  
 #     return (message + " Its source is gone and the Recycle Bin can't take its files (" + (why ?? "Windows left them in place") + "), so they were delet...
-# f3c28db7  ReplaceLeftoverFiles.cs:257  
+# f3c28db7  ReplaceLeftoverFiles.cs:281  
 #     if (Directory.Exists(store)) { Directory.Delete(store, true); Program.LogLine("Removed leftover files deleted: the Recycle Bin can't take them (" +...
 en: Windows left them in place
 tr: Windows没有移动它们
@@ -17461,11 +17588,6 @@ tr: 已卸载外部MOD管理器的{0}。
 #     if (mine > 0) done.Add("Removed this Manager's " + ReplacePlanner.N(mine, "mod") + ".");
 en: Removed this Manager's {0}.
 tr: 已移除本管理器的{0}。
-
-# 9cb165b6  ReplaceEngineVanilla.cs:68  Add()  | {0} = ReplacePlanner.N(paks, "patch PAK")
-#     if (paks > 0) done.Add("Deleted " + ReplacePlanner.N(paks, "patch PAK") + ".");
-en: Deleted {0}.
-tr: 已删除{0}。
 
 # b2bbd9b0  ReplaceEngineVanilla.cs:70  Add()  | {0} = ReplacePlanner.N(natives, "file")
 #     if (natives > 0) done.Add("Deleted the natives folder (" + ReplacePlanner.N(natives, "file") + ").");
@@ -17537,72 +17659,82 @@ tr: 残留文件
 en: SF6 leftover files
 tr: SF6残留文件
 
-# a1e886ce  ReplaceLeftoverFiles.cs:123  Format()
+# a1e886ce  ReplaceLeftoverFiles.cs:135  Format()
 #     return String.Format(set.Files.Count == 1 ? "1 loose file in natives no mod manager lists ({1}): {2}" : "{0} loose files in natives no mod manager ...
 en: 1 loose file in natives no mod manager lists ({1}): {2}
 tr: natives中有1个没有MOD管理器列出的松散文件（{1}）：{2}
 
-# 3e107515  ReplaceLeftoverFiles.cs:123  Format()
+# 3e107515  ReplaceLeftoverFiles.cs:135  Format()
 #     return String.Format(set.Files.Count == 1 ? "1 loose file in natives no mod manager lists ({1}): {2}" : "{0} loose files in natives no mod manager ...
 en: {0} loose files in natives no mod manager lists ({1}): {2}
 tr: natives中有{0}个没有MOD管理器列出的松散文件（{1}）：{2}
 
-# 9228d19b  ReplaceLeftoverFiles.cs:143  IOException()
+# 9228d19b  ReplaceLeftoverFiles.cs:156  IOException()
 #     throw new IOException(set.Waiting > 0 ? "The leftover files may stand in for game files another tool turned off: Repair those game entries first. N...
 en: The leftover files may stand in for game files another tool turned off: Repair those game entries first. Nothing was changed.
 tr: 这些残留文件可能在替代其他工具关闭的游戏文件：请先修复这些游戏条目。未做任何更改。
 
-# 87d947c1  ReplaceLeftoverFiles.cs:144  IOException()
+# 87d947c1  ReplaceLeftoverFiles.cs:157  IOException()
 #     : "There are no leftover files any more (a mod manager lists them now, or they are gone). Nothing was changed.");
 en: There are no leftover files any more (a mod manager lists them now, or they are gone). Nothing was changed.
 tr: 已经没有残留文件了（现在有MOD管理器列出它们，或它们已不存在）。未做任何更改。
 
-# 6f872394  ReplaceLeftoverFiles.cs:176  Format()
+# a6515b76  ReplaceLeftoverFiles.cs:178  IOException()  | {0} = f.Path
+#     throw new IOException(f.Path + " can't leave the game folder (in use?). Nothing was removed.");
+en: {0} can't leave the game folder (in use?). Nothing was removed.
+tr: {0}无法移出游戏文件夹（正在使用？）。未移除任何内容。
+
+# e155782e  ReplaceLeftoverFiles.cs:193  IOException()  | {0} = failure.Message; {1} = folder
+#     else throw new IOException(failure.Message + " Some files couldn't go back; their copies are in " + folder + ".", failure);
+en: {0} Some files couldn't go back; their copies are in {1}.
+tr: {0} 部分文件无法放回；它们的副本在{1}中。
+
+# 6f872394  ReplaceLeftoverFiles.cs:200  Format()
 #     return set.Waiting > 0 ? String.Format(set.Waiting == 1 ? "1 file stays: it may stand in for a game file another tool turned off. Repair that game ...
 en: 1 file stays: it may stand in for a game file another tool turned off. Repair that game entry, then remove it.
 tr: 1个文件保留：它可能在替代其他工具关闭的游戏文件。请修复该游戏条目，然后再移除它。
 
-# e319324d  ReplaceLeftoverFiles.cs:176  Format()
+# e319324d  ReplaceLeftoverFiles.cs:200  Format()
 #     return set.Waiting > 0 ? String.Format(set.Waiting == 1 ? "1 file stays: it may stand in for a game file another tool turned off. Repair that game ...
 en: {0} files stay: they may stand in for game files another tool turned off. Repair those game entries, then remove them.
 tr: {0}个文件保留：它们可能在替代其他工具关闭的游戏文件。请修复这些游戏条目，然后再移除它们。
 
-# b783fc2c  ReplaceLeftoverFiles.cs:209  IOException()
+# b783fc2c  ReplaceLeftoverFiles.cs:233  IOException()
 #     if (r == null) throw new IOException("The removed leftover files are missing. Nothing was changed.");
 en: The removed leftover files are missing. Nothing was changed.
 tr: 找不到已移除的残留文件。未做任何更改。
 
-# 03fcc125  ReplaceLeftoverFiles.cs:211  IOException()  | {0} = r.GameRoot
+# 03fcc125  ReplaceLeftoverFiles.cs:235  IOException()  | {0} = r.GameRoot
 #     throw new IOException("The leftover files were removed from another game folder (" + r.GameRoot + "). Nothing was changed.");
 en: The leftover files were removed from another game folder ({0}). Nothing was changed.
 tr: 这些残留文件是从另一个游戏文件夹（{0}）移除的。未做任何更改。
 
-# 24e24e25  ReplaceLeftoverFiles.cs:225    | {0} = taken
+# 24e24e25  ReplaceLeftoverFiles.cs:249    | {0} = taken
 #     Program.LogLine("Leftover files put back: " + back + (taken > 0 ? ", " + taken + " left out (another file is at their place)" : ""));
 en: , {0} left out (another file is at their place)
 tr: ，{0}个未放回（原位置已有其他文件）
 
-# 53af5147  ReplaceLeftoverFiles.cs:226  Format()
+# 53af5147  ReplaceLeftoverFiles.cs:250  Format()
 #     string done = String.Format(back == 1 ? "1 leftover file is back in the game folder." : "{0} leftover files are back in the game folder.", back);
 en: 1 leftover file is back in the game folder.
 tr: 1个残留文件已放回游戏文件夹。
 
-# cb079893  ReplaceLeftoverFiles.cs:226  Format()
+# cb079893  ReplaceLeftoverFiles.cs:250  Format()
 #     string done = String.Format(back == 1 ? "1 leftover file is back in the game folder." : "{0} leftover files are back in the game folder.", back);
 en: {0} leftover files are back in the game folder.
 tr: {0}个残留文件已放回游戏文件夹。
 
-# de13307c  ReplaceLeftoverFiles.cs:227  Format()
+# de13307c  ReplaceLeftoverFiles.cs:251  Format()
 #     return taken == 0 ? done : done + " " + String.Format(taken == 1 ? "1 stayed out: another file is at its place now, so its copy went to the Recycle...
 en: 1 stayed out: another file is at its place now, so its copy went to the Recycle Bin.
 tr: 1个未放回：原位置现在有其他文件，因此它的副本已移至回收站。
 
-# 1550bd19  ReplaceLeftoverFiles.cs:227  Format()
+# 1550bd19  ReplaceLeftoverFiles.cs:251  Format()
 #     return taken == 0 ? done : done + " " + String.Format(taken == 1 ? "1 stayed out: another file is at its place now, so its copy went to the Recycle...
 en: {0} stayed out: other files are at their places now, so their copies went to the Recycle Bin.
 tr: {0}个未放回：原位置现在有其他文件，因此它们的副本已移至回收站。
 
-# 4d6146f5  ReplaceLeftoverFiles.cs:233  IOException()  | {0} = folder
+# 4d6146f5  ReplaceLeftoverFiles.cs:257  IOException()  | {0} = folder
 #     if (!IsUnder(folder, LeftoverFilesCopyDir)) throw new IOException("Not removed leftover files: " + folder);
 en: Not removed leftover files: {0}
 tr: 不是已移除的残留文件：{0}
@@ -18909,32 +19041,32 @@ tr: 它们保持原样
 en: Extra outfits made from {0} show this mod's files wherever they don't bring their own: {1}. To leave {2}, install this mod as an Extra outfit instead.
 tr: 基于{0}制作的额外服装，在没有自带文件的地方都会显示这个MOD的文件：{1}。要让{2}，请改为把这个MOD作为额外服装安装。
 
-# 45bcbbe8  SharedOutfitParts.cs:141    | {0} = part
+# 45bcbbe8  SharedOutfitParts.cs:149    | {0} = part
 #     switch (part) { case "00": return "head"; case "01": return "body"; case "02": return "hair"; case "10": return "face"; default: return "part " + p...
 en: part {0}
 tr: 部件{0}
 
-# 8a56ea83  SharedOutfitParts.cs:148  Format()
+# 8a56ea83  SharedOutfitParts.cs:156  Format()
 #     string whose = from.Count == 0 ? "" : " " + String.Format(wear != null && wear.Scene != null ? "(this outfit's own scene uses {0})" : "(this outfit...
 en: (this outfit's own scene uses {0})
 tr: （这套服装自己的场景使用{0}）
 
-# 36f0ea8a  SharedOutfitParts.cs:148  Format()
+# 36f0ea8a  SharedOutfitParts.cs:156  Format()
 #     string whose = from.Count == 0 ? "" : " " + String.Format(wear != null && wear.Scene != null ? "(this outfit's own scene uses {0})" : "(this outfit...
 en: (this outfit wears {0})
 tr: （这套服装穿戴{0}）
 
-# a61d49b3  SharedOutfitParts.cs:149  Select()
+# a61d49b3  SharedOutfitParts.cs:157  Select()
 #     String.Join(" and ", from.Select(f => f == wear.Folder ? "its own" : String.Format("Outfit {0}'s", Int32.Parse(f)))));
 en: its own
 tr: 它自己的
 
-# 1dd13cf7  SharedOutfitParts.cs:149  Format()
+# 1dd13cf7  SharedOutfitParts.cs:157  Format()
 #     String.Join(" and ", from.Select(f => f == wear.Folder ? "its own" : String.Format("Outfit {0}'s", Int32.Parse(f)))));
 en: Outfit {0}'s
 tr: 服装{0}的
 
-# 16ff7a51  SharedOutfitParts.cs:150  Format()
+# 16ff7a51  SharedOutfitParts.cs:158  Format()
 #     return String.Format("the shared {0}", String.Join(" and ", list.Select(PartName))) + whose;
 en: the shared {0}
 tr: 共用的{0}
@@ -19692,6 +19824,18 @@ tr: 这个ZIP无效或已损坏。请重新下载或重新制作。
 
 # Obsolete: no longer in the source. Kept so the text is not lost; the build leaves this section out,
 # so delete an entry once you are sure it is not needed.
+
+en: Moved {0} ({1}) and the natives folder ({2}, {3}) to the Recycle Bin.
+tr: 已将{0}（{1}）和natives文件夹（{2}，{3}）移至回收站。
+
+en: Deleted {0} ({1}) and the natives folder ({2}, {3}).
+tr: 已删除{0}（{1}）和natives文件夹（{2}，{3}）。
+
+en: Moved the natives folder ({0}, {1}) to the Recycle Bin.
+tr: 已将natives文件夹（{0}，{1}）移至回收站。
+
+en: Deleted the natives folder ({0}, {1}).
+tr: 已删除natives文件夹（{0}，{1}）。
 
 en: SF6 reads such a file where another tool turned off the game's own copy, and Slotsloader outside the Manager makes \"natives (Fluffy Mod Manager)\" outfits of them.
 tr: 当其他工具关闭了游戏自带的副本时，SF6会改为读取这类文件；管理器之外的Slotsloader还会用它们生成\"natives (Fluffy Mod Manager)\"服装。

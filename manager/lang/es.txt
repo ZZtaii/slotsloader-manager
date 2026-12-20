@@ -2498,7 +2498,7 @@ tr: Claude devolvió una organización no válida. Tu borrador está intacto.
 
 # b25f087d  Composition.cs:197  Add()
 #     if (selected.Any(c=>c==null)) p.Errors.Add("An option no longer exists in this mod. Reload it.");
-# b25f087d  InstallerParts.cs:42  Add()
+# b25f087d  InstallerParts.cs:45  Add()
 #     if (c == null) { plan.Errors.Add("An option no longer exists in this mod. Reload it."); continue; }
 en: An option no longer exists in this mod. Reload it.
 tr: Una opción ya no existe en este mod. Vuelve a cargarlo.
@@ -2820,6 +2820,8 @@ tr: Un cambio en la carpeta del juego no terminó. Reinicia el Manager para comp
 
 # bb5a1e6b  ConvertRecords.cs:39  
 #     if (File.Exists(ModMigration.Pending(c.Engine))) return "A migration from another mod manager is in progress. Finish or forget it first (Settings →...
+# bb5a1e6b  ReplaceLeftoverFiles.cs:112  MigrationPendingReason =
+#     internal const string MigrationPendingReason = "A migration from another mod manager is in progress. Finish or forget it first (Settings → Migrate ...
 en: A migration from another mod manager is in progress. Finish or forget it first (Settings → Migrate installed mods).
 tr: Hay una migración desde otro gestor de mods en curso. Termínala u olvídala primero (Ajustes → Migrar mods instalados).
 
@@ -3092,7 +3094,7 @@ tr: Los nombres de atuendo no pueden empezar por un punto ni ser «natives» (Sl
 
 # 935a97c6  Core.cs:1079  IOException()  | {0} = String.Join(", ",actualCodes.Select(c=>Characters.ByCode.ContainsKey(c) ? Charac; {1} = character
 #     if (actualCodes.Any(c=>c!=expected)) throw new IOException("These files belong to "+String.Join(", ",actualCodes.Select(c=>Characters.ByCode.Contai...
-# 935a97c6  InstallerParts.cs:158  IOException()  | {0} = String.Join(", ", codes.Where(c => c != code).Select(c => Characters.ByCode.Cont; {1} = m.Character
+# 935a97c6  InstallerParts.cs:317  IOException()  | {0} = String.Join(", ", codes.Where(c => c != code).Select(c => Characters.ByCode.Cont; {1} = m.Character
 #     if (codes.Any(c => c != code)) throw new IOException("These files belong to " + String.Join(", ", codes.Where(c => c != code).Select(c => Character...
 en: These files belong to {0}, not {1}; the Manager can't retarget mods.
 tr: Estos archivos son de {0}, no de {1}; el Manager no puede cambiar el personaje de un mod.
@@ -3288,9 +3290,9 @@ tr: otros atuendos
 
 # 7b30a385  CostumeSwaps.cs:84  Format()
 #     return numbers.Count == 1 ? String.Format("Outfit {0}", numbers[0]) : String.Format("Outfits {0} and {1}", String.Join(Lang.ListComma, numbers.Take...
-# 7b30a385  InstallerParts.cs:144  Select()  | {0} = Int32.Parse(f)
+# 7b30a385  InstallerParts.cs:303  Select()  | {0} = Int32.Parse(f)
 #     internal static string SlotText(IEnumerable<string> folders) { return String.Join(", ", folders.Select(f => "Outfit " + Int32.Parse(f))); }
-# 7b30a385  MainFormAddParts.cs:284  Select()  | {0} = Int32.Parse(f)
+# 7b30a385  MainFormAddParts.cs:289  Select()  | {0} = Int32.Parse(f)
 #     string slot = built.Count == 0 ? "No outfit body" : String.Join(", ", built.Select(f => "Outfit " + Int32.Parse(f)));
 en: Outfit {0}
 tr: Atuendo {0}
@@ -3845,28 +3847,28 @@ tr: , restauradas: {0}
 
 # b892a286  FluffyLink.cs:424  N()  | {0} = a number. English says "1 patch PAK", "2 patch PAKs"
 #     string pakText = (record.Rows.Count > 0 ? ", " + ReplacePlanner.N(record.Rows.Count, "game entry") + " restored" : "") + (paks > 0 ? ", " + Replace...
-# b892a286  ReplaceCleanup.cs:196  N()  | {0} = a number. English says "1 patch PAK", "2 patch PAKs"
-#     if (paks > 0 && nativesFiles > 0) done.Add(String.Format(why == null ? "Moved {0} ({1}) and the natives folder ({2}, {3}) to the Recycle Bin." : "D...
-# b892a286  ReplaceCleanup.cs:197  N()  | {0} = a number. English says "1 patch PAK", "2 patch PAKs"
-#     else if (paks > 0) done.Add(String.Format(why == null ? "Moved {0} ({1}) to the Recycle Bin." : "Deleted {0} ({1}).", ReplacePlanner.N(paks, "patch...
+# b892a286  ReplaceCleanup.cs:285  N()  | {0} = a number. English says "1 patch PAK", "2 patch PAKs"
+#     if (paks > 0) said.Add(String.Format(why == null ? "Moved {0} ({1}) to the Recycle Bin." : "Deleted {0} ({1}).", ReplacePlanner.N(paks, "patch PAK"...
+# b892a286  ReplaceCleanup.cs:290  N()  | {0} = a number. English says "1 patch PAK", "2 patch PAKs"
+#     string pakPart = String.Format("{0} ({1})", ReplacePlanner.N(paks, "patch PAK"), Utilities.FriendlyBytes(pakBytes));
 en: {0} patch PAK
 tr: {0} PAK de parche
 
 # 264774d6  FluffyLink.cs:424  N()  | {0} = a number. English says "1 patch PAK", "2 patch PAKs"
 #     string pakText = (record.Rows.Count > 0 ? ", " + ReplacePlanner.N(record.Rows.Count, "game entry") + " restored" : "") + (paks > 0 ? ", " + Replace...
-# 264774d6  ReplaceCleanup.cs:196  N()  | {0} = a number. English says "1 patch PAK", "2 patch PAKs"
-#     if (paks > 0 && nativesFiles > 0) done.Add(String.Format(why == null ? "Moved {0} ({1}) and the natives folder ({2}, {3}) to the Recycle Bin." : "D...
-# 264774d6  ReplaceCleanup.cs:197  N()  | {0} = a number. English says "1 patch PAK", "2 patch PAKs"
-#     else if (paks > 0) done.Add(String.Format(why == null ? "Moved {0} ({1}) to the Recycle Bin." : "Deleted {0} ({1}).", ReplacePlanner.N(paks, "patch...
+# 264774d6  ReplaceCleanup.cs:285  N()  | {0} = a number. English says "1 patch PAK", "2 patch PAKs"
+#     if (paks > 0) said.Add(String.Format(why == null ? "Moved {0} ({1}) to the Recycle Bin." : "Deleted {0} ({1}).", ReplacePlanner.N(paks, "patch PAK"...
+# 264774d6  ReplaceCleanup.cs:290  N()  | {0} = a number. English says "1 patch PAK", "2 patch PAKs"
+#     string pakPart = String.Format("{0} ({1})", ReplacePlanner.N(paks, "patch PAK"), Utilities.FriendlyBytes(pakBytes));
 en: {0} patch PAKs
 tr: {0} PAK de parche
 
 # a2322e2d  FluffyLink.cs:424  N()
 #     string pakText = (record.Rows.Count > 0 ? ", " + ReplacePlanner.N(record.Rows.Count, "game entry") + " restored" : "") + (paks > 0 ? ", " + Replace...
-# a2322e2d  ReplaceCleanup.cs:196  N()
-#     if (paks > 0 && nativesFiles > 0) done.Add(String.Format(why == null ? "Moved {0} ({1}) and the natives folder ({2}, {3}) to the Recycle Bin." : "D...
-# a2322e2d  ReplaceCleanup.cs:197  N()
-#     else if (paks > 0) done.Add(String.Format(why == null ? "Moved {0} ({1}) to the Recycle Bin." : "Deleted {0} ({1}).", ReplacePlanner.N(paks, "patch...
+# a2322e2d  ReplaceCleanup.cs:285  N()
+#     if (paks > 0) said.Add(String.Format(why == null ? "Moved {0} ({1}) to the Recycle Bin." : "Deleted {0} ({1}).", ReplacePlanner.N(paks, "patch PAK"...
+# a2322e2d  ReplaceCleanup.cs:290  N()
+#     string pakPart = String.Format("{0} ({1})", ReplacePlanner.N(paks, "patch PAK"), Utilities.FriendlyBytes(pakBytes));
 en: patch PAK
 tr: PAK de parche
 
@@ -4513,6 +4515,8 @@ tr: {0} Inicia SF6 para usarlos.
 
 # f4c667a4  GameSetup.cs:57    | {0} = String.Join(", ", names.Take(names.Count - 1)); {1} = names[names.Count - 1]
 #     return String.Join(", ", names.Take(names.Count - 1)) + " and " + names[names.Count - 1];
+# f4c667a4  ReplaceCleanup.cs:293    | {0} = pakPart; {1} = nativesPart
+#     string gonePart = paks > 0 && nativesFiles > 0 ? pakPart + " and " + nativesPart : paks > 0 ? pakPart : nativesFiles > 0 ? nativesPart : null;
 # f4c667a4  ReplacePlanner.cs:24    | {0} = String.Join(Lang.ListComma, names); {1} = rest
 #     return rest == null ? names[0] : String.Join(Lang.ListComma, names) + " and " + rest;
 en: {0} and {1}
@@ -4847,116 +4851,131 @@ tr: , largo: se desplaza en el juego
 en: Street Fighter 6
 tr: Street Fighter 6
 
-# 0bc4558b  InstallerParts.cs:47  Add()
+# 0bc4558b  InstallerParts.cs:50  Add()
 #     if (plan.Files.Count == 0 && plan.Errors.Count == 0) plan.Errors.Add("Tick the options to add; they need files under natives.");
 en: Tick the options to add; they need files under natives.
 tr: Marca las opciones que quieras añadir; necesitan archivos dentro de natives.
 
-# cc7d41a0  InstallerParts.cs:154  IOException()
+# 13abeb4b  InstallerParts.cs:252  IOException()  | {0} = Path.GetFileName(path); {1} = Path.GetFileName(plan.Package.SourcePath ?? "")
+#     if (found == null) throw new IOException("Couldn't read " + Path.GetFileName(path) + " in " + Path.GetFileName(plan.Package.SourcePath ?? "") + ".");
+en: Couldn't read {0} in {1}.
+tr: No se pudo leer {0} en {1}.
+
+# cc7d41a0  InstallerParts.cs:313  IOException()
 #     if (selection == null || selection.Files.Count == 0 || selection.Errors.Count > 0) throw new IOException(selection == null ? "Open a mod first." : ...
 # cc7d41a0  MainFormAddParts.cs:228  SetPageStatus()
 #     if (selection == null || selection.Errors.Count > 0 || selection.Files.Count == 0) { SetPageStatus(libraryPage, selection == null ? "Open a mod fir...
 en: Open a mod first.
 tr: Abre antes un mod.
 
-# a1b77d6e  InstallerParts.cs:154  DefaultIfEmpty()
+# a1b77d6e  InstallerParts.cs:313  DefaultIfEmpty()
 #     if (selection == null || selection.Files.Count == 0 || selection.Errors.Count > 0) throw new IOException(selection == null ? "Open a mod first." : ...
-# a1b77d6e  InstallerParts.cs:223  DefaultIfEmpty()
+# a1b77d6e  InstallerParts.cs:388  DefaultIfEmpty()
 #     if (selection.Files.Count == 0 || selection.Errors.Count > 0) throw new IOException(from + ": " + String.Join(" ", selection.Errors.DefaultIfEmpty(...
 # a1b77d6e  MainFormAddParts.cs:228  DefaultIfEmpty()
 #     if (selection == null || selection.Errors.Count > 0 || selection.Files.Count == 0) { SetPageStatus(libraryPage, selection == null ? "Open a mod fir...
 en: Tick the options to add.
 tr: Marca las opciones que quieras añadir.
 
-# 8b5171c4  InstallerParts.cs:161    | {0} = SlotText(folders)
-#     if (mismatch != null) throw new IOException("Can't add to " + m.Name + ": these files are made for " + mismatch + (folders.Count == 0 ? "" : " and ...
+# 8b5171c4  InstallerParts.cs:320    | {0} = SlotText(folders)
+#     if (fitted == null) throw new IOException("Can't add to " + m.Name + ": these files are made for " + SlotMismatch(selection.Files.Keys, folders, Sc...
 en: and it is built on {0}
 tr: y está hecho sobre {0}
 
-# a663dd31  InstallerParts.cs:161  IOException()  | {0} = m.Name; {1} = mismatch + (folders.Count == 0 ? "" : " and it is built on " + SlotText(folders)
-#     if (mismatch != null) throw new IOException("Can't add to " + m.Name + ": these files are made for " + mismatch + (folders.Count == 0 ? "" : " and ...
+# a663dd31  InstallerParts.cs:320  IOException()  | {0} = m.Name; {1} = SlotMismatch(selection.Files.Keys, folders, SceneOn(outfit.Folder)) + (folders.C
+#     if (fitted == null) throw new IOException("Can't add to " + m.Name + ": these files are made for " + SlotMismatch(selection.Files.Keys, folders, Sc...
 en: Can't add to {0}: these files are made for {1}. Materials point at their own outfit slot's files.
 tr: No se puede añadir a {0}: estos archivos están hechos para {1}. Los materiales apuntan a los archivos de la ranura de su propio atuendo.
 
-# ed467f89  InstallerParts.cs:194  IOException()
+# ed467f89  InstallerParts.cs:359  IOException()
 #     if (now == null || now.Id != m.Id || File.ReadAllText(Path.Combine(outfit.Folder, ManifestName)) != reviewedManifest) throw new IOException("The ou...
 en: The outfit changed while adding. Refresh and try again.
 tr: El atuendo cambió mientras se añadía. Actualiza e inténtalo de nuevo.
 
-# 46537007  InstallerParts.cs:200  Changed()  | {0} = OptionText(selection); {1} = graft.Mod
+# 46537007  InstallerParts.cs:365  Changed()  | {0} = OptionText(selection); {1} = graft.Mod
 #     OutfitHistory.Changed(HistoryKinds.Update, outfit, "Added " + OptionText(selection) + " from " + graft.Mod);
 en: Added {0} from {1}
 tr: Añadido {0} de {1}
 
-# 57e996cc  InstallerParts.cs:202  Message =  | {0} = OptionText(selection); {1} = graft.Mod; {2} = m.Name; {3} = ReplacePlanner.N(fileCount, "file")
+# 57e996cc  InstallerParts.cs:367  Message =  | {0} = OptionText(selection); {1} = graft.Mod; {2} = m.Name; {3} = ReplacePlanner.N(fileCount, "file")
 #     return new InstallResult { Folder = outfit.Folder, FileCount = fileCount, Message = "Added " + OptionText(selection) + " from " + graft.Mod + " to ...
 en: Added {0} from {1} to {2} · {3}. Restart SF6 to load it.
 tr: Añadido {0} de {1} a {2} · {3}. Reinicia SF6 para cargarlo.
 
-# 12cdbf1f  InstallerParts.cs:225  IOException()  | {0} = from; {1} = String.Join(", ", codes.Where(c => c != code).Select(c => Characters.ByCode.Cont
+# 12cdbf1f  InstallerParts.cs:390  IOException()  | {0} = from; {1} = String.Join(", ", codes.Where(c => c != code).Select(c => Characters.ByCode.Cont
 #     if (codes.Any(c => c != code)) throw new IOException(from + ": these files belong to " + String.Join(", ", codes.Where(c => c != code).Select(c => ...
 en: {0}: these files belong to {1}; the Manager can't retarget mods.
 tr: {0}: estos archivos son de {1}; el Manager no puede cambiar el personaje de un mod.
 
-# 55d3259b  InstallerParts.cs:227    | {0} = SlotText(folders)
+# 55d3259b  InstallerParts.cs:392    | {0} = SlotText(folders)
 #     if (mismatch != null) throw new IOException("Can't add " + OptionText(selection) + " from " + from + ": these files are made for " + mismatch + (fo...
 en: and the outfit is built on {0}
 tr: y el atuendo está hecho sobre {0}
 
-# a70810ed  InstallerParts.cs:227  IOException()  | {0} = OptionText(selection); {1} = from; {2} = mismatch + (folders.Count == 0 ? "" : " and the outfit is built on " + SlotText(
+# a70810ed  InstallerParts.cs:392  IOException()  | {0} = OptionText(selection); {1} = from; {2} = mismatch + (folders.Count == 0 ? "" : " and the outfit is built on " + SlotText(
 #     if (mismatch != null) throw new IOException("Can't add " + OptionText(selection) + " from " + from + ": these files are made for " + mismatch + (fo...
 en: Can't add {0} from {1}: these files are made for {2}. Materials point at their own outfit slot's files.
 tr: No se puede añadir {0} de {1}: estos archivos están hechos para {2}. Los materiales apuntan a los archivos de la ranura de su propio atuendo.
 
-# 8613c5cb  InstallerParts.cs:257  IOException()
+# 0d8aa648  InstallerParts.cs:424  IOException()
+#     if (current.Files.Count == 0) throw new IOException("none of its files are for this outfit any more");
+en: none of its files are for this outfit any more
+tr: ya no tiene ningún archivo para este atuendo
+
+# c94fd90d  InstallerParts.cs:428  
+#     if (fit == null || leftOut != null) throw new IOException("made for " + (SlotMismatch(current.Files.Keys, checkFolders, SceneOn(stage)) ?? "another...
+en: another outfit
+tr: otro atuendo
+
+# 86fd63e4  InstallerParts.cs:428  IOException()  | {0} = (SlotMismatch(current.Files.Keys, checkFolders, SceneOn(stage)) ?? "another outf
+#     if (fit == null || leftOut != null) throw new IOException("made for " + (SlotMismatch(current.Files.Keys, checkFolders, SceneOn(stage)) ?? "another...
+en: made for {0}
+tr: hecho para {0}
+
+# 8613c5cb  InstallerParts.cs:431  IOException()
 #     throw new IOException("The mod changed after it was opened. Reload it and try again.");
 en: The mod changed after it was opened. Reload it and try again.
 tr: El mod cambió después de abrirlo. Vuelve a cargarlo e inténtalo de nuevo.
 
-# ab675f74  InstallerParts.cs:278  IOException()
+# ab675f74  InstallerParts.cs:452  IOException()
 #     if (outfit == null || !outfit.Managed || part == null) throw new IOException("Select an outfit the Manager installed.");
-# ab675f74  InstallerParts.cs:289  IOException()
+# ab675f74  InstallerParts.cs:463  IOException()
 #     if (outfit == null || !outfit.Managed) throw new IOException("Select an outfit the Manager installed.");
 en: Select an outfit the Manager installed.
 tr: Selecciona un atuendo que haya instalado el Manager.
 
-# 30a4c58c  InstallerParts.cs:279  IOException()
+# 30a4c58c  InstallerParts.cs:453  IOException()
 #     if (outfit.Parts == null || !outfit.Parts.Any(g => SamePart(g, part))) throw new IOException("That part is no longer on the outfit. Refresh and try...
 en: That part is no longer on the outfit. Refresh and try again.
 tr: Esa pieza ya no está en el atuendo. Actualiza e inténtalo de nuevo.
 
-# 170a2065  InstallerParts.cs:281  Message =  | {0} = GraftText(part); {1} = outfit.Name + result.PartsNote
+# 170a2065  InstallerParts.cs:455  Message =  | {0} = GraftText(part); {1} = outfit.Name + result.PartsNote
 #     result.Message = "Removed " + GraftText(part) + " from " + outfit.Name + result.PartsNote + ". Restart SF6 to load it.";
 en: Removed {0} from {1}. Restart SF6 to load it.
 tr: Se quitó {0} de {1}. Reinicia SF6 para cargarlo.
 
-# 41fd0790  InstallerParts.cs:291  Message =  | {0} = outfit.Name + result.PartsNote.Replace(" · kept ", " · on it: ")
+# 41fd0790  InstallerParts.cs:465  Message =  | {0} = outfit.Name + result.PartsNote.Replace(" · kept ", " · on it: ")
 #     result.Message = "Saved the added parts of " + outfit.Name + result.PartsNote.Replace(" · kept ", " · on it: ") + ". Restart SF6 to load it.";
 en: Saved the added parts of {0}. Restart SF6 to load it.
 tr: Piezas añadidas de {0} guardadas. Reinicia SF6 para cargarlo.
 
-# fa74e9aa  InstallerParts.cs:318    | {0} = options; {1} = (String.IsNullOrEmpty(g.Mod) ? Path.GetFileName(g.SourcePath ?? "") : g.Mod)
+# fa74e9aa  InstallerParts.cs:492    | {0} = options; {1} = (String.IsNullOrEmpty(g.Mod) ? Path.GetFileName(g.SourcePath ?? "") : g.Mod)
 #     return options + " from " + (String.IsNullOrEmpty(g.Mod) ? Path.GetFileName(g.SourcePath ?? "") : g.Mod);
-# fa74e9aa  MainFormAddParts.cs:276  Text =  | {0} = ReplacePlanner.N(fileCount, "file"); {1} = modName
+# fa74e9aa  MainFormAddParts.cs:279  Text =  | {0} = ReplacePlanner.N(fileCount, "file"); {1} = modName
 #     var source = new Label { UseMnemonic = false, Dock = DockStyle.Top, Height = 22, ForeColor = Palette.Muted, Font = Palette.Small, AutoEllipsis = tr...
 # fa74e9aa  MaterialCheck.cs:78    | {0} = String.Join(" + ", options); {1} = l.ModName
 #     layers.Add(new Layer { Shown = whole ? l.ModName : String.Join(" + ", options) + " from " + l.ModName, Mod = l.ModName, Source = l.SourcePath ?? ""...
 en: {0} from {1}
 tr: {0} de {1}
 
-# 00cf43c6  InstallerParts.cs:333  IOException()
+# 00cf43c6  InstallerParts.cs:507  IOException()
 #     if (!File.Exists(graft.SourcePath) && !Directory.Exists(graft.SourcePath)) throw new IOException("its mod is gone");
 # 00cf43c6  MainFormAddParts.cs:135  
 #     Note = PartSourceGone(r.Key) ? "its mod is gone" : r.Value ? ReplacePlanner.N((r.Key.Files ?? new List<string>()).Count, "file") : "off", NoteAccen...
 en: its mod is gone
 tr: su mod ya no está
 
-# 86fd63e4  InstallerParts.cs:335  IOException()  | {0} = mismatch
-#     if (mismatch != null) throw new IOException("made for " + mismatch);
-en: made for {0}
-tr: hecho para {0}
-
-# e879dd7c  InstallerParts.cs:351  IOException()
+# e879dd7c  InstallerParts.cs:523  IOException()
 #     if ((File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0) throw new IOException("The outfit folder contains a link; the Manager won't...
 en: The outfit folder contains a link; the Manager won't copy it.
 tr: La carpeta del atuendo contiene un enlace; el Manager no lo copiará.
@@ -7682,57 +7701,64 @@ tr: No se encontró ningún luchador en estas opciones.
 en: Adding {0} to {1}…
 tr: Añadiendo {0} a {1}…
 
-# 862d84f7  MainFormAddParts.cs:272  Text =
+# 862d84f7  MainFormAddParts.cs:275  Text =
 #     Text = "Add to an installed outfit"; StartPosition = FormStartPosition.CenterParent;
 en: Add to an installed outfit
 tr: Añadir a un atuendo instalado
 
-# 8a70ec3b  MainFormAddParts.cs:277  Text =
+# 8a70ec3b  MainFormAddParts.cs:280  Text =
 #     var note = new Label { UseMnemonic = false, Dock = DockStyle.Top, Height = 44, ForeColor = Palette.Muted, Font = Palette.Small, Padding = new Paddi...
 en: Copied into the outfit you pick; its files with the same names are replaced. Edit options and reinstalls of that outfit keep them.
 tr: Se copia en el atuendo que elijas; sus archivos con el mismo nombre se reemplazan. Editar opciones y las reinstalaciones de ese atuendo los mantienen.
 
-# 477fbac6  MainFormAddParts.cs:278  Text =  | {0} = character.ToUpperInvariant()
+# 477fbac6  MainFormAddParts.cs:281  Text =  | {0} = character.ToUpperInvariant()
 #     var caption = new Label { UseMnemonic = false, Dock = DockStyle.Top, Height = 28, Font = new Font(Lang.UiFont, 8F, FontStyle.Bold), ForeColor = Pal...
 en: {0} OUTFITS
 tr: ATUENDOS DE {0}
 
-# adfe5f9a  MainFormAddParts.cs:279  Empty =  | {0} = character
+# adfe5f9a  MainFormAddParts.cs:282  Empty =  | {0} = character
 #     rows = new OutfitRows(rowHeight) { Dock = DockStyle.Top, Name = "addPartsOutfits", AccessibleName = character + " outfits", Empty = "No " + charact...
 en: No {0} outfit installed by the Manager yet. Install one first.
 tr: Todavía no hay ningún atuendo de {0} instalado por el Manager. Instala uno primero.
 
-# f0171c60  MainFormAddParts.cs:284  
+# f0171c60  MainFormAddParts.cs:289  
 #     string slot = built.Count == 0 ? "No outfit body" : String.Join(", ", built.Select(f => "Outfit " + Int32.Parse(f)));
 en: No outfit body
 tr: Sin cuerpo de atuendo
 
-# eaa81bfb  MainFormAddParts.cs:285  
-#     rows.Add(o, o.Name, slot + (o.Enabled ? "" : " · disabled") + (mismatch == null ? "" : " · these files are for " + mismatch), mismatch == null);
-en: · disabled
-tr: · desactivado
-
-# 11ee073e  MainFormAddParts.cs:285    | {0} = mismatch
-#     rows.Add(o, o.Name, slot + (o.Enabled ? "" : " · disabled") + (mismatch == null ? "" : " · these files are for " + mismatch), mismatch == null);
+# 11ee073e  MainFormAddParts.cs:290    | {0} = mismatch
+#     string why = mismatch != null ? " · these files are for " + mismatch : leftOut != null ? " · adds its " + ReplacePlanner.N(fit.Count, "file") + ", ...
 en: · these files are for {0}
 tr: · estos archivos son para {0}
 
-# cf87367b  MainFormAddParts.cs:292  FlatButton()  | {0} = ReplacePlanner.N(fileCount, "file")
+# 3cd1565a  MainFormAddParts.cs:290    | {0} = ReplacePlanner.N(fit.Count, "file"); {1} = leftOut
+#     string why = mismatch != null ? " · these files are for " + mismatch : leftOut != null ? " · adds its " + ReplacePlanner.N(fit.Count, "file") + ", ...
+en: · adds its {0}, not the ones for {1}
+tr: · solo añade {0}, no los de {1}
+
+# eaa81bfb  MainFormAddParts.cs:291  
+#     rows.Add(o, o.Name, slot + (o.Enabled ? "" : " · disabled") + why, fit != null, fit == null ? 0 : fit.Count);
+en: · disabled
+tr: · desactivado
+
+# cf87367b  MainFormAddParts.cs:299  FlatButton()  | {0} = ReplacePlanner.N(fileCount, "file")
 #     addButton = new FlatButton("Add " + ReplacePlanner.N(fileCount, "file"), true) { Width = 150, Dock = DockStyle.Right, Font = Palette.Small, Name = ...
+# cf87367b  MainFormAddParts.cs:318  Text =  | {0} = ReplacePlanner.N(target == null ? fileCount : rows.SelectedFiles, "file")
+#     addButton.Text = "Add " + ReplacePlanner.N(target == null ? fileCount : rows.SelectedFiles, "file");
 en: Add {0}
 tr: Añadir {0}
 
-# bc5928fd  MainFormAddParts.cs:311  
+# bc5928fd  MainFormAddParts.cs:319  
 #     summary.Text = target == null ? (rows.Count == 0 ? "" : "Choose an outfit.") : "Into " + target.Name;
 en: Choose an outfit.
 tr: Elige un atuendo.
 
-# 7ac51bde  MainFormAddParts.cs:311    | {0} = target.Name
+# 7ac51bde  MainFormAddParts.cs:319    | {0} = target.Name
 #     summary.Text = target == null ? (rows.Count == 0 ? "" : "Choose an outfit.") : "Into " + target.Name;
 en: Into {0}
 tr: En {0}
 
-# 03b3c110  MainFormAddParts.cs:337  
+# 03b3c110  MainFormAddParts.cs:345  
 #     internal string RowTextForTest(int index) { Row r = items[index]; return r.Title + " | " + r.Detail + (r.Usable ? "" : " | muted"); }
 en: | muted
 tr: | muted
@@ -8075,7 +8101,7 @@ tr: Restablecer
 
 # 03406a83  MainFormCleanup.cs:11  CleanupLabel =
 #     internal const string CleanupLabel = "Clean up game files";
-# 03406a83  ReplaceCleanup.cs:125  Change()
+# 03406a83  ReplaceCleanup.cs:199  Change()
 #     Change("Clean up game files", true, delegate(ReplaceState s)
 en: Clean up game files
 tr: Limpiar los archivos del juego
@@ -8502,6 +8528,8 @@ tr: {0} eliminado para siempre.
 
 # 8aa43902  MainFormDelete.cs:364  FinishLibraryDelete()  | {0} = label
 #     FinishLibraryDelete(group, outcome.Full, outcome.Permanent ? "Deleted " + label + " permanently." : "Moved " + label + " to the Recycle Bin.");
+# 8aa43902  ReplaceCleanup.cs:294  Add()  | {0} = gonePart
+#     if (gonePart != null) done.Add(why == null ? "Moved " + gonePart + " to the Recycle Bin." : "Deleted " + gonePart + ".");
 en: Moved {0} to the Recycle Bin.
 tr: {0} movido a la papelera de reciclaje.
 
@@ -9480,7 +9508,7 @@ tr: Quitar archivos
 
 # 02fa3b0e  MainFormLeftoverFiles.cs:22    | {0} = ReplaceEngine.LeftoverFilesRemoveAction
 #     : fluffyRunning ? "Close the external mod manager to " + ReplaceEngine.LeftoverFilesRemoveAction + ": it may be installing or uninstalling them." :...
-# 02fa3b0e  ReplaceLeftoverFiles.cs:128  IOException()  | {0} = action
+# 02fa3b0e  ReplaceLeftoverFiles.cs:140  IOException()  | {0} = action
 #     if (GameProcesses.Probe.IsFluffyRunning()) throw new IOException("Close the external mod manager to " + action + ": it may be installing or uninsta...
 en: Close the external mod manager to {0}: it may be installing or uninstalling them.
 tr: Cierra el gestor de mods externo para {0}: puede que los esté instalando o desinstalando.
@@ -12479,27 +12507,27 @@ tr: el mod de la pieza {0}
 en: {0} no longer has what was added ({1})
 tr: {0} ya no tiene lo que se añadió ({1})
 
-# 162908c6  ManagerParts.cs:435  IOException()  | {0} = Path.GetFileName(path); {1} = Title(g)
+# 162908c6  ManagerParts.cs:436  IOException()  | {0} = Path.GetFileName(path); {1} = Title(g)
 #     if (size < 0 || !recorded.TryGetValue(path, out sha)) throw new IOException("the outfit's folder no longer has " + Path.GetFileName(path) + " of th...
 en: the outfit's folder no longer has {0} of the part {1}
 tr: la carpeta del atuendo ya no tiene {0} de la pieza {1}
 
-# d7183763  ManagerParts.cs:441  IOException()  | {0} = label; {1} = Path.GetFileName(path)
+# d7183763  ManagerParts.cs:442  IOException()  | {0} = label; {1} = Path.GetFileName(path)
 #     if (!read().TryGetValue(path, out f)) throw new IOException(label + " no longer has " + Path.GetFileName(path));
 en: {0} no longer has {1}
 tr: {0} ya no tiene {1}
 
-# ac934b05  ManagerParts.cs:446  IOException()
+# ac934b05  ManagerParts.cs:447  IOException()
 #     if (wants.Count == 0) throw new IOException("its parts have no files");
 en: its parts have no files
 tr: sus piezas no tienen archivos
 
-# 9ecde5d5  ManagerParts.cs:476  IOException()
+# 9ecde5d5  ManagerParts.cs:477  IOException()
 #     if (SizeOf(temporary) != w.Size) throw new IOException("the outfit's folder changed while its parts were read");
 en: the outfit's folder changed while its parts were read
 tr: la carpeta del atuendo cambió mientras se leían sus piezas
 
-# 1f74d537  ManagerParts.cs:490  IOException()
+# 1f74d537  ManagerParts.cs:491  IOException()
 #     if (SizeOf(got) != w.Size) throw new IOException("a mod changed while its part was read");
 en: a mod changed while its part was read
 tr: un mod cambió mientras se leía su pieza
@@ -16340,204 +16368,278 @@ tr: No se pudo descargar {0}: {1}.\n\nDescarga REFramework.zip desde {2} y suél
 en: Upscaler
 tr: Upscaler
 
-# 8c191813  ReplaceCleanup.cs:30  CleanupAction =
+# 8c191813  ReplaceCleanup.cs:37  CleanupAction =
 #     internal const string CleanupAction = "clean up the game files";
 en: clean up the game files
 tr: limpiar los archivos del juego
 
-# 726ef49c  ReplaceCleanup.cs:54  
+# 12652e1a  ReplaceCleanup.cs:75  IOException()  | {0} = dir; {1} = ex.Message.TrimEnd('.')
+#     throw new IOException("Can't read " + dir + " to look for linked folders in it (" + ex.Message.TrimEnd('.') + "), so nothing in natives was removed...
+en: Can't read {0} to look for linked folders in it ({1}), so nothing in natives was removed.
+tr: No se puede leer {0} para buscar carpetas vinculadas en ella ({1}), así que no se ha quitado nada de natives.
+
+# 2874833a  ReplaceCleanup.cs:102  IOException()  | {0} = Path.GetFileName(entry)
+#     if (!permanent) throw new IOException("Windows didn't move " + Path.GetFileName(entry) + " to the Recycle Bin; nothing more was deleted.");
+# 2874833a  ReplaceCleanup.cs:255  IOException()  | {0} = Path.GetFileName(pak)
+#     if (why == null) throw new IOException("Windows didn't move " + Path.GetFileName(pak) + " to the Recycle Bin; nothing more was deleted.");
+en: Windows didn't move {0} to the Recycle Bin; nothing more was deleted.
+tr: Windows no movió {0} a la papelera de reciclaje; no se eliminó nada más.
+
+# 726ef49c  ReplaceCleanup.cs:114  
 #     if (GameProcesses.Probe.IsGameRunning()) return "Close SF6 to clean up the game files.";
 en: Close SF6 to clean up the game files.
 tr: Cierra SF6 para limpiar los archivos del juego.
 
-# ed0ea22a  ReplaceCleanup.cs:55  
+# ed0ea22a  ReplaceCleanup.cs:115  
 #     if (GameProcesses.Probe.IsFluffyRunning()) return "Close the external mod manager to clean up the game files.";
 en: Close the external mod manager to clean up the game files.
 tr: Cierra el gestor de mods externo para limpiar los archivos del juego.
 
-# ffabe230  ReplaceCleanup.cs:56  
+# ffabe230  ReplaceCleanup.cs:116  
 #     if (JournalPending) return "An interrupted change has to finish first. Refresh and try again.";
 # ffabe230  ReplaceEngine.cs:1220  IOException()
 #     if (JournalPending) throw new IOException("An interrupted change has to finish first. Refresh and try again.");
 en: An interrupted change has to finish first. Refresh and try again.
 tr: Antes tiene que terminar un cambio interrumpido. Actualiza e inténtalo de nuevo.
 
-# a93a645a  ReplaceCleanup.cs:58    | {0} = fluffy.Warnings[0].TrimEnd('.')
+# a93a645a  ReplaceCleanup.cs:122    | {0} = fluffy.Warnings[0].TrimEnd('.')
 #     if (fluffy.Warnings.Count > 0) return "The external mod manager's list can't be read, so its files can't be told apart: " + fluffy.Warnings[0].Trim...
 en: The external mod manager's list can't be read, so its files can't be told apart: {0}.
 tr: No se puede leer la lista del gestor de mods externo, así que no se pueden distinguir sus archivos: {0}.
 
-# 9ef34451  ReplaceCleanup.cs:60  Format()
+# 9ef34451  ReplaceCleanup.cs:124  Format()
 #     return String.Format(fluffy.Mods.Count == 1 ? "Uninstall the mod your external mod manager lists first ({1}): its files are in the patch PAKs and t...
 en: Uninstall the mod your external mod manager lists first ({1}): its files are in the patch PAKs and the natives folder too.
 tr: Desinstala antes el mod que incluye tu gestor de mods externo ({1}): sus archivos también están en los PAK de parche y en la carpeta natives.
 
-# fd3cd8ff  ReplaceCleanup.cs:60  Format()
+# fd3cd8ff  ReplaceCleanup.cs:124  Format()
 #     return String.Format(fluffy.Mods.Count == 1 ? "Uninstall the mod your external mod manager lists first ({1}): its files are in the patch PAKs and t...
 en: Uninstall the {0} mods your external mod manager lists first: their files are in the patch PAKs and the natives folder too.
 tr: Desinstala antes los {0} mods que incluye tu gestor de mods externo: sus archivos también están en los PAK de parche y en la carpeta natives.
 
-# 5ab809e9  ReplaceCleanup.cs:64  Format()
+# 5ab809e9  ReplaceCleanup.cs:128  Format()
 #     return String.Format(dry.Unproven.Count == 1 ? "{0} game entry is invalidated and nothing proves its value, so a file in natives may stand in for i...
 en: {0} game entry is invalidated and nothing proves its value, so a file in natives may stand in for it: verify SF6's files in Steam first.
 tr: {0} entrada del juego está invalidada y nada demuestra su valor, así que un archivo de natives puede sustituirla: verifica antes los archivos de SF6 en Steam.
 
-# 5fe2b6bc  ReplaceCleanup.cs:64  Format()
+# 5fe2b6bc  ReplaceCleanup.cs:128  Format()
 #     return String.Format(dry.Unproven.Count == 1 ? "{0} game entry is invalidated and nothing proves its value, so a file in natives may stand in for i...
 en: {0} game entries are invalidated and nothing proves their values, so files in natives may stand in for them: verify SF6's files in Steam first.
 tr: {0} entradas del juego están invalidadas y nada demuestra sus valores, así que archivos de natives pueden sustituirlas: verifica antes los archivos de SF6 en Steam.
 
-# 78479e93  ReplaceCleanup.cs:101  Format()
+# 78479e93  ReplaceCleanup.cs:174  Format()
 #     if (plan.TurnOff > 0) lines.Add(String.Format(plan.TurnOff == 1 ? "• 1 mod is turned off first, as Turn outfit mods off does. Turn mods back on bri...
 en: • 1 mod is turned off first, as Turn outfit mods off does. Turn mods back on brings it back.
 tr: • Primero se desactiva 1 mod, como hace Desactivar mods de atuendos. Reactivar mods lo vuelve a poner.
 
-# c52e8ef9  ReplaceCleanup.cs:101  Format()
+# c52e8ef9  ReplaceCleanup.cs:174  Format()
 #     if (plan.TurnOff > 0) lines.Add(String.Format(plan.TurnOff == 1 ? "• 1 mod is turned off first, as Turn outfit mods off does. Turn mods back on bri...
 en: • {0} mods are turned off first, as Turn outfit mods off does. Turn mods back on brings them back.
 tr: • Primero se desactivan {0} mods, como hace Desactivar mods de atuendos. Reactivar mods los vuelve a poner.
 
-# 878e9d29  ReplaceCleanup.cs:102  Format()
+# 878e9d29  ReplaceCleanup.cs:175  Format()
 #     if (plan.Repair > 0) lines.Add(String.Format(plan.Repair == 1 ? "• 1 game entry another tool invalidated is put back." : "• {0} game entries anothe...
 en: • 1 game entry another tool invalidated is put back.
 tr: • Se restaura 1 entrada del juego que otra herramienta invalidó.
 
-# a7e808d6  ReplaceCleanup.cs:102  Format()
+# a7e808d6  ReplaceCleanup.cs:175  Format()
 #     if (plan.Repair > 0) lines.Add(String.Format(plan.Repair == 1 ? "• 1 game entry another tool invalidated is put back." : "• {0} game entries anothe...
 en: • {0} game entries another tool invalidated are put back.
 tr: • Se restauran {0} entradas del juego que otra herramienta invalidó.
 
-# df1324ff  ReplaceCleanup.cs:103  Format()
+# df1324ff  ReplaceCleanup.cs:176  Format()
 #     if (plan.Paks.Count > 0) lines.Add(String.Format(plan.Paks.Count == 1 ? "• 1 patch PAK goes ({1}). Slotsloader builds its own again when SF6 starts...
 en: • 1 patch PAK goes ({1}). Slotsloader builds its own again when SF6 starts with your mods on.
 tr: • Se quita 1 PAK de parche ({1}). Slotsloader vuelve a crear los suyos cuando SF6 arranca con tus mods activados.
 
-# 0486c10a  ReplaceCleanup.cs:103  Format()
+# 0486c10a  ReplaceCleanup.cs:176  Format()
 #     if (plan.Paks.Count > 0) lines.Add(String.Format(plan.Paks.Count == 1 ? "• 1 patch PAK goes ({1}). Slotsloader builds its own again when SF6 starts...
 en: • {0} patch PAKs go ({1}). Slotsloader builds its own again when SF6 starts with your mods on.
 tr: • Se quitan {0} PAK de parche ({1}). Slotsloader vuelve a crear los suyos cuando SF6 arranca con tus mods activados.
 
-# 0009d22f  ReplaceCleanup.cs:104  Add()
+# 0009d22f  ReplaceCleanup.cs:177  Add()
 #     if (plan.NativesExists) lines.Add(plan.NativesFiles == 0 ? "• The natives folder goes; only your mods' files are in it." : String.Format(plan.Nativ...
 en: • The natives folder goes; only your mods' files are in it.
 tr: • Se quita la carpeta natives; solo contiene archivos de tus mods.
 
-# d2273bdc  ReplaceCleanup.cs:104  Format()
+# d2273bdc  ReplaceCleanup.cs:177  Format()
 #     if (plan.NativesExists) lines.Add(plan.NativesFiles == 0 ? "• The natives folder goes; only your mods' files are in it." : String.Format(plan.Nativ...
 en: • The natives folder goes, with 1 file that is not this Manager's ({1}).
 tr: • Se quita la carpeta natives, con 1 archivo que no es de este Manager ({1}).
 
-# 552fc73a  ReplaceCleanup.cs:104  Format()
+# 552fc73a  ReplaceCleanup.cs:177  Format()
 #     if (plan.NativesExists) lines.Add(plan.NativesFiles == 0 ? "• The natives folder goes; only your mods' files are in it." : String.Format(plan.Nativ...
 en: • The natives folder goes, with {0} files that are not this Manager's ({1}).
 tr: • Se quita la carpeta natives, con {0} archivos que no son de este Manager ({1}).
 
-# 827d0f4f  ReplaceCleanup.cs:105  Add()
+# 88d3407a  ReplaceCleanup.cs:178  Format()
+#     if (plan.Links.Count > 0) lines.Add(String.Format(plan.Links.Count == 1 ? "• The linked folder {0} stays, and what it points to is not touched." : ...
+en: • The linked folder {0} stays, and what it points to is not touched.
+tr: • La carpeta vinculada {0} se queda, y no se toca aquello a lo que apunta.
+
+# 9a81aac1  ReplaceCleanup.cs:178  Format()
+#     if (plan.Links.Count > 0) lines.Add(String.Format(plan.Links.Count == 1 ? "• The linked folder {0} stays, and what it points to is not touched." : ...
+en: • The linked folders {0} stay, and what they point to is not touched.
+tr: • Las carpetas vinculadas {0} se quedan, y no se toca aquello a lo que apuntan.
+
+# 827d0f4f  ReplaceCleanup.cs:179  Add()
 #     lines.Add(plan.BinUnavailable == null ? "They go to the Recycle Bin. The game's re_chunk_000.pak and its DLC stay, and so do REFramework, your extr...
 en: They go to the Recycle Bin. The game's re_chunk_000.pak and its DLC stay, and so do REFramework, your extra outfits and your library.
 tr: Van a la papelera de reciclaje. El re_chunk_000.pak del juego y sus DLC se quedan, igual que REFramework, tus atuendos extra y tu biblioteca.
 
-# b63b6d68  ReplaceCleanup.cs:105  Add()  | {0} = plan.BinUnavailable
+# b63b6d68  ReplaceCleanup.cs:179  Add()  | {0} = plan.BinUnavailable
 #     lines.Add(plan.BinUnavailable == null ? "They go to the Recycle Bin. The game's re_chunk_000.pak and its DLC stay, and so do REFramework, your extr...
 en: The Recycle Bin can't take them ({0}), so they are deleted for good. The game's re_chunk_000.pak and its DLC stay, and so do REFramework, your extra outfits and your library.
 tr: La papelera de reciclaje no puede recibirlos ({0}), así que se eliminan definitivamente. El re_chunk_000.pak del juego y sus DLC se quedan, igual que REFramework, tus atuendos extra y tu biblioteca.
 
-# ba6be77e  ReplaceCleanup.cs:116  IOException()  | {0} = plan.BinUnavailable
+# ba6be77e  ReplaceCleanup.cs:190  IOException()  | {0} = plan.BinUnavailable
 #     if (plan.BinUnavailable != null && !allowPermanent) throw new IOException("The Recycle Bin can't take the files (" + plan.BinUnavailable + "), so n...
 en: The Recycle Bin can't take the files ({0}), so nothing was changed.
 tr: La papelera de reciclaje no puede recibir los archivos ({0}), así que no se ha cambiado nada.
 
-# 26212f7e  ReplaceCleanup.cs:138  Format()
+# 26212f7e  ReplaceCleanup.cs:212  Format()
 #     done.Add(String.Format(off == 1 ? "Turned 1 mod off (Turn mods back on brings it back)." : "Turned {0} mods off (Turn mods back on brings them back...
 en: Turned 1 mod off (Turn mods back on brings it back).
 tr: Se desactivó 1 mod (Reactivar mods lo vuelve a poner).
 
-# 71ffdd4a  ReplaceCleanup.cs:138  Format()
+# 71ffdd4a  ReplaceCleanup.cs:212  Format()
 #     done.Add(String.Format(off == 1 ? "Turned 1 mod off (Turn mods back on brings it back)." : "Turned {0} mods off (Turn mods back on brings them back...
 en: Turned {0} mods off (Turn mods back on brings them back).
 tr: Se desactivaron {0} mods (Reactivar mods los vuelve a poner).
 
-# b8f46b8b  ReplaceCleanup.cs:147    | {0} = ex.Message
-#     catch (IOException ex) { throw new IOException(String.Join(" ", done.Concat(new[] { "Stopped before deleting anything: " + ex.Message }))); }
-# b8f46b8b  ReplaceCleanup.cs:148    | {0} = r.Message
-#     if (r.Unproven.Count > 0) throw new IOException(String.Join(" ", done.Concat(new[] { "Stopped before deleting anything: " + r.Message })));
+# b8f46b8b  ReplaceCleanup.cs:221  Stopped()  | {0} = ex.Message
+#     catch (IOException ex) { throw Stopped(done, "Stopped before deleting anything: " + ex.Message, ex); }
+# b8f46b8b  ReplaceCleanup.cs:222  Stopped()  | {0} = r.Message
+#     if (r.Unproven.Count > 0) throw Stopped(done, "Stopped before deleting anything: " + r.Message, null);
 en: Stopped before deleting anything: {0}
 tr: Detenido antes de eliminar nada: {0}
 
-# 8e1aa730  ReplaceCleanup.cs:149  Format()
+# 8e1aa730  ReplaceCleanup.cs:223  Format()
 #     if (r.Repaired.Count > 0) done.Add(String.Format(r.Repaired.Count == 1 ? "Put back 1 game entry another tool invalidated." : "Put back {0} game ent...
 en: Put back 1 game entry another tool invalidated.
 tr: Se restauró 1 entrada del juego que otra herramienta invalidó.
 
-# 5162f880  ReplaceCleanup.cs:149  Format()
+# 5162f880  ReplaceCleanup.cs:223  Format()
 #     if (r.Repaired.Count > 0) done.Add(String.Format(r.Repaired.Count == 1 ? "Put back 1 game entry another tool invalidated." : "Put back {0} game ent...
 en: Put back {0} game entries other tools invalidated.
 tr: Se restauraron {0} entradas del juego que otras herramientas invalidaron.
 
-# b4e3c991  ReplaceCleanup.cs:168    | {0} = why
-#     throw new IOException(String.Join(" ", done.Concat(new[] { "The Recycle Bin can't take the files (" + why + "), so nothing was deleted." })));
+# b4e3c991  ReplaceCleanup.cs:245  IOException()  | {0} = why
+#     throw new IOException("The Recycle Bin can't take the files (" + why + "), so nothing was deleted.");
 en: The Recycle Bin can't take the files ({0}), so nothing was deleted.
 tr: La papelera de reciclaje no puede recibir los archivos ({0}), así que no se ha eliminado nada.
 
-# 2874833a  ReplaceCleanup.cs:178    | {0} = Path.GetFileName(pak)
-#     if (why == null) throw new IOException(String.Join(" ", done.Concat(new[] { "Windows didn't move " + Path.GetFileName(pak) + " to the Recycle Bin; ...
-en: Windows didn't move {0} to the Recycle Bin; nothing more was deleted.
-tr: Windows no movió {0} a la papelera de reciclaje; no se eliminó nada más.
-
-# faa9e155  ReplaceCleanup.cs:190  
-#     if (why == null) throw new IOException(String.Join(" ", done.Concat(new[] { "Windows didn't move the natives folder to the Recycle Bin; it stays." ...
+# faa9e155  ReplaceCleanup.cs:270  IOException()
+#     if (why == null) throw new IOException("Windows didn't move the natives folder to the Recycle Bin; it stays.");
 en: Windows didn't move the natives folder to the Recycle Bin; it stays.
 tr: Windows no movió la carpeta natives a la papelera de reciclaje; se queda.
 
-# 445c4738  ReplaceCleanup.cs:195  
+# 8013fec9  ReplaceCleanup.cs:283  IOException()
+#     if (done.Count == 0 && paks == 0 && nativesGone == 0 && !nativesWhole) { if (ex is OperationCanceledException) throw new IOException("Cancelled: no...
+en: Cancelled: nothing was changed.
+tr: Cancelado: no se ha cambiado nada.
+
+# be92a003  ReplaceCleanup.cs:285  Format()
+#     if (paks > 0) said.Add(String.Format(why == null ? "Moved {0} ({1}) to the Recycle Bin." : "Deleted {0} ({1}).", ReplacePlanner.N(paks, "patch PAK"...
+en: Moved {0} ({1}) to the Recycle Bin.
+tr: A la papelera de reciclaje: {0} ({1}).
+
+# ff0d6877  ReplaceCleanup.cs:285  Format()
+#     if (paks > 0) said.Add(String.Format(why == null ? "Moved {0} ({1}) to the Recycle Bin." : "Deleted {0} ({1}).", ReplacePlanner.N(paks, "patch PAK"...
+en: Deleted {0} ({1}).
+tr: Eliminación definitiva: {0} ({1}).
+
+# da63ce40  ReplaceCleanup.cs:286  Format()
+#     if (nativesGone > 0) said.Add(String.Format(why == null ? "Moved {0} from the natives folder to the Recycle Bin." : "Deleted {0} from the natives f...
+en: Moved {0} from the natives folder to the Recycle Bin.
+tr: Movido de la carpeta natives a la papelera de reciclaje: {0}.
+
+# 4b32ca89  ReplaceCleanup.cs:286  Format()
+#     if (nativesGone > 0) said.Add(String.Format(why == null ? "Moved {0} from the natives folder to the Recycle Bin." : "Deleted {0} from the natives f...
+en: Deleted {0} from the natives folder.
+tr: Eliminado de la carpeta natives: {0}.
+
+# 66c8010e  ReplaceCleanup.cs:286  Format()
+#     if (nativesGone > 0) said.Add(String.Format(why == null ? "Moved {0} from the natives folder to the Recycle Bin." : "Deleted {0} from the natives f...
+en: 1 file or folder
+tr: 1 archivo o carpeta
+
+# 22410fde  ReplaceCleanup.cs:286  Format()  | {0} = nativesGone
+#     if (nativesGone > 0) said.Add(String.Format(why == null ? "Moved {0} from the natives folder to the Recycle Bin." : "Deleted {0} from the natives f...
+en: {0} files and folders
+tr: {0} archivos y carpetas
+
+# 54a93f9e  ReplaceCleanup.cs:287  
+#     throw Stopped(said, "Stopped: " + (ex is OperationCanceledException ? "the move to the Recycle Bin was cancelled." : ex.Message), ex);
+en: the move to the Recycle Bin was cancelled.
+tr: se canceló el traslado a la papelera de reciclaje.
+
+# 983be4e7  ReplaceCleanup.cs:287  Stopped()  | {0} = (ex is OperationCanceledException ? "the move to the Recycle Bin was cancelled."
+#     throw Stopped(said, "Stopped: " + (ex is OperationCanceledException ? "the move to the Recycle Bin was cancelled." : ex.Message), ex);
+en: Stopped: {0}
+tr: Detenido: {0}
+
+# 445c4738  ReplaceCleanup.cs:289  
 #     string where = why == null ? "to the Recycle Bin" : "for good";
 en: to the Recycle Bin
 tr: a la papelera de reciclaje
 
-# 45365e3f  ReplaceCleanup.cs:195  
+# 45365e3f  ReplaceCleanup.cs:289  
 #     string where = why == null ? "to the Recycle Bin" : "for good";
 en: for good
 tr: definitivamente
 
-# 6f92921e  ReplaceCleanup.cs:196  Format()
-#     if (paks > 0 && nativesFiles > 0) done.Add(String.Format(why == null ? "Moved {0} ({1}) and the natives folder ({2}, {3}) to the Recycle Bin." : "D...
-en: Moved {0} ({1}) and the natives folder ({2}, {3}) to the Recycle Bin.
-tr: A la papelera de reciclaje: {0} ({1}) y la carpeta natives ({2}, {3}).
+# 86f3db89  ReplaceCleanup.cs:291  Format()
+#     string nativesPart = kept.Count > 0 ? String.Format("{0} ({1}) from the natives folder", ReplacePlanner.N(nativesFiles, "file"), Utilities.Friendly...
+en: {0} ({1}) from the natives folder
+tr: {0} ({1}) de la carpeta natives
 
-# 4928c6b3  ReplaceCleanup.cs:196  Format()
-#     if (paks > 0 && nativesFiles > 0) done.Add(String.Format(why == null ? "Moved {0} ({1}) and the natives folder ({2}, {3}) to the Recycle Bin." : "D...
-en: Deleted {0} ({1}) and the natives folder ({2}, {3}).
-tr: Eliminación definitiva: {0} ({1}) y la carpeta natives ({2}, {3}).
+# c91209c2  ReplaceCleanup.cs:292  Format()
+#     : String.Format("the natives folder ({0}, {1})", ReplacePlanner.N(nativesFiles, "file"), Utilities.FriendlyBytes(nativesBytes));
+en: the natives folder ({0}, {1})
+tr: la carpeta natives ({0}, {1})
 
-# be92a003  ReplaceCleanup.cs:197  Format()
-#     else if (paks > 0) done.Add(String.Format(why == null ? "Moved {0} ({1}) to the Recycle Bin." : "Deleted {0} ({1}).", ReplacePlanner.N(paks, "patch...
-en: Moved {0} ({1}) to the Recycle Bin.
-tr: A la papelera de reciclaje: {0} ({1}).
+# 9cb165b6  ReplaceCleanup.cs:294  Add()  | {0} = gonePart
+#     if (gonePart != null) done.Add(why == null ? "Moved " + gonePart + " to the Recycle Bin." : "Deleted " + gonePart + ".");
+# 9cb165b6  ReplaceEngineVanilla.cs:68  Add()  | {0} = ReplacePlanner.N(paks, "patch PAK")
+#     if (paks > 0) done.Add("Deleted " + ReplacePlanner.N(paks, "patch PAK") + ".");
+en: Deleted {0}.
+tr: Eliminados {0}.
 
-# ff0d6877  ReplaceCleanup.cs:197  Format()
-#     else if (paks > 0) done.Add(String.Format(why == null ? "Moved {0} ({1}) to the Recycle Bin." : "Deleted {0} ({1}).", ReplacePlanner.N(paks, "patch...
-en: Deleted {0} ({1}).
-tr: Eliminación definitiva: {0} ({1}).
+# 9f93e30d  ReplaceCleanup.cs:299  Format()
+#     done.Add(String.Format(kept.Count == 1 ? "The linked folder {0} stays." : "The linked folders {0} stay.", names));
+en: The linked folder {0} stays.
+tr: La carpeta vinculada {0} se queda.
 
-# 837c7b31  ReplaceCleanup.cs:198  Format()
-#     else if (nativesFiles > 0) done.Add(String.Format(why == null ? "Moved the natives folder ({0}, {1}) to the Recycle Bin." : "Deleted the natives fo...
-en: Moved the natives folder ({0}, {1}) to the Recycle Bin.
-tr: Se movió la carpeta natives ({0}, {1}) a la papelera de reciclaje.
+# e24c5cd2  ReplaceCleanup.cs:299  Format()
+#     done.Add(String.Format(kept.Count == 1 ? "The linked folder {0} stays." : "The linked folders {0} stay.", names));
+en: The linked folders {0} stay.
+tr: Las carpetas vinculadas {0} se quedan.
 
-# 1670a16c  ReplaceCleanup.cs:198  Format()
-#     else if (nativesFiles > 0) done.Add(String.Format(why == null ? "Moved the natives folder ({0}, {1}) to the Recycle Bin." : "Deleted the natives fo...
-en: Deleted the natives folder ({0}, {1}).
-tr: Se eliminó la carpeta natives ({0}, {1}).
+# f1fe2a47  ReplaceCleanup.cs:312  Stopped()  | {0} = ex.Message
+#     catch (IOException ex) { throw Stopped(done, "Stopped before the Manager's records were updated: " + ex.Message, ex); }
+en: Stopped before the Manager's records were updated: {0}
+tr: Detenido antes de actualizar los registros del Manager: {0}
 
-# 350fcfc5  ReplaceCleanup.cs:208  Add()
+# 350fcfc5  ReplaceCleanup.cs:314  Add()
 #     if (LoaderCostumePak.LoaderPresent(GameRoot)) done.Add("Slotsloader was not installed by this Manager, so it stays: it builds its paks again when S...
 en: Slotsloader was not installed by this Manager, so it stays: it builds its paks again when SF6 starts.
 tr: Slotsloader no lo instaló este Manager, así que se queda: vuelve a crear sus PAK cuando SF6 arranca.
 
-# e70fa8c9  ReplaceCleanup.cs:209  Add()
-#     done.Add("The game files are clean.");
+# 4e800aed  ReplaceCleanup.cs:315  Add()
+#     done.Add(kept.Count > 0 ? "The game files are clean, apart from the linked folders." : "The game files are clean.");
+en: The game files are clean, apart from the linked folders.
+tr: Los archivos del juego están limpios, salvo las carpetas vinculadas.
+
+# e70fa8c9  ReplaceCleanup.cs:315  Add()
+#     done.Add(kept.Count > 0 ? "The game files are clean, apart from the linked folders." : "The game files are clean.");
 en: The game files are clean.
 tr: Los archivos del juego están limpios.
+
+# ebe7303c  ReplaceCleanup.cs:322  
+#     string text = String.Join(" ", done.Concat(new[] { why, "The game files are not clean yet: Clean up game files again finishes it." }));
+en: The game files are not clean yet: Clean up game files again finishes it.
+tr: Los archivos del juego aún no están limpios: vuelve a usar Limpiar los archivos del juego para terminar.
 
 # 513de4fb  ReplaceEngine.cs:135  base()
 #     internal sealed class SimulatedCrashException : Exception { internal SimulatedCrashException() : base("Simulated crash for a recovery test.") { } }
@@ -17303,30 +17405,55 @@ tr: Sigue activado porque también es un mod de herramienta: {0}.
 en: Left on, because they are also a tool mod: {0}.
 tr: Siguen activados porque también son mods de herramienta: {0}.
 
-# df261826  ReplaceEngineModsOff.cs:44  Change()
+# df261826  ReplaceEngineModsOff.cs:46  Change()
 #     string on = Change("Turn outfit mods back on", true, delegate(ReplaceState s)
 en: Turn outfit mods back on
 tr: Volver a activar los mods de atuendos
 
-# afbb6fae  ReplaceEngineModsOff.cs:46  IOException()
+# afbb6fae  ReplaceEngineModsOff.cs:48  IOException()
 #     if (s.ModsOff == null) throw new IOException("Outfit mods are not off.");
 en: Outfit mods are not off.
 tr: Los mods de atuendos no están desactivados.
 
-# 22a7a3f5  ReplaceEngineModsOff.cs:54  Add()
+# 07445082  ReplaceEngineModsOff.cs:56  Add()
+#     if (renumbered > 0) said.Add(renumbered == 1 ? "Another PAK took the patch number of 1 PAK mod file meanwhile, so it moved to the next free number."
+en: Another PAK took the patch number of 1 PAK mod file meanwhile, so it moved to the next free number.
+tr: Mientras tanto, otro PAK tomó el número de parche de 1 archivo de mod PAK, así que pasó al siguiente número libre.
+
+# 9a1daf78  ReplaceEngineModsOff.cs:57  Format()
+#     : String.Format(taken == 1 ? "Another PAK took the patch number of 1 PAK mod file meanwhile, so {1} PAK mod files moved to the next free numbers (t...
+en: Another PAK took the patch number of 1 PAK mod file meanwhile, so {1} PAK mod files moved to the next free numbers (their order stays).
+tr: Mientras tanto, otro PAK tomó el número de parche de 1 archivo de mod PAK, así que {1} archivos de mods PAK pasaron a los siguientes números libres (su orden se mantiene).
+
+# 546a54ec  ReplaceEngineModsOff.cs:57  Format()
+#     : String.Format(taken == 1 ? "Another PAK took the patch number of 1 PAK mod file meanwhile, so {1} PAK mod files moved to the next free numbers (t...
+en: Other PAKs took the patch numbers of {0} PAK mod files meanwhile, so {1} PAK mod files moved to the next free numbers (their order stays).
+tr: Mientras tanto, otros PAK tomaron los números de parche de {0} archivos de mods PAK, así que {1} archivos de mods PAK pasaron a los siguientes números libres (su orden se mantiene).
+
+# 22a7a3f5  ReplaceEngineModsOff.cs:58  Add()
 #     if (loader) said.Add("Slotsloader builds its costume pak again when SF6 starts.");
 en: Slotsloader builds its costume pak again when SF6 starts.
 tr: Slotsloader vuelve a generar su PAK de atuendos cuando se inicia SF6.
 
-# ae06a2fe  ReplaceEngineModsOff.cs:55  Format()
+# ae06a2fe  ReplaceEngineModsOff.cs:59  Format()
 #     if (gone > 0) said.Add(String.Format(gone == 1 ? "{0} mod uninstalled meanwhile was skipped." : "{0} mods uninstalled meanwhile were skipped.", gon...
 en: {0} mod uninstalled meanwhile was skipped.
 tr: Se omitió {0} mod desinstalado entretanto.
 
-# 13ea2bfa  ReplaceEngineModsOff.cs:55  Format()
+# 13ea2bfa  ReplaceEngineModsOff.cs:59  Format()
 #     if (gone > 0) said.Add(String.Format(gone == 1 ? "{0} mod uninstalled meanwhile was skipped." : "{0} mods uninstalled meanwhile were skipped.", gon...
 en: {0} mods uninstalled meanwhile were skipped.
 tr: Se omitieron {0} mods desinstalados entretanto.
+
+# 6540189e  ReplaceEngineModsOff.cs:97  IOException()  | {0} = p.Key.Name; {1} = name
+#     if (File.Exists(to)) throw new IOException("The stored copy of " + p.Key.Name + " can't move to " + name + ": a file is there.");
+en: The stored copy of {0} can't move to {1}: a file is there.
+tr: La copia guardada de {0} no puede moverse a {1}: ya hay un archivo ahí.
+
+# 228d995c  ReplaceEngineModsOff.cs:98  IOException()  | {0} = p.Key.Name; {1} = p.Value.Path
+#     if (!File.Exists(from)) throw new IOException("The stored copy of " + p.Key.Name + " (" + p.Value.Path + ") is missing: reinstall it from its sourc...
+en: The stored copy of {0} ({1}) is missing: reinstall it from its source.
+tr: Falta la copia guardada de {0} ({1}): reinstálalo desde su origen.
 
 # a633884d  ReplaceEngineRecovery.cs:64  TrashFailedStart =
 #     internal const string TrashFailedStart = "The copy for Undo and Recovery wasn't saved";
@@ -17417,7 +17544,7 @@ tr: {0} Su origen ya no está, así que sus archivos restantes fueron a la papel
 
 # f3c28db7  ReplaceEngineUninstall.cs:96  
 #     return (message + " Its source is gone and the Recycle Bin can't take its files (" + (why ?? "Windows left them in place") + "), so they were delet...
-# f3c28db7  ReplaceLeftoverFiles.cs:257  
+# f3c28db7  ReplaceLeftoverFiles.cs:281  
 #     if (Directory.Exists(store)) { Directory.Delete(store, true); Program.LogLine("Removed leftover files deleted: the Recycle Bin can't take them (" +...
 en: Windows left them in place
 tr: Windows los dejó en su sitio
@@ -17461,11 +17588,6 @@ tr: Desinstalados {0} del gestor de mods externo.
 #     if (mine > 0) done.Add("Removed this Manager's " + ReplacePlanner.N(mine, "mod") + ".");
 en: Removed this Manager's {0}.
 tr: Quitados {0} de este Manager.
-
-# 9cb165b6  ReplaceEngineVanilla.cs:68  Add()  | {0} = ReplacePlanner.N(paks, "patch PAK")
-#     if (paks > 0) done.Add("Deleted " + ReplacePlanner.N(paks, "patch PAK") + ".");
-en: Deleted {0}.
-tr: Eliminados {0}.
 
 # b2bbd9b0  ReplaceEngineVanilla.cs:70  Add()  | {0} = ReplacePlanner.N(natives, "file")
 #     if (natives > 0) done.Add("Deleted the natives folder (" + ReplacePlanner.N(natives, "file") + ").");
@@ -17537,72 +17659,82 @@ tr: Archivos sobrantes
 en: SF6 leftover files
 tr: Archivos sobrantes de SF6
 
-# a1e886ce  ReplaceLeftoverFiles.cs:123  Format()
+# a1e886ce  ReplaceLeftoverFiles.cs:135  Format()
 #     return String.Format(set.Files.Count == 1 ? "1 loose file in natives no mod manager lists ({1}): {2}" : "{0} loose files in natives no mod manager ...
 en: 1 loose file in natives no mod manager lists ({1}): {2}
 tr: 1 archivo suelto en natives que ningún gestor de mods incluye ({1}): {2}
 
-# 3e107515  ReplaceLeftoverFiles.cs:123  Format()
+# 3e107515  ReplaceLeftoverFiles.cs:135  Format()
 #     return String.Format(set.Files.Count == 1 ? "1 loose file in natives no mod manager lists ({1}): {2}" : "{0} loose files in natives no mod manager ...
 en: {0} loose files in natives no mod manager lists ({1}): {2}
 tr: {0} archivos sueltos en natives que ningún gestor de mods incluye ({1}): {2}
 
-# 9228d19b  ReplaceLeftoverFiles.cs:143  IOException()
+# 9228d19b  ReplaceLeftoverFiles.cs:156  IOException()
 #     throw new IOException(set.Waiting > 0 ? "The leftover files may stand in for game files another tool turned off: Repair those game entries first. N...
 en: The leftover files may stand in for game files another tool turned off: Repair those game entries first. Nothing was changed.
 tr: Los archivos sobrantes pueden sustituir a archivos del juego que otra herramienta desactivó: repara antes esas entradas del juego. No se ha cambiado nada.
 
-# 87d947c1  ReplaceLeftoverFiles.cs:144  IOException()
+# 87d947c1  ReplaceLeftoverFiles.cs:157  IOException()
 #     : "There are no leftover files any more (a mod manager lists them now, or they are gone). Nothing was changed.");
 en: There are no leftover files any more (a mod manager lists them now, or they are gone). Nothing was changed.
 tr: Ya no hay archivos sobrantes (ahora un gestor de mods los incluye, o ya no están). No se ha cambiado nada.
 
-# 6f872394  ReplaceLeftoverFiles.cs:176  Format()
+# a6515b76  ReplaceLeftoverFiles.cs:178  IOException()  | {0} = f.Path
+#     throw new IOException(f.Path + " can't leave the game folder (in use?). Nothing was removed.");
+en: {0} can't leave the game folder (in use?). Nothing was removed.
+tr: {0} no puede salir de la carpeta del juego (¿está en uso?). No se ha quitado nada.
+
+# e155782e  ReplaceLeftoverFiles.cs:193  IOException()  | {0} = failure.Message; {1} = folder
+#     else throw new IOException(failure.Message + " Some files couldn't go back; their copies are in " + folder + ".", failure);
+en: {0} Some files couldn't go back; their copies are in {1}.
+tr: {0} Algunos archivos no pudieron volver; sus copias están en {1}.
+
+# 6f872394  ReplaceLeftoverFiles.cs:200  Format()
 #     return set.Waiting > 0 ? String.Format(set.Waiting == 1 ? "1 file stays: it may stand in for a game file another tool turned off. Repair that game ...
 en: 1 file stays: it may stand in for a game file another tool turned off. Repair that game entry, then remove it.
 tr: 1 archivo se queda: puede sustituir a un archivo del juego que otra herramienta desactivó. Repara esa entrada del juego y luego quítalo.
 
-# e319324d  ReplaceLeftoverFiles.cs:176  Format()
+# e319324d  ReplaceLeftoverFiles.cs:200  Format()
 #     return set.Waiting > 0 ? String.Format(set.Waiting == 1 ? "1 file stays: it may stand in for a game file another tool turned off. Repair that game ...
 en: {0} files stay: they may stand in for game files another tool turned off. Repair those game entries, then remove them.
 tr: {0} archivos se quedan: pueden sustituir a archivos del juego que otra herramienta desactivó. Repara esas entradas del juego y luego quítalos.
 
-# b783fc2c  ReplaceLeftoverFiles.cs:209  IOException()
+# b783fc2c  ReplaceLeftoverFiles.cs:233  IOException()
 #     if (r == null) throw new IOException("The removed leftover files are missing. Nothing was changed.");
 en: The removed leftover files are missing. Nothing was changed.
 tr: Faltan los archivos sobrantes quitados. No se ha cambiado nada.
 
-# 03fcc125  ReplaceLeftoverFiles.cs:211  IOException()  | {0} = r.GameRoot
+# 03fcc125  ReplaceLeftoverFiles.cs:235  IOException()  | {0} = r.GameRoot
 #     throw new IOException("The leftover files were removed from another game folder (" + r.GameRoot + "). Nothing was changed.");
 en: The leftover files were removed from another game folder ({0}). Nothing was changed.
 tr: Los archivos sobrantes se quitaron de otra carpeta del juego ({0}). No se ha cambiado nada.
 
-# 24e24e25  ReplaceLeftoverFiles.cs:225    | {0} = taken
+# 24e24e25  ReplaceLeftoverFiles.cs:249    | {0} = taken
 #     Program.LogLine("Leftover files put back: " + back + (taken > 0 ? ", " + taken + " left out (another file is at their place)" : ""));
 en: , {0} left out (another file is at their place)
 tr: , {0} sin poner (hay otro archivo en su lugar)
 
-# 53af5147  ReplaceLeftoverFiles.cs:226  Format()
+# 53af5147  ReplaceLeftoverFiles.cs:250  Format()
 #     string done = String.Format(back == 1 ? "1 leftover file is back in the game folder." : "{0} leftover files are back in the game folder.", back);
 en: 1 leftover file is back in the game folder.
 tr: 1 archivo sobrante ha vuelto a la carpeta del juego.
 
-# cb079893  ReplaceLeftoverFiles.cs:226  Format()
+# cb079893  ReplaceLeftoverFiles.cs:250  Format()
 #     string done = String.Format(back == 1 ? "1 leftover file is back in the game folder." : "{0} leftover files are back in the game folder.", back);
 en: {0} leftover files are back in the game folder.
 tr: {0} archivos sobrantes han vuelto a la carpeta del juego.
 
-# de13307c  ReplaceLeftoverFiles.cs:227  Format()
+# de13307c  ReplaceLeftoverFiles.cs:251  Format()
 #     return taken == 0 ? done : done + " " + String.Format(taken == 1 ? "1 stayed out: another file is at its place now, so its copy went to the Recycle...
 en: 1 stayed out: another file is at its place now, so its copy went to the Recycle Bin.
 tr: 1 se quedó fuera: ahora hay otro archivo en su lugar, así que su copia fue a la papelera de reciclaje.
 
-# 1550bd19  ReplaceLeftoverFiles.cs:227  Format()
+# 1550bd19  ReplaceLeftoverFiles.cs:251  Format()
 #     return taken == 0 ? done : done + " " + String.Format(taken == 1 ? "1 stayed out: another file is at its place now, so its copy went to the Recycle...
 en: {0} stayed out: other files are at their places now, so their copies went to the Recycle Bin.
 tr: {0} se quedaron fuera: ahora hay otros archivos en su lugar, así que sus copias fueron a la papelera de reciclaje.
 
-# 4d6146f5  ReplaceLeftoverFiles.cs:233  IOException()  | {0} = folder
+# 4d6146f5  ReplaceLeftoverFiles.cs:257  IOException()  | {0} = folder
 #     if (!IsUnder(folder, LeftoverFilesCopyDir)) throw new IOException("Not removed leftover files: " + folder);
 en: Not removed leftover files: {0}
 tr: No es una carpeta de archivos sobrantes quitados: {0}
@@ -18909,32 +19041,32 @@ tr: dejarlos tal como están
 en: Extra outfits made from {0} show this mod's files wherever they don't bring their own: {1}. To leave {2}, install this mod as an Extra outfit instead.
 tr: Los atuendos extra creados a partir de {0} muestran los archivos de este mod allí donde no traigan los suyos: {1}. Para {2}, instala este mod como Atuendo extra.
 
-# 45bcbbe8  SharedOutfitParts.cs:141    | {0} = part
+# 45bcbbe8  SharedOutfitParts.cs:149    | {0} = part
 #     switch (part) { case "00": return "head"; case "01": return "body"; case "02": return "hair"; case "10": return "face"; default: return "part " + p...
 en: part {0}
 tr: pieza {0}
 
-# 8a56ea83  SharedOutfitParts.cs:148  Format()
+# 8a56ea83  SharedOutfitParts.cs:156  Format()
 #     string whose = from.Count == 0 ? "" : " " + String.Format(wear != null && wear.Scene != null ? "(this outfit's own scene uses {0})" : "(this outfit...
 en: (this outfit's own scene uses {0})
 tr: (la escena propia de este atuendo usa {0})
 
-# 36f0ea8a  SharedOutfitParts.cs:148  Format()
+# 36f0ea8a  SharedOutfitParts.cs:156  Format()
 #     string whose = from.Count == 0 ? "" : " " + String.Format(wear != null && wear.Scene != null ? "(this outfit's own scene uses {0})" : "(this outfit...
 en: (this outfit wears {0})
 tr: (este atuendo lleva {0})
 
-# a61d49b3  SharedOutfitParts.cs:149  Select()
+# a61d49b3  SharedOutfitParts.cs:157  Select()
 #     String.Join(" and ", from.Select(f => f == wear.Folder ? "its own" : String.Format("Outfit {0}'s", Int32.Parse(f)))));
 en: its own
 tr: lo suyo
 
-# 1dd13cf7  SharedOutfitParts.cs:149  Format()
+# 1dd13cf7  SharedOutfitParts.cs:157  Format()
 #     String.Join(" and ", from.Select(f => f == wear.Folder ? "its own" : String.Format("Outfit {0}'s", Int32.Parse(f)))));
 en: Outfit {0}'s
 tr: lo del Atuendo {0}
 
-# 16ff7a51  SharedOutfitParts.cs:150  Format()
+# 16ff7a51  SharedOutfitParts.cs:158  Format()
 #     return String.Format("the shared {0}", String.Join(" and ", list.Select(PartName))) + whose;
 en: the shared {0}
 tr: lo compartido de {0}
@@ -19692,6 +19824,18 @@ tr: Este ZIP no es válido o está dañado. Descárgalo o vuelve a crearlo.
 
 # Obsolete: no longer in the source. Kept so the text is not lost; the build leaves this section out,
 # so delete an entry once you are sure it is not needed.
+
+en: Moved {0} ({1}) and the natives folder ({2}, {3}) to the Recycle Bin.
+tr: A la papelera de reciclaje: {0} ({1}) y la carpeta natives ({2}, {3}).
+
+en: Deleted {0} ({1}) and the natives folder ({2}, {3}).
+tr: Eliminación definitiva: {0} ({1}) y la carpeta natives ({2}, {3}).
+
+en: Moved the natives folder ({0}, {1}) to the Recycle Bin.
+tr: Se movió la carpeta natives ({0}, {1}) a la papelera de reciclaje.
+
+en: Deleted the natives folder ({0}, {1}).
+tr: Se eliminó la carpeta natives ({0}, {1}).
 
 en: SF6 reads such a file where another tool turned off the game's own copy, and Slotsloader outside the Manager makes \"natives (Fluffy Mod Manager)\" outfits of them.
 tr: SF6 lee un archivo así donde otra herramienta desactivó la copia propia del juego, y Slotsloader fuera del Manager crea con ellos atuendos \"natives (Fluffy Mod Manager)\".
