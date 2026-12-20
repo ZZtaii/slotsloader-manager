@@ -37,6 +37,14 @@ namespace SlotsInstaller
             }
         }
 
+        // 21 Dec 2026: a costume folder that is one of the game's outfits (the table, or 001 to 007 for outfits newer
+        // than it, such as Lily's 004), not a mod's own folder (esf028/900, esf009/119, Juri's 008).
+        internal static bool IsGameOutfit(string code, string folder)
+        {
+            int n;
+            return Worn.ContainsKey(code + "/" + folder) || (Int32.TryParse(folder, out n) && n >= 1 && n <= 7);
+        }
+
         internal static bool IsScene(string path) { return ScenePath.IsMatch((path ?? "").Replace('\\', '/')); }
 
         // The parts a costume scene's meshes come from ("02" -> "004"), with the folder of its body (part 01, not 000).

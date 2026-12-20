@@ -45,7 +45,7 @@ namespace SlotsInstaller
                 check("outfit order (1.0.18): one fighter's extra outfits change places within the same slots (number, folder and scene move together), another fighter is untouched, the fingerprint is cleared, the report is renumbered and renamed, the equipped slot follows its outfit, Undo restores the files; a stale list and a running SF6 are refused; the window lists the slots and a moved row changes the order", delegate { OutfitOrderCheck(root); });
                 check("Random list (1.0.24): a fighter's outfits are its game outfits then its extra outfits (mod, swatches, NSFW; Random left out); a list saves in the plugin's format and reads back, other fighters' lists kept; a mod numbered again is found by its mod; removing the list and Undo; the same list writes nothing; the window reads the list, a colour click and the mode change it", delegate { RandomListCheck(root); });
                 check("add to outfit (1.0.6): exactly the ticked options' files go into the installed outfit (a lone hair option without main files is fine); nothing else is added or removed; recorded once; a reinstall of the same mod puts them back; files for another outfit slot are refused; the picker window renders", delegate { AddPart(root); });
-                check("shared outfit parts (1.0.25): a part or texture a game outfit takes from another outfit's folder fits it (Ingrid Outfit 5 wears Outfit 2's head and hair): the table from the game, the per-file check, recipes in either order, the extra outfit it installs, Add to outfit and its picker; the same files on an outfit that doesn't wear them are refused", delegate { SharedParts(root); });
+                check("shared outfit parts (1.0.25): a part or texture a game outfit takes from another outfit's folder fits it (Ingrid Outfit 5 wears Outfit 2's head and hair): the table from the game, the per-file check, recipes in either order, the extra outfit it installs, Add to outfit and its picker; the same files on an outfit that doesn't wear them are refused; a mod with a file for each outfit (a chain each) adds only the outfit's own, also after a reinstall", delegate { SharedParts(root); });
                 check("added parts as in-game options (1.0.19): manager_parts.json and its folders for a suite-line loader with the costume options on: a part on, a part off, two parts on one path, base only where a part that is on took a file of the outfit; a part removed, an outfit disabled or uninstalled, the switch off or no such loader leave nothing; a mod that is gone or changed leaves its outfit out with one log line; a second sync changes no file date; a part keeps its id through a reorder and on another outfit", delegate { ManagerPartsChecks.Run(root); });
                 check("in-game choices (3 Dec 2026): ticked options of an Extra outfit that ship a same file are recorded and listed as the outfit's parts for the game's costume options (one choice, the others On / Off, none when nothing overlaps or in Replace original, the first kept as the outfit's own when nothing is main files); ids stay through Edit options; Add to outfit puts such options on as one part each; Name in game writes only the modinfo name= line and the record, kept through reinstalls and Add to outfit, empty gives the outfit name back, Install all variants copies refused", delegate { InGameChoicesChecks.Run(root); });
                 SynchronizationContext previous = SynchronizationContext.Current; bool previousAuto = WindowsFormsSynchronizationContext.AutoInstall;
@@ -536,6 +536,48 @@ namespace SlotsInstaller
                 var texts = Enumerable.Range(0, form.RowCountForTest).Select(form.RowTextForTest).ToList();
                 Require(texts.Any(t => t.StartsWith("C5 Slot") && !t.Contains("these files are for") && !t.EndsWith("muted")) && texts.Any(t => t.StartsWith("C1 Slot") && t.Contains("these files are for Outfit 2") && t.EndsWith("muted")), "the picker: " + String.Join(" / ", texts));
             }
+            // 21 Dec 2026 ("Ingrid Less Subtle Jiggle": one body chain each for Outfits 1, 2, 3 and 5, in one option):
+            // Add to outfit puts only the outfit's own chain in, the picker says so, and a reinstall keeps it that way.
+            string jiggle = Path.Combine(root, "Ingrid Jiggle.zip"); const string ij = "natives/stm/product/model/esf/esf032/";
+            var chains = new[] { "001", "002", "003", "005" }.Select(f => ij + f + "/esf032_" + f + "_01_chain.chain.52").ToList();
+            Zip(jiggle, chains.ToDictionary(c => "J/" + c, c => "chain " + c.Substring(ij.Length, 3)));
+            ModPackage jigglePkg = PackageReader.Load(jiggle, "");
+            CompositionPlan jiggleSel = Installer.SelectionFiles(jigglePkg, jigglePkg.Components.Where(c => c.Assets.Count > 0).Select(c => c.Id));
+            using (var form = new AddPartsForm("Ingrid Jiggle", Installer.OptionText(jiggleSel), jiggleSel.Files.Count, "Ingrid", jiggleSel.Files.Keys.ToList(), Installer.ListInstalled(costumes).Where(o => o.Managed).ToList(), p => new string[0]))
+            {
+                var texts = Enumerable.Range(0, form.RowCountForTest).Select(form.RowTextForTest).ToList();
+                int c1Row = texts.FindIndex(t => t.StartsWith("C1 Slot")); if (c1Row >= 0) form.SelectForTest(c1Row);
+                Require(c1Row >= 0 && texts[c1Row].Contains("adds its 1 file, not the ones for Outfit 2, Outfit 3, Outfit 5") && !texts[c1Row].EndsWith("muted") && form.AddTextForTest == "Add 1 file", "the picker for a chain per outfit: " + String.Join(" / ", texts) + " · " + form.AddTextForTest);
+            }
+            Installer.AddToOutfit(c1Slot, costumes, jiggleSel, "");
+            Func<InstalledOutfit> c1Now = () => Installer.ListInstalled(costumes).Single(o => o.Name == "C1 Slot");
+            Func<bool> onlyC1Chain = () => read(c1Now(), chains[0]) == "chain 001" && chains.Skip(1).All(c => read(c1Now(), c) == null);
+            PartGraft jigglePart = c1Now().Parts.Single(g => g.Mod == "Ingrid Jiggle" || g.SourcePath == jiggle);
+            Require(onlyC1Chain() && jigglePart.Files.Count == 1 && jigglePart.ForSlots.SequenceEqual(new[] { "001" }), "Add to outfit with a chain per outfit: " + String.Join(", ", jigglePart.Files));
+            Installer.Install(Composer.Plan(c1Pkg, Composer.DefaultSelection(c1Pkg)), costumes, "Ingrid", "C1 Slot", "", true);
+            Require(onlyC1Chain() && c1Now().Parts.Count(g => g.SourcePath == jiggle) == 1, "the chain per outfit after a reinstall of the outfit");
+            // A mod for other outfits only is still refused.
+            CompositionPlan otherChains = Installer.SelectionFiles(jigglePkg, jigglePkg.Components.Where(c => c.Assets.Count > 0).Select(c => c.Id));
+            otherChains.Files.Remove(chains[0]); otherChains.Files.Remove(chains[2]);
+            // A material that goes in keeps the texture it names from another outfit's folder; a mod's own folder (900)
+            // is not cut.
+            Func<string, string> utf16 = s => String.Concat(s.Select(ch => ch + "\0"));
+            string named = Path.Combine(root, "Ingrid Named.zip");
+            Zip(named, new Dictionary<string, string> { { "N/" + ij + "001/01/esf032_001_01_v00.mdf2.31", utf16("BaseDiffuseMap\0") + utf16("product/model/esf/esf032/003/01/esf032_003_01_new_albd.tex") + "\0\0" },
+                { "N/" + ij + "003/01/esf032_003_01_new_albd.tex.241101895", "texture" }, { "N/" + ij + "002/esf032_002_01_chain.chain.52", "chain 002" }, { "N/" + ij + "001/esf032_001_01_chain.chain.52", "chain 001" } });
+            ModPackage namedPkg = PackageReader.Load(named, "");
+            CompositionPlan namedSel = Installer.SelectionFiles(namedPkg, namedPkg.Components.Where(c => c.Assets.Count > 0).Select(c => c.Id));
+            string namedLeft; List<string> namedFit = Installer.FitPaths(namedSel.Files.Keys, new[] { "001" }, null, Installer.ReadTextures(namedSel, ""), out namedLeft);
+            Require(namedFit != null && namedFit.Count == 3 && namedFit.Any(k => k.Contains("/003/01/")) && namedLeft == "Outfit 2","a texture a material going in names: " + (namedFit == null ? "refused" : String.Join(", ", namedFit)) + " / " + namedLeft);
+            Installer.AddToOutfit(c1Now(), costumes, namedSel, "");
+            Installer.Install(Composer.Plan(c1Pkg, Composer.DefaultSelection(c1Pkg)), costumes, "Ingrid", "C1 Slot", "", true);
+            Require(read(c1Now(), ij + "003/01/esf032_003_01_new_albd.tex.241101895") == "texture" && read(c1Now(), ij + "002/esf032_002_01_chain.chain.52") == null && c1Now().Parts.Any(g => g.SourcePath == named),
+                "the named texture after a reinstall (Lily C4 Barefoot's Outfit 1 sole texture on an Outfit 4 outfit was dropped)");
+            Require(Installer.FitPaths(new[] { ij + "001/esf032_001_01_chain.chain.52", ij + "900/01/x.mesh.230110883" }, new[] { "001" }, null, p => new string[0], out namedLeft) == null, "a mod's own folder (900) is cut");
+            // A mod for one outfit with a texture in another outfit's folder (Lily Barefoot C2): not that texture alone.
+            var oneOutfit = new[] { ij + "002/01/esf032_002_01.mesh.230110883", ij + "002/01/esf032_002_01_v00.mdf2.31", ij + "001/01/esf032_001_01_sole_albd.tex.241101895" };
+            Require(Installer.FitPaths(oneOutfit, new[] { "001" }, null, p => new string[0], out namedLeft) == null, "a one-outfit mod's helper texture alone: " + namedLeft);
+            string fitLeft; Require(Installer.FitPaths(otherChains.Files.Keys, new[] { "001" }, null, p => new string[0], out fitLeft) == null && Installer.FitPaths(chains, new[] { "004" }, null, p => new string[0], out fitLeft) == null, "chains for other outfits only");
             // An outfit whose mod ships its own costume scene wears what that scene names (A.K.I. WT Swimwear: Outfit 2's
             // body with Outfit 4's head and hair): the shared 000/02 hair is refused on it with the reason, Outfit 4's hair
             // fits; the same in Add to outfit, its picker and the recipe builder.

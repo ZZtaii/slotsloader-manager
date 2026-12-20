@@ -1,4 +1,4 @@
-# Slotsloader Manager 1.5
+# Slotsloader Manager 1.6
 
 A Windows mod manager for Street Fighter 6. It installs mods from your ZIP, RAR, 7Z and folder libraries two ways:
 - as **extra outfits** through Slotsloader;
@@ -11,6 +11,9 @@ A Windows mod manager for Street Fighter 6. It installs mods from your ZIP, RAR,
 **Keep the `Data` folder** when you update: it holds your settings and the backups of replaced game files. The whole app folder can be moved or renamed; see [Move the app folder](#move-the-app-folder).
 
 ## What changed
+
+- 1.6:
+  - Add to outfit takes mods with a file for each outfit, such as a body chain for Outfits 1, 2, 3 and 5: only the picked outfit's own files are added. The list says which files stay out.
 
 - 1.5:
   - Mods with no outfit of their own (sounds, shared parts, game data) open in Replace original; an Extra outfit install queue installs them that way instead of failing.
@@ -209,7 +212,7 @@ A Windows mod manager for Street Fighter 6. It installs mods from your ZIP, RAR,
   - **Deep search** (check box beside the switch) also searches a mod's variant folders and option names: `barefoot` finds a bundle whose Barefoot variant is a sub-folder.
   - Changing a filter scrolls the list back to the top, like a search.
   - **Several mods at once**: Ctrl+click, Shift+click or Ctrl+A in the Mod library opens a queue with **Install N** and **Delete N**, and a row per mod with its result. Each mod installs with its default options; a bundle gets its main files and the default or first choice of each required group, optional variants stay off. A mod that can't install is skipped with the reason, and the rest go on. Delete moves them to the Recycle Bin.
-  - **Add to outfit** (Extra outfit mode, beside Install all variants): copy the options you ticked, for example one hair option of a bundle, into an extra outfit you already installed. Exactly those files are added, replacing the outfit's files with the same names; nothing else changes. Edit options and reinstalls of that outfit keep them. Files made for another outfit slot can't go on it.
+  - **Add to outfit** (Extra outfit mode, beside Install all variants): copy the options you ticked, for example one hair option of a bundle, into an extra outfit you already installed. Exactly those files are added, replacing the outfit's files with the same names; nothing else changes. Edit options and reinstalls of that outfit keep them. Files made for another outfit slot can't go on it; when a mod has a copy for each outfit, only the outfit's own copy is added.
   - **Rename** (F2) follows the switch: with **Name** on it changes only the name the list shows (kept in the Manager's Data; the file and its modinfo.ini stay as they are, and an empty name gives the mod's own name back); with **File** on it renames the archive or folder as before. The rename box is now the size of the row's name.
   - The destination path line under the outfit name is gone.
   - **Refresh** button on the Installed page.
