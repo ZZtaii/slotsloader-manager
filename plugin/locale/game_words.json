@@ -203,6 +203,27 @@
    "english": "Music Volume",
    "msg": "UIOptionMenuMessage1327",
    "where": "Music Player: the right panel's line while Y sets the focused track's volume (the game's own Options > Audio row name), before the music.volume_value arrows"
+  },
+  {
+   "key": "fg_training.guide",
+   "guid": "81d4db01-4598-4246-ac0a-7dc4b352090b",
+   "english": "Training Mode",
+   "msg": "InputGuideMessage222",
+   "where": "The Fighting Ground list's guide bar: the Y / T shortcut to Training (fg_training.cpp)"
+  },
+  {
+   "key": "fg_training.box_title",
+   "guid": "95538928-5c2c-4772-934b-6fce649c1478",
+   "english": "Training Mode Shortcut",
+   "msg": "CommonMessage1394",
+   "where": "The title of the box the Fighting Ground list's Training shortcut opens"
+  },
+  {
+   "key": "fg_training.box_text",
+   "guid": "2a8dafa7-f162-4e42-930f-6596bcaae8d8",
+   "english": "Start Training Mode?",
+   "msg": "CommonMessage1395",
+   "where": "The question of the same box"
   }
  ],
  "fighters": [

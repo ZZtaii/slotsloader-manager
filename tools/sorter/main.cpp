@@ -5,7 +5,8 @@
 //   SF6_ModSorter.exe                        the window (its Home page; the To install page when files are dropped on its icon)
 //   SF6_ModSorter.exe --classify <path>...   no window: one JSON line per path (category, character, reason, destination...)
 //   SF6_ModSorter.exe --shot <out.png> [--items <path>...] [--lang <code>] [--select N | --select-sub N] [--install]
-//                     [--nsfw N] [--replace N] [--size WxH] [--page installed|options|crash|more|help|support|uninstall] [--lang-step N]
+//                     [--nsfw N] [--replace N] [--size WxH] [--page installed|options|crash|more|help|support|uninstall|hitboxes]
+//                     [--lang-step N] [--hb-row N]
 //                     [--category N] [--running 0|1|2]
 //                     [--move] [--maximized] [--update check|checking|installing|install|downloading|self-downloading]
 //                     [--manifest <file>] [--home choose] [--choose all|<id>,<id>...] [--wait-game] [--ref-question]
@@ -32,7 +33,11 @@
 //                                            (suite,manager,mods,everything,steam-on,steam-off), --select N its row,
 //                                            --uninstall-step N its questions (never the run), --uninstall-panel its
 //                                            panels: progress as at 37 of 120, else the run made in line on the test folder
-//                                            only with SF6_MANAGER_FAKE_BIN and SF6_MANAGER_FAKE_STEAM set)
+//                                            only with SF6_MANAGER_FAKE_BIN and SF6_MANAGER_FAKE_STEAM set;
+//                                            --page hitboxes: More > Hitbox Colours, --select N its box kind (the list's
+//                                            row), --hb-row N the keys in its panel on row N (0 Hue, 1 Saturation,
+//                                            2 Brightness, 3 Fill Opacity, 4 Outline Thickness, 5 Reset; 6: the Reset All
+//                                            question))
 //   SF6_ModSorter.exe --check-updates [--game <folder>] [--manifest <file>]
 //                                            no window: the suite's packages in the game folder against GitHub's latest
 //                                            release, one JSON line (state, latest, lines old -> new), then one for the
@@ -124,6 +129,13 @@
 //                                            tests: SF6_MANAGER_FAKE_BIN for the Recycle Bin, SF6_MODSORTER_SETTINGS for uninstall.log,
 //                                            SF6_MANAGER_FAKE_STEAM=<file> for Steam (the address appended there, Steam never asked)
 //   --uninstall-scan <game folder>           no window: what the Uninstall's dialogs are made of (uninstall_scan), one JSON line
+//   --hitbox-colours --game <folder> [--hb-set <kind> <RRGGBB> <alpha>]... [--hb-line <kind> <pixels>]... [--hb-reset <kind>|all]...
+//                                            tests: More > Hitbox Colours without the window (hitbox_colours.hpp), on the folder
+//                                            given only: the Training Lab's "box_colours" read, each --hb-set / --hb-line /
+//                                            --hb-reset applied in order and written (alpha 0-255, outline thickness 1-6 pixels;
+//                                            kinds: box_colours.hpp), then one JSON line of
+//                                            what the file gives now, with "save": ok | not_installed | not_settings | failed |
+//                                            bad_argument ("none" when nothing was asked)
 //
 // See classify.cpp for what goes where, probes.hpp for the loaders' code it runs.
 
@@ -141,6 +153,7 @@
 #include "archive.hpp"
 #include "crash_report.hpp"
 #include "guide_pics.hpp"
+#include "hitbox_colours.hpp"
 #include "keylabel.hpp"
 #include "mod_remove.hpp"
 #include "music.hpp"
@@ -363,6 +376,9 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     bool un_manager = false;         // --manager
     bool un_hollow = false;          // --uninstall-hollow-ok
     bool un_steam = false;           // --verify-steam: Steam's check of the game files once the run is over
+    bool hb_mode = false;            // --hitbox-colours (hitbox_colours.hpp)
+    struct HbEdit { std::wstring kind, rgb, alpha; bool reset; std::wstring line; };
+    std::vector<HbEdit> hb_edits;    // --hb-set <kind> <RRGGBB> <alpha>, --hb-line <kind> <pixels>, --hb-reset <kind>|all, in the order given
     for (size_t i = 0; i < args.size(); ++i) {
         const std::wstring& a = args[i];
         auto next = [&]() -> std::wstring { return i + 1 < args.size() ? args[++i] : std::wstring(); };
@@ -398,7 +414,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         else if (a == L"--game") { const std::wstring g = next(); game = g == L"none" ? L"" : full_path(g); game_given = true; }   // none: as if there were no game folder (tests)
         else if (a == L"--page") {
             const std::wstring p = next();
-            o.page = p == L"installed" ? 1 : p == L"options" ? 2 : p == L"crash" ? 3 : p == L"home" ? 4 : p == L"more" ? 5 : p == L"help" ? 6 : p == L"support" ? 7 : p == L"uninstall" ? 8 : 0;
+            o.page = p == L"installed" ? 1 : p == L"options" ? 2 : p == L"crash" ? 3 : p == L"home" ? 4 : p == L"more" ? 5 : p == L"help" ? 6 : p == L"support" ? 7 : p == L"uninstall" ? 8 :
+                     p == L"hitboxes" ? 9 : 0;
         }
         else if (a == L"--help-page") { o.help_page = next(); o.page = 6; }
         else if (a == L"--help-chapter") { o.help_chapter = next(); o.page = 6; }
@@ -443,6 +460,11 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         else if (a == L"--remove-reframework") un_ref = 1;
         else if (a == L"--uninstall-hollow-ok") un_hollow = true;
         else if (a == L"--verify-steam") un_steam = true;
+        else if (a == L"--hitbox-colours") hb_mode = true;
+        else if (a == L"--hb-set") { HbEdit e{next(), L"", L"", false}; e.rgb = next(); e.alpha = next(); hb_edits.push_back(e); }
+        else if (a == L"--hb-reset") hb_edits.push_back(HbEdit{next(), L"", L"", true});
+        else if (a == L"--hb-line") { HbEdit e{next(), L"", L"", false}; e.line = next(); hb_edits.push_back(e); }
+        else if (a == L"--hb-row") o.hb_row = _wtoi(next().c_str());
         else if (a == L"--category") o.category = _wtoi(next().c_str());
         else if (a == L"--lang-step") o.lang_step = _wtoi(next().c_str());
         else if (a == L"--check-updates") update_mode = 1;
@@ -506,6 +528,47 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         int r = 2;
         if (!game_given) out_line("error: --pak-build needs --game <folder>");
         else r = pak_mode == 2 ? pak_build_child(game, g_out) : pak_build_cli(game, o.running, out_line);
+        if (g_out != INVALID_HANDLE_VALUE) CloseHandle(g_out);
+        CoUninitialize();
+        return r;
+    }
+
+    // More > Hitbox Colours without the window (hitbox_colours.hpp): the folder given only, never one found otherwise
+    if (hb_mode) {
+        int r = 2;
+        if (!game_given || game.empty()) out_line("error: --hitbox-colours needs --game <folder>");
+        else {
+            HbFile f = hb_load(game);
+            const char* save = "none";
+            bool bad = false;
+            for (const HbEdit& e : hb_edits) {
+                const std::string kind = to_utf8(e.kind);
+                int k = -1;
+                for (int i = 0; i < bc::kCount; ++i) if (kind == bc::kKinds[i].name) k = i;
+                if (e.reset && kind == "all") { f.table = bc::Table(); continue; }
+                uint32_t rgb = 0, alpha = 0, line = 0;
+                if (k < 0) { bad = true; break; }
+                if (e.reset) { f.table.c[k] = bc::Colour{bc::kKinds[k].rgb, bc::kKinds[k].alpha, 0}; continue; }
+                if (!e.line.empty()) {   // --hb-line: the thickness alone (the display's own thickness: none of its own kept, as the page does)
+                    if (!bc::parse_line(to_utf8(e.line), line)) { bad = true; break; }
+                    f.table.c[k].line = hb_line_value(f, (int)line);
+                    continue;
+                }
+                if (!bc::parse_rgb(to_utf8(e.rgb), rgb) || !bc::parse_alpha(to_utf8(e.alpha), alpha)) { bad = true; break; }
+                f.table.c[k].rgb = rgb;   // --hb-set: the colour and the alpha, the thickness kept
+                f.table.c[k].alpha = alpha;
+            }
+            unsigned long err = 0;
+            if (bad) save = "bad_argument";
+            else if (!hb_edits.empty()) {
+                const HbSave s = hb_save(game, f.table, &err);
+                save = s == HbSave::Ok ? "ok" : s == HbSave::NotInstalled ? "not_installed" : s == HbSave::NotSettings ? "not_settings" : "failed";
+            }
+            std::string line = hb_json(hb_load(game));
+            line.insert(1, std::string("\"save\":\"") + save + "\",\"save_error\":" + std::to_string(err) + ",");
+            out_line(line);
+            r = bad || (std::string(save) != "ok" && std::string(save) != "none") ? 1 : 0;
+        }
         if (g_out != INVALID_HANDLE_VALUE) CloseHandle(g_out);
         CoUninitialize();
         return r;

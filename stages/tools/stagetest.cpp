@@ -1202,6 +1202,120 @@ void test_vfx_mods() {
         check(vfx_mods::slot_fighters(i4, rd).empty() && !vfx_mods::build_chain(K, 28, i4, rd, rdh).ok, "nothing differs: no slot");
     }
     check(vfx_mods::container_pak_path(c.containers[0]) == at(C1), "a container's pak path: natives/stm/<private, lower case>.2");
+    // a resource outside the VFX folder (20/12): an effect of the mod names a texture the mod adds under product/light/; one it adds that
+    // nothing names; a costume file; a mod of such files alone
+    {
+        const std::string LC = "Product/Light/LocalCubeMap/mode/mode0101_00/mode0101_00_LC_s1.tex", PL = priv(LC);
+        check(vfx_mods::is_resource_path("natives/stm/product/light/localcubemap/mode/a.tex.241101895") && !vfx_mods::is_resource_path("natives/stm/product/vfx/a.tex.1") &&
+                  !vfx_mods::is_resource_path("natives/stm/product/light/a.user.2") && !vfx_mods::is_resource_path("natives/stm/common/a.tex.1") &&
+                  PL.size() == LC.size() && PL.rfind("_vfxslots/" + K + "/", 0) == 0 && PL.substr(PL.rfind('/')) == "/mode0101_00_LC_s1.tex",
+              "a resource outside Product/VFX/: its kinds, its private form (its folder's code)");
+        check(vfx_mods::refs_in(cat({ u16(LC), u16("Product/CharParam/a.user"), u16(T1) })).size() == 2, "references outside Product/VFX/: resources only");
+        std::map<std::string, std::vector<uint8_t>> m2;
+        m2[vfx_mods::natives_of(E1, "3474371")] = cat({ { 11 }, u16(LC) });
+        m2[vfx_mods::natives_of(LC, "241101895")] = { 90 };
+        m2["natives/stm/product/light/localcubemap/mode/mode0101_00/lone.tex.241101895"] = { 91 };
+        m2["natives/stm/product/model/esf/esf028/001/20/body.mdf2.31"] = { 92 };
+        const vfx_mods::ModIndex i2 = vfx_mods::index_mod(m2, rd);
+        check(vfx_mods::slot_fighters(i2, rd) == std::vector<int>{ 28 } && i2.used.size() == 4, "such a mod: its fighter's slot");
+        const vfx_mods::Chain c2 = vfx_mods::build_chain(K, 28, i2, rd, rdh);
+        std::map<std::string, std::vector<uint8_t>> g2(c2.files.begin(), c2.files.end());
+        check(c2.ok && g2.count(at(LC)) && g2[at(LC)] == std::vector<uint8_t>{ 90 } && g2[at(E1)] == cat({ { 11 }, u16(PL) }) && c2.served.size() == 2 &&
+                  c2.no_private_form == 0 && c2.left == 0, "the texture is served beside the effect, which names the copy; the other two are left out");
+        m2.erase(vfx_mods::natives_of(E1, "3474371"));
+        check(vfx_mods::slot_fighters(vfx_mods::index_mod(m2, rd), rd).empty(), "resources alone make no slot");
+    }
+    {   // a colour slot: a grey picture (T1) that a fighter's effect and a common one both show
+        std::map<std::string, std::vector<uint8_t>> m3;
+        m3[vfx_mods::natives_of(E1, "3474371")] = cat({ { 11 }, u16(T1) });
+        m3[vfx_mods::natives_of(T1, "241101895")] = { 99 };
+        vfx_mods::ModIndex i3 = vfx_mods::index_mod(m3, rd);
+        auto holds = [&](const std::string& ref) {
+            const vfx_mods::Chain x = vfx_mods::build_chain(K, 28, i3, rd, rdh);
+            for (auto& f : x.files) if (f.first == at(ref)) return true;
+            return false;
+        };
+        check(holds(E1) && holds(T1) && holds(EM), "a mod's picture: every effect that names it takes it, the common ones too");
+        i3.common_stays = true;
+        check(holds(E1) && holds(T1) && !holds(EM) && !holds(PM) && !holds(M1), "a colour slot's: the common effects stay the game's");
+    }
+    {   // the colour slots' reflection map in grey: a 2-image 8x4 BC6H file of one-colour blocks, 2 mips
+        auto block = [](uint32_t r, uint32_t g, uint32_t b) {            // BC6H mode 11: two 10-bit end points, every index 0 = the first
+            std::vector<uint8_t> o(16, 0);
+            auto bits = [&](int at, uint32_t v, int n) { for (int i = 0; i < n; ++i) if (v >> i & 1) o[size_t(at + i) / 8] |= uint8_t(1 << ((at + i) % 8)); };
+            bits(0, 3, 5); bits(5, r, 10); bits(15, g, 10); bits(25, b, 10); bits(35, r, 10); bits(45, g, 10); bits(55, b, 10);
+            return o;
+        };
+        std::vector<uint8_t> t(40 + 4 * 16, 0);
+        auto put = [&](size_t o, auto v) { memcpy(t.data() + o, &v, sizeof v); };
+        memcpy(t.data(), "TEX", 4);
+        put(4, uint32_t(241101895)); put(8, uint16_t(8)); put(10, uint16_t(4)); put(12, uint16_t(1)); t[14] = 2; t[15] = 2 << 4; put(16, uint32_t(95));
+        const uint32_t col[2][3] = { { 480, 0, 480 }, { 0, 480, 0 } };   // violet, green
+        for (int i = 0; i < 2; ++i)
+            for (int k = 0; k < 2; ++k) {
+                const size_t e = 40 + (i * 2 + k) * 16;
+                put(e, uint64_t(t.size())); put(e + 8, uint32_t(256)); put(e + 12, uint32_t(256));
+                std::vector<uint8_t> row;
+                for (int b = 0; b < (k ? 1 : 2); ++b) { auto x = block(col[i][0], col[i][1], col[i][2]); row.insert(row.end(), x.begin(), x.end()); }
+                row.resize(256);
+                t.insert(t.end(), row.begin(), row.end());
+            }
+        std::vector<uint8_t> g;
+        std::string err;
+        const bool ok = make_grey_map_tex(t, g, err);
+        auto half = [&](size_t o) { uint16_t v; memcpy(&v, &g[o], 2); const int e = v >> 10 & 31, m = v & 1023; return e ? std::ldexp(double(m + 1024), e - 25) : std::ldexp(double(m), -24); };
+        bool grey = ok && g.size() == 104 + 2 * (256 * 4 + 256 * 2) && g[14] == 2 && g[15] == 32 && g[16] == 10;
+        double lum[2] = {};
+        for (int i = 0; grey && i < 2; ++i)
+            for (int k = 0; k < 2; ++k) {
+                uint64_t off; memcpy(&off, &g[40 + (i * 2 + k) * 16], 8);
+                for (int y = 0; y < (k ? 2 : 4); ++y)
+                    for (int x = 0; x < (k ? 4 : 8); ++x) {
+                        const size_t o = size_t(off) + y * 256 + x * 8;
+                        grey = grey && half(o) == half(o + 2) && half(o) == half(o + 4) && half(o + 6) == 1.0 && (lum[i] == 0 || half(o) == lum[i]);
+                        lum[i] = half(o);
+                    }
+            }
+        check(grey && lum[0] > 0 && lum[1] > 0 && std::abs(lum[0] / lum[1] - (0.2126 + 0.0722) / 0.7152) < 0.002, "reflection map: every texel its luminance, faces and mips in place");
+        t[16] = 71;
+        check(!make_grey_map_tex(t, g, err) && g.empty() && !make_grey_map_tex({ 1, 2 }, g, err), "reflection map: another format or no texture: refused");
+    }
+    {   // a picture of light that holds a hue: BC7, 8 x 4, one mip: a blue block fading to nothing, then one whose transparency falls
+        auto block = [](const int c[8]) {                           // mode 6, the components' two ends on 7 bits, index = the texel's
+            std::vector<uint8_t> b(16);
+            int at = 0;
+            auto put = [&](uint32_t x, int n) { for (int i = 0; i < n; ++i, ++at) if (x >> i & 1) b[at / 8] |= uint8_t(1 << (at % 8)); };
+            put(1u << 6, 7);
+            for (int i = 0; i < 8; ++i) put(uint32_t(c[i]), 7);
+            put(0, 1); put(0, 1);
+            for (int i = 0; i < 16; ++i) put(uint32_t(i), i ? 4 : 3);
+            return b;
+        };
+        const int blue[8] = { 2, 46, 3, 90, 4, 127, 127, 127 }, fade[8] = { 0, 20, 0, 60, 10, 120, 100, 0 };
+        std::vector<uint8_t> t(56);
+        memcpy(&t[0], "TEX\0", 4);
+        const uint16_t w = 8, h = 4; memcpy(&t[8], &w, 2); memcpy(&t[10], &h, 2);
+        t[12] = 1; t[14] = 1; t[15] = 16; t[16] = 99;
+        const uint64_t off = 56; const uint32_t pitch = 32, size = 32;
+        memcpy(&t[40], &off, 8); memcpy(&t[48], &pitch, 4); memcpy(&t[52], &size, 4);
+        for (const int* c : { blue, fade }) { const auto b = block(c); t.insert(t.end(), b.begin(), b.end()); }
+        std::vector<uint8_t> g, a, b;
+        std::string err;
+        int dw = 0, dh = 0;
+        bool ok = make_grey_light_tex(t, g, err) && g.size() == t.size() && memcmp(g.data(), t.data(), 56) == 0 &&
+                  decode_game_tex_rgba(t, a, dw, dh, err) && decode_game_tex_rgba(g, b, dw, dh, err) && dw == 8 && dh == 4;
+        int off_by = 0, grey_by = 0, alpha_by = 0;
+        for (size_t i = 0; ok && i < a.size(); i += 4) {
+            grey_by = (std::max)({ grey_by, std::abs(b[i] - b[i + 1]), std::abs(b[i] - b[i + 2]) });
+            off_by = (std::max)(off_by, std::abs(b[i] - (std::max)({ a[i], a[i + 1], a[i + 2] })));
+            alpha_by = (std::max)(alpha_by, std::abs(b[i + 3] - a[i + 3]));
+        }
+        check(ok && grey_by == 0 && off_by <= 3 && alpha_by <= 3, "picture of light: each texel its brightest component, its transparency kept, same size and header");
+        t[16] = 71;
+        check(!make_grey_light_tex(t, g, err) && g.empty(), "picture of light: another format: refused");
+        t[16] = 99; t.resize(80);
+        check(!make_grey_light_tex(t, g, err) && g.empty(), "picture of light: a mip that is not in the file: refused");
+    }
 }
 
 // ---- Sound mods (sound_mods.hpp): a voice mod's media bank merged into the game's, the game's event bank patched ----
