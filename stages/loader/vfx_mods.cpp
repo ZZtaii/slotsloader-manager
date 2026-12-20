@@ -13,7 +13,9 @@ namespace {
 constexpr const char* kStm = "natives/stm/";
 constexpr const char* kVfx = "natives/stm/product/vfx/";
 constexpr const char* kFgm = "natives/stm/product/vfx/character/fgm/";
-constexpr const char* kRefHead = "product/vfx/";                // 12 characters
+constexpr const char* kRefHead = "product/";
+constexpr const char* kRefVfx = "product/vfx/";
+constexpr const char* kRefCmn = "product/vfx/character/cmn/";
 constexpr size_t kKeyLen = 13;                                  // "x" + 12 hex digits
 constexpr size_t kSlotHead = 10 + kKeyLen + 1;                  // "_vfxslots/" + key + "/" = 24: a root takes 24 + code + "/"
 
@@ -93,9 +95,19 @@ std::string folder_code(const std::string& folder, size_t len) {
 uint32_t rd32(const std::vector<uint8_t>& d, size_t o) { uint32_t v = 0; if (o + 4 <= d.size()) memcpy(&v, &d[o], 4); return v; }
 uint64_t rd64(const std::vector<uint8_t>& d, size_t o) { uint64_t v = 0; if (o + 8 <= d.size()) memcpy(&v, &d[o], 8); return v; }
 
+bool resource_ref(const std::string& ref) {                     // the kinds an effect names outside its folder
+    const std::string e = ext_of(ref);
+    return e == "tex" || e == "mdf2" || e == "mesh" || e == "uvs" || e == "ucurve";
+}
+
 }  // namespace
 
 bool is_vfx_path(const std::string& natives_path) { return starts(norm(natives_path), kVfx); }
+
+bool is_resource_path(const std::string& natives_path) {
+    const std::string r = ref_of(natives_path);
+    return starts(r, kRefHead) && !starts(r, kRefVfx) && resource_ref(r);
+}
 
 int fighter_folder(const std::string& natives_path) {
     const std::string n = norm(natives_path);
@@ -175,7 +187,8 @@ std::vector<Ref> refs_in(const std::vector<uint8_t>& d) {
             if (d[j + 1] != 0 || c <= 0x20 || c >= 0x7f) break;
             t += char(c);
         }
-        out.push_back({ i, std::move(t) });
+        const std::string l = norm(t);
+        if (starts(l, kRefVfx) || resource_ref(l)) out.push_back({ i, std::move(t) });
         i = j - 1;
     }
     return out;
@@ -257,7 +270,7 @@ Kind kind_of(const std::string& ref) {
 ModIndex index_mod(const std::map<std::string, std::vector<uint8_t>>& mod, const ReadFn& game) {
     ModIndex x;
     for (auto& [path, bytes] : mod) {
-        if (!is_vfx_path(path)) continue;
+        if (!is_vfx_path(path) && !is_resource_path(path)) continue;
         ModFile f;
         f.ref = ref_of(path, &f.version);
         if (f.ref.empty()) continue;
@@ -291,11 +304,14 @@ bool has_scene(int fighter, const ReadFn& game) {
 
 std::vector<int> slot_fighters(const ModIndex& mod, const ReadFn& game) {
     std::set<int> folders;
-    for (auto& [ref, i] : mod.used)
+    bool any = false;                                           // a file of the VFX folder: resources alone make no slot
+    for (auto& [ref, i] : mod.used) {
+        any = any || mod.files[i].folder >= 0;
         if (mod.files[i].folder > 0) folders.insert(mod.files[i].folder);
+    }
     std::vector<int> out;
     for (int f : folders) if (has_scene(f, game)) out.push_back(f);
-    if (out.empty() && !mod.used.empty()) out.push_back(0);
+    if (out.empty() && any) out.push_back(0);
     return out;
 }
 
@@ -306,7 +322,7 @@ Chain build_chain(const std::string& key, int fighter, const ModIndex& mod, cons
     Chain c;
     // the slot's own files: its fighter's folder and every folder that is no fighter's (a common slot: all); the others are used
     // where the chain reaches them (an aura naming another fighter's prefab) but counted in their own slot
-    auto own = [&](const ModFile& f) { return fighter <= 0 || f.folder == fighter || f.folder == 0; };
+    auto own = [&](const ModFile& f) { return fighter <= 0 || f.folder == fighter || f.folder <= 0; };
 
     // 1. the mod's files
     bool need_mat = false;                                      // materials / UV sequences name textures and master materials
@@ -473,7 +489,8 @@ Chain build_chain(const std::string& key, int fighter, const ModIndex& mod, cons
         q.pop_front();
         auto it = namers.find(cur);
         if (it == namers.end()) continue;
-        for (const std::string& nm : it->second) make_private(nm);
+        for (const std::string& nm : it->second)
+            if (!mod.common_stays || nm.compare(0, strlen(kRefCmn), kRefCmn) != 0) make_private(nm);
     }
     {   // two private files at one path (two folders whose codes meet): the second stays the game's (never seen; said)
         std::map<std::string, std::string> at;

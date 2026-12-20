@@ -30,6 +30,7 @@
 #include "title_audio.hpp"
 #include "sound_mods.hpp"
 #include "vfx_mods.hpp"
+#include "vfx_colour_table.hpp"  // the Color Mod's colour tables: every fighter's colour slots
 #include "ui_slots.hpp"
 #include "pic_cache.hpp"
 #include "build_progress.hpp"
@@ -2014,12 +2015,29 @@ struct SoundScan {
                                        // read), in the order of their paths in sound_mods, case-insensitive: of two mods that change
                                        // the same file, the later one's is used (said in the log)
     std::string fingerprint;           // added to the stage pak's ("" without a sound mod: the fingerprint is then the one it always was)
+    std::vector<vfx_colour::Table> colour;   // vfx_mods only: the Color Mod's colour tables, one per fighter (its colour slots P1, P2)
 };
+
+// The game's paks as a fingerprint's lines: a game update (its paks changed) rebuilds what is made from the game's files
+std::string game_paks_fingerprint(const std::wstring& game_dir) {
+    std::string fp;
+    for (int k = -1; k < 16; ++k) {
+        wchar_t name[64];
+        if (k < 0) wcscpy_s(name, L"re_chunk_000.pak");
+        else swprintf_s(name, L"re_chunk_000.pak.sub_%03d.pak", k);
+        WIN32_FILE_ATTRIBUTE_DATA fa;
+        if (!GetFileAttributesExW((game_dir + L"\\" + name).c_str(), GetFileExInfoStandard, &fa)) continue;
+        fp += "game|" + narrow(name) + "|" + std::to_string((uint64_t(fa.nFileSizeHigh) << 32) | fa.nFileSizeLow) + "|" +
+              std::to_string((uint64_t(fa.ftLastWriteTime.dwHighDateTime) << 32) | fa.ftLastWriteTime.dwLowDateTime) + "\n";
+    }
+    return fp;
+}
 
 // What the Manager places (sound_mods\<Character>\<mod>, or sound_mods\<mod> for several characters) and what a player puts there by
 // hand: folders (their natives tree at any depth, as Fluffy installs them) and archives, at the top or in a character's folder.
+// keep: the files of a mod taken from it; need: a mod without one of these is no mod of this folder.
 SoundScan scan_mod_folder(const std::wstring& game_dir, const wchar_t* folder, const std::string& tag, bool (*keep)(const std::string&),
-                          const char* format_version) {
+                          bool (*need)(const std::string&), const char* format_version) {
     SoundScan s;
     const std::wstring dir = game_dir + L"\\reframework\\" + folder;
     if (!dir_exists(dir)) return s;
@@ -2063,7 +2081,7 @@ SoundScan scan_mod_folder(const std::wstring& game_dir, const wchar_t* folder, c
                       o.files.end());
         if (o.files.size() != before)
             slog("  %s: %s: %zu file(s) of another kind left out", tag.c_str(), o.rel.c_str(), before - o.files.size());
-        if (o.files.empty()) s.mods.erase(s.mods.begin() + i);
+        if (std::none_of(o.files.begin(), o.files.end(), [&](const OptFile& f) { return need(f.path); })) s.mods.erase(s.mods.begin() + i);
     }
     std::stable_sort(s.mods.begin(), s.mods.end(), [](const Option& a, const Option& b) { return lower_a(a.rel) < lower_a(b.rel); });
     for (auto& o : s.mods) {
@@ -2073,29 +2091,60 @@ SoundScan scan_mod_folder(const std::wstring& game_dir, const wchar_t* folder, c
     slog("%s: %zu mod(s), %zu file(s)%s%s", tag.c_str(), s.mods.size(), files, names.empty() ? "" : ": ", names.c_str());
     if (s.mods.empty()) return s;
     // The merged banks hold the game's own lines: a game update (its paks changed) rebuilds them
-    s.fingerprint = std::string(format_version) + "\n" + fp;
-    for (int k = -1; k < 16; ++k) {
-        wchar_t name[64];
-        if (k < 0) wcscpy_s(name, L"re_chunk_000.pak");
-        else swprintf_s(name, L"re_chunk_000.pak.sub_%03d.pak", k);
-        WIN32_FILE_ATTRIBUTE_DATA fa;
-        if (!GetFileAttributesExW((game_dir + L"\\" + name).c_str(), GetFileExInfoStandard, &fa)) continue;
-        s.fingerprint += "game|" + narrow(name) + "|" + std::to_string((uint64_t(fa.nFileSizeHigh) << 32) | fa.nFileSizeLow) + "|" +
-                         std::to_string((uint64_t(fa.ftLastWriteTime.dwHighDateTime) << 32) | fa.ftLastWriteTime.dwLowDateTime) + "\n";
-    }
+    s.fingerprint = std::string(format_version) + "\n" + fp + game_paks_fingerprint(game_dir);
     return s;
 }
 
 SoundScan scan_sounds(const std::wstring& game_dir) {
-    return scan_mod_folder(game_dir, L"sound_mods", "sound_mods", sound_mods::is_sound_path, SOUND_FORMAT_VERSION);
+    return scan_mod_folder(game_dir, L"sound_mods", "sound_mods", sound_mods::is_sound_path, sound_mods::is_sound_path, SOUND_FORMAT_VERSION);
 }
 
 // VFX mods (reframework\vfx_mods, vfx_mods.hpp): their efx and provider files, nothing else. Part of the stage pak's fingerprint: bump the
 // version when what is written of a VFX mod changes (2: the chain found from the costume scenes, the mod's provider files used). The chain
 // is built from the game's own files, so a game update rebuilds it too.
-const char* VFX_FORMAT_VERSION = "vfxmods-3";   // 3 (18/12): every VFX file of a mod, common slots, shapes
+// 3 (18/12): every VFX file of a mod, common slots, shapes; 4 (19/12): colour slots; 5 (20/12): the resources a mod's effects name
+// outside the VFX folder, the colour slots' reflection maps in grey
+const char* VFX_FORMAT_VERSION = "vfxmods-7";
 SoundScan scan_vfx(const std::wstring& game_dir) {
-    return scan_mod_folder(game_dir, L"vfx_mods", "vfx_mods", vfx_mods::is_vfx_path, VFX_FORMAT_VERSION);
+    SoundScan s = scan_mod_folder(game_dir, L"vfx_mods", "vfx_mods", [](const std::string& p) { return vfx_mods::is_vfx_path(p) || vfx_mods::is_resource_path(p); },
+                                  vfx_mods::is_vfx_path, VFX_FORMAT_VERSION);
+    // A folder named _colour_p1 / _colour_p2: a colour slot's test copy (19/12 night), made from the colour tables now
+    for (size_t i = s.mods.size(); i-- > 0;) {
+        const std::string& rel = s.mods[i].rel;
+        const size_t sl = rel.find_last_of('/');
+        const std::string leaf = lower_a(sl == std::string::npos ? rel : rel.substr(sl + 1));
+        if (leaf != "_colour_p1" && leaf != "_colour_p2") continue;
+        slog("  vfx_mods: %s: a colour slot's old test copy, left out (the colour slots come from the Color Mod's colour tables)", rel.c_str());
+        s.mods.erase(s.mods.begin() + i);
+    }
+    // The Color Mod's colour tables (vfx_colour_table.hpp): each fighter's two colour slots, made from the game's files
+    const std::wstring dir = game_dir + L"\\reframework\\data\\SF6_ColorModNative_data\\vfx_colour";
+    std::vector<std::pair<std::wstring, WIN32_FIND_DATAW>> found;
+    WIN32_FIND_DATAW fd;
+    HANDLE h = FindFirstFileW((dir + L"\\esf*.txt").c_str(), &fd);
+    if (h != INVALID_HANDLE_VALUE) {
+        do { if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) found.emplace_back(fd.cFileName, fd); } while (FindNextFileW(h, &fd));
+        FindClose(h);
+    }
+    std::sort(found.begin(), found.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    std::string fp, bad;
+    size_t colours = 0;
+    for (auto& [name, f] : found) {
+        vfx_colour::Table t;
+        std::string why;
+        if (!vfx_colour::read(dir + L"\\" + name, t, &why)) { bad += (bad.empty() ? "" : ", ") + narrow(name) + " (" + why + ")"; continue; }
+        for (auto& e : t.efx) colours += e.tri.size();
+        fp += "vfxcolour|" + narrow(name) + "|" + std::to_string((uint64_t(f.nFileSizeHigh) << 32) | f.nFileSizeLow) + "|" +
+              std::to_string((uint64_t(f.ftLastWriteTime.dwHighDateTime) << 32) | f.ftLastWriteTime.dwLowDateTime) + "\n";
+        s.colour.push_back(std::move(t));
+    }
+    if (!bad.empty()) slog("  vfx colour: table(s) not read: %s", bad.c_str());
+    if (!s.colour.empty()) {
+        if (s.fingerprint.empty()) s.fingerprint = std::string(VFX_FORMAT_VERSION) + "\n" + game_paks_fingerprint(game_dir);
+        s.fingerprint += fp;
+    }
+    slog("vfx colour: %zu table(s), %zu colour(s)", s.colour.size(), colours);
+    return s;
 }
 
 // A mod's voice banks of each fighter (sound_mods::is_voice_bank), by fighter: one voice slot each
@@ -2377,7 +2426,7 @@ bool g_vfx_ready = false;
 void add_vfx_files(const SoundScan& s, PakWriter& writer, const std::wstring& game_dir, size_t& n_files) {
     n_files = 0;
     g_vfx_built.clear();
-    if (s.mods.empty()) return;
+    if (s.mods.empty() && s.colour.empty()) return;
     PakReader base;
     std::vector<std::unique_ptr<PakReader>> subs;
     if (!open_game_paks(game_dir, base, subs)) { slog("  vfx_mods: re_chunk_000.pak not readable: no VFX slot can be built"); return; }
@@ -2395,22 +2444,19 @@ void add_vfx_files(const SoundScan& s, PakWriter& writer, const std::wstring& ga
     };
     vfx_mods::GameCache cache;                                  // the game's files read once for every slot of the pass
     const auto t_pass = std::chrono::steady_clock::now();
-    for (const Option& mod : s.mods) {
-        const char* who = mod.rel.c_str();
-        std::map<std::string, std::vector<uint8_t>> files;
-        for (const OptFile& pf : mod.files) {
-            if (!vfx_mods::is_vfx_path(pf.path)) continue;
-            OptFile f = pf;
-            if (!read_listed(f)) { slog("  vfx_mods: cannot read %s", narrow(f.file).c_str()); continue; }
-            files[f.path] = std::move(f.data);
-        }
+    // The slots of one mod (its rel: the slot keys), from its VFX files (natives path, lower case -> bytes)
+    auto add_slots = [&](const std::string& rel, const std::string& shown, const std::map<std::string, std::vector<uint8_t>>& files,
+                         int colour = 0) {                        // colour: the fighter of a colour slot, 0 for a mod
+        const char* who = rel.c_str();
         const auto t_mod = std::chrono::steady_clock::now();
-        const vfx_mods::ModIndex index = vfx_mods::index_mod(files, game);
-        const std::vector<int> fighters = vfx_mods::slot_fighters(index, game);
-        if (fighters.empty()) { slog("  vfx_mods: %s: no VFX file differs from the game's (%zu file(s)): no slot", who, index.files.size()); continue; }
+        vfx_mods::ModIndex index = vfx_mods::index_mod(files, game);
+        index.common_stays = colour != 0;
+        std::vector<int> fighters = vfx_mods::slot_fighters(index, game);
+        if (colour) fighters.assign(1, colour);                  // its table holds other fighters' effects he plays: no slot of theirs
+        if (fighters.empty()) { slog("  vfx_mods: %s: no VFX file differs from the game's (%zu file(s)): no slot", who, index.files.size()); return; }
         const double compare_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t_mod).count();
         for (const int fighter : fighters) {
-            const std::string key = vfx_mods::vfx_key(mod.rel, fighter);
+            const std::string key = vfx_mods::vfx_key(rel, fighter);
             const auto t_slot = std::chrono::steady_clock::now();
             const size_t reads0 = cache.reads;
             const vfx_mods::Chain c = vfx_mods::build_chain(key, fighter, index, game, game_hash, &cache);
@@ -2427,8 +2473,8 @@ void add_vfx_files(const SoundScan& s, PakWriter& writer, const std::wstring& ga
             vfx_mods::Slot v;
             v.key = key;
             v.fighter = fighter;
-            v.name = mod_display_name(mod.shown.empty() ? mod.name : mod.shown);
-            v.rel = mod.rel;
+            v.name = shown;
+            v.rel = rel;
             v.containers = c.containers;
             v.shapes = c.shapes;
             g_vfx_built.push_back(std::move(v));
@@ -2449,6 +2495,90 @@ void add_vfx_files(const SoundScan& s, PakWriter& writer, const std::wstring& ga
                  c.containers.size(), c.containers_mod, c.roots, c.roots_common, c.reached, c.files.size(), added, double(c.bytes) / 1048576.0,
                  std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t_slot).count(), compare_ms,
                  cache.reads - reads0, c.scenes, c.no_private_form, c.left, kinds.c_str());
+        }
+    };
+    for (const Option& mod : s.mods) {
+        std::map<std::string, std::vector<uint8_t>> files;
+        std::set<std::string> named;                             // the references of the files read (lower case)
+        auto take = [&](const OptFile& pf) {
+            OptFile f = pf;
+            if (!read_listed(f)) { slog("  vfx_mods: cannot read %s", narrow(f.file).c_str()); return; }
+            for (const vfx_mods::Ref& r : vfx_mods::refs_in(f.data)) named.insert(lower_a(r.text));
+            files[f.path] = std::move(f.data);
+        };
+        std::vector<const OptFile*> res;                         // its resources outside the VFX folder
+        for (const OptFile& pf : mod.files) {
+            if (vfx_mods::is_vfx_path(pf.path)) take(pf);
+            else if (vfx_mods::is_resource_path(pf.path)) res.push_back(&pf);
+        }
+        // ... read when a file read names them (a pack's costume textures are none of these), or, outside the fighters' models, in
+        // any case: an effect of the game may name the file the mod changes
+        for (bool more = true; more;) {
+            more = false;
+            for (const OptFile*& r : res) {
+                if (!r || (!named.count(vfx_mods::ref_of(r->path)) && r->path.rfind("natives/stm/product/model/", 0) == 0)) continue;
+                take(*r);
+                r = nullptr;
+                more = true;
+            }
+        }
+        add_slots(mod.rel, mod_display_name(mod.shown.empty() ? mod.name : mod.shown), files);
+    }
+    // The colour slots (vfx_colour_table.hpp): per fighter, P1's and P2's copies of its effects, each colour nudged by the page, made
+    // from the game's files where they are still the ones the table was made from
+    for (const vfx_colour::Table& t : s.colour) {
+        std::map<std::string, std::vector<uint8_t>> page[2];
+        size_t efx = 0, prov = 0, absent = 0, other = 0, pictures = 0;
+        auto take = [&](const std::string& path, auto& f, size_t& n) {
+            std::vector<uint8_t> d;
+            if (!game(path, d)) { ++absent; return; }
+            std::vector<uint8_t> d2 = d;
+            if (!vfx_colour::nudge(f, d, 1) || !vfx_colour::nudge(f, d2, 2)) { ++other; return; }
+            page[0][path] = std::move(d);
+            page[1][path] = std::move(d2);
+            ++n;
+        };
+        for (const auto& f : t.efx) take(f.path, f, efx);
+        for (const auto& f : t.prov) take(f.path, f, prov);
+        // The reflection maps its effects name (product/light/localcubemap/): in grey, the colour comes from the effect. A pink room in
+        // JP's crystals stayed pink under every colour (20/12).
+        std::set<std::string> maps;
+        for (const auto& [path, data] : page[0])
+            for (const vfx_mods::Ref& r : vfx_mods::refs_in(data)) {
+                const std::string l = lower_a(r.text);
+                if (l.rfind("product/light/localcubemap/", 0) == 0 && l.size() > 4 && l.compare(l.size() - 4, 4, ".tex") == 0) maps.insert(l);
+            }
+        for (const std::string& l : maps) {
+            const std::string path = vfx_mods::natives_of(l, vfx_mods::game_version(l));
+            std::vector<uint8_t> d, grey;
+            std::string why = "not in the game";
+            if (!game(path, d) || !make_grey_map_tex(d, grey, why)) { slog("  vfx colour: fighter %d: reflection map %s stays the game's: %s", t.fighter, l.c_str(), why.c_str()); continue; }
+            slog("  vfx colour: fighter %d: reflection map %s in grey (%.1f MB)", t.fighter, l.c_str(), grey.size() / 1048576.0);
+            page[0][path] = grey;
+            page[1][path] = std::move(grey);
+        }
+        // The pictures of light and fire that hold one hue themselves (the table's "tex": its colours carry that hue), in grey too
+        for (const vfx_colour::TexFile& x : t.tex) {
+            std::vector<uint8_t> d, grey;
+            std::string why = "not in the game";
+            const bool got = game(x.path, d);
+            if (got && (d.size() != x.size || vfx_colour::crc32(d.data(), d.size()) != x.crc)) why = "changed by a game update since the table";
+            else if (got && make_grey_light_tex(d, grey, why)) {
+                page[0][x.path] = grey;
+                page[1][x.path] = std::move(grey);
+                ++pictures;
+                continue;
+            }
+            slog("  vfx colour: fighter %d: picture %s stays the game's: %s", t.fighter, x.path.c_str(), why.c_str());
+        }
+        slog("  vfx colour: fighter %d: %zu of %zu effect file(s), %zu of %zu provider(s), %zu picture(s) in grey%s%s", t.fighter, efx, t.efx.size(), prov,
+             t.prov.size(), pictures, other ? (", " + std::to_string(other) + " changed by a game update since the table (left out)").c_str() : "",
+             absent ? (", " + std::to_string(absent) + " not in the game (left out)").c_str() : "");
+        for (int p = 1; p <= 2; ++p) {
+            if (page[p - 1].empty()) continue;
+            char shown[64];
+            snprintf(shown, sizeof shown, "esf%03d colour P%d", t.fighter, p);
+            add_slots(vfx_colour::slot_rel(t.fighter, p), shown, page[p - 1], t.fighter);
         }
     }
     slog("  vfx_mods: %zu slot(s), %zu game file(s) read, %.0f ms", g_vfx_built.size(), cache.reads,
@@ -3084,7 +3214,7 @@ void run(const std::wstring& game_dir, std::vector<StageVariant>& out) {
     size_t vfx_files = 0;
     const double t_vfx = ms();
     add_vfx_files(vfx, writer, game_dir, vfx_files);
-    if (!vfx.mods.empty()) slog("  vfx mods: %zu file(s) written (%.0f ms)", vfx_files, ms() - t_vfx);
+    if (!vfx.mods.empty() || !vfx.colour.empty()) slog("  vfx mods: %zu file(s) written (%.0f ms)", vfx_files, ms() - t_vfx);
 
     // The suite's own pictures (the Profile Mod's Zen screen)
     std::string suite_packed;

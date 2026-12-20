@@ -110,6 +110,8 @@ enum class W : int {
     MusicVolumeValue,   // music.volume_value
     MusicVolumeGuide,   // music.volume_guide
     MusicRowVolume,   // music.row_volume
+    MusicTrainingRow,   // music.training_row
+    MusicTrainingDesc,   // music.training_desc
     OnlinePlaylist,   // online.playlist
     OnlinePlaylistN,   // online.playlist_n
     ReplayBgmCharacter,   // replay.bgm_character
@@ -176,6 +178,9 @@ enum class G : int {
     DamageHide,   // damage.hide
     UncheckAll,   // uncheck.all
     MusicVolume,   // music.volume
+    FgTrainingGuide,   // fg_training.guide
+    FgTrainingBoxTitle,   // fg_training.box_title
+    FgTrainingBoxText,   // fg_training.box_text
     Count
 };
 
@@ -291,6 +296,8 @@ inline constexpr const char* kWordKeys[] = {
     "music.volume_value",
     "music.volume_guide",
     "music.row_volume",
+    "music.training_row",
+    "music.training_desc",
     "online.playlist",
     "online.playlist_n",
     "replay.bgm_character",
@@ -437,6 +444,8 @@ inline constexpr const char* kText[kLangCount][static_cast<int>(W::Count)] = {
         "%s  -  %s %%  +",
         "Volume",
         "(%s %%)  %s",
+        "Training %s",
+        "Adjust the volume of all music in Training. 10: unchanged. 0: no music in Training.",
         "Playlist",
         "Playlist %s",
         "Your Character's",
@@ -581,6 +590,8 @@ inline constexpr const char* kText[kLangCount][static_cast<int>(W::Count)] = {
         "%s  -  %s %%  +",
         "Volume",
         "(%s %%)  %s",
+        "%s (Entra\303\256nement)",
+        "R\303\250gle le volume de toutes les musiques en Entra\303\256nement. 10 : inchang\303\251. 0 : aucune musique en Entra\303\256nement.",
         "Playlist",
         "Playlist %s",
         "Personnage",
@@ -725,6 +736,8 @@ inline constexpr const char* kText[kLangCount][static_cast<int>(W::Count)] = {
         "%s  -  %s %%  +",
         "\351\237\263\351\207\217",
         "(%s %%)  %s",
+        "TRAINING %s",
+        "\343\203\210\343\203\254\343\203\274\343\203\213\343\203\263\343\202\260\344\270\255\343\201\256\343\201\231\343\201\271\343\201\246\343\201\256BGM\343\201\256\351\237\263\351\207\217\343\202\222\350\252\277\346\225\264\343\201\227\343\201\276\343\201\231\343\200\202\061\060\357\274\232\345\244\211\346\233\264\343\201\252\343\201\227\343\200\202\060\357\274\232\343\203\210\343\203\254\343\203\274\343\203\213\343\203\263\343\202\260\344\270\255\343\201\257BGM\343\201\252\343\201\227\343\200\202",
         "\343\203\227\343\203\254\343\202\244\343\203\252\343\202\271\343\203\210",
         "\343\203\227\343\203\254\343\202\244\343\203\252\343\202\271\343\203\210 %s",
         "\350\207\252\345\210\206\343\201\256\343\202\255\343\203\243\343\203\251\343\202\257\343\202\277\343\203\274",
@@ -869,6 +882,8 @@ inline constexpr const char* kText[kLangCount][static_cast<int>(W::Count)] = {
         "%s  -  %s %%  +",
         "\351\237\263\351\207\217",
         "(%s %%)  %s",
+        "\350\256\255\347\273\203%s",
+        "\350\260\203\346\225\264\350\256\255\347\273\203\344\270\255\346\211\200\346\234\211\351\237\263\344\271\220\347\232\204\351\237\263\351\207\217\343\200\202\061\060\357\274\232\344\270\215\345\217\230\343\200\202\060\357\274\232\350\256\255\347\273\203\344\270\255\346\227\240\351\237\263\344\271\220\343\200\202",
         "\346\222\255\346\224\276\345\210\227\350\241\250",
         "\346\222\255\346\224\276\345\210\227\350\241\250 %s",
         "\346\210\221",
@@ -1013,6 +1028,8 @@ inline constexpr const char* kText[kLangCount][static_cast<int>(W::Count)] = {
         "%s  -  %s %%  +",
         "Volume",
         "(%s %%)  %s",
+        "%s (Allenamento)",
+        "Regola il volume di tutta la musica in Allenamento. 10: invariato. 0: nessuna musica in Allenamento.",
         "Playlist",
         "Playlist %s",
         "Il tuo personaggio",
@@ -1157,6 +1174,8 @@ inline constexpr const char* kText[kLangCount][static_cast<int>(W::Count)] = {
         "%s  -  %s %%  +",
         "Lautst\303\244rke",
         "(%s %%)  %s",
+        "%s (Training)",
+        "Stellt die Lautst\303\244rke aller Musik im Training ein. 10: unver\303\244ndert. 0: keine Musik im Training.",
         "Playlist",
         "Playlist %s",
         "Deines Charakters",
@@ -1301,6 +1320,8 @@ inline constexpr const char* kText[kLangCount][static_cast<int>(W::Count)] = {
         "%s  -  %s %%  +",
         "Volumen",
         "(%s %%)  %s",
+        "%s (Entrenamiento)",
+        "Ajusta el volumen de toda la m\303\272sica en Entrenamiento. 10: sin cambios. 0: sin m\303\272sica en Entrenamiento.",
         "Lista de reproducci\303\263n",
         "Lista de reproducci\303\263n %s",
         "Tu personaje",
@@ -1445,6 +1466,8 @@ inline constexpr const char* kText[kLangCount][static_cast<int>(W::Count)] = {
         "%s  -  %s %%  +",
         "Volumen",
         "(%s %%)  %s",
+        "%s (Entrenamiento)",
+        "Ajusta el volumen de toda la m\303\272sica en Entrenamiento. 10: sin cambios. 0: sin m\303\272sica en Entrenamiento.",
         "Lista de reproducci\303\263n",
         "Lista de reproducci\303\263n %s",
         "Tu personaje",
@@ -1589,6 +1612,8 @@ inline constexpr const char* kText[kLangCount][static_cast<int>(W::Count)] = {
         "%s  -  %s %%  +",
         "\320\223\321\200\320\276\320\274\320\272\320\276\321\201\321\202\321\214",
         "(%s %%)  %s",
+        "%s (\320\242\321\200\320\265\320\275\320\270\321\200\320\276\320\262\320\272\320\260)",
+        "\320\240\320\265\320\263\321\203\320\273\320\270\321\200\321\203\320\265\321\202 \320\263\321\200\320\276\320\274\320\272\320\276\321\201\321\202\321\214 \320\262\321\201\320\265\320\271 \320\274\321\203\320\267\321\213\320\272\320\270 \320\262 \321\200\320\265\320\266\320\270\320\274\320\265 \302\253\320\242\321\200\320\265\320\275\320\270\321\200\320\276\320\262\320\272\320\260\302\273. 10: \320\261\320\265\320\267 \320\270\320\267\320\274\320\265\320\275\320\265\320\275\320\270\320\271. 0: \320\261\320\265\320\267 \320\274\321\203\320\267\321\213\320\272\320\270 \320\262 \321\202\321\200\320\265\320\275\320\270\321\200\320\276\320\262\320\272\320\265.",
         "\320\237\320\273\320\265\320\271\320\273\320\270\321\201\321\202",
         "\320\237\320\273\320\265\320\271\320\273\320\270\321\201\321\202 %s",
         "\320\222\320\260\321\210\320\265\320\263\320\276 \320\277\320\265\321\200\321\201\320\276\320\275\320\260\320\266\320\260",
@@ -1733,6 +1758,8 @@ inline constexpr const char* kText[kLangCount][static_cast<int>(W::Count)] = {
         "%s  -  %s %%  +",
         "G\305\202o\305\233no\305\233\304\207",
         "(%s %%)  %s",
+        "%s (Trening)",
+        "Reguluje g\305\202o\305\233no\305\233\304\207 ca\305\202ej muzyki w Treningu. 10: bez zmian. 0: brak muzyki w Treningu.",
         "Playlista",
         "Playlista %s",
         "Twojej postaci",
@@ -1877,6 +1904,8 @@ inline constexpr const char* kText[kLangCount][static_cast<int>(W::Count)] = {
         "%s  -  %s %%  +",
         "Volume",
         "(%s %%)  %s",
+        "%s (Treinamento)",
+        "Ajusta o volume de todas as m\303\272sicas no Treinamento. 10: sem altera\303\247\303\243o. 0: sem m\303\272sica no Treinamento.",
         "Playlist",
         "Playlist %s",
         "Seu Personagem",
@@ -2021,6 +2050,8 @@ inline constexpr const char* kText[kLangCount][static_cast<int>(W::Count)] = {
         "%s  -  %s %%  +",
         "\354\235\214\353\237\211",
         "(%s %%)  %s",
+        "TRAINING %s",
+        "\355\212\270\353\240\210\354\235\264\353\213\235 \354\244\221 \353\252\250\353\223\240 BGM\354\235\230 \354\235\214\353\237\211\354\235\204 \354\241\260\354\240\210\355\225\251\353\213\210\353\213\244. 10: \353\263\200\352\262\275 \354\227\206\354\235\214. 0: \355\212\270\353\240\210\354\235\264\353\213\235 \354\244\221 BGM \354\227\206\354\235\214.",
         "\355\224\214\353\240\210\354\235\264\353\246\254\354\212\244\355\212\270",
         "\355\224\214\353\240\210\354\235\264\353\246\254\354\212\244\355\212\270 %s",
         "\353\202\264 \354\272\220\353\246\255\355\204\260",
@@ -2165,6 +2196,8 @@ inline constexpr const char* kText[kLangCount][static_cast<int>(W::Count)] = {
         "%s  -  %s %%  +",
         "\351\237\263\351\207\217",
         "(%s %%)  %s",
+        "TRAINING %s",
+        "\350\252\277\346\225\264\350\250\223\347\267\264\344\270\255\346\211\200\346\234\211\351\237\263\346\250\202\347\232\204\351\237\263\351\207\217\343\200\202\061\060\357\274\232\344\270\215\350\256\212\343\200\202\060\357\274\232\350\250\223\347\267\264\344\270\255\347\204\241\351\237\263\346\250\202\343\200\202",
         "\346\222\255\346\224\276\346\270\205\345\226\256",
         "\346\222\255\346\224\276\346\270\205\345\226\256 %s",
         "\350\207\252\345\267\261\347\232\204\350\247\222\350\211\262",
@@ -2309,6 +2342,8 @@ inline constexpr const char* kText[kLangCount][static_cast<int>(W::Count)] = {
         "%s  -  %s %%  +",
         "\331\205\330\263\330\252\331\210\331\211 \330\247\331\204\330\265\331\210\330\252",
         "(%s %%)  %s",
+        "%s (\330\252\330\257\330\261\331\212\330\250)",
+        "\331\212\330\266\330\250\330\267 \331\205\330\263\330\252\331\210\331\211 \330\265\331\210\330\252 \331\203\331\204 \330\247\331\204\331\205\331\210\330\263\331\212\331\202\331\211 \331\201\331\212 \330\247\331\204\330\252\330\257\330\261\331\212\330\250. 10: \330\257\331\210\331\206 \330\252\330\272\331\212\331\212\330\261. 0: \330\250\331\204\330\247 \331\205\331\210\330\263\331\212\331\202\331\211 \331\201\331\212 \330\247\331\204\330\252\330\257\330\261\331\212\330\250.",
         "\331\202\330\247\330\246\331\205\330\251 \330\247\331\204\330\252\330\264\330\272\331\212\331\204",
         "\331\202\330\247\330\246\331\205\330\251 \330\247\331\204\330\252\330\264\330\272\331\212\331\204 %s",
         "\330\264\330\256\330\265\331\212\330\252\331\203",
@@ -2375,6 +2410,9 @@ inline constexpr GameWordRow kGameWords[] = {
     { "damage.hide", "2a3399f4-9925-412a-a51a-bb3870bf4696", "Hide" },
     { "uncheck.all", "f727f85a-a58a-4528-b229-118e583e4841", "Uncheck All" },
     { "music.volume", "d241d69d-c7ea-48e3-8897-2fa15b2a16d4", "Music Volume" },
+    { "fg_training.guide", "81d4db01-4598-4246-ac0a-7dc4b352090b", "Training Mode" },
+    { "fg_training.box_title", "95538928-5c2c-4772-934b-6fce649c1478", "Training Mode Shortcut" },
+    { "fg_training.box_text", "2a8dafa7-f162-4e42-930f-6596bcaae8d8", "Start Training Mode\077" },
 };
 
 inline constexpr FighterRow kFighterWords[] = {

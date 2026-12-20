@@ -39,6 +39,7 @@
 #include "throw_kd_logic.hpp"
 #include "raw_dr_logic.hpp"
 #include "true_owner.hpp"
+#include "vrival_logic.hpp"
 #include "words.hpp"
 #include "wjournal.hpp"
 
@@ -1194,6 +1195,29 @@ void on_menu_open() {
     }
 }
 
+// What Battle Settings would show for `fid` while the save holds outfit `cos` in colour `col`: on_menu_open's rules, nothing
+// written (vrival_logic.hpp: V-Rival's popup starts on it). Under g_alias_mx.
+carrier::Choice settings_shows(int fid, int cos, int col) {
+    vrival::Shown s;
+    s.save = { cos, col };
+    const auto in = g_intent.find(fid);
+    if (in == g_intent.end()) return s.save;
+    s.slot = in->second.slot;
+    s.colour = in->second.color;
+    const rnd::Draw* n = rand_colour_of(fid);
+    if (!s.slot) {
+        s.colour_kept = s.colour >= 0 && !n && outfit_sendable(fid, cos) && !colour_sendable(fid, cos, s.colour)
+                        && col == net_col_of(fid, cos, s.colour);
+        return vrival::shown_choice(s);
+    }
+    s.random = is_random(fid, s.slot);
+    s.held = held_cos_of(fid);
+    // (a game outfit kept beside the save that the account owns since: the menu shows it too)
+    s.worn = wearable(fid, s.slot) || (!is_slot(fid, s.slot) && !unknown_outfit(fid, s.slot) && outfit_sendable(fid, s.slot));
+    if (n && n->costume == s.slot) s.random_colour = rnd::worn_colour(n->color);
+    return vrival::shown_choice(s);
+}
+
 // Battle Settings closed: what the menu shows is the player's real choice; the save gets what the network may hold (pick_for:
 // a slot, an outfit or a colour the account does not really own is the carrier / Color 1, Wael 24/11/2026), the intent what this
 // PC wears over it
@@ -1910,7 +1934,16 @@ int arg_int(void* a) { return static_cast<int32_t>(static_cast<uint32_t>(reinter
 // picks costumes on a select screen (app.EGameMode, one byte: 1 Arcade, 2 Training, 3 and 4 Versus, 19 Team
 // Battle), where a fighter in its carrier really wears it (Sagat's Drive Tech picked in Training, 04/10).
 struct DescFighter { Obj* fd; int fid, cos, color; bool ours; int team, pad, member, ctrl; };
-struct DescInfo { std::vector<DescFighter> f; int mode = 0, self = -1; bool picked = false, net = false, room = false; };
+struct DescInfo {
+    std::vector<DescFighter> f;
+    int mode = 0, self = -1;
+    bool picked = false, net = false, room = false;
+    // a V-Rival match: what the player's fighter (`own_fid`) wears in it, chosen for that match (vrival_load), in place of
+    // Battle Settings' choice; null elsewhere
+    const vrival::Worn* own = nullptr;
+    int own_fid = -1;
+    bool is_own(const DescFighter& x) const { return own && x.ours && x.fid == own_fid; }
+};
 bool g_room_load = false;              // the last load was a Custom Room's training area
 // The fighters' files asked for (requests of the game, any fighter; a reload set up) and what the last fighters were
 // built from (setupFighterAsset's description): rto's VS screen search reads them (training_built)
@@ -1967,6 +2000,7 @@ bool read_desc(Obj* desc, DescInfo& d, bool at_load) {
 // set's, one of ours or a game outfit the match does not hold; elsewhere the next draw when it is one of ours: a game outfit
 // drawn is in the save, the game wears it itself).
 int wanted_slot(int fid, const DescInfo* d = nullptr) {
+    if (d && d->own && d->own_fid == fid) return d->own->slot;
     auto in = g_intent.find(fid);
     if (in == g_intent.end() || !in->second.slot || g_menu_open) return 0;
     if (!is_random(fid, in->second.slot)) return wearable(fid, in->second.slot) ? in->second.slot : 0;
@@ -1983,6 +2017,7 @@ int wanted_slot(int fid, const DescInfo* d = nullptr) {
 // The colour the player's fighter wears with that slot, as drawn (rnd::is_entry: one of the Color Mod's entries): the one
 // chosen with it, Random's drawn one, a Random colour's (Battle Settings), else the description's
 int wanted_value(const DescInfo& d, const DescFighter& f) {
+    if (d.is_own(f)) return d.own->value;
     auto in = g_intent.find(f.fid);
     if (in != g_intent.end() && is_random(f.fid, in->second.slot)) {
         const rnd::Draw w = rand_worn(f.fid, d.net);
@@ -2000,7 +2035,8 @@ int colour_only(const DescInfo& d, const DescFighter& f) {
     if (g_menu_open || !f.ours || d.picked || !outfit_sendable(f.fid, f.cos) || wanted_slot(f.fid, &d)) return -1;
     int c = -1;
     auto in = g_intent.find(f.fid);
-    if (in != g_intent.end() && is_random(f.fid, in->second.slot)) {
+    if (d.is_own(f)) c = d.own->value;
+    else if (in != g_intent.end() && is_random(f.fid, in->second.slot)) {
         const rnd::Draw w = rand_worn(f.fid, d.net);
         if (w.valid() && w.costume == f.cos) c = w.color;
     } else if (const int v = rand_slot_colour(f.fid, f.cos, d.net); v >= 0) c = v;
@@ -2844,6 +2880,173 @@ int pre_managed_load(int argc, void** argv, REFrameworkTypeDefinitionHandle*, un
     return REFRAMEWORK_HOOK_CALL_ORIGINAL;
 }
 
+// ---- V-Rival: the outfit chosen for the match (vrival_logic.hpp; Wael 19/12/2026: a mod outfit chosen in V-Rival's own popup
+// ended the match with an error, one chosen in Battle Settings did not show there) ----
+// The parameters of a CPU battle (app.battle.CabinetCpuBattleFlowMapParam: V-Rival, a cabinet's CPU): the player's fighter there
+struct CpuParams { Obj* o = nullptr; int32_t fid = -1, cos = -1, col = 0; bool random = false; };
+bool cpu_params(Obj* map, CpuParams& p) {
+    p = CpuParams{};
+    Method* m = alive(map) ? method_of(map->get_type_definition(), "get_BattleParam", 0) : nullptr;
+    p.o = m ? call_obj(m, map) : nullptr;                // (the exam's flow map has none)
+    if (!alive(p.o) || !get_i32(p.o, "SelfFighterID", p.fid) || !get_i32(p.o, "SelfCostume", p.cos) || !get_i32(p.o, "SelfColor", p.col)) return false;
+    get_bool(p.o, "SelfRandomIconView", p.random);       // the character drawn by V-Rival: no outfit was chosen for it
+    return true;
+}
+void set_params(const CpuParams& p, const carrier::Choice& c) {
+    if (p.cos != c.costume) set_i32(p.o, "SelfCostume", c.costume);
+    if (p.col != c.colour) set_i32(p.o, "SelfColor", c.colour);
+    if (wjournal::on()) wjournal::log("VRIVAL_PARAMS prm=%p F%d c%d/%d -> c%d/%d", (void*)p.o, p.fid, p.cos, p.col, c.costume, c.colour);
+}
+
+struct VRival {
+    Obj* map = nullptr;                // the flow map of the last V-Rival match loaded (its address only)
+    int fid = -1;
+    vrival::Worn worn;
+    vrival::Memory mem;                // the choice its parameters stood for (a rematch, the menu after the match)
+};
+VRival g_vr;                           // under g_alias_mx
+std::atomic<bool> g_vr_select{ false };    // V-Rival's select of the player's character entered last (not its opponent's)
+constexpr int kVrSave = -1, kVrMatch = -2;
+std::atomic<int> g_vr_from{ kVrSave };     // where the menu's outfit comes from (vrival::From): the character its popup was confirmed for, else one of these
+
+// What the match wears on this PC and what the server may get, for outfit and colour `c` of `fid`
+vrival::Worn vrival_worn(int fid, carrier::Choice c) {
+    if (c.colour == kColourModP2) c.colour = rnd::kEntryCarrier;
+    int value = c.colour;
+    if (is_random(fid, c.costume)) {                     // a draw of its own for this match
+        const rnd::Draw dr = rand_draw(fid, "chosen for a V-Rival match: this match");
+        c = dr.valid() ? carrier::Choice{ dr.costume, rnd::worn_colour(dr.color) } : carrier::Choice{};
+        value = dr.valid() ? dr.color : 0;
+    } else if (const rnd::Draw* n = rand_colour_of(fid); n && n->costume == c.costume && rnd::worn_colour(n->color) == c.colour)
+        value = n->color;                                // Battle Settings' Random colour left as it was
+    const carrier::Pick p = pick_for(fid, c.costume, c.colour);
+    vrival::Worn w = vrival::worn_of(p, p.worn_cos == c.costume ? value : p.worn_col);
+    if (w.slot && !wearable(fid, w.slot)) w.slot = 0;
+    logf("[F%d] V-Rival: %s: worn on this PC; the server gets %s (%s)", fid, pick_text(fid, w.slot ? w.slot : p.net_cos, p.worn_col).c_str(),
+         pick_text(fid, p.net_cos, p.net_col).c_str(), p.why);
+    return w;
+}
+
+// A V-Rival match loads: the outfit confirmed in its popup, the last match's (a rematch), else what Battle Settings shows (the
+// popup not opened or left with Back, a stamp challenge, a drawn character: the save's). Its parameters (the request that starts the match reads them) and its
+// description get what the network may hold, the alias wears the rest on this PC for this match; Battle Settings' choice is not
+// touched. Any other CPU battle: nothing.
+void vrival_load(Obj* map, DescInfo& d) {
+    CpuParams p;
+    DescFighter* mine = nullptr;
+    if (d.mode == vrival::kGameMode && !d.net && cpu_params(map, p))
+        for (auto& f : d.f) if (f.ours && f.fid == p.fid) { mine = &f; break; }
+    const VRival last = std::exchange(g_vr, VRival{});
+    if (!mine) {
+        if (d.mode == vrival::kGameMode) logf("costumes: V-Rival: no fighter of the player's in this match, or its parameters are not as known");
+        return;
+    }
+    const int from = g_vr_from.exchange(kVrMatch);
+    const auto [c, why] = vrival::stands_for(from == p.fid && !p.random ? vrival::From::Popup : from == kVrMatch ? vrival::From::Match : vrival::From::Save,
+                                             { p.cos, p.col }, settings_shows(p.fid, p.cos, p.col), last.fid == p.fid ? &last.mem : nullptr);
+    logf("[F%d] V-Rival: a match in %s (%s)", p.fid, pick_text(p.fid, c.costume, c.colour).c_str(), why);
+    const vrival::Worn w = vrival_worn(p.fid, c);
+    set_params(p, w.net);
+    if (mine->cos != w.net.costume) set_i32(mine->fd, "Costume", w.net.costume);
+    mine->cos = w.net.costume;
+    if ((mine->color == kColourModP2 ? rnd::kEntryCarrier : mine->color) != w.net.colour) {
+        set_i32(mine->fd, "Color", w.net.colour);
+        mine->color = w.net.colour;
+    }
+    g_vr = { map, p.fid, w, { c, w.net } };
+    d.own = &g_vr.worn;
+    d.own_fid = p.fid;
+}
+
+// The request that tells the server a V-Rival match starts (bBattleFlow.startSendRivalAiFightStart) is built from the same
+// parameters right after this hook: the last check that they hold what the network may hold, and the log of what is sent
+int pre_rival_start(int, void**, REFrameworkTypeDefinitionHandle*, unsigned long long) {
+    if (g_closing.load(std::memory_order_relaxed)) return REFRAMEWORK_HOOK_CALL_ORIGINAL;
+    try {
+        auto* fm = api().get_managed_singleton("app.bFlowManager");
+        auto* fw = fm ? get_obj(fm, "m_flow_work") : nullptr;
+        auto* map = fw ? get_obj(fw, "_FlowMap") : nullptr;
+        std::lock_guard lk(g_alias_mx);
+        CpuParams p;
+        DescInfo d;
+        if (!cpu_params(map, p) || !read_desc(get_obj(map, "m_desc"), d, false)) return REFRAMEWORK_HOOK_CALL_ORIGINAL;
+        if (std::none_of(d.f.begin(), d.f.end(), [&](const DescFighter& f) { return f.ours && f.fid == p.fid; })) return REFRAMEWORK_HOOK_CALL_ORIGINAL;
+        const bool ok = outfit_sendable(p.fid, p.cos) && colour_sendable(p.fid, p.cos, p.col);
+        const carrier::Pick k = pick_for(p.fid, p.cos, p.col);
+        if (!ok) set_params(p, { k.net_cos, k.net_col });
+        logf("[F%d] V-Rival: the server is told the match starts in %s%s", p.fid, pick_text(p.fid, k.net_cos, k.net_col).c_str(),
+             ok ? "" : (" (the parameters still held " + pick_text(p.fid, p.cos, p.col) + ")").c_str());
+    } catch (...) { logf("costumes: EXCEPTION at the start of a V-Rival match"); }
+    return REFRAMEWORK_HOOK_CALL_ORIGINAL;
+}
+
+// V-Rival's menu is open (app.UIFlowRivalAiServerMenuTop): the outfit popup is one the game uses on many screens
+bool vrival_menu_up() {
+    auto* fm = api().get_managed_singleton("app.UIFlowManager");
+    auto* hs = fm ? get_obj(fm, "_Handles") : nullptr;
+    for (int i = 0, n = list_count(hs); i < n; ++i) {
+        auto* h = list_item(hs, i);
+        auto* prm = h ? get_obj(h, "<Param>k__BackingField") : nullptr;
+        auto* td = prm ? prm->get_type_definition() : nullptr;
+        if (td && td->get_full_name().find("UIFlowRivalAiServerMenuTop") != std::string::npos) return true;
+    }
+    return false;
+}
+int pre_vr_player(int, void**, REFrameworkTypeDefinitionHandle*, unsigned long long) { g_vr_select = true; return REFRAMEWORK_HOOK_CALL_ORIGINAL; }
+int pre_vr_opponent(int, void**, REFrameworkTypeDefinitionHandle*, unsigned long long) { g_vr_select = false; return REFRAMEWORK_HOOK_CALL_ORIGINAL; }
+// The menu takes the fighter and its outfit from the save (its battle page opened, a guest's event, a stamp challenge): a choice
+// confirmed before no longer counts
+int pre_vr_from_save(int, void**, REFrameworkTypeDefinitionHandle*, unsigned long long) { g_vr_from = kVrSave; return REFRAMEWORK_HOOK_CALL_ORIGINAL; }
+// The menu opens: on the last match's parameters when it comes back from one
+int pre_vr_open(int, void**, REFrameworkTypeDefinitionHandle*, unsigned long long) { g_vr_from = kVrMatch; g_vr_select = false; return REFRAMEWORK_HOOK_CALL_ORIGINAL; }
+// The outfit popup ends (UIFlowGenericCharacterSetting.Param.WaitFlowOnEnd(flow, its Param)): its choice goes into the menu only
+// when it was confirmed; left with Back, the menu keeps what it held
+int pre_vr_popup_end(int argc, void** argv, REFrameworkTypeDefinitionHandle*, unsigned long long) {
+    if (argc < 4 || !g_vr_select || g_closing.load(std::memory_order_relaxed)) return REFRAMEWORK_HOOK_CALL_ORIGINAL;
+    try {
+        auto* prm = reinterpret_cast<Obj*>(argv[3]);
+        auto* td = alive(prm) ? prm->get_type_definition() : nullptr;
+        if (!td || td->get_full_name() != "app.UIFlowCharacterDetailSetting.Param") return REFRAMEWORK_HOOK_CALL_ORIGINAL;
+        bool decided = false;
+        int32_t fid = -1;
+        if (!get_bool(prm, "IsDecide", decided) || !get_i32(get_obj(prm, "MatchingFighterSetting"), "FighterId", fid))
+            logf("costumes: V-Rival: how its outfit popup ended is not as known: Battle Settings' outfit is worn");
+        else {
+            if (decided) g_vr_from = fid & 0xFF;
+            logf("[F%d] V-Rival: its outfit popup %s", fid & 0xFF, decided ? "confirmed" : "left with Back: the menu keeps the outfit it had");
+        }
+    } catch (...) { logf("costumes: EXCEPTION at the end of V-Rival's outfit popup"); }
+    return REFRAMEWORK_HOOK_CALL_ORIGINAL;
+}
+
+// What the outfit popup starts on, read from the save for the fighter it opens for (argument 1): in V-Rival's select of the
+// player's character, what Battle Settings shows (the save holds what the network may hold)
+thread_local int tl_cursor_fid = -1;
+int pre_init_cursor(int argc, void** argv, REFrameworkTypeDefinitionHandle*, unsigned long long) {
+    tl_cursor_fid = argc >= 3 ? arg_int(argv[2]) & 0xFF : -1;
+    return REFRAMEWORK_HOOK_CALL_ORIGINAL;
+}
+void post_init_cursor(void** ret, REFrameworkTypeDefinitionHandle, unsigned long long) {
+    const int fid = std::exchange(tl_cursor_fid, -1);
+    if (g_closing.load(std::memory_order_relaxed) || fid < 0 || !g_vr_select || !ret) return;
+    try {
+        std::lock_guard lk(g_alias_mx);
+        if (g_menu_open) return;
+        if (!vrival_menu_up()) { g_vr_select = false; return; }
+        auto* c = reinterpret_cast<Obj*>(*ret);
+        int32_t cos = -1, col = 0;
+        if (!alive(c) || !get_i32(c, "Costume", cos) || !get_i32(c, "Color", col)) {
+            logf("[F%d] V-Rival: what its outfit popup starts on is not as known: left as the game gives it", fid);
+            return;
+        }
+        const carrier::Choice w = settings_shows(fid, cos, col);
+        if (w.costume != cos) set_i32(c, "Costume", w.costume);
+        if (w.colour != col) set_i32(c, "Color", w.colour);
+        logf("[F%d] V-Rival: its outfit popup starts on %s%s", fid, pick_text(fid, w.costume, w.colour).c_str(),
+             w.costume != cos || w.colour != col ? (" (the save holds " + pick_text(fid, cos, col) + ")").c_str() : "");
+    } catch (...) { logf("costumes: EXCEPTION at V-Rival's outfit popup"); }
+}
+
 // CpuBattleFlowMapBase.LoadBattleAsset (see "the CPU battles of the Battle Hub"): the slot's files next to the carrier's
 void on_cpu_load(Obj* map) {
     g_content = {};                                      // the last CPU battle's files went with its flow map
@@ -2856,17 +3059,24 @@ void on_cpu_load(Obj* map) {
     if (!read_desc(desc, d, true)) { logf("costumes: alias, a CPU battle's fighters asked for with no description: no slot"); return; }
     int mine = 0, worn = 0;
     std::string who;
+    vrival_load(map, d);                                 // a V-Rival match: the outfit chosen for it
     for (auto& f : d.f) {
         who += (who.empty() ? "" : ", ") + std::string("F") + std::to_string(f.fid) + " c" + std::to_string(f.cos) + " pad " + std::to_string(f.pad) +
                " ctrl " + std::to_string(f.ctrl);
         mine += f.ours ? 1 : 0;
         // the files are asked for from FighterDesc.Costume right after this hook: the description holds what the network may hold
         // first (a slot number, an outfit or a colour the account does not really own: the intent, worn by the alias below)
-        if (desc_to_net(d, f, "a CPU battle set up from the save"))
+        if (!d.is_own(f) && desc_to_net(d, f, "a CPU battle set up from the save")) {
             who += " -> c" + std::to_string(f.cos) + " (the decision)";
+            // (its parameters too: the server is told from them)
+            if (CpuParams p; cpu_params(map, p) && p.fid == f.fid)
+                set_params(p, { f.cos, f.color == kColourModP2 ? rnd::kEntryCarrier : f.color });
+        }
         const int slot = wanted_slot(f.fid, &d);
         if (!wears_slot(d, f, slot)) {
-            if (f.ours && f.color == rnd::kEntryCarrier)
+            if (d.is_own(f)) {
+                if (rnd::is_entry(d.own->value)) rand_wear_entry(f.team + 1, f.fid, f.cos, d.own->value, "a V-Rival match");
+            } else if (f.ours && f.color == rnd::kEntryCarrier)
                 if (const rnd::Draw w = rand_settings_draw(f.fid); w.valid() && w.costume == f.cos && rnd::is_entry(w.color))
                     rand_wear_entry(f.team + 1, f.fid, f.cos, w.color, "a CPU battle: Battle Settings' draw");
             continue;
@@ -2931,6 +3141,10 @@ int pre_setup_fighters(int argc, void** argv, REFrameworkTypeDefinitionHandle*, 
         Obj* const map = reinterpret_cast<Obj*>(argv[1]);
         if (g_content.map && g_content.map != map) g_content = {};   // another flow map's fighters: that CPU battle is over
         const bool read = read_desc(reinterpret_cast<Obj*>(argv[2]), d, false);
+        if (read && g_vr.map == map && d.mode == vrival::kGameMode && !d.net) {   // the V-Rival match loaded last, or its rematch
+            d.own = &g_vr.worn;
+            d.own_fid = g_vr.fid;
+        }
         g_built_mode.store(read ? d.mode : -1, std::memory_order_relaxed);
         g_built_net.store(read && d.net, std::memory_order_relaxed);
         g_built_requests.store(g_fighter_requests.load(std::memory_order_relaxed), std::memory_order_relaxed);
@@ -3554,6 +3768,17 @@ void install_hooks() {
         else
             logf("costumes: the CPU battles' fighter load is not as known (flow map %d, getFighterPath(FighterDesc) %d, requestLoadAssets(paths) %d): "
                  "no slot in a Learning AI match", cpu ? 1 : 0, m_scn_path_fd ? 1 : 0, m_req_assets ? 1 : 0);
+        // V-Rival's own outfit popup, and the request that tells the server its match starts (see "V-Rival")
+        hook_all(tdb->find_type("app.battle.bBattleFlow"), "startSendRivalAiFightStart", pre_rival_start, nullptr);
+        hook_all(tdb->find_type("app.UIFlowRivalAiServerMenuTop.PlayerCharacterSelectBase"), "OnEnter", pre_vr_player, nullptr);
+        hook_all(tdb->find_type("app.UIFlowRivalAiServerMenuTop.GuestEventPlayerCharacterSelect"), "OnEnter", pre_vr_player, nullptr);
+        hook_all(tdb->find_type("app.UIFlowRivalAiServerMenuTop.AiCharacterSelectBase"), "OnEnter", pre_vr_opponent, nullptr);
+        hook_all(tdb->find_type("app.UIFlowRivalAiServerMenuTop.WaitStampChallengeTransitionAiBattle"), "OnEnter", pre_vr_from_save, nullptr);
+        if (auto* vp = tdb->find_type("app.UIFlowRivalAiServerMenuTop.Param"))
+            for (const char* m : { "SetupRivalAiBattleParam", "SetupGuestEventBattleParam" }) hook_all(vp, m, pre_vr_from_save, nullptr);
+        hook_all(tdb->find_type("app.UIFlowRivalAiServerMenuTop"), "Start", pre_vr_open, nullptr);
+        hook_all(tdb->find_type("app.UIPartsMatchingFighterSetting"), "GetInitCursorData_Default", pre_init_cursor, post_init_cursor);
+        hook_all(tdb->find_type("app.UIFlowGenericCharacterSetting.Param"), "WaitFlowOnEnd", pre_vr_popup_end, nullptr);
     } else logf("costumes: the battle description's costume override is missing (game update?): no alias");
     // the fighter profile sent to the server: built, sent, checked (see "the fighter profile")
     if (auto* tdm = tdb->find_type("app.TemporarilyDataManager"))

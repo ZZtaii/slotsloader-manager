@@ -15,7 +15,7 @@
 //     Product/VFX/Resource/Texture/      -> _vfxslots/<key>/rtex/
 //     Product/VFX/Resource/Material/     -> _vfxslots/<key>/rmatl/
 //     Product/VFX/Resource/Mesh/         -> _vfxslots/<key>/h/
-//     any other: its whole folder ("Product/VFX/Character/RZV/Curve/", 32) -> _vfxslots/<key>/<code>/ (code: base-36 digits of a hash
+//     any other (a resource outside Product/VFX/ too): its whole folder ("Product/VFX/Character/RZV/Curve/", 32) -> _vfxslots/<key>/<code>/ (code: base-36 digits of a hash
 //     of the folder, as many as the length needs (7 there); a folder shorter than 26 characters cannot take one: such a file stays the
 //     game's, said in the log; the game names only shaders there, Product/VFX/*.vsdf).
 // Served in the stage pak at natives/stm/<the private string, lower case>.<version> (the mod's file's version, else the game's).
@@ -55,6 +55,10 @@ namespace vfx_mods {
 
 // A natives path (any case, '/' or '\\') under natives/stm/product/vfx/
 bool is_vfx_path(const std::string& natives_path);
+// A resource an effect may name outside that folder (20/12, JP VFX Color Pack: 12 effects name a reflection map the pack adds under
+// product/light/localcubemap/; left out, those effects named a file nobody had and the game drew nothing): natives/stm/product/...,
+// a texture, material, mesh, UV sequence or curve
+bool is_resource_path(const std::string& natives_path);
 // The fighter folder of a VFX path: natives/stm/product/vfx/character/fgm/esfNNN/... -> NNN; 0 any other VFX path; -1 not a VFX path
 int fighter_folder(const std::string& natives_path);
 // "esf028"
@@ -77,7 +81,7 @@ std::string natives_of(const std::string& ref, const std::string& version);
 bool private_ref(const std::string& ref, const std::string& key, std::string& out);
 
 // The references a file names: every UTF-16LE string starting "Product/VFX/" (any case) up to its first character that is not
-// printable ASCII (space included), as written, and where it starts
+// printable ASCII (space included), as written, and where it starts; under another folder of Product/, resources only (is_resource_path)
 struct Ref { size_t at = 0; std::string text; };
 std::vector<Ref> refs_in(const std::vector<uint8_t>& data);
 // Every reference in `data` whose lower-case form is in `priv` rewritten to its private form in slot `key` (same length). Returns the
@@ -113,16 +117,18 @@ struct ModFile {
     const std::vector<uint8_t>* data = nullptr;
     State state = kChanged;
     Kind kind = kOther;
-    int folder = 0;                                    // fighter_folder
+    int folder = 0;                                    // fighter_folder (-1: a resource outside the VFX folder)
 };
 struct ModIndex {
     std::vector<ModFile> files;
     std::unordered_map<std::string, size_t> used;      // ref -> files[i], changed or added
+    bool common_stays = false;                         // a file of the common effects is never copied for naming a private one: the colour
+                                                       // slots' grey pictures are the Drive's and the hit sparks' too, which Drive Colors paints
 };
-// mod: natives path (lower case, with its version) -> bytes; its VFX files only are kept
+// mod: natives path (lower case, with its version) -> bytes; its VFX files and resources only are kept
 ModIndex index_mod(const std::map<std::string, std::vector<uint8_t>>& mod, const ReadFn& game);
 // The slots of a mod: each fighter whose folder holds a changed or new file of the mod and who has a costume scene (the game plays
-// it), else, when the mod changes or adds anything, one common slot {0}
+// it), else, when the mod changes or adds anything in the VFX folder, one common slot {0}
 std::vector<int> slot_fighters(const ModIndex& mod, const ReadFn& game);
 
 // What the slots of one pass share: the game's files read (their references) and each fighter's roots
