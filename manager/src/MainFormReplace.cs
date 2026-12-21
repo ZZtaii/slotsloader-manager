@@ -1634,6 +1634,7 @@ namespace SlotsInstaller
                 busy = true;
                 try { view = dialog.ShowDialog(this) == DialogResult.OK; }
                 finally { busy = false; }
+                RunWaitingReload();
                 string folder = dialog.LibraryFolder;
                 if (dialog.Completed && Directory.Exists(folder) && !config.Libraries.Contains(folder,StringComparer.OrdinalIgnoreCase))
                 {

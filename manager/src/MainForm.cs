@@ -1607,6 +1607,7 @@ namespace SlotsInstaller
             UpdateInstallButton(); UpdateLibraryUninstall(); ShowInstalledSelection(); UpdateRefreshButton(); if (BatchVisible) UpdateBatchUi();
             if (assistantPage != null) assistantPage.UpdateButtons();
             if (!value && portraitRetry && portraitsRequested) EnsurePortraits(false);
+            if (!value) RunWaitingReload();   // MainFormSourceWatch.cs
         }
 
         private void Work<T>(string message, Func<T> action, Action<T> completed)

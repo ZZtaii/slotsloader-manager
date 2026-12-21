@@ -33,6 +33,8 @@
   - Add to outfit read the materials of a mod with files for several outfits on the UI thread; now on the worker.
   - The base-texture note let some errors through (7-Zip blocked by Windows), which stopped the install. Only a cancel does now.
   - Material files of a RAR or 7Z come out of one 7-Zip run instead of one run each.
+  - The open mod's file found changed while another task ran froze the window for good (since the first version; found by a
+    `bundle-layout` run that hung): the reload posted itself again and again. It now waits for the task to end.
   - The same mod installed again kept the forecast's names until the next start, although the loader's list still held.
 
 ### Manager 1.5: leftover files, a release check that wrote into the game (19 Dec 2026, 1.5)

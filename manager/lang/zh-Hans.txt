@@ -869,7 +869,7 @@ tr: 额外服装 · {0}{2}的“{1}”，来自“{3}”{4}
 #     case AssistantActionKind.SetEnabled: return (a.Enabled ? "Enable" : "Disable") + " '" + String.Join("", a.InstalledNames) + "'";
 # 20063ad9  AssistantActions.cs:102  
 #     case "enable": return "Enable"; case "disable": return "Disable"; case "move_up": return "Move up"; case "move_down": return "Move down";
-# 20063ad9  MainForm.cs:3133  
+# 20063ad9  MainForm.cs:3134  
 #     editInstalledButton.Text = "Edit options"; toggleInstalledButton.Text = own && gameRow.Mod.Enabled ? "Report" : "Enable"; removeInstalledButton.Tex...
 en: Enable
 tr: 启用
@@ -929,9 +929,9 @@ tr: 下移
 
 # a735da1d  AssistantActions.cs:103  
 #     case "uninstall": return "Uninstall"; case "reapply_all": return "Reapply all replacements"; default: return "Restore original game files (removes ...
-# a735da1d  MainForm.cs:3133  
+# a735da1d  MainForm.cs:3134  
 #     editInstalledButton.Text = "Edit options"; toggleInstalledButton.Text = own && gameRow.Mod.Enabled ? "Report" : "Enable"; removeInstalledButton.Tex...
-# a735da1d  MainForm.cs:3290  
+# a735da1d  MainForm.cs:3291  
 #     if (t.StartsWith("Uninstall", StringComparison.Ordinal)) return "Uninstall";
 en: Uninstall
 tr: 卸载
@@ -1260,7 +1260,7 @@ tr: 已卸载{0}。
 #     return "Saved preset '" + set.Name + "' with " + ReplacePlanner.N(set.OutfitCount, "outfit") + (set.ReplacementCount > 0 ? " and " + ReplacePlanner...
 # b3daa354  FluffyPresetForm.cs:205  N()  | {0} = a number. English says "1 replacement", "2 replacements"
 #     summary.Text = chosen.Count + " to install (" + ReplacePlanner.N(chosen.Count(m => m.Kind == "Tool"), "tool mod") + ", " + ReplacePlanner.N(chosen....
-# b3daa354  MainForm.cs:3146  N()  | {0} = a number. English says "1 replacement", "2 replacements"
+# b3daa354  MainForm.cs:3147  N()  | {0} = a number. English says "1 replacement", "2 replacements"
 #     installedDetail.Text = ReplacePlanner.N(selectedGameRows.Count(r => r.Mod != null), "replacement") + " · " + ReplacePlanner.N(selected.Count, "extr...
 en: {0} replacement
 tr: {0}个替换MOD
@@ -1269,7 +1269,7 @@ tr: {0}个替换MOD
 #     return "Saved preset '" + set.Name + "' with " + ReplacePlanner.N(set.OutfitCount, "outfit") + (set.ReplacementCount > 0 ? " and " + ReplacePlanner...
 # ed8c2d7c  FluffyPresetForm.cs:205  N()  | {0} = a number. English says "1 replacement", "2 replacements"
 #     summary.Text = chosen.Count + " to install (" + ReplacePlanner.N(chosen.Count(m => m.Kind == "Tool"), "tool mod") + ", " + ReplacePlanner.N(chosen....
-# ed8c2d7c  MainForm.cs:3146  N()  | {0} = a number. English says "1 replacement", "2 replacements"
+# ed8c2d7c  MainForm.cs:3147  N()  | {0} = a number. English says "1 replacement", "2 replacements"
 #     installedDetail.Text = ReplacePlanner.N(selectedGameRows.Count(r => r.Mod != null), "replacement") + " · " + ReplacePlanner.N(selected.Count, "extr...
 en: {0} replacements
 tr: {0}个替换MOD
@@ -3025,7 +3025,7 @@ tr: Arjun
 #     entry.Detection = String.IsNullOrWhiteSpace(entry.Character) ? "Unknown" : "Filename";
 # bc7819b3  Core.cs:837  
 #     entry.Detection = String.IsNullOrWhiteSpace(entry.Character) ? "Unknown" : "Filename";
-# bc7819b3  MainForm.cs:2371  
+# bc7819b3  MainForm.cs:2372  
 #     listed.Detection = listed.CharacterCodes.Count > 1 ? "Ambiguous" : listed.CharacterCodes.Count == 1 ? (Characters.ByCode.ContainsKey(listed.Charact...
 en: Unknown
 tr: 未知
@@ -3034,7 +3034,7 @@ tr: 未知
 #     entry.Detection = String.IsNullOrWhiteSpace(entry.Character) ? "Unknown" : "Filename";
 # a3cbb98d  Core.cs:837  
 #     entry.Detection = String.IsNullOrWhiteSpace(entry.Character) ? "Unknown" : "Filename";
-# a3cbb98d  MainForm.cs:2371  
+# a3cbb98d  MainForm.cs:2372  
 #     listed.Detection = listed.CharacterCodes.Count > 1 ? "Ambiguous" : listed.CharacterCodes.Count == 1 ? (Characters.ByCode.ContainsKey(listed.Charact...
 en: Filename
 tr: 文件名
@@ -3081,7 +3081,7 @@ tr: 来源
 
 # 30baa249  Core.cs:651  
 #     return new LibraryEntry { SourcePath=fullPath,Name=name,Character="",FilenameCharacter=Characters.Guess(name),Kind=folder ? "Folder" : extension.Tr...
-# 30baa249  MainForm.cs:3296  
+# 30baa249  MainForm.cs:3297  
 #     case "Open folder": return "Folder";
 en: Folder
 tr: 文件夹
@@ -3102,14 +3102,14 @@ tr: 错误
 
 # e9a46a96  Core.cs:827  Detection =
 #     if (codes.Count > 1) { entry.Character = ""; entry.Detection = "Ambiguous"; }
-# e9a46a96  MainForm.cs:2371  
+# e9a46a96  MainForm.cs:2372  
 #     listed.Detection = listed.CharacterCodes.Count > 1 ? "Ambiguous" : listed.CharacterCodes.Count == 1 ? (Characters.ByCode.ContainsKey(listed.Charact...
 en: Ambiguous
 tr: 不确定
 
 # 4fc6e7f7  Core.cs:831  Detection =
 #     if (Characters.ByCode.TryGetValue(codes[0], out name)) { entry.Character = name; entry.Detection = "Native"; }
-# 4fc6e7f7  MainForm.cs:2371  
+# 4fc6e7f7  MainForm.cs:2372  
 #     listed.Detection = listed.CharacterCodes.Count > 1 ? "Ambiguous" : listed.CharacterCodes.Count == 1 ? (Characters.ByCode.ContainsKey(listed.Charact...
 en: Native
 tr: 游戏路径
@@ -3173,7 +3173,7 @@ tr: · 保留了{0}
 
 # f1808a0e  Core.cs:1160    | {0} = String.Join("; ",droppedParts)
 #     string partsNote=(keptParts.Count>0 ? " · kept "+String.Join("; ",keptParts.Select(GraftText)) : "")+(droppedParts.Count>0 ? " · removed "+String.J...
-# f1808a0e  MainForm.cs:2908  Select()  | {0} = Installer.GraftText(g)
+# f1808a0e  MainForm.cs:2909  Select()  | {0} = Installer.GraftText(g)
 #     string removed = split == null || existing == null || existing.Parts == null ? "" : String.Concat(existing.Parts.Where(g => split.Parts.Any(p => p....
 en: · removed {0}
 tr: · 移除了{0}
@@ -3465,7 +3465,7 @@ tr: 没有已添加的部件。
 #     string options = part.Options != null && part.Options.Count > 0 ? String.Join(" + ", part.Options) : "Options";
 # 6bf5da9c  MainForm.cs:797  Button()
 #     componentTab = Button("Options", false, 102, delegate { ShowDetailTab(false); });
-# 6bf5da9c  MainForm.cs:3297  
+# 6bf5da9c  MainForm.cs:3298  
 #     case "Edit options": return "Options";
 en: Options
 tr: 选项
@@ -4219,7 +4219,7 @@ tr: 服装
 
 # 4ac4c9f5  FluffyPresetForm.cs:142  
 #     if (kind == "Tool") return "Tool mod";
-# 4ac4c9f5  MainForm.cs:3499  
+# 4ac4c9f5  MainForm.cs:3500  
 #     private static string ReplacementChoice(GameModRow row) { return ((row.Kind == "Tool" ? "Tool mod" : "Replacement") + " #" + row.Priority + " · " +...
 # 4ac4c9f5  MainFormHistory.cs:247  
 #     return mode == HistoryModes.Extra ? "Extra outfit" : mode == HistoryModes.Tool ? "Tool mod" : mode == HistoryModes.Fluffy ? "External manager mod" ...
@@ -4259,7 +4259,7 @@ tr: 个工具类MOD
 #     summary.Text = chosen.Count + " to install (" + ReplacePlanner.N(chosen.Count(m => m.Kind == "Tool"), "tool mod") + ", " + ReplacePlanner.N(chosen....
 # 572ac609  MainForm.cs:1572  N()  | {0} = a number. English says "1 extra outfit", "2 extra outfits"
 #     if (page == installedPage) return ReplacePlanner.N(installed.Count, "extra outfit") + (gameRows.Count(r => r.Mod != null) > 0 ? " · " + ReplacePlan...
-# 572ac609  MainForm.cs:2948  N()  | {0} = a number. English says "1 extra outfit", "2 extra outfits"
+# 572ac609  MainForm.cs:2949  N()  | {0} = a number. English says "1 extra outfit", "2 extra outfits"
 #     else SetPageStatus(installedPage, ReplacePlanner.N(installed.Count, "extra outfit"));
 en: {0} extra outfit
 tr: {0}套额外服装
@@ -4268,7 +4268,7 @@ tr: {0}套额外服装
 #     summary.Text = chosen.Count + " to install (" + ReplacePlanner.N(chosen.Count(m => m.Kind == "Tool"), "tool mod") + ", " + ReplacePlanner.N(chosen....
 # 5fabfae8  MainForm.cs:1572  N()  | {0} = a number. English says "1 extra outfit", "2 extra outfits"
 #     if (page == installedPage) return ReplacePlanner.N(installed.Count, "extra outfit") + (gameRows.Count(r => r.Mod != null) > 0 ? " · " + ReplacePlan...
-# 5fabfae8  MainForm.cs:2948  N()  | {0} = a number. English says "1 extra outfit", "2 extra outfits"
+# 5fabfae8  MainForm.cs:2949  N()  | {0} = a number. English says "1 extra outfit", "2 extra outfits"
 #     else SetPageStatus(installedPage, ReplacePlanner.N(installed.Count, "extra outfit"));
 en: {0} extra outfits
 tr: {0}套额外服装
@@ -4277,7 +4277,7 @@ tr: {0}套额外服装
 #     summary.Text = chosen.Count + " to install (" + ReplacePlanner.N(chosen.Count(m => m.Kind == "Tool"), "tool mod") + ", " + ReplacePlanner.N(chosen....
 # 12d0cb69  MainForm.cs:1572  N()
 #     if (page == installedPage) return ReplacePlanner.N(installed.Count, "extra outfit") + (gameRows.Count(r => r.Mod != null) > 0 ? " · " + ReplacePlan...
-# 12d0cb69  MainForm.cs:2948  N()
+# 12d0cb69  MainForm.cs:2949  N()
 #     else SetPageStatus(installedPage, ReplacePlanner.N(installed.Count, "extra outfit"));
 en: extra outfit
 tr: 套额外服装
@@ -5693,7 +5693,7 @@ tr: 无法保存视图设置：{0}
 #     statusText = new Label { UseMnemonic=false, Dock = DockStyle.Fill, Text = "Ready", TextAlign = ContentAlignment.MiddleLeft, ForeColor = Palette.Mut...
 # 20c7c552  MainForm.cs:1179  SetBusy()
 #     if (busy) SetBusy(false, "Ready");
-# 20c7c552  MainForm.cs:1644  SetBusy()
+# 20c7c552  MainForm.cs:1645  SetBusy()
 #     SetBusy(false, "Ready");
 en: Ready
 tr: 就绪
@@ -5702,7 +5702,7 @@ tr: 就绪
 #     cancelWork=Button("Cancel",false,78,delegate {if(activeOperation!=null) {activeOperation.Cancel();cancelWork.Enabled=false;statusText.Text="Cancell...
 # 3f8de8b6  MainForm.cs:1173  
 #     statusText.Text = activeOperation.IsCancellationRequested && progress.CanCancel ? "Cancelling… finishing the current safe step." : progress.Stage +...
-# 3f8de8b6  MainForm.cs:1634  
+# 3f8de8b6  MainForm.cs:1635  
 #     statusText.Text=cancellation.IsCancellationRequested && progress.CanCancel ? "Cancelling… finishing the current safe step." : progress.Stage+(progr...
 en: Cancelling… finishing the current safe step.
 tr: 正在取消…正在完成当前的安全步骤。
@@ -5792,7 +5792,7 @@ tr: MOD库
 
 # 96e57821  MainForm.cs:579  Button()
 #     filterButton = Button("Filters", false, 84, delegate { ShowFilters(!filterPanel.Visible, false); });
-# 96e57821  MainForm.cs:1920  
+# 96e57821  MainForm.cs:1921  
 #     filterButton.Text = active == 0 ? "Filters" : "Filters " + active;
 en: Filters
 tr: 筛选
@@ -5856,7 +5856,7 @@ tr: 卸载服装
 
 # d87ea400  MainForm.cs:692  ToolStripMenuItem()
 #     ToolStripMenuItem uninstallReplacementItem = new ToolStripMenuItem("Uninstall replacement") { Visible = false };
-# d87ea400  MainForm.cs:3498  
+# d87ea400  MainForm.cs:3499  
 #     private static string ReplacementAction(List<GameModRow> rows) { return rows.Count > 0 && rows.All(r => r.Kind == "Tool") ? "Uninstall tool mod" : ...
 # d87ea400  ReplaceEngine.cs:1504  Change()
 #     string result = Change("Uninstall replacement", true, delegate(ReplaceState s) { s.Mods.Remove(Need(s, id)); ForgetParkedLoader(s, id); return s; }...
@@ -5865,9 +5865,9 @@ tr: 卸载替换MOD
 
 # ad6f84a5  MainForm.cs:695  ToolStripMenuItem()
 #     var uninstallSelectionItem = new ToolStripMenuItem("Uninstall selection") { Visible = false };
-# ad6f84a5  MainForm.cs:3151  Text =
+# ad6f84a5  MainForm.cs:3152  Text =
 #     removeInstalledButton.Visible = true; removeInstalledButton.Text = "Uninstall selection"; removeInstalledButton.Enabled = !busy && blocker == null;
-# ad6f84a5  MainForm.cs:3168  
+# ad6f84a5  MainForm.cs:3169  
 #     removeInstalledButton.Text=selected.Count>1 ? "Uninstall selection" : "Uninstall outfit";
 en: Uninstall selection
 tr: 卸载所选
@@ -5879,7 +5879,7 @@ tr: 卸载MOD（外部管理器）
 
 # c3793c8a  MainForm.cs:762  Text =
 #     packageTitle = new Label { UseMnemonic=false, Text = "Choose a mod", Dock = DockStyle.Top, Height = 34, Font = new Font(Lang.UiFont, 15F, FontStyle...
-# c3793c8a  MainFormSourceWatch.cs:187  Text =
+# c3793c8a  MainFormSourceWatch.cs:195  Text =
 #     packageTitle.Text = "Choose a mod"; SetByline(null); SetVersion(null); packageDescription.Text = ""; packageHint.Text = ""; componentTitle.Text = "...
 en: Choose a mod
 tr: 选择一个MOD
@@ -5895,7 +5895,7 @@ tr: Space
 #     previewButton = Button("Report", false, 116, delegate { BuildPlan(true); }); previewButton.Enabled = false;
 # ee45c303  MainForm.cs:965  Button()
 #     toggleInstalledButton = Button("Report", false, 200, InspectOrToggleInstalled);
-# ee45c303  MainForm.cs:3133  
+# ee45c303  MainForm.cs:3134  
 #     editInstalledButton.Text = "Edit options"; toggleInstalledButton.Text = own && gameRow.Mod.Enabled ? "Report" : "Enable"; removeInstalledButton.Tex...
 en: Report
 tr: 报告
@@ -5965,16 +5965,16 @@ tr: 服装名称
 
 # e49000cd  MainForm.cs:875  Text =
 #     noPreview = new Label { UseMnemonic=false, Text = "No preview", TextAlign = ContentAlignment.MiddleCenter, Dock = DockStyle.Fill, ForeColor = Palet...
-# e49000cd  MainForm.cs:2643  Text =
+# e49000cd  MainForm.cs:2644  Text =
 #     noPreview.Text = "No preview";
 en: No preview
 tr: 无预览
 
 # 048934ae  MainForm.cs:878  Text =
 #     componentTitle = new Label { UseMnemonic=false, Text = "OPTION PREVIEW", Dock = DockStyle.Top, Height = 30, Font = Palette.Strong, AutoEllipsis = t...
-# 048934ae  MainForm.cs:2389  
+# 048934ae  MainForm.cs:2390  
 #     componentTitle.Text = primary == null ? "OPTION PREVIEW" : primary.Name;
-# 048934ae  MainFormSourceWatch.cs:187  Text =
+# 048934ae  MainFormSourceWatch.cs:195  Text =
 #     packageTitle.Text = "Choose a mod"; SetByline(null); SetVersion(null); packageDescription.Text = ""; packageHint.Text = ""; componentTitle.Text = "...
 en: OPTION PREVIEW
 tr: 选项预览
@@ -6019,7 +6019,7 @@ tr: 已启用
 #     installedState = Combo(); installedState.Width = 150; installedState.Margin=Padding.Empty; installedState.Items.AddRange(new object[] { "All outfit...
 # 7f0cab64  MainForm.cs:1411  
 #     string sub = outfit.Character + "   ·   " + (outfit.Enabled ? "Enabled" : "Disabled") + "   ·   " + (outfit.Managed ? "Managed" : outfit.WholeArchi...
-# 7f0cab64  MainForm.cs:3204  Neutral()
+# 7f0cab64  MainForm.cs:3205  Neutral()
 #     chips.Add(outfit.Managed ? ChipStrip.Neutral("Managed") : outfit.WholeArchive ? ChipStrip.Neutral("All variants") : ChipStrip.Quiet("Manual"));   /...
 en: Managed
 tr: 受管理
@@ -6028,7 +6028,7 @@ tr: 受管理
 #     installedState = Combo(); installedState.Width = 150; installedState.Margin=Padding.Empty; installedState.Items.AddRange(new object[] { "All outfit...
 # 4e836fdc  MainForm.cs:1411  
 #     string sub = outfit.Character + "   ·   " + (outfit.Enabled ? "Enabled" : "Disabled") + "   ·   " + (outfit.Managed ? "Managed" : outfit.WholeArchi...
-# 4e836fdc  MainForm.cs:3204  Quiet()
+# 4e836fdc  MainForm.cs:3205  Quiet()
 #     chips.Add(outfit.Managed ? ChipStrip.Neutral("Managed") : outfit.WholeArchive ? ChipStrip.Neutral("All variants") : ChipStrip.Quiet("Manual"));   /...
 en: Manual
 tr: 手动
@@ -6040,7 +6040,7 @@ tr: 全选
 
 # 296330f2  MainForm.cs:954  Text =
 #     installedTitle = new ClampedLabel { MaxLines = 2, Text = "Choose outfits", Font = new Font(Lang.UiFont, 14F, FontStyle.Bold), Dock = DockStyle.Top,...
-# 296330f2  MainForm.cs:3190  Text =
+# 296330f2  MainForm.cs:3191  Text =
 #     installedTitle.Text = "Choose outfits"; installedChips.SetChips(new ChipStrip.Chip[0]);
 en: Choose outfits
 tr: 选择服装
@@ -6052,7 +6052,7 @@ tr: 复制路径
 
 # 97551cbe  MainForm.cs:964  Button()
 #     editInstalledButton = Button("Edit options", false, 200, delegate { EditOutfit(); });
-# 97551cbe  MainForm.cs:3133  Text =
+# 97551cbe  MainForm.cs:3134  Text =
 #     editInstalledButton.Text = "Edit options"; toggleInstalledButton.Text = own && gameRow.Mod.Enabled ? "Report" : "Enable"; removeInstalledButton.Tex...
 en: Edit options
 tr: 编辑选项
@@ -6323,7 +6323,7 @@ tr: ◐ 部分
 
 # 106ebd15  MainForm.cs:1411  
 #     string sub = outfit.Character + "   ·   " + (outfit.Enabled ? "Enabled" : "Disabled") + "   ·   " + (outfit.Managed ? "Managed" : outfit.WholeArchi...
-# 106ebd15  MainForm.cs:3204  Neutral()
+# 106ebd15  MainForm.cs:3205  Neutral()
 #     chips.Add(outfit.Managed ? ChipStrip.Neutral("Managed") : outfit.WholeArchive ? ChipStrip.Neutral("All variants") : ChipStrip.Quiet("Manual"));   /...
 en: All variants
 tr: 全部变体
@@ -6332,7 +6332,7 @@ tr: 全部变体
 #     if(!String.IsNullOrEmpty(outfit.LoaderOutfitName)) sub=outfit.Character+"   ·   "+(outfit.LoaderStatus=="Loaded" ? outfit.LoaderOutfitName : "Last:...
 # 7b58c4b8  MainForm.cs:1413    | {0} = outfit.LoaderOutfitName
 #     if (groupedSlots.ContainsKey(outfit)) sub = SlotOptions(outfit) + (String.IsNullOrEmpty(outfit.LoaderOutfitName) ? "" : "   ·   " + (outfit.LoaderS...
-# 7b58c4b8  MainForm.cs:3199  Quiet()  | {0} = ShortSlots(outfit.LoaderOutfitName)
+# 7b58c4b8  MainForm.cs:3200  Quiet()  | {0} = ShortSlots(outfit.LoaderOutfitName)
 #     if (!String.IsNullOrEmpty(outfit.LoaderOutfitName)) chips.Add(outfit.LoaderStatus == "Loaded" ? ChipStrip.Neutral(ShortSlots(outfit.LoaderOutfitNam...
 en: Last: {0}
 tr: 上次：{0}
@@ -6396,7 +6396,7 @@ tr: 说说你想做什么 · 助手的更改会在“计划”中等待批准
 
 # 07a2155c  MainForm.cs:1575    | {0} = package.Name
 #     if (package != null) return "Ready to compose " + package.Name;
-# 07a2155c  MainForm.cs:2412  SetPageStatus()  | {0} = package.Name
+# 07a2155c  MainForm.cs:2413  SetPageStatus()  | {0} = package.Name
 #     previewButton.Enabled = !StageMode; UpdateLibraryUninstall(); SetPageStatus(libraryPage, savedNote.Length > 0 ? savedNote : StageMode ? "Tick the o...
 en: Ready to compose {0}
 tr: 准备组合“{0}”
@@ -6406,255 +6406,255 @@ tr: 准备组合“{0}”
 en: {0} in {1} · drop an archive or folder to open it
 tr: {1}中共{0} · 拖入压缩包或文件夹即可打开
 
-# 02498930  MainForm.cs:1645  SetPageStatus()
+# 02498930  MainForm.cs:1646  SetPageStatus()
 #     if(e.Cancelled) SetPageStatus(currentPage,"Cancelled. No pending changes were committed.");
 en: Cancelled. No pending changes were committed.
 tr: 已取消。没有提交任何待定的更改。
 
-# 2c8238bb  MainForm.cs:1680  Work()
+# 2c8238bb  MainForm.cs:1681  Work()
 #     Work("Scanning libraries and installed outfits…", delegate { List<LibraryEntry> pending, names; List<LibraryEntry> entries = Library.ScanQuick(libr...
 en: Scanning libraries and installed outfits…
 tr: 正在扫描MOD库和已安装的服装…
 
-# 5e6e5f3a  MainForm.cs:1691  SetPageStatus()
+# 5e6e5f3a  MainForm.cs:1692  SetPageStatus()
 #     SetPageStatus(libraryPage, libraries.Length == 0 ? "No mod libraries yet · add one in gear → Settings" : LibraryFoundText(library.Count, libraries....
 en: No mod libraries yet · add one in gear → Settings
 tr: 还没有MOD库 · 请在“齿轮菜单 → 设置”中添加
 
-# 21e5428e  MainForm.cs:1691  
+# 21e5428e  MainForm.cs:1692  
 #     SetPageStatus(libraryPage, libraries.Length == 0 ? "No mod libraries yet · add one in gear → Settings" : LibraryFoundText(library.Count, libraries....
 en: · drop an archive or folder to open it
 tr: · 拖入压缩包或文件夹即可打开
 
-# f4bb47ab  MainForm.cs:1693  SetPageStatus()
+# f4bb47ab  MainForm.cs:1694  SetPageStatus()
 #     if (String.IsNullOrWhiteSpace(config.GameRoot)) SetPageStatus(libraryPage, "SF6 game folder not found. Choose it in gear → Settings → Game folder."...
 en: SF6 game folder not found. Choose it in gear → Settings → Game folder.
 tr: 找不到SF6游戏文件夹。请在“齿轮菜单 → 设置 → 游戏文件夹”中选择。
 
-# 59649263  MainForm.cs:1920    | {0} = active
+# 59649263  MainForm.cs:1921    | {0} = active
 #     filterButton.Text = active == 0 ? "Filters" : "Filters " + active;
 en: Filters {0}
 tr: 筛选（{0}）
 
-# 34d8b60f  MainForm.cs:1922  
+# 34d8b60f  MainForm.cs:1923  
 #     filterButton.AccessibleName = (filterPanel.Visible ? "Hide" : "Show") + " library filters" + (active > 0 ? ", " + active + " active" : "");
 # 34d8b60f  MainFormCustomFilters.cs:118  
 #     string text = (state == CustomFilterState.Hide ? "Hide " : "") + filter.Name + " " + n;
 en: Hide
 tr: 隐藏
 
-# d97d1ee3  MainForm.cs:1922  
+# d97d1ee3  MainForm.cs:1923  
 #     filterButton.AccessibleName = (filterPanel.Visible ? "Hide" : "Show") + " library filters" + (active > 0 ? ", " + active + " active" : "");
 en: Show
 tr: 显示
 
-# 0e18e426  MainForm.cs:1922    | {0} = active
+# 0e18e426  MainForm.cs:1923    | {0} = active
 #     filterButton.AccessibleName = (filterPanel.Visible ? "Hide" : "Show") + " library filters" + (active > 0 ? ", " + active + " active" : "");
 en: , {0} active
 tr: ，{0}个生效
 
-# 46df3dec  MainForm.cs:2049  FacetChip()  | {0} = kind
+# 46df3dec  MainForm.cs:2050  FacetChip()  | {0} = kind
 #     foreach (string kind in kinds) chips.Controls.Add(FacetChip(chips, kind, kind, "Misc kind " + kind, selected.Contains(kind), pendingMiscKinds));
 en: Misc kind {0}
 tr: 其他类型：{0}
 
-# 890c36ea  MainForm.cs:2060  FacetChip()  | {0} = LibraryCode.Labels[i]
+# 890c36ea  MainForm.cs:2061  FacetChip()  | {0} = LibraryCode.Labels[i]
 #     for (int i = 0; i < LibraryCode.Order.Length; i++) codeChips.Controls.Add(FacetChip(codeChips, LibraryCode.Order[i], LibraryCode.Labels[i], "Code k...
 en: Code kind {0}
 tr: 代码类型：{0}
 
-# b340732d  MainForm.cs:2110  
+# b340732d  MainForm.cs:2111  
 #     string kinds = String.Join(" + ", new[] { filterPanel.ToolsOn ? (codeSelected.Count > 0 ? String.Join(", ", LibraryCode.Order.Where(codeSelected.Co...
 en: REFramework and code
 tr: REFramework和代码
 
-# 2923b512  MainForm.cs:2112  
+# 2923b512  MainForm.cs:2113  
 #     filterPanel.Grid.AccessibleDescription = (selected == 0 ? "All fighters" : String.Format(selected == 1 ? "1 fighter selected" : "{0} fighters selec...
 en: All fighters
 tr: 全部角色
 
-# 8ae1db85  MainForm.cs:2112  Format()
+# 8ae1db85  MainForm.cs:2113  Format()
 #     filterPanel.Grid.AccessibleDescription = (selected == 0 ? "All fighters" : String.Format(selected == 1 ? "1 fighter selected" : "{0} fighters selec...
 en: 1 fighter selected
 tr: 已选择1个角色
 
-# 1b13a663  MainForm.cs:2112  Format()
+# 1b13a663  MainForm.cs:2113  Format()
 #     filterPanel.Grid.AccessibleDescription = (selected == 0 ? "All fighters" : String.Format(selected == 1 ? "1 fighter selected" : "{0} fighters selec...
 en: {0} fighters selected
 tr: 已选择{0}个角色
 
-# b261799c  MainForm.cs:2112    | {0} = kinds
+# b261799c  MainForm.cs:2113    | {0} = kinds
 #     filterPanel.Grid.AccessibleDescription = (selected == 0 ? "All fighters" : String.Format(selected == 1 ? "1 fighter selected" : "{0} fighters selec...
 en: · only {0}
 tr: · 仅{0}
 
-# 2d9d7322  MainForm.cs:2172  
+# 2d9d7322  MainForm.cs:2173  
 #     Program.LogLine("Portraits: cache " + report.Cache + ", " + report.Fighters.Count(f => f.Ok) + "/" + report.Fighters.Count + " fighters, " + report...
 en: (the game changed while reading; not cached)
 tr: （读取期间游戏发生了变化；未缓存）
 
-# e8c6c9fa  MainForm.cs:2227  costume =
+# e8c6c9fa  MainForm.cs:2228  costume =
 #     if (searchRank == LibrarySearch.SharedParts) costume = "Shared parts (all outfits)";
 en: Shared parts (all outfits)
 tr: 共用部件（所有服装）
 
-# 32c32802  MainForm.cs:2228  costume =  | {0} = (costume.Length > 0 ? costume + " · " : "")
+# 32c32802  MainForm.cs:2229  costume =  | {0} = (costume.Length > 0 ? costume + " · " : "")
 #     else if (searchRank == LibrarySearch.TitleOnly) costume = (costume.Length > 0 ? costume + " · " : "") + "title match";
 en: {0}title match
 tr: {0}标题匹配
 
-# 4d72508a  MainForm.cs:2259  
+# 4d72508a  MainForm.cs:2260  
 #     if (entry.Detection == "Ambiguous") return "Multiple characters";
 en: Multiple characters
 tr: 多个角色
 
-# 9aa49a1d  MainForm.cs:2260  
+# 9aa49a1d  MainForm.cs:2261  
 #     if (entry.Detection == "UnknownNative") return "Unmapped ESF code";
 en: Unmapped ESF code
 tr: 未知的ESF代码
 
-# 185af87a  MainForm.cs:2261  
+# 185af87a  MainForm.cs:2262  
 #     if (entry.Detection == "Error") return "Source unreadable";
 en: Source unreadable
 tr: 无法读取来源
 
-# 75aab7a2  MainForm.cs:2262  
+# 75aab7a2  MainForm.cs:2263  
 #     return String.IsNullOrEmpty(entry.Character) ? "No character detected" : entry.Character;
 en: No character detected
 tr: 未识别出角色
 
-# ad95b43a  MainForm.cs:2350  
+# ad95b43a  MainForm.cs:2351  
 #     forcedReplaceReason = IsPakPackage(package) && stageInfo == null ? PakModReason : IsToolPackage(package) ? "Tool mods install into the game folder"...
 en: Tool mods install into the game folder
 tr: 工具类MOD会安装到游戏文件夹
 
-# 1ae43e8d  MainForm.cs:2350  
+# 1ae43e8d  MainForm.cs:2351  
 #     forcedReplaceReason = IsPakPackage(package) && stageInfo == null ? PakModReason : IsToolPackage(package) ? "Tool mods install into the game folder"...
 en: Editing an installed replacement
 tr: 正在编辑已安装的替换MOD
 
-# e76a0012  MainForm.cs:2391  
+# e76a0012  MainForm.cs:2392  
 #     packageDescription.Text = primary == null ? "No options found in this mod." : primary.Description;
 en: No options found in this mod.
 tr: 这个MOD中没有找到选项。
 
-# 836ffadf  MainForm.cs:2392  Text =
+# 836ffadf  MainForm.cs:2393  Text =
 #     if (String.IsNullOrWhiteSpace(packageDescription.Text)) packageDescription.Text = "Hover an option to preview it. Check its box to include it.";
 en: Hover an option to preview it. Check its box to include it.
 tr: 把鼠标悬停在选项上即可预览。勾选即可包含它。
 
-# 29be74fb  MainForm.cs:2393  
+# 29be74fb  MainForm.cs:2394  
 #     packageHint.Text = package.Warnings.Count > 0 ? String.Join("\n", package.Warnings.Take(2)) : "Main files first. Options selected later take preced...
 en: Main files first. Options selected later take precedence when they replace the same file.
 tr: 先装主文件。替换同一文件时，后选的选项优先。
 
-# 648bab1e  MainForm.cs:2394  Text =  | {0} = String.Join(", ", package.AddonParts.Select(p => p.FileName)); {1} = (package.Warnings.Count > 0 ? "\n" + package.Warnings[0] : "")
+# 648bab1e  MainForm.cs:2395  Text =  | {0} = String.Join(", ", package.AddonParts.Select(p => p.FileName)); {1} = (package.Warnings.Count > 0 ? "\n" + package.Warnings[0] : "")
 #     if (package.AddonParts != null) packageHint.Text = "With options from " + String.Join(", ", package.AddonParts.Select(p => p.FileName)) + " (an add...
 en: With options from {0} (an addon of this mod).{1}
 tr: 含有来自{0}（这个MOD的附加包）的选项。{1}
 
-# 40dfffd5  MainForm.cs:2412  SetPageStatus()  | {0} = StagesText(2)
+# 40dfffd5  MainForm.cs:2413  SetPageStatus()  | {0} = StagesText(2)
 #     previewButton.Enabled = !StageMode; UpdateLibraryUninstall(); SetPageStatus(libraryPage, savedNote.Length > 0 ? savedNote : StageMode ? "Tick the o...
 en: Tick the options to add as variants of {0}
 tr: 勾选要作为{0}变体添加的选项
 
-# 2b39bbce  MainForm.cs:2511  
+# 2b39bbce  MainForm.cs:2512  
 #     groupHint = IsChoiceGroup(component) ? "Choose one option in this group." : "Select options inside this group.";
 en: Choose one option in this group.
 tr: 请在这个分组中选择一个选项。
 
-# f41e5670  MainForm.cs:2511  
+# f41e5670  MainForm.cs:2512  
 #     groupHint = IsChoiceGroup(component) ? "Choose one option in this group." : "Select options inside this group.";
 en: Select options inside this group.
 tr: 请在这个分组中选择选项。
 
-# 1b6d8c99  MainForm.cs:2583  Text =
+# 1b6d8c99  MainForm.cs:2584  Text =
 #     SetPreview(null); noPreview.Text = "Loading preview…";
 en: Loading preview…
 tr: 正在加载预览…
 
-# 5f9ec83b  MainForm.cs:2657  Text =  | {0} = title
+# 5f9ec83b  MainForm.cs:2658  Text =  | {0} = title
 #     viewer.Text=title+" · Preview";viewer.ClientSize=new Size(1000,780);viewer.StartPosition=FormStartPosition.CenterParent;
 # 5f9ec83b  RecipeBuilder.cs:694  Text =  | {0} = previewTitle.Text
 #     viewer.Text = previewTitle.Text + " · Preview"; viewer.ClientSize = new Size(1000, 780); viewer.StartPosition = FormStartPosition.CenterParent;
 en: {0} · Preview
 tr: {0} · 预览
 
-# e5084bff  MainForm.cs:2668    | {0} = selectedOrder.Count
+# e5084bff  MainForm.cs:2669    | {0} = selectedOrder.Count
 #     private void UpdateSelectedCount() { selectedLabel.Text = Lang.IsEnglish ? selectedOrder.Count + " selected" : Lang.T(selectedOrder.Count == 1 ? "1...
 en: {0} selected
 tr: 已选择{0}
 
-# 7bade38e  MainForm.cs:2668  T()
+# 7bade38e  MainForm.cs:2669  T()
 #     private void UpdateSelectedCount() { selectedLabel.Text = Lang.IsEnglish ? selectedOrder.Count + " selected" : Lang.T(selectedOrder.Count == 1 ? "1...
 en: 1 option selected
 tr: 已选择1个选项
 
-# be63efc2  MainForm.cs:2668  T()
+# be63efc2  MainForm.cs:2669  T()
 #     private void UpdateSelectedCount() { selectedLabel.Text = Lang.IsEnglish ? selectedOrder.Count + " selected" : Lang.T(selectedOrder.Count == 1 ? "1...
 en: {0} options selected
 tr: 已选择{0}个选项
 
-# ce4c3b27  MainForm.cs:2683  Work()
+# ce4c3b27  MainForm.cs:2684  Work()
 #     Work("Checking outfit compatibility…", delegate { return OutfitPatchReport.Preview(selection, game, sevenZip); }, delegate(OutfitPatchReport health)
 en: Checking outfit compatibility…
 tr: 正在检查服装兼容性…
 
-# aed70f78  MainForm.cs:2745    | {0} = shown + (names.Count > 3 ? " +" + (names.Count - 3) : "")
+# aed70f78  MainForm.cs:2746    | {0} = shown + (names.Count > 3 ? " +" + (names.Count - 3) : "")
 #     return "Choose: " + shown + (names.Count > 3 ? " +" + (names.Count - 3) : "");
 en: Choose: {0}
 tr: 请选择：{0}
 
-# 49e79c3d  MainForm.cs:2758  Text =
+# 49e79c3d  MainForm.cs:2759  Text =
 #     planSummary.Text = "Choose a mod to begin"; planSummary.ForeColor = Palette.Text;
 en: Choose a mod to begin
 tr: 选择一个MOD开始
 
-# 32201eca  MainForm.cs:2759  Text =
+# 32201eca  MainForm.cs:2760  Text =
 #     planDetails.Text = "Select a library mod, use Open archive, or drop a file or folder here.";
 en: Select a library mod, use Open archive, or drop a file or folder here.
 tr: 选择MOD库中的MOD、点击“打开压缩包”，或把文件或文件夹拖到这里。
 
-# 21edccc3  MainForm.cs:2763  Text =
+# 21edccc3  MainForm.cs:2764  Text =
 #     planSummary.Text = "Saved options are missing"; planSummary.ForeColor = Palette.Red;
 # 21edccc3  MainFormReplace.cs:334  Text =
 #     planSummary.Text = "Saved options are missing"; planSummary.ForeColor = Palette.Red;
 en: Saved options are missing
 tr: 保存的选项缺失
 
-# ab11c637  MainForm.cs:2764  Text =
+# ab11c637  MainForm.cs:2765  Text =
 #     planDetails.Text = "Click Report to check the remaining selection.";
 en: Click Report to check the remaining selection.
 tr: 点击“报告”检查剩余的选择。
 
-# ca9c346a  MainForm.cs:2765  tip =  | {0} = String.Join(", ", missingRestoredOptions)
+# ca9c346a  MainForm.cs:2766  tip =  | {0} = String.Join(", ", missingRestoredOptions)
 #     tip = "Missing saved options: " + String.Join(", ", missingRestoredOptions);
 en: Missing saved options: {0}
 tr: 缺失的已保存选项：{0}
 
-# b7812d1d  MainForm.cs:2770  
+# b7812d1d  MainForm.cs:2771  
 #     planDetails.Text = unresolvedChoices.All(g => g.InferredChoice) ? "Select an option to install · click to choose" : "Required before Install · clic...
 # b7812d1d  MainFormReplace.cs:340  
 #     planDetails.Text = unresolvedChoices.All(g => g.InferredChoice) ? "Select an option to install · click to choose" : "Required before Install · clic...
 en: Select an option to install · click to choose
 tr: 请选择要安装的选项 · 点击选择
 
-# 622c9ec4  MainForm.cs:2770    | {0} = plan.Errors.Count
+# 622c9ec4  MainForm.cs:2771    | {0} = plan.Errors.Count
 #     planDetails.Text = unresolvedChoices.All(g => g.InferredChoice) ? "Select an option to install · click to choose" : "Required before Install · clic...
 en: · {0} required changes
 tr: · 需要修改{0}处
 
-# b17406e6  MainForm.cs:2770    | {0} = (plan != null && plan.Errors.Count > 0 ? " · " + plan.Errors.Count + " required 
+# b17406e6  MainForm.cs:2771    | {0} = (plan != null && plan.Errors.Count > 0 ? " · " + plan.Errors.Count + " required 
 #     planDetails.Text = unresolvedChoices.All(g => g.InferredChoice) ? "Select an option to install · click to choose" : "Required before Install · clic...
 en: Required before Install · click to jump to the first choice{0}
 tr: 安装前需要处理 · 点击跳到第一个选择{0}
 
-# ea214beb  MainForm.cs:2771  tip =  | {0} = Environment.NewLine + String.Join(Environment.NewLine, unresolvedChoices.Select(
+# ea214beb  MainForm.cs:2772  tip =  | {0} = Environment.NewLine + String.Join(Environment.NewLine, unresolvedChoices.Select(
 #     tip = "Unresolved choices:" + Environment.NewLine + String.Join(Environment.NewLine, unresolvedChoices.Select(g => g.Name));
 en: Unresolved choices:{0}
 tr: 未完成的选择：{0}
 
-# 820d6004  MainForm.cs:2776  
+# 820d6004  MainForm.cs:2777  
 #     planSummary.Text = reviewSlow ? "Checking…" : ""; planSummary.ForeColor = Palette.Muted;
 # 820d6004  MainFormReplace.cs:345  
 #     planSummary.Text = reviewSlow ? "Checking…" : ""; planSummary.ForeColor = Palette.Muted;
@@ -6663,40 +6663,40 @@ tr: 未完成的选择：{0}
 en: Checking…
 tr: 正在检查…
 
-# a3fd5516  MainForm.cs:2781  Text =
+# a3fd5516  MainForm.cs:2782  Text =
 #     planSummary.Text = "Select options"; planSummary.ForeColor = Palette.Text;
 # a3fd5516  MainFormStages.cs:111  Text =
 #     planSummary.Text = "Select options"; planSummary.ForeColor = Palette.Text;
 en: Select options
 tr: 选择选项
 
-# d5a2f73d  MainForm.cs:2782  Text =
+# d5a2f73d  MainForm.cs:2783  Text =
 #     planDetails.Text = "Select main files and any options to compose an outfit.";
 en: Select main files and any options to compose an outfit.
 tr: 选择主文件和选项来组合一套服装。
 
-# 61e85c59  MainForm.cs:2786  
+# 61e85c59  MainForm.cs:2787  
 #     planSummary.Text = plan.Errors.Count == 1 ? "1 required change" : plan.Errors.Count + " required changes"; planSummary.ForeColor = Palette.Red;
 # 61e85c59  MainFormReplace.cs:350  
 #     planSummary.Text = plan.Errors.Count == 1 ? "1 required change" : plan.Errors.Count + " required changes"; planSummary.ForeColor = Palette.Red;
 en: 1 required change
 tr: 需要修改1处
 
-# e2b32604  MainForm.cs:2786    | {0} = plan.Errors.Count
+# e2b32604  MainForm.cs:2787    | {0} = plan.Errors.Count
 #     planSummary.Text = plan.Errors.Count == 1 ? "1 required change" : plan.Errors.Count + " required changes"; planSummary.ForeColor = Palette.Red;
 # e2b32604  MainFormReplace.cs:350    | {0} = plan.Errors.Count
 #     planSummary.Text = plan.Errors.Count == 1 ? "1 required change" : plan.Errors.Count + " required changes"; planSummary.ForeColor = Palette.Red;
 en: {0} required changes
 tr: 需要修改{0}处
 
-# c3c64d8a  MainForm.cs:2787  Text =  | {0} = plan.Errors[0]
+# c3c64d8a  MainForm.cs:2788  Text =  | {0} = plan.Errors[0]
 #     planDetails.Text = plan.Errors[0] + " · View details";
 # c3c64d8a  MainFormReplace.cs:351  Text =  | {0} = plan.Errors[0]
 #     planDetails.Text = plan.Errors[0] + " · View details"; tip = String.Join(Environment.NewLine, plan.Errors);
 en: {0} · View details
 tr: {0} · 查看详情
 
-# f4fbf61f  MainForm.cs:2792  Text =  | {0} = ReplacePlanner.N(plan.Files.Count, "file")
+# f4fbf61f  MainForm.cs:2793  Text =  | {0} = ReplacePlanner.N(plan.Files.Count, "file")
 #     planSummary.Text = "Ready to install · " + ReplacePlanner.N(plan.Files.Count, "file"); planSummary.ForeColor = Palette.Green;
 # f4fbf61f  MainFormReplace.cs:369  Text =  | {0} = ReplacePlanner.N(replacePlan.Files.Count, "file")
 #     planSummary.Text = "Ready to install · " + ReplacePlanner.N(replacePlan.Files.Count, "file"); planSummary.ForeColor = Palette.Green;
@@ -6705,22 +6705,22 @@ tr: {0} · 查看详情
 en: Ready to install · {0}
 tr: 可以安装 · {0}
 
-# 3301c5ef  MainForm.cs:2796  
+# 3301c5ef  MainForm.cs:2797  
 #     planDetails.Text = !named ? "Choose a character and outfit name to install." : duplicate != null ? DuplicateText(duplicate) + (String.Equals(duplic...
 en: Choose a character and outfit name to install.
 tr: 请选择角色和服装名称后再安装。
 
-# 61fa0cf0  MainForm.cs:2796  
+# 61fa0cf0  MainForm.cs:2797  
 #     planDetails.Text = !named ? "Choose a character and outfit name to install." : duplicate != null ? DuplicateText(duplicate) + (String.Equals(duplic...
 en: · Install updates it
 tr: · 安装会更新它
 
-# 5472825d  MainForm.cs:2796  
+# 5472825d  MainForm.cs:2797  
 #     planDetails.Text = !named ? "Choose a character and outfit name to install." : duplicate != null ? DuplicateText(duplicate) + (String.Equals(duplic...
 en: · installing again adds another extra outfit
 tr: · 再次安装会再添加一套额外服装
 
-# 904c61ac  MainForm.cs:2796    | {0} = plan.Overrides.Count
+# 904c61ac  MainForm.cs:2797    | {0} = plan.Overrides.Count
 #     planDetails.Text = !named ? "Choose a character and outfit name to install." : duplicate != null ? DuplicateText(duplicate) + (String.Equals(duplic...
 # 904c61ac  MainFormHealth.cs:205  N()  | {0} = a number. English says "1 override", "2 overrides"
 #     w.Fact(ReplacePlanner.N(selection.Files.Count, "file") + " · " + Utilities.FriendlyBytes(selection.TotalBytes) + " · " + ReplacePlanner.N(selection...
@@ -6729,284 +6729,284 @@ tr: · 再次安装会再添加一套额外服装
 en: {0} overrides
 tr: 覆盖{0}项
 
-# 93d88aaa  MainForm.cs:2796  
+# 93d88aaa  MainForm.cs:2797  
 #     planDetails.Text = !named ? "Choose a character and outfit name to install." : duplicate != null ? DuplicateText(duplicate) + (String.Equals(duplic...
 en: View notes
 tr: 查看备注
 
-# 7175a982  MainForm.cs:2796  
+# 7175a982  MainForm.cs:2797  
 #     planDetails.Text = !named ? "Choose a character and outfit name to install." : duplicate != null ? DuplicateText(duplicate) + (String.Equals(duplic...
 en: Selection reviewed
 tr: 已检查所选内容
 
-# bf802770  MainForm.cs:2817  Format()
+# bf802770  MainForm.cs:2818  Format()
 #     SetPageStatus(libraryPage, String.Format("Choose one option in “{0}”", node.Text) + (unresolvedChoices.Count > 1 ? " · " + String.Format("{0} more ...
 en: Choose one option in “{0}”
 tr: 请在“{0}”中选择一个选项
 
-# ecd12913  MainForm.cs:2817  Format()
+# ecd12913  MainForm.cs:2818  Format()
 #     SetPageStatus(libraryPage, String.Format("Choose one option in “{0}”", node.Text) + (unresolvedChoices.Count > 1 ? " · " + String.Format("{0} more ...
 en: {0} more required
 tr: 还需选择{0}项
 
-# b2f5cf22  MainForm.cs:2855  SetPageStatus()  | {0} = String.Join(", ", missingRestoredOptions)
+# b2f5cf22  MainForm.cs:2856  SetPageStatus()  | {0} = String.Join(", ", missingRestoredOptions)
 #     SetPageStatus(libraryPage, "Reviewing without saved options no longer in the mod: " + String.Join(", ", missingRestoredOptions) + ".", Palette.Acce...
 en: Reviewing without saved options no longer in the mod: {0}.
 tr: 正在检查，已略去MOD中不再存在的已保存选项：{0}。
 
-# dc05fcb2  MainForm.cs:2863  
+# dc05fcb2  MainForm.cs:2864  
 #     targetPath.Text = String.IsNullOrEmpty(character) || String.IsNullOrEmpty(name) ? "Choose a character and outfit name." : @"costume_mods\" + charac...
 en: Choose a character and outfit name.
 tr: 请选择角色和服装名称。
 
-# 5c5add85  MainForm.cs:2863    | {0} = character; {1} = name
+# 5c5add85  MainForm.cs:2864    | {0} = character; {1} = name
 #     targetPath.Text = String.IsNullOrEmpty(character) || String.IsNullOrEmpty(name) ? "Choose a character and outfit name." : @"costume_mods\" + charac...
 en: costume_mods\\{0}\\{1}\\natives
 tr: costume_mods\\{0}\\{1}\\natives
 
-# 11e3f945  MainForm.cs:2898  InvalidOperationException()
+# 11e3f945  MainForm.cs:2899  InvalidOperationException()
 #     if (!existing.Managed) { Error(new InvalidOperationException("An outfit not installed by Manager already uses that name. Choose another name.")); r...
 en: An outfit not installed by Manager already uses that name. Choose another name.
 tr: 已有一套非管理器安装的服装使用了这个名称。请换个名称。
 
-# 351ea036  MainForm.cs:2899  InvalidOperationException()
+# 351ea036  MainForm.cs:2900  InvalidOperationException()
 #     if (!existing.Enabled) { Error(new InvalidOperationException("A disabled outfit already uses that name. Enable or uninstall it, or choose another n...
 en: A disabled outfit already uses that name. Enable or uninstall it, or choose another name.
 tr: 已有一套已禁用的服装使用了这个名称。请启用或卸载它，或换个名称。
 
-# 54c2a415  MainForm.cs:2913  Select()  | {0} = Installer.OptionText(addParts[i]); {1} = p.Key.RecordName
+# 54c2a415  MainForm.cs:2914  Select()  | {0} = Installer.OptionText(addParts[i]); {1} = p.Key.RecordName
 #     string added = String.Concat(ticked.Select((p, i) => " · added " + Installer.OptionText(addParts[i]) + " from " + p.Key.RecordName));
 en: · added {0} from {1}
 tr: · 已从“{1}”添加{0}
 
-# 4817eeee  MainForm.cs:2915  Work()
+# 4817eeee  MainForm.cs:2916  Work()
 #     Work("Installing extra outfit…", delegate
 en: Installing extra outfit…
 tr: 正在安装额外服装…
 
-# 89e18f30  MainForm.cs:2926  RefreshInstalled()  | {0} = name; {1} = ReplacePlanner.N(result.FileCount, "file") + (inGame == null ? "" : " · " + inGa; {2} = (current.BaseTextures.Count > 0 ? " " + BaseTextures.SeeReport(current.BaseTextu
+# 89e18f30  MainForm.cs:2927  RefreshInstalled()  | {0} = name; {1} = ReplacePlanner.N(result.FileCount, "file") + (inGame == null ? "" : " · " + inGa; {2} = (current.BaseTextures.Count > 0 ? " " + BaseTextures.SeeReport(current.BaseTextu
 #     RefreshInstalled("✓ Installed " + name + " · " + ReplacePlanner.N(result.FileCount, "file") + (inGame == null ? "" : " · " + inGame) + result.Parts...
 en: ✓ Installed {0} · {1}. Restart SF6 to see changes.{2}
 tr: ✓ 已安装“{0}” · {1}。重启SF6即可看到更改。{2}
 
-# 928b8f68  MainForm.cs:2934  Work()
+# 928b8f68  MainForm.cs:2935  Work()
 #     try { Work("Reading installed outfits…", delegate { SyncGameNameDefaults(gameRoot, root, sevenZip); using (InstallMetrics.Measure("installed refres...
 en: Reading installed outfits…
 tr: 正在读取已安装的服装…
 
-# d269ff7e  MainForm.cs:2934  Measure()
+# d269ff7e  MainForm.cs:2935  Measure()
 #     try { Work("Reading installed outfits…", delegate { SyncGameNameDefaults(gameRoot, root, sevenZip); using (InstallMetrics.Measure("installed refres...
 en: installed refresh
 tr: installed refresh
 
-# 840ddbfd  MainForm.cs:3122  Text =  | {0} = installedList.Items.Count
+# 840ddbfd  MainForm.cs:3123  Text =  | {0} = installedList.Items.Count
 #     installedSelectionCount.Text = "1 selected · " + installedList.Items.Count + " visible";
 en: 1 selected · {0} visible
 tr: 已选1个 · 显示{0}个
 
-# 4f7f23ce  MainForm.cs:3144  Text =  | {0} = count; {1} = installedList.Items.Count
+# 4f7f23ce  MainForm.cs:3145  Text =  | {0} = count; {1} = installedList.Items.Count
 #     installedSelectionCount.Text = count + " selected · " + installedList.Items.Count + " visible";
-# 4f7f23ce  MainForm.cs:3160  Text =  | {0} = selected.Count; {1} = installedList.Items.Count
+# 4f7f23ce  MainForm.cs:3161  Text =  | {0} = selected.Count; {1} = installedList.Items.Count
 #     installedSelectionCount.Text=selected.Count+" selected · "+installedList.Items.Count+" visible";   // 2.4.1: the multi-select hint is in the detail...
 en: {0} selected · {1} visible
 tr: 已选{0}个 · 显示{1}个
 
-# dd200e88  MainForm.cs:3145  Text =  | {0} = count
+# dd200e88  MainForm.cs:3146  Text =  | {0} = count
 #     installedTitle.Text = count + " entries selected";
 en: {0} entries selected
 tr: 已选{0}项
 
-# 438fdaa3  MainForm.cs:3147  
+# 438fdaa3  MainForm.cs:3148  
 #     string blocker = supported ? ReplacementUninstallBlocker(selectedGameRows) : "Deselect external mods, leftover PAKs and extra stages to uninstall t...
 en: Deselect external mods, leftover PAKs and extra stages to uninstall this selection.
 tr: 要卸载所选内容，请取消选择外部MOD、残留PAK和额外场景。
 
-# 4ee50d4d  MainForm.cs:3148  
+# 4ee50d4d  MainForm.cs:3149  
 #     installedHelp.Text = blocker ?? "Uninstall the selected copies from the game. Their library sources stay available.";
 en: Uninstall the selected copies from the game. Their library sources stay available.
 tr: 从游戏中卸载所选副本。它们在MOD库中的来源仍然可用。
 
-# 8e3f16be  MainForm.cs:3155  Text =
+# 8e3f16be  MainForm.cs:3156  Text =
 #     disableInstalledButton.Visible = anyOn; disableInstalledButton.Text = "Disable selection"; disableInstalledButton.Enabled = RowChangesAllowed;
 en: Disable selection
 tr: 禁用所选
 
-# 2a6a22a7  MainForm.cs:3156  Text =
+# 2a6a22a7  MainForm.cs:3157  Text =
 #     toggleInstalledButton.Visible = anyOff; toggleInstalledButton.Text = "Enable selection"; toggleInstalledButton.Enabled = RowChangesAllowed;
 en: Enable selection
 tr: 启用所选
 
-# 1604d931  MainForm.cs:3169  
+# 1604d931  MainForm.cs:3170  
 #     if (outfit != null) toggleInstalledButton.Text = outfit.Enabled ? "Report" : "Enable outfit";
 en: Enable outfit
 tr: 启用服装
 
-# de0096f1  MainForm.cs:3170  Text =
+# de0096f1  MainForm.cs:3171  Text =
 #     disableInstalledButton.Visible = outfit != null && outfit.Managed && outfit.Enabled && selected.Count == 1; disableInstalledButton.Enabled = !busy;...
 en: Disable outfit
 tr: 禁用服装
 
-# 83c548ea  MainForm.cs:3172  N()  | {0} = a number. English says "1 slot", "2 slots"
-#     if (group != null) { removeInstalledButton.Text = "Uninstall " + ReplacePlanner.N(group.Slots.Count, "slot"); openInstalledButton.Enabled = !busy; }
 # 83c548ea  MainForm.cs:3173  N()  | {0} = a number. English says "1 slot", "2 slots"
+#     if (group != null) { removeInstalledButton.Text = "Uninstall " + ReplacePlanner.N(group.Slots.Count, "slot"); openInstalledButton.Enabled = !busy; }
+# 83c548ea  MainForm.cs:3174  N()  | {0} = a number. English says "1 slot", "2 slots"
 #     else if (SlotsOfOneGroup() != null) removeInstalledButton.Text = "Uninstall " + ReplacePlanner.N(selected.Count, "slot");   // 2.5.0: some slots of...
 # 83c548ea  MainFormHistory.cs:323  N()  | {0} = a number. English says "1 slot", "2 slots"
 #     if (play.Slots > 0) parts.Add(ReplacePlanner.N(play.Slots, "slot") + " built by Slotsloader");
 en: {0} slot
 tr: {0}个槽位
 
-# 0a156756  MainForm.cs:3172  N()  | {0} = a number. English says "1 slot", "2 slots"
-#     if (group != null) { removeInstalledButton.Text = "Uninstall " + ReplacePlanner.N(group.Slots.Count, "slot"); openInstalledButton.Enabled = !busy; }
 # 0a156756  MainForm.cs:3173  N()  | {0} = a number. English says "1 slot", "2 slots"
+#     if (group != null) { removeInstalledButton.Text = "Uninstall " + ReplacePlanner.N(group.Slots.Count, "slot"); openInstalledButton.Enabled = !busy; }
+# 0a156756  MainForm.cs:3174  N()  | {0} = a number. English says "1 slot", "2 slots"
 #     else if (SlotsOfOneGroup() != null) removeInstalledButton.Text = "Uninstall " + ReplacePlanner.N(selected.Count, "slot");   // 2.5.0: some slots of...
 # 0a156756  MainFormHistory.cs:323  N()  | {0} = a number. English says "1 slot", "2 slots"
 #     if (play.Slots > 0) parts.Add(ReplacePlanner.N(play.Slots, "slot") + " built by Slotsloader");
 en: {0} slots
 tr: {0}个槽位
 
-# 2a41b228  MainForm.cs:3172  Text =  | {0} = ReplacePlanner.N(group.Slots.Count, "slot")
+# 2a41b228  MainForm.cs:3173  Text =  | {0} = ReplacePlanner.N(group.Slots.Count, "slot")
 #     if (group != null) { removeInstalledButton.Text = "Uninstall " + ReplacePlanner.N(group.Slots.Count, "slot"); openInstalledButton.Enabled = !busy; }
-# 2a41b228  MainForm.cs:3173  Text =  | {0} = ReplacePlanner.N(selected.Count, "slot")
+# 2a41b228  MainForm.cs:3174  Text =  | {0} = ReplacePlanner.N(selected.Count, "slot")
 #     else if (SlotsOfOneGroup() != null) removeInstalledButton.Text = "Uninstall " + ReplacePlanner.N(selected.Count, "slot");   // 2.5.0: some slots of...
 en: Uninstall {0}
 tr: 卸载{0}
 
-# 53da8439  MainForm.cs:3178  Text =  | {0} = selected.Count
+# 53da8439  MainForm.cs:3179  Text =  | {0} = selected.Count
 #     installedTitle.Text=selected.Count+" outfits selected";
 en: {0} outfits selected
 tr: 已选{0}套服装
 
-# f8867c96  MainForm.cs:3180  Neutral()  | {0} = selected.Count(o=>o.Enabled)
+# f8867c96  MainForm.cs:3181  Neutral()  | {0} = selected.Count(o=>o.Enabled)
 #     ChipStrip.Neutral(selected.Count(o=>o.Enabled)+" enabled"), ChipStrip.Quiet(selected.Count(o=>!o.Enabled)+" disabled"),
 en: {0} enabled
 tr: {0}个已启用
 
-# 14f4d219  MainForm.cs:3180  Quiet()  | {0} = selected.Count(o=>!o.Enabled)
+# 14f4d219  MainForm.cs:3181  Quiet()  | {0} = selected.Count(o=>!o.Enabled)
 #     ChipStrip.Neutral(selected.Count(o=>o.Enabled)+" enabled"), ChipStrip.Quiet(selected.Count(o=>!o.Enabled)+" disabled"),
 # 14f4d219  MainFormSlots.cs:251  Quiet()  | {0} = disabled
 #     int disabled = group.Slots.Count(o => !o.Enabled); if (disabled > 0) chips.Add(ChipStrip.Quiet(disabled + " disabled"));
 en: {0} disabled
 tr: {0}个已禁用
 
-# 8f078fe8  MainForm.cs:3181  Neutral()  | {0} = selected.Count(o=>o.Managed)
+# 8f078fe8  MainForm.cs:3182  Neutral()  | {0} = selected.Count(o=>o.Managed)
 #     ChipStrip.Neutral(selected.Count(o=>o.Managed)+" managed"), ChipStrip.Quiet(selected.Count(o=>!o.Managed)+" manual") });
 en: {0} managed
 tr: {0}个受管理
 
-# bc6ace88  MainForm.cs:3181  Quiet()  | {0} = selected.Count(o=>!o.Managed)
+# bc6ace88  MainForm.cs:3182  Quiet()  | {0} = selected.Count(o=>!o.Managed)
 #     ChipStrip.Neutral(selected.Count(o=>o.Managed)+" managed"), ChipStrip.Quiet(selected.Count(o=>!o.Managed)+" manual") });
 en: {0} manual
 tr: {0}个手动安装
 
-# a817bce4  MainForm.cs:3182  Text =  | {0} = selected.Count(o=>o.Enabled); {1} = selected.Count(o=>!o.Enabled); {2} = selected.Count(o=>o.Managed); {3} = selected.Count(o=>!o.Managed)
+# a817bce4  MainForm.cs:3183  Text =  | {0} = selected.Count(o=>o.Enabled); {1} = selected.Count(o=>!o.Enabled); {2} = selected.Count(o=>o.Managed); {3} = selected.Count(o=>!o.Managed)
 #     installedDetail.Text=selected.Count(o=>o.Enabled)+" enabled · "+selected.Count(o=>!o.Enabled)+" disabled · "+selected.Count(o=>o.Managed)+" managed...
 en: {0} enabled · {1} disabled · {2} managed · {3} manual
 tr: {0}个已启用 · {1}个已禁用 · {2}个受管理 · {3}个手动
 
-# e03a5702  MainForm.cs:3184  Text =
+# e03a5702  MainForm.cs:3185  Text =
 #     installedSectionCaption.Text="SELECTED OUTFITS";
 en: SELECTED OUTFITS
 tr: 所选服装
 
-# afcea36e  MainForm.cs:3185  
+# afcea36e  MainForm.cs:3186  
 #     installedHelp.Text=RemovedCopyHelp(selected)+" Libraries are not changed.\r\n\r\n"+String.Join("\r\n",selected.Select(o=>o.Character+" · "+o.Name+(...
-# afcea36e  MainForm.cs:3499  
+# afcea36e  MainForm.cs:3500  
 #     private static string ReplacementChoice(GameModRow row) { return ((row.Kind == "Tool" ? "Tool mod" : "Replacement") + " #" + row.Priority + " · " +...
 # afcea36e  OutfitSetStore.cs:625  
 #     var outfits=(p==null ? new List<string>() : p.Outfits.Select(o=>o.Character+"/"+o.Folder).ToList()).Concat(record.Entries.Select(e=>e.RelativePath+...
 en: (disabled)
 tr: （已禁用）
 
-# fef35c72  MainForm.cs:3185  Text =  | {0} = RemovedCopyHelp(selected); {1} = String.Join("\r\n",selected.Select(o=>o.Character+" · "+o.Name+(o.Enabled ? "" :
+# fef35c72  MainForm.cs:3186  Text =  | {0} = RemovedCopyHelp(selected); {1} = String.Join("\r\n",selected.Select(o=>o.Character+" · "+o.Name+(o.Enabled ? "" :
 #     installedHelp.Text=RemovedCopyHelp(selected)+" Libraries are not changed.\r\n\r\n"+String.Join("\r\n",selected.Select(o=>o.Character+" · "+o.Name+(...
 en: {0} Libraries are not changed.\r\n\r\n{1}
 tr: {0}MOD库不会改变。\r\n\r\n{1}
 
-# f4c973d6  MainForm.cs:3191  Text =
+# f4c973d6  MainForm.cs:3192  Text =
 #     installedDetail.Text = "Ctrl-click or Shift-click to select several."; installedPathRow.Visible = false;
 en: Ctrl-click or Shift-click to select several.
 tr: 按住Ctrl或Shift点击可多选。
 
-# 24de9d7f  MainForm.cs:3192  Text =
+# 24de9d7f  MainForm.cs:3193  Text =
 #     installedSectionCaption.Text = "TIPS";
 en: TIPS
 tr: 提示
 
-# 361aa990  MainForm.cs:3193  Text =
+# 361aa990  MainForm.cs:3194  Text =
 #     installedHelp.Text = "Uninstall deletes outfits; reinstall them from the Mod library. Manual outfits, which have no source there, go to the Recycle...
 en: Uninstall deletes outfits; reinstall them from the Mod library. Manual outfits, which have no source there, go to the Recycle Bin. Save a preset to restore your enabled outfits later.
 tr: 卸载会删除服装；可以从MOD库重新安装。手动安装的服装在MOD库中没有来源，会被移至回收站。保存一个预设，以后就能恢复你已启用的服装。
 
-# 7ed44144  MainForm.cs:3200  Neutral()  | {0} = outfit.GameName
+# 7ed44144  MainForm.cs:3201  Neutral()  | {0} = outfit.GameName
 #     if (!String.IsNullOrWhiteSpace(outfit.GameName)) chips.Add(ChipStrip.Neutral("In game: " + outfit.GameName));   // 3 Dec 2026 (InGameNames.cs)
 en: In game: {0}
 tr: 游戏内：{0}
 
-# 3ccc54f5  MainForm.cs:3205  Warn()
+# 3ccc54f5  MainForm.cs:3206  Warn()
 #     if (outfit.Managed && SourceChanged(outfit.SourcePath)) chips.Add(ChipStrip.Warn("Source changed"));   // 2.4.1
 # 3ccc54f5  MainFormReplace.cs:870  Warn()
 #     if (row.Mod != null && SourceChanged(row.Mod.SourcePath)) chips.Add(ChipStrip.Warn("Source changed"));   // 2.4.1: Reinstall applies the edit
 en: Source changed
 tr: 来源已变化
 
-# cf20bb1e  MainForm.cs:3209  N()  | {0} = a number. English says "1 added part", "2 added parts"
+# cf20bb1e  MainForm.cs:3210  N()  | {0} = a number. English says "1 added part", "2 added parts"
 #     if (addedDetails.Length > 0) chips.Add(ChipStrip.Neutral(ReplacePlanner.N(outfit.Parts.Count(g => g != null), "added part")));
 en: {0} added part
 tr: {0}个已添加部件
 
-# 40e83604  MainForm.cs:3209  N()  | {0} = a number. English says "1 added part", "2 added parts"
+# 40e83604  MainForm.cs:3210  N()  | {0} = a number. English says "1 added part", "2 added parts"
 #     if (addedDetails.Length > 0) chips.Add(ChipStrip.Neutral(ReplacePlanner.N(outfit.Parts.Count(g => g != null), "added part")));
 en: {0} added parts
 tr: {0}个已添加部件
 
-# a06c047b  MainForm.cs:3209  N()
+# a06c047b  MainForm.cs:3210  N()
 #     if (addedDetails.Length > 0) chips.Add(ChipStrip.Neutral(ReplacePlanner.N(outfit.Parts.Count(g => g != null), "added part")));
 en: added part
 tr: 个已添加部件
 
-# 9add649d  MainForm.cs:3212  
+# 9add649d  MainForm.cs:3213  
 #     string help = (outfit.Managed ? (outfit.Enabled ? "Report checks the outfit files against the install record. " : "Enable outfit makes it available...
 en: Report checks the outfit files against the install record.
 tr: “报告”会对照安装记录检查服装文件。
 
-# b8f2cdf8  MainForm.cs:3212  
+# b8f2cdf8  MainForm.cs:3213  
 #     string help = (outfit.Managed ? (outfit.Enabled ? "Report checks the outfit files against the install record. " : "Enable outfit makes it available...
 en: Enable outfit makes it available to Slotsloader again.
 tr: “启用服装”会让Slotsloader重新加载它。
 
-# d52d41f2  MainForm.cs:3212    | {0} = Path.GetFileName(outfit.SourcePath)
+# d52d41f2  MainForm.cs:3213    | {0} = Path.GetFileName(outfit.SourcePath)
 #     string help = (outfit.Managed ? (outfit.Enabled ? "Report checks the outfit files against the install record. " : "Enable outfit makes it available...
 en: Every variant, copied by the Manager from {0}.
 tr: 全部变体，由管理器从“{0}”复制。
 
-# cd5c2c2e  MainForm.cs:3212  
+# cd5c2c2e  MainForm.cs:3213  
 #     string help = (outfit.Managed ? (outfit.Enabled ? "Report checks the outfit files against the install record. " : "Enable outfit makes it available...
 en: Not installed by Manager.
 tr: 不是由管理器安装的。
 
-# e9ae0ed7  MainForm.cs:3216  Text =
+# e9ae0ed7  MainForm.cs:3217  Text =
 #     installedSectionCaption.Text = "SOURCE";
 en: SOURCE
 tr: 来源
 
-# 11155c96  MainForm.cs:3228  
+# 11155c96  MainForm.cs:3229  
 #     if (String.IsNullOrWhiteSpace(details)) return "No mapping in the last Slotsloader run.\r\n\r\n";
 en: No mapping in the last Slotsloader run.\r\n\r\n
 tr: 上次Slotsloader运行中没有对应关系。\r\n\r\n
 
-# e3742809  MainForm.cs:3298  
+# e3742809  MainForm.cs:3299  
 #     case "Added parts": return "Parts";
 # e3742809  RecipeBuilder.cs:490  FlatButton()
 #     layerParts = new FlatButton("Parts", false) { Dock = DockStyle.Left, Width = 72, Font = Palette.Small, Name = "recipeLayerParts", AccessibleName = ...
 en: Parts
 tr: 部件
 
-# 1d75774c  MainForm.cs:3299  
+# 1d75774c  MainForm.cs:3300  
 #     case "Load order": return "Order";
 en: Order
 tr: 顺序
 
-# 709a2322  MainForm.cs:3300  
+# 709a2322  MainForm.cs:3301  
 #     case "Name in game": return "Name";
 # 709a2322  MainFormLibraryView.cs:15  
 #     internal static readonly string[] LibraryNameModes = { "Name", "File" };
@@ -7015,164 +7015,164 @@ tr: 顺序
 en: Name
 tr: 名称
 
-# 851ccf33  MainForm.cs:3338  SetPageStatus()  | {0} = path
+# 851ccf33  MainForm.cs:3339  SetPageStatus()  | {0} = path
 #     try { CopyText(path); SetPageStatus(installedPage, "Copied path: " + path); }
 en: Copied path: {0}
 tr: 已复制路径：{0}
 
-# a4bd3a2f  MainForm.cs:3339  SetPageStatus()  | {0} = error.Message
+# a4bd3a2f  MainForm.cs:3340  SetPageStatus()  | {0} = error.Message
 #     catch (Exception error) { SetPageStatus(installedPage, "Could not copy the path: " + error.Message, Palette.Red); }
 en: Could not copy the path: {0}
 tr: 无法复制路径：{0}
 
-# 4f5b1f4a  MainForm.cs:3355  Work()
+# 4f5b1f4a  MainForm.cs:3356  Work()
 #     Work("Checking installed files…", delegate { return engine.CheckInstalledFiles(gameRow.Mod.Id); }, delegate(List<HealthItem> items)
 en: Checking installed files…
 tr: 正在检查已安装的文件…
 
-# 23c61f89  MainForm.cs:3367  Work()
+# 23c61f89  MainForm.cs:3368  Work()
 #     Work("Enabling outfit…", delegate { return Installer.SetEnabled(outfit, root, true); }, delegate(string path) { RefreshInstalled(); });
 en: Enabling outfit…
 tr: 正在启用服装…
 
-# b782f63e  MainForm.cs:3373  Work()
+# b782f63e  MainForm.cs:3374  Work()
 #     Work("Checking installed outfit…", delegate { return Installer.CheckInstalledHealth(outfit, root); }, delegate(OutfitPatchReport health)
 en: Checking installed outfit…
 tr: 正在检查已安装的服装…
 
-# b9e1def9  MainForm.cs:3390  Work()
+# b9e1def9  MainForm.cs:3391  Work()
 #     Work("Disabling outfit…", delegate { return Installer.SetEnabled(outfit, root, false); }, delegate(string path) { RefreshInstalled(); });
 en: Disabling outfit…
 tr: 正在禁用服装…
 
-# c71c26c7  MainForm.cs:3397  FileNotFoundException()  | {0} = outfit.SourcePath
+# c71c26c7  MainForm.cs:3398  FileNotFoundException()  | {0} = outfit.SourcePath
 #     if (!File.Exists(outfit.SourcePath) && !Directory.Exists(outfit.SourcePath)) { Error(new FileNotFoundException("Mod not found: " + outfit.SourcePat...
 en: Mod not found: {0}. Restore it there to edit this outfit.
 tr: 找不到MOD：{0}。请把它放回原处后再编辑这套服装。
 
-# b8def4e3  MainForm.cs:3413  DefaultIfEmpty()
+# b8def4e3  MainForm.cs:3414  DefaultIfEmpty()
 #     return plan.CanInstall ? null : String.Join(" ", plan.Errors.DefaultIfEmpty("Tick an option that has files."));
 # b8def4e3  MainFormReplace.cs:1203  DefaultIfEmpty()
 #     return plan.CanInstall ? null : String.Join(" ", plan.Errors.DefaultIfEmpty("Tick an option that has files."));
 en: Tick an option that has files.
 tr: 请勾选一个含有文件的选项。
 
-# c571cce4  MainForm.cs:3418    | {0} = ModNameOf(source); {1} = what
+# c571cce4  MainForm.cs:3419    | {0} = ModNameOf(source); {1} = what
 #     return "Every option in " + ModNameOf(source) + " is listed; \"installed\" marks what " + what + " has now.";
 en: Every option in {0} is listed; \"installed\" marks what {1} has now.
 tr: 这里列出了“{0}”的所有选项；标有“已安装”的是{1}当前装着的。
 
-# f213db96  MainForm.cs:3426  SetPageStatus()  | {0} = ModNameOf(source); {1} = ex.Message
+# f213db96  MainForm.cs:3427  SetPageStatus()  | {0} = ModNameOf(source); {1} = ex.Message
 #     catch (Exception ex) { if (ex is OutOfMemoryException) throw; Program.Log(ex); SetPageStatus(installedPage, "Couldn't read " + ModNameOf(source) + ...
 # f213db96  MainFormReplace.cs:1217  SetPageStatus()  | {0} = ModNameOf(source); {1} = ex.Message
 #     catch (Exception ex) { if (ex is OutOfMemoryException) throw; Program.Log(ex); SetPageStatus(installedPage, "Couldn't read " + ModNameOf(source) + ...
 en: Couldn't read {0}: {1}
 tr: 无法读取“{0}”：{1}
 
-# 1153b8f1  MainForm.cs:3429  Choose()  | {0} = name
+# 1153b8f1  MainForm.cs:3430  Choose()  | {0} = name
 #     List<string> picked = OptionPickForm.Choose(this, "Options of " + name, WholeModHint(source, "this outfit") + " Save puts it together again; parts ...
 # 1153b8f1  MainFormReplace.cs:1232  Choose()  | {0} = name
 #     List<string> picked = OptionPickForm.Choose(this, "Options of " + name, WholeModHint(source, "this mod") + " Save reinstalls it with the ticked one...
 en: Options of {0}
 tr: “{0}”的选项
 
-# 6f62d9d7  MainForm.cs:3429  WholeModHint()
+# 6f62d9d7  MainForm.cs:3430  WholeModHint()
 #     List<string> picked = OptionPickForm.Choose(this, "Options of " + name, WholeModHint(source, "this outfit") + " Save puts it together again; parts ...
 en: this outfit
 tr: 这套服装
 
-# 6899ef10  MainForm.cs:3429  Choose()  | {0} = WholeModHint(source, "this outfit")
+# 6899ef10  MainForm.cs:3430  Choose()  | {0} = WholeModHint(source, "this outfit")
 #     List<string> picked = OptionPickForm.Choose(this, "Options of " + name, WholeModHint(source, "this outfit") + " Save puts it together again; parts ...
 en: {0} Save puts it together again; parts added from other mods stay on it.
 tr: {0}保存后会重新组合；从其他MOD添加的部件仍保留在上面。
 
-# 90af1eaa  MainForm.cs:3433  SetPageStatus()  | {0} = name
+# 90af1eaa  MainForm.cs:3434  SetPageStatus()  | {0} = name
 #     if (new HashSet<string>(before.Where(optionIds.Contains), StringComparer.OrdinalIgnoreCase).SetEquals(picked)) { SetPageStatus(installedPage, "The ...
 # 90af1eaa  MainFormReplace.cs:1235  SetPageStatus()  | {0} = name
 #     if (new HashSet<string>(before.Where(optionIds.Contains), StringComparer.OrdinalIgnoreCase).SetEquals(picked)) { SetPageStatus(installedPage, "The ...
 en: The options of {0} are as they were.
 tr: “{0}”的选项保持不变。
 
-# d758d0c1  MainForm.cs:3438  DefaultIfEmpty()
+# d758d0c1  MainForm.cs:3439  DefaultIfEmpty()
 #     if (!plan.CanInstall) throw new IOException("Couldn't change the options of " + name + ": " + String.Join(" ", plan.Errors.DefaultIfEmpty("the sele...
 # d758d0c1  MainFormReplace.cs:1254  DefaultIfEmpty()
 #     if (!composition.CanInstall) throw new IOException("Couldn't change the options of " + name + ": " + String.Join(" ", composition.Errors.DefaultIfE...
 en: the selection has no files.
 tr: 所选内容中没有文件。
 
-# 9dbac70d  MainForm.cs:3438  IOException()  | {0} = name; {1} = String.Join(" ", plan.Errors.DefaultIfEmpty("the selection has no files."))
+# 9dbac70d  MainForm.cs:3439  IOException()  | {0} = name; {1} = String.Join(" ", plan.Errors.DefaultIfEmpty("the selection has no files."))
 #     if (!plan.CanInstall) throw new IOException("Couldn't change the options of " + name + ": " + String.Join(" ", plan.Errors.DefaultIfEmpty("the sele...
 # 9dbac70d  MainFormReplace.cs:1254  IOException()  | {0} = name; {1} = String.Join(" ", composition.Errors.DefaultIfEmpty("the selection has no files."
 #     if (!composition.CanInstall) throw new IOException("Couldn't change the options of " + name + ": " + String.Join(" ", composition.Errors.DefaultIfE...
 en: Couldn't change the options of {0}: {1}
 tr: 无法更改“{0}”的选项：{1}
 
-# e603cbae  MainForm.cs:3441  Work()  | {0} = name
+# e603cbae  MainForm.cs:3442  Work()  | {0} = name
 #     Work("Saving the options of " + name + "…", delegate { return put(picked); }, delegate(InstallResult result)
 # e603cbae  MainFormReplace.cs:1260  Work()  | {0} = name
 #     Work("Saving the options of " + name + "…", delegate { return put(id, picked); }, delegate(ReplaceMod changed)
 en: Saving the options of {0}…
 tr: 正在保存“{0}”的选项…
 
-# c2c1c6b8  MainForm.cs:3443  OfferUndo()  | {0} = name
+# c2c1c6b8  MainForm.cs:3444  OfferUndo()  | {0} = name
 #     OfferUndo("Changed the options of " + name, delegate
 # c2c1c6b8  MainFormReplace.cs:1263  OfferUndo()  | {0} = name
 #     OfferUndo("Changed the options of " + name, delegate
 en: Changed the options of {0}
 tr: 已更改“{0}”的选项
 
-# 19a3f82f  MainForm.cs:3445  Work()  | {0} = name
+# 19a3f82f  MainForm.cs:3446  Work()  | {0} = name
 #     Work("Putting the options of " + name + " back…", delegate { return put(before); }, delegate(InstallResult back) { RefreshInstalled("✓ Undone: " + ...
 # 19a3f82f  MainFormReplace.cs:1266  Work()  | {0} = name
 #     Work("Putting the options of " + name + " back…", delegate
 en: Putting the options of {0} back…
 tr: 正在恢复“{0}”的选项…
 
-# f3514d00  MainForm.cs:3445  RefreshInstalled()  | {0} = name
+# f3514d00  MainForm.cs:3446  RefreshInstalled()  | {0} = name
 #     Work("Putting the options of " + name + " back…", delegate { return put(before); }, delegate(InstallResult back) { RefreshInstalled("✓ Undone: " + ...
 en: ✓ Undone: {0} has its earlier options.
 tr: ✓ 已撤销：“{0}”恢复了之前的选项。
 
-# 3d9d7e37  MainForm.cs:3447  RefreshInstalled()  | {0} = name + (result.PartsNote ?? "")
+# 3d9d7e37  MainForm.cs:3448  RefreshInstalled()  | {0} = name + (result.PartsNote ?? "")
 #     RefreshInstalled("✓ Changed the options of " + name + (result.PartsNote ?? "") + ". Restart SF6 to load it.");
 en: ✓ Changed the options of {0}. Restart SF6 to load it.
 tr: ✓ 已更改“{0}”的选项。重启SF6即可加载。
 
-# b851fe64  MainForm.cs:3461  Format()
+# b851fe64  MainForm.cs:3462  Format()
 #     RemoveOutfitsWithUndo(selected, some != null ? String.Format(selected.Count == 1 ? "Uninstalled 1 slot of {1}" : "Uninstalled {0} slots of {1}", se...
 en: Uninstalled 1 slot of {1}
 tr: 已卸载“{1}”的1个槽位
 
-# 2f442760  MainForm.cs:3461  Format()
+# 2f442760  MainForm.cs:3462  Format()
 #     RemoveOutfitsWithUndo(selected, some != null ? String.Format(selected.Count == 1 ? "Uninstalled 1 slot of {1}" : "Uninstalled {0} slots of {1}", se...
 en: Uninstalled {0} slots of {1}
 tr: 已卸载“{1}”的{0}个槽位
 
-# 306bd444  MainForm.cs:3462  Format()
+# 306bd444  MainForm.cs:3463  Format()
 #     : group != null ? String.Format(group.Slots.Count == 1 ? "Uninstalled {1} (1 slot)" : "Uninstalled {1} ({0} slots)", group.Slots.Count, group.Name)
 en: Uninstalled {1} (1 slot)
 tr: 已卸载“{1}”（1个槽位）
 
-# 173786d0  MainForm.cs:3462  Format()
+# 173786d0  MainForm.cs:3463  Format()
 #     : group != null ? String.Format(group.Slots.Count == 1 ? "Uninstalled {1} (1 slot)" : "Uninstalled {1} ({0} slots)", group.Slots.Count, group.Name)
 en: Uninstalled {1} ({0} slots)
 tr: 已卸载“{1}”（{0}个槽位）
 
-# b14b2447  MainForm.cs:3463  RemoveOutfitsWithUndo()  | {0} = selected[0].Name
+# b14b2447  MainForm.cs:3464  RemoveOutfitsWithUndo()  | {0} = selected[0].Name
 #     : selected.Count == 1 ? "Uninstalled " + selected[0].Name : String.Format("Uninstalled {0} outfits", selected.Count));
-# b14b2447  MainForm.cs:3583  RemoveOutfitsWithUndo()  | {0} = outfit.Name
+# b14b2447  MainForm.cs:3584  RemoveOutfitsWithUndo()  | {0} = outfit.Name
 #     RemoveOutfitsWithUndo(new List<InstalledOutfit> { outfit }, "Uninstalled " + outfit.Name);
 # b14b2447  MainFormReplace.cs:1019  UninstallReplacementIds()  | {0} = row.Name
 #     UninstallReplacementIds(new List<string> { row.Mod.Id }, "Uninstalled " + row.Name, "Uninstalling replacement");
 en: Uninstalled {0}
 tr: 已卸载{0}
 
-# 71ebe0ad  MainForm.cs:3463  Format()
+# 71ebe0ad  MainForm.cs:3464  Format()
 #     : selected.Count == 1 ? "Uninstalled " + selected[0].Name : String.Format("Uninstalled {0} outfits", selected.Count));
 en: Uninstalled {0} outfits
 tr: 已卸载{0}套服装
 
-# 7ca06994  MainForm.cs:3486  
+# 7ca06994  MainForm.cs:3487  
 #     if (busy) return "Wait for the current task to finish.";
 # 7ca06994  MainFormReplace.cs:1104  
 #     if (busy) return "Wait for the current task to finish.";
@@ -7181,7 +7181,7 @@ tr: 已卸载{0}套服装
 en: Wait for the current task to finish.
 tr: 请等当前任务完成。
 
-# e3c9cc82  MainForm.cs:3488  
+# e3c9cc82  MainForm.cs:3489  
 #     if (gameRunning && gameMethod != ReplaceMethods.Loose) return "Close SF6 first: game files can't change while it runs.";
 # e3c9cc82  MainFormReplace.cs:1107  
 #     if (gameRunning) return "Close SF6 first: game files can't change while it runs.";
@@ -7190,24 +7190,24 @@ tr: 请等当前任务完成。
 en: Close SF6 first: game files can't change while it runs.
 tr: 请先关闭SF6：游戏运行时无法更改游戏文件。
 
-# 9f582330  MainForm.cs:3494  
+# 9f582330  MainForm.cs:3495  
 #     if (rows == null ? FluffyBlocksPak : FluffyBlocks(rows.Select(r => r.Mod))) return " (close the external mod manager first: same PAK)";
 en: (close the external mod manager first: same PAK)
 tr: （请先关闭外部MOD管理器：使用相同的PAK）
 
-# a5928203  MainForm.cs:3495  
+# a5928203  MainForm.cs:3496  
 #     if (gameRunning && gameMethod != ReplaceMethods.Loose) return " (close SF6 first)";
 # a5928203  MainFormReplace.cs:1146  
 #     action.Text = "Uninstall mod (external manager)" + (blocker == null || rows.Count == 0 ? "" : rows[0].Fluffy.UninstallBlocker != null ? " (uninstal...
 en: (close SF6 first)
 tr: （请先关闭SF6）
 
-# 2753b606  MainForm.cs:3498  
+# 2753b606  MainForm.cs:3499  
 #     private static string ReplacementAction(List<GameModRow> rows) { return rows.Count > 0 && rows.All(r => r.Kind == "Tool") ? "Uninstall tool mod" : ...
 en: Uninstall tool mod
 tr: 卸载工具类MOD
 
-# c385e347  MainForm.cs:3499  
+# c385e347  MainForm.cs:3500  
 #     private static string ReplacementChoice(GameModRow row) { return ((row.Kind == "Tool" ? "Tool mod" : "Replacement") + " #" + row.Priority + " · " +...
 # c385e347  MainFormHistory.cs:247  
 #     return mode == HistoryModes.Extra ? "Extra outfit" : mode == HistoryModes.Tool ? "Tool mod" : mode == HistoryModes.Fluffy ? "External manager mod" ...
@@ -7216,128 +7216,128 @@ tr: 卸载工具类MOD
 en: Replacement
 tr: 替换MOD
 
-# 5b60c497  MainForm.cs:3511  
+# 5b60c497  MainForm.cs:3512  
 #     libraryUninstallButton.AccessibleDescription = why ?? "Shortcut: tap Ctrl";
-# 5b60c497  MainForm.cs:3531  
+# 5b60c497  MainForm.cs:3532  
 #     libraryUninstallButton.AccessibleDescription = blocker ?? "Shortcut: tap Ctrl";   // 2.4.0: no tooltip; the header shows "● Mod manager running"
 en: Shortcut: tap Ctrl
 tr: 快捷键：按一下Ctrl
 
-# c3636602  MainForm.cs:3563    | {0} = matches.Count
+# c3636602  MainForm.cs:3564    | {0} = matches.Count
 #     action.Text = matches.Count > 1 ? "Uninstall outfits (" + matches.Count + ")" : "Uninstall outfit";
 en: Uninstall outfits ({0})
 tr: 卸载服装（{0}）
 
-# 6a708aef  MainForm.cs:3589  Text =  | {0} = AppConfig.DataDir
+# 6a708aef  MainForm.cs:3590  Text =  | {0} = AppConfig.DataDir
 #     settingsGame.Text = config.GameRoot; settingsSevenZip.Text = File.Exists(config.SevenZipPath ?? "") ? config.SevenZipPath : ""; showSevenZipNote();...
 en: Settings folder: {0}
 tr: 设置文件夹：{0}
 
-# 5e8e255d  MainForm.cs:3611  
+# 5e8e255d  MainForm.cs:3612  
 #     status = !exists ? "missing|Folder not found" : configured && library.Count > 0 ? "ok|Found · " + count + (count == 1 ? " mod" : " mods") : "ok|Fou...
 en: missing|Folder not found
 tr: missing|找不到文件夹
 
-# a07ab521  MainForm.cs:3611    | {0} = count + (count == 1 ? " mod" : " mods")
+# a07ab521  MainForm.cs:3612    | {0} = count + (count == 1 ? " mod" : " mods")
 #     status = !exists ? "missing|Folder not found" : configured && library.Count > 0 ? "ok|Found · " + count + (count == 1 ? " mod" : " mods") : "ok|Fou...
 en: ok|Found · {0}
 tr: ok|已找到 · {0}
 
-# 1b887249  MainForm.cs:3611  
+# 1b887249  MainForm.cs:3612  
 #     status = !exists ? "missing|Folder not found" : configured && library.Count > 0 ? "ok|Found · " + count + (count == 1 ? " mod" : " mods") : "ok|Fou...
 en: ok|Found · scanned after Save settings
 tr: ok|已找到 · 保存设置后扫描
 
-# 63bdf8a5  MainForm.cs:3639  InvalidOperationException()
+# 63bdf8a5  MainForm.cs:3640  InvalidOperationException()
 #     if (String.IsNullOrWhiteSpace(game) || !Directory.Exists(game)) throw new InvalidOperationException("Game folder not found. Choose your SF6 folder.");
 en: Game folder not found. Choose your SF6 folder.
 tr: 找不到游戏文件夹。请选择你的SF6文件夹。
 
-# a192d585  MainForm.cs:3641  InvalidOperationException()
+# a192d585  MainForm.cs:3642  InvalidOperationException()
 #     if (seven.Length > 0 && !File.Exists(seven)) throw new InvalidOperationException("7-Zip not found at that path. Choose 7z.exe again or clear the fi...
 en: 7-Zip not found at that path. Choose 7z.exe again or clear the field.
 tr: 在该路径下找不到7-Zip。请重新选择7z.exe，或清空此栏。
 
-# 248e0586  MainForm.cs:3644  InvalidOperationException()  | {0} = missing
+# 248e0586  MainForm.cs:3645  InvalidOperationException()  | {0} = missing
 #     if (missing != null) throw new InvalidOperationException("Library folder not found: " + missing);
 en: Library folder not found: {0}
 tr: 找不到MOD库文件夹：{0}
 
-# efc6ec48  MainForm.cs:3646  
+# efc6ec48  MainForm.cs:3647  
 #     UpdateLocation(); UpdateDestination(); settingsStatus.Text = paths.Count == 1 ? "Saved · 1 library" : String.Format("Saved · {0} libraries", paths....
 en: Saved · 1 library
 tr: 已保存 · 1个MOD库
 
-# 965205de  MainForm.cs:3646  Format()
+# 965205de  MainForm.cs:3647  Format()
 #     UpdateLocation(); UpdateDestination(); settingsStatus.Text = paths.Count == 1 ? "Saved · 1 library" : String.Format("Saved · {0} libraries", paths....
 en: Saved · {0} libraries
 tr: 已保存 · {0}个MOD库
 
-# 4fb6b0f2  MainForm.cs:3656  T()
+# 4fb6b0f2  MainForm.cs:3657  T()
 #     using (FolderBrowserDialog dialog = new FolderBrowserDialog { Description = Lang.T("Choose the SF6 game folder"), SelectedPath = Directory.Exists(f...
 en: Choose the SF6 game folder
 tr: 选择SF6游戏文件夹
 
-# f6eafb62  MainForm.cs:3662  T()
+# f6eafb62  MainForm.cs:3663  T()
 #     using (OpenFileDialog dialog = new OpenFileDialog { Title = Lang.T("Open a mod archive"), Filter = Lang.Filter("Mod archives|*.zip;*.rar;*.7z|All f...
 en: Open a mod archive
 tr: 打开MOD压缩包
 
-# aae7b6aa  MainForm.cs:3662  file dialog filter  | a file type in a file dialog
+# aae7b6aa  MainForm.cs:3663  file dialog filter  | a file type in a file dialog
 #     using (OpenFileDialog dialog = new OpenFileDialog { Title = Lang.T("Open a mod archive"), Filter = Lang.Filter("Mod archives|*.zip;*.rar;*.7z|All f...
 # aae7b6aa  MigrationForm.cs:316  file dialog filter  | a file type in a file dialog
 #     else using (var d = new OpenFileDialog { Title = Lang.T("Locate the archive it was installed from"), Filter = Lang.Filter("Mod archives|*.zip;*.7z;...
 en: Mod archives
 tr: MOD压缩包
 
-# f7857dcc  MainForm.cs:3662  file dialog filter  | a file type in a file dialog
+# f7857dcc  MainForm.cs:3663  file dialog filter  | a file type in a file dialog
 #     using (OpenFileDialog dialog = new OpenFileDialog { Title = Lang.T("Open a mod archive"), Filter = Lang.Filter("Mod archives|*.zip;*.rar;*.7z|All f...
-# f7857dcc  MainFormReplace.cs:1653  file dialog filter  | a file type in a file dialog
+# f7857dcc  MainFormReplace.cs:1654  file dialog filter  | a file type in a file dialog
 #     using (var d = new OpenFileDialog { Title = Lang.T("Import external preset (.prt)"), Filter = Lang.Filter("Presets (.prt)|*.prt|All files|*.*") })
 en: All files
 tr: 所有文件
 
-# fdf87e24  MainForm.cs:3668  T()
+# fdf87e24  MainForm.cs:3669  T()
 #     using (FolderBrowserDialog dialog = new FolderBrowserDialog { Description = Lang.T("Choose an extracted mod folder"), SelectedPath = config.Librari...
 en: Choose an extracted mod folder
 tr: 选择已解压的MOD文件夹
 
-# 4aa78b73  MainForm.cs:3693  SetPageStatus()
+# 4aa78b73  MainForm.cs:3694  SetPageStatus()
 #     if (busy) { SetPageStatus(currentPage, "Wait for the current task to finish, then drop the mod again.", Palette.Red); return; }
 en: Wait for the current task to finish, then drop the mod again.
 tr: 请等当前任务完成后，再拖入MOD。
 
-# 71c6610f  MainForm.cs:3709  Present()  | {0} = (Directory.Exists(path) ? Path.GetFileName(path) : Path.GetFileName(path))
+# 71c6610f  MainForm.cs:3710  Present()  | {0} = (Directory.Exists(path) ? Path.GetFileName(path) : Path.GetFileName(path))
 #     if (accepting) dropOverlay.Present(true, "Drop to open " + (Directory.Exists(path) ? Path.GetFileName(path) : Path.GetFileName(path)), Directory.Ex...
 en: Drop to open {0}
 tr: 松开即可打开“{0}”
 
-# 8b06d9cb  MainForm.cs:3709  Present()
+# 8b06d9cb  MainForm.cs:3710  Present()
 #     if (accepting) dropOverlay.Present(true, "Drop to open " + (Directory.Exists(path) ? Path.GetFileName(path) : Path.GetFileName(path)), Directory.Ex...
 en: Extracted mod folder · opens in Mod library
 tr: 已解压的MOD文件夹 · 在MOD库中打开
 
-# 70dca14b  MainForm.cs:3709  Present()  | {0} = Path.GetExtension(path).TrimStart('.').ToUpperInvariant()
+# 70dca14b  MainForm.cs:3710  Present()  | {0} = Path.GetExtension(path).TrimStart('.').ToUpperInvariant()
 #     if (accepting) dropOverlay.Present(true, "Drop to open " + (Directory.Exists(path) ? Path.GetFileName(path) : Path.GetFileName(path)), Directory.Ex...
 en: {0} archive · opens in Mod library
 tr: {0}压缩包 · 在MOD库中打开
 
-# e18c2ab9  MainForm.cs:3710  Present()
+# e18c2ab9  MainForm.cs:3711  Present()
 #     else dropOverlay.Present(false, path != null ? "Busy right now" : "Can't open this", path != null ? "Wait for the current task to finish, then drop...
 en: Busy right now
 tr: 正忙
 
-# f4ef688e  MainForm.cs:3710  Present()
+# f4ef688e  MainForm.cs:3711  Present()
 #     else dropOverlay.Present(false, path != null ? "Busy right now" : "Can't open this", path != null ? "Wait for the current task to finish, then drop...
 en: Can't open this
 tr: 无法打开
 
-# 006f4fe0  MainForm.cs:3710  Present()
+# 006f4fe0  MainForm.cs:3711  Present()
 #     else dropOverlay.Present(false, path != null ? "Busy right now" : "Can't open this", path != null ? "Wait for the current task to finish, then drop...
 en: Wait for the current task to finish, then drop it again.
 tr: 请等当前任务完成后，再拖入一次。
 
-# e5b0474d  MainForm.cs:3853  IOException()  | {0} = path
+# e5b0474d  MainForm.cs:3854  IOException()  | {0} = path
 #     if (!File.Exists(path) && !Directory.Exists(path)) throw new IOException("Mod not found: " + path);
 # e5b0474d  MainFormAddons.cs:95  IOException()  | {0} = full
 #     if (!File.Exists(full) && !Directory.Exists(full)) throw new IOException("Mod not found: " + full);
@@ -11190,7 +11190,7 @@ tr: 释放空间
 
 # 5ac554e6  MainFormReplace.cs:1424  Button()
 #     FlatButton import = Button("Import external preset (.prt)", false, 190, delegate { ImportFluffyPreset(); });
-# 5ac554e6  MainFormReplace.cs:1653  T()
+# 5ac554e6  MainFormReplace.cs:1654  T()
 #     using (var d = new OpenFileDialog { Title = Lang.T("Import external preset (.prt)"), Filter = Lang.Filter("Presets (.prt)|*.prt|All files|*.*") })
 en: Import external preset (.prt)
 tr: 导入外部预设（.prt）
@@ -11352,17 +11352,17 @@ tr: 正在切换替换方式
 en: Replacements now use the {0}.
 tr: 替换MOD现在使用{0}。
 
-# 9dd05a2c  MainFormReplace.cs:1653  file dialog filter  | a file type in a file dialog
+# 9dd05a2c  MainFormReplace.cs:1654  file dialog filter  | a file type in a file dialog
 #     using (var d = new OpenFileDialog { Title = Lang.T("Import external preset (.prt)"), Filter = Lang.Filter("Presets (.prt)|*.prt|All files|*.*") })
 en: Presets (.prt)
 tr: 预设 (.prt)
 
-# ad4d3a8d  MainFormReplace.cs:1662  Work()
+# ad4d3a8d  MainFormReplace.cs:1663  Work()
 #     Work("Matching the preset to your libraries…", delegate { return FluffyPresets.Map(FluffyPresets.Parse(File.ReadAllText(file)), entries, sevenZip);...
 en: Matching the preset to your libraries…
 tr: 正在把预设与你的MOD库匹配…
 
-# bd91ab0d  MainFormReplace.cs:1668  Work()
+# bd91ab0d  MainFormReplace.cs:1669  Work()
 #     Work("Installing the preset…", delegate { return PresetInstaller.Install(cfg, engine, mappings.Where(m => m.Include && m.Entry != null).ToList()); ...
 en: Installing the preset…
 tr: 正在安装预设…
@@ -11625,60 +11625,60 @@ tr: 读取期间MOD在磁盘上发生了变化。
 en: Checking mod source…
 tr: 正在检查MOD来源…
 
-# da7153a7  MainFormSourceWatch.cs:165  
+# da7153a7  MainFormSourceWatch.cs:173  
 #     string text = reload.CompletionStatus ?? ("Reloaded " + package.Name + ": the file changed" + (reload.Raced ? " while it was being installed; nothi...
 en: while it was being installed; nothing was installed. Click Install again.
 tr: （安装期间发生的；未安装任何内容）。请再次点击“安装”。
 
-# 7617bae4  MainFormSourceWatch.cs:165    | {0} = package.Name; {1} = (reload.Raced ? " while it was being installed; nothing was installed. Click Ins
+# 7617bae4  MainFormSourceWatch.cs:173    | {0} = package.Name; {1} = (reload.Raced ? " while it was being installed; nothing was installed. Click Ins
 #     string text = reload.CompletionStatus ?? ("Reloaded " + package.Name + ": the file changed" + (reload.Raced ? " while it was being installed; nothi...
 en: Reloaded {0}: the file changed{1}
 tr: 已重新加载“{0}”：文件已变化{1}
 
-# c3688827  MainFormSourceWatch.cs:166  text +=  | {0} = String.Join(", ", dropped)
+# c3688827  MainFormSourceWatch.cs:174  text +=  | {0} = String.Join(", ", dropped)
 #     if (dropped.Count > 0) text += " No longer in the mod: " + String.Join(", ", dropped) + ".";
 en: No longer in the mod: {0}.
 tr: MOD中已没有：{0}。
 
-# cadcfbb5  MainFormSourceWatch.cs:174  
+# cadcfbb5  MainFormSourceWatch.cs:182  
 #     string name = package == null ? "The mod" : package.Name;
 en: The mod
 tr: 这个MOD
 
-# b2594c76  MainFormSourceWatch.cs:176  SetPageStatus()  | {0} = name
+# b2594c76  MainFormSourceWatch.cs:184  SetPageStatus()  | {0} = name
 #     SetPageStatus(libraryPage, name + " is no longer on disk (deleted or moved). Choose another mod, or press F5 to rescan.", Palette.Accent);
 en: {0} is no longer on disk (deleted or moved). Choose another mod, or press F5 to rescan.
 tr: “{0}”已不在磁盘上（被删除或移动）。请选择其他MOD，或按F5重新扫描。
 
-# 7822330f  MainFormSourceWatch.cs:241  GameIdle()  | {0} = mod.Name
+# 7822330f  MainFormSourceWatch.cs:249  GameIdle()  | {0} = mod.Name
 #     if (!GameIdle("reinstall " + mod.Name)) return;
 en: reinstall {0}
 tr: 重新安装{0}
 
-# 3800bc4f  MainFormSourceWatch.cs:245  Work()  | {0} = name
+# 3800bc4f  MainFormSourceWatch.cs:253  Work()  | {0} = name
 #     Work("Reinstalling " + name + "…", delegate
-# 3800bc4f  MainFormSourceWatch.cs:269  Work()  | {0} = name
+# 3800bc4f  MainFormSourceWatch.cs:277  Work()  | {0} = name
 #     Work("Reinstalling " + name + "…", delegate
 en: Reinstalling {0}…
 tr: 正在重新安装“{0}”…
 
-# a0aa25bb  MainFormSourceWatch.cs:249  IOException()  | {0} = String.Join(", ", dropped)
+# a0aa25bb  MainFormSourceWatch.cs:257  IOException()  | {0} = String.Join(", ", dropped)
 #     if (dropped.Count > 0) throw new IOException("Saved options are missing: " + String.Join(", ", dropped) + ". Edit options before reinstalling.");
-# a0aa25bb  MainFormSourceWatch.cs:273  IOException()  | {0} = String.Join(", ", dropped)
+# a0aa25bb  MainFormSourceWatch.cs:281  IOException()  | {0} = String.Join(", ", dropped)
 #     if (dropped.Count > 0) throw new IOException("Saved options are missing: " + String.Join(", ", dropped) + ". Edit options before reinstalling.");
 en: Saved options are missing: {0}. Edit options before reinstalling.
 tr: 保存的选项缺失：{0}。请先编辑选项再重新安装。
 
-# 37b1fcbc  MainFormSourceWatch.cs:253  IOException()  | {0} = name; {1} = String.Join(" ", composition.Errors)
+# 37b1fcbc  MainFormSourceWatch.cs:261  IOException()  | {0} = name; {1} = String.Join(" ", composition.Errors)
 #     if (!composition.CanInstall) throw new IOException("Couldn't reinstall " + name + ": " + String.Join(" ", composition.Errors));
-# 37b1fcbc  MainFormSourceWatch.cs:276  IOException()  | {0} = name; {1} = String.Join(" ", composition.Errors)
+# 37b1fcbc  MainFormSourceWatch.cs:284  IOException()  | {0} = name; {1} = String.Join(" ", composition.Errors)
 #     if (!composition.CanInstall) throw new IOException("Couldn't reinstall " + name + ": " + String.Join(" ", composition.Errors));
 en: Couldn't reinstall {0}: {1}
 tr: 无法重新安装“{0}”：{1}
 
-# c8f7a113  MainFormSourceWatch.cs:257  RefreshInstalled()  | {0} = name; {1} = note
+# c8f7a113  MainFormSourceWatch.cs:265  RefreshInstalled()  | {0} = name; {1} = note
 #     }, delegate(string note) { RefreshInstalled("✓ Reinstalled " + name + " from the edited source." + note + " Restart SF6 to see changes."); });
-# c8f7a113  MainFormSourceWatch.cs:279  RefreshInstalled()  | {0} = name; {1} = note
+# c8f7a113  MainFormSourceWatch.cs:287  RefreshInstalled()  | {0} = name; {1} = note
 #     }, delegate(string note) { RefreshInstalled("✓ Reinstalled " + name + " from the edited source." + note + " Restart SF6 to see changes."); });
 en: ✓ Reinstalled {0} from the edited source.{1} Restart SF6 to see changes.
 tr: ✓ 已用修改后的来源重新安装“{0}”。{1}重启SF6即可看到更改。

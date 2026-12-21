@@ -111,10 +111,18 @@ namespace SlotsInstaller
             BeginInvoke((Action)delegate { if (!IsDisposed) CheckOpenPackage(); });
         }
 
+        // 22 Dec 2026 (review; a check hung on it): a reload asked for while a task runs waits for its end (SetBusy). It posted
+        // itself again before, and Windows Forms runs posted calls until none is left: the window froze for good.
+        private Action reloadWhenIdle;
+        private void RunWaitingReload()
+        {
+            if (reloadWhenIdle == null || !IsHandleCreated) return;
+            Action reload = reloadWhenIdle; reloadWhenIdle = null; BeginInvoke(reload);
+        }
         private void ReloadOpenPackage(bool raced)
         {
             if (package == null || IsDisposed) return;
-            if (busy) { BeginInvoke((Action)delegate { ReloadOpenPackage(raced); }); return; }
+            if (busy) { ModPackage changed = package; reloadWhenIdle = delegate { if (Object.ReferenceEquals(changed, package)) ReloadOpenPackage(raced); }; return; }
             if (!File.Exists(package.SourcePath) && !Directory.Exists(package.SourcePath)) { SourceGone(); return; }
             PackageReload reload = CapturePackageReload(raced);
             LibraryEntry entry = library.FirstOrDefault(e => String.Equals(e.SourcePath, package.SourcePath, StringComparison.OrdinalIgnoreCase)) ?? new LibraryEntry { SourcePath = package.SourcePath, Name = package.Name };
