@@ -143,7 +143,7 @@ Le Manager vérifie automatiquement les échanges de personnage à l'installatio
 > De nouveaux emplacements de tenue grâce à Slotsloader, sans toucher aux tenues d'origine.
 
 ### Avant de commencer
-Les tenues ajoutées nécessitent REFramework et Slotsloader dans le dossier du jeu. En mode Tenue ajoutée, la ligne sous **MODE** signale quand l'un d'eux manque ou n'est pas à jour. Un clic sur la ligne installe ce qui manque parmi REFramework, Slotsloader et Native Core ; si votre gestionnaire de mods externe a installé REFramework, la ligne indique de le mettre à jour depuis celui-ci. **Réglages → Fichiers du jeu et remplacements → REFramework et Slotsloader** propose le même bouton.
+Les tenues ajoutées nécessitent REFramework et Slotsloader dans le dossier du jeu. En mode Tenue ajoutée, la ligne sous **MODE** signale quand l'un d'eux manque ou n'est pas à jour. Un clic sur la ligne installe ce qui manque parmi REFramework, Slotsloader et Native Core ; si votre gestionnaire de mods externe a installé REFramework, la ligne indique de le mettre à jour depuis celui-ci. **Réglages → Fichiers du jeu et remplacements → REFramework et Slotsloader** propose le même bouton. **Désinstaller les dépendances** y retire le Slotsloader et le Native Core installés par ce Manager, si vous ne faites que remplacer des tenues. REFramework, vos mods et les fichiers de vos tenues ajoutées restent ; **Installer les dépendances** les remet.
 
 ### Emplacements et nom de la tenue
 - **PERSONNAGE** est le combattant auquel le mod est destiné. Le Manager ne transfère pas un mod vers un autre combattant.
@@ -273,6 +273,7 @@ Sélectionnez la tenue. Sa ligne indique ce que Slotsloader en a fait :
 - Une variante est désactivée. Une archive à plusieurs variantes déposée dans `costume_mods` a une liste **VARIANTES** dans ses détails sur la page Installés.
 - Un combattant a plus de 100 tenues. Celles au-delà de la 100e sont laissées de côté et nommées dans le journal.
 - Les mods de couleurs seules, et les mods faits uniquement de textures sans modèle, ne donnent aucune tenue. Ils modifient une tenue d'origine, ce que fait **Remplacer l'original**.
+- Elle ne fonctionne pas dans le jeu, et le Manager indique « Textures de base manquantes : Mai C1 » : installez le pack indiqué (de robhal) avec **Remplacer l'original** et gardez-le installé.
 
 ## Le jeu ne démarre pas ou écran noir
 > Commencez par la plus petite correction annulable, et n'allez plus loin que si nécessaire.

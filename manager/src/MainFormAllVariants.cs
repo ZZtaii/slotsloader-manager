@@ -84,10 +84,11 @@ namespace SlotsInstaller
         {
             string source = package.SourcePath, name = package.Name, character = Convert.ToString(targetCharacter.SelectedItem), root = config.CostumeRoot, sevenZip = config.SevenZipPath;
             List<string> addons = ShownAddonSources();   // 1.0.18: combined into the copy (a RAR/7Z main says why they were left out)
-            Work("Installing every variant of " + name + "…", delegate { return ArchiveInstalls.Install(source, root, character, name, null, addons, sevenZip); }, delegate(InstallResult result)
+            ModPackage whole = package; string game = config.GameRoot; var baseMissing = new List<string>();   // 22 Dec 2026 (BaseTextures.cs)
+            Work("Installing every variant of " + name + "…", delegate { baseMissing = BaseTextures.Missing(whole, sevenZip, game); return ArchiveInstalls.Install(source, root, character, name, null, addons, sevenZip); }, delegate(InstallResult result)
             {
                 AllVariantsInstalls++;
-                RefreshInstalled("✓ " + result.Message);
+                RefreshInstalled("✓ " + result.Message + (baseMissing.Count > 0 ? " " + BaseTextures.SeeReport(baseMissing) : ""));
             });
         }
     }

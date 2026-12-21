@@ -2796,7 +2796,9 @@ namespace SlotsInstaller
                 planDetails.Text = !named ? "Choose a character and outfit name to install." : duplicate != null ? DuplicateText(duplicate) + (String.Equals(duplicate.Name, outfitName.Text.Trim(), StringComparison.OrdinalIgnoreCase) ? " · Install updates it" : " · installing again adds another extra outfit") : (needs.Count > 0 ? NeedsText() + " · " : Utilities.FriendlyBytes(plan.TotalBytes) + " · " + (inGameText ?? plan.Overrides.Count + " overrides") + " · ") + (plan.Warnings.Count > 0 ? "View notes" : "Selection reviewed");
                 // What the ticks leave out no longer blocks Install (1.0.19), so it is said where it is seen.
                 if (named && (duplicate != null || needs.Count > 0)) detailColor = Palette.Accent;
-                tip = String.Join(Environment.NewLine, (duplicate == null ? new string[0] : new[] { DuplicateText(duplicate) + "." }).Concat(inGameTip == null ? new string[0] : new[] { inGameTip }).Concat(plan.Warnings).Concat(plan.Overrides.Select(o => o.Path + ": " + o.Previous + " → " + o.Winner)));
+                bool baseMissing = plan.BaseTextures.Count > 0;   // 22 Dec 2026: said first; Install stays available
+                if (named && baseMissing) { planDetails.Text = duplicate != null || needs.Count > 0 ? BaseTextures.Short(plan.BaseTextures) + " · " + planDetails.Text : BaseTextures.SeeReport(plan.BaseTextures); detailColor = Palette.Accent; }
+                tip = String.Join(Environment.NewLine, (baseMissing ? new[] { BaseTextures.Note(plan.BaseTextures) } : new string[0]).Concat(duplicate == null ? new string[0] : new[] { DuplicateText(duplicate) + "." }).Concat(inGameTip == null ? new string[0] : new[] { inGameTip }).Concat(plan.Warnings).Concat(plan.Overrides.Select(o => o.Path + ": " + o.Previous + " → " + o.Winner)));
             }
             planDetails.ForeColor = detailColor;
             
@@ -2921,15 +2923,15 @@ namespace SlotsInstaller
             }, delegate(InstallResult result)
             {
                 string inGame = InGameChoices.Summary(InGameChoices.Of(current, everyOptionInGame));   // 3 Dec 2026
-                RefreshInstalled("✓ Installed " + name + " · " + ReplacePlanner.N(result.FileCount, "file") + (inGame == null ? "" : " · " + inGame) + result.PartsNote + ". Restart SF6 to see changes.");   // 1.0.6: added parts kept/removed
+                RefreshInstalled("✓ Installed " + name + " · " + ReplacePlanner.N(result.FileCount, "file") + (inGame == null ? "" : " · " + inGame) + result.PartsNote + ". Restart SF6 to see changes." + (current.BaseTextures.Count > 0 ? " " + BaseTextures.SeeReport(current.BaseTextures) : ""));   // 1.0.6: added parts kept/removed
             });
         }
 
         private void RefreshInstalled(string completionStatus = null)
         {
-            string root = config.CostumeRoot, gameRoot = config.GameRoot;
+            string root = config.CostumeRoot, gameRoot = config.GameRoot, sevenZip = config.SevenZipPath;
             keepUndo = true;   // the refresh reports a result; it is not a new change
-            try { Work("Reading installed outfits…", delegate { SyncGameNameDefaults(gameRoot, root); using (InstallMetrics.Measure("installed refresh")) return WithChangedSources(new ScanResult { Installed = Installer.ListInstalled(root), Game = LoadGameRows(true), Removed = ReadRemovedUsage(root) }); }, RefreshInstalledDone(completionStatus)); }
+            try { Work("Reading installed outfits…", delegate { SyncGameNameDefaults(gameRoot, root, sevenZip); using (InstallMetrics.Measure("installed refresh")) return WithChangedSources(new ScanResult { Installed = Installer.ListInstalled(root), Game = LoadGameRows(true), Removed = ReadRemovedUsage(root) }); }, RefreshInstalledDone(completionStatus)); }
             finally { keepUndo = false; }
         }
         private Action<ScanResult> RefreshInstalledDone(string completionStatus)
@@ -2937,7 +2939,12 @@ namespace SlotsInstaller
             return delegate(ScanResult scan)
             {
                 installed = scan.Installed; KeepModWords(); ApplySuggestedName(); UseRemovedUsage(scan.Removed); changedSources = scan.Changed ?? changedSources; ApplyGameRows(scan.Game); FillInstalled(); ApplyFilters(); UpdateLibraryUninstall(); modList.Invalidate();
-                if (completionStatus != null) SetSharedStatus(completionStatus, completionStatus.Contains("wasn't saved") || completionStatus.Contains("Not restored") || completionStatus.Contains("was not installed:") || completionStatus.Contains("The game files are not clean yet") ? Palette.Accent : Palette.Green);   // 2.4.2: a warning is not a green success
+                if (completionStatus != null)
+                {
+                    Color shown = completionStatus.Contains("wasn't saved") || completionStatus.Contains("Not restored") || completionStatus.Contains("was not installed:") || completionStatus.Contains("The game files are not clean yet") || completionStatus.Contains(BaseTextures.Marker) ? Palette.Accent : Palette.Green;   // 2.4.2: a warning is not a green success
+                    SetSharedStatus(completionStatus, shown);
+                    if (currentPage == settingsPage) SetPageStatus(settingsPage, completionStatus, shown);   // 22 Dec 2026: started from a Settings button: the result shows there too
+                }
                 else SetPageStatus(installedPage, ReplacePlanner.N(installed.Count, "extra outfit"));
                 ShowInstalledSelection();
                 if (BatchVisible) UpdateBatchUi();

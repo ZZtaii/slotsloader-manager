@@ -401,7 +401,7 @@ namespace SlotsInstaller
                 ReplacePlan prepared;
                 ReplaceMod mod = ReplacePlanner.PrepareAndInstall(plan, ctx.SevenZip, ctx.Engine, name, false, null, out prepared);
                 ctx.ReplacedSources.Add(entry.SourcePath);
-                state = BatchStates.Installed; detail = "Replace original · " + ReplacePlanner.N(mod.Files.Count, "file") + options;
+                state = BatchStates.Installed; detail = "Replace original · " + ReplacePlanner.N(mod.Files.Count, "file") + options + (prepared.BaseTextures.Count > 0 ? " · " + BaseTextures.Short(prepared.BaseTextures) : "");
                 return;
             }
             string character = p.Character;
@@ -410,9 +410,10 @@ namespace SlotsInstaller
             if (!ctx.TakenNames.TryGetValue(character, out taken)) ctx.TakenNames[character] = taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             string baseName = PresetInstaller.CleanName(p.Name), unique = baseName; int n = 2;
             while (taken.Contains(unique)) unique = baseName + " " + n++;
+            List<string> packs = BaseTextures.Missing(plan, ctx.SevenZip, ctx.Engine.GameRoot);   // 22 Dec 2026: read before the install, so Stop never lands after it
             InstallResult result = Installer.Install(plan, ctx.Root, character, unique, ctx.SevenZip, false);
             taken.Add(unique); ctx.ExtraSources.Add(entry.SourcePath);
-            state = BatchStates.Installed; detail = character + " · " + unique + " · " + ReplacePlanner.N(result.FileCount, "file") + options;
+            state = BatchStates.Installed; detail = character + " · " + unique + " · " + ReplacePlanner.N(result.FileCount, "file") + options + (packs.Count > 0 ? " · " + BaseTextures.Short(packs) : "");
         }
         // " · Main + Red" for a bundle (the options it got), "" for a one-option mod.
         private static string OptionText(CompositionPlan plan)

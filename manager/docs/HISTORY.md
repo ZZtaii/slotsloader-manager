@@ -2,6 +2,31 @@
 
 ## Next
 
+### Short names from the first start, Uninstall dependencies (22 Dec 2026, 1.6 rebuild)
+
+- The user's Desert Chun C1, a rebuilt Install all variants ZIP, showed "Chun-Li/Desert Chun C1.zip/Desert Chun C1/01
+  Main outfit - ..." in the game. Short names came only from the loader's `variants.json`, which lists a copy after SF6
+  has started with it, and the refresh after an install rewrote them from the previous ZIP's list. `LabelForecast`
+  works the loader's labels out from the archive's menu (its `build_modular` rules) for every copy installed after the
+  loader last ran (`variants.json` or its log, whichever is newer); the next start's list takes over. Compared with the
+  real loader on the user's whole library (806 archives; the 247 mods with several options the loader lists): 140
+  forecast with every label exact, none wrong, 107 left to the loader. A label it misses names nothing. Nothing is
+  written in a game without Slotsloader's data folder.
+- Found by that run: the numbers Nexus Mods puts behind a download's name ("-2196-1-25-1749060634") are no part of a
+  mod's short name, and names the cut to 80 characters made alike (11 mods) are told apart: first without the mod's
+  name, then counted.
+- Combinations the loader lists without a slot are no outfits (offered as in-game options, or left out): they get no
+  short name and don't count when the others are told apart ("Barefoot C1: 01 Main outfit - C4 Hair").
+- Settings > Game files & replacements > Uninstall dependencies (the user: "uninstalls native core and slotsloader but
+  retains reframework"): `DependencyUninstall.cs`, CLI `uninstall-tools`. Only the Manager's own records; a package that
+  also holds REFramework stays. Slotsloader uninstalled while outfit mods are off no longer counts as switched off.
+- The result of an action started on Settings shows on Settings too, not only on the library and Installed pages.
+- Missing base textures (the user: a warning for robhal's swaps; `BaseTextures.cs`): a swap's materials name textures in
+  `esf028/C01`, a folder only the pack "!BASE: Mai C1 ORIGINAL TEXTURE FILES" brings. When neither the mod nor the game
+  (PAKs, loose files) has any of them, the footer, the Report, the result, the queue, `install-extra` and an installed
+  outfit's check name the pack; Replace original too (footer, Report, result, queue, installed check). Judged by files, not author; never refuses. User's library: 44 mods warned, 11 silent
+  (their Mai C1 pack is installed), no other mod of 806.
+
 ### Manager 1.5: leftover files, a release check that wrote into the game (19 Dec 2026, 1.5)
 
 After the 1.5 gate the user's Ingrid list showed two outfits of a mod named natives. Not external-manager residue: the

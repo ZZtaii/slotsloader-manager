@@ -251,7 +251,7 @@ namespace SlotsInstaller
         {
             int generation = reviewGeneration; ModPackage current = package; string[] selection = selectedOrder.ToArray(); string mode = installMode; bool replace = IsReplaceMode;
             string expectedStamp = packageStamp;
-            string[] missing = missingRestoredOptions.ToArray(); string sevenZip = config.SevenZipPath;
+            string[] missing = missingRestoredOptions.ToArray(); string sevenZip = config.SevenZipPath, gameRoot = config.GameRoot;
             bool choicesOpen = choicesBlock;   // 1.0.19: an empty required group stops the check only while nothing is ticked
             ReplaceEngine engine = replace ? Engine() : null;
             string updateId = editingReplacement == null ? PendingLoaderReplaceId() : editingReplacement.Id;   // 2.4.0: a SlotsLoader update replaces the recorded one
@@ -287,6 +287,7 @@ namespace SlotsInstaller
                     CompositionPlan composition = Composer.Plan(current.MergedFrom ?? current, split == null ? selection : split.MainIds.ToArray(), replace);
                     if (split != null) AddAddonReview(composition, current, selection, split, replace);
                     if (missing.Length > 0) composition.Errors.Add("Saved options are missing: " + String.Join(", ", missing) + ". Click " + "Report" + " to review the changed selection.");
+                    if (!replace && composition.CanInstall) composition.BaseTextures = BaseTextures.Missing(composition, sevenZip, gameRoot);   // 22 Dec 2026
                     ReplacePlan health = null;
                     if (replace && composition.CanInstall && !choicesOpen)
                     {

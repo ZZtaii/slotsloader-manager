@@ -57,6 +57,23 @@ namespace SlotsInstaller
                 RefreshInstalled((r.Failed == null ? "✓ " : "") + r.Message + (off.Length > 0 ? " " + off : ""));
             });
         }
+        // 22 Dec 2026: Settings' "Uninstall dependencies" (DependencyUninstall.cs). Like every uninstall: no question and no
+        // Undo; "Install dependencies" takes its place and puts them back.
+        private void UninstallDependencies()
+        {
+            if (busy) { SetPageStatus(currentPage, "Another task is running. Click again when it finishes.", Palette.Accent); return; }
+            ReplaceState state = null;
+            try { state = Engine().LoadState(); } catch (Exception ex) { if (ex is OutOfMemoryException) throw; Program.Log(ex); }
+            DependencyRecords found = DependencyRecords.Of(ToolStatus.Detect(config.GameRoot), state);
+            if (!found.Any)
+            {
+                SetPageStatus(currentPage, ("This Manager has no Slotsloader or Native Core installed. " + found.LeftText()).Trim(), Palette.Accent);
+                LoadAfterSetup(); return;
+            }
+            IRecycleBin bin = RecycleBin.Current;
+            ChangeWithDriftChoice("Uninstalling " + GameSetup.Join(found.Names), delegate(ReplaceEngine e, DriftChoice choice) { return e.UninstallDependencies(found, choice, bin); },
+                "Uninstalled " + GameSetup.Join(found.Names) + ".", null, null, LoadAfterSetup);
+        }
         private void LoadAfterSetup()
         {
             UpdateModeUi();

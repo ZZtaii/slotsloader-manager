@@ -143,7 +143,7 @@ The Manager automatically checks character swaps during installation and reinsta
 > New costume slots through Slotsloader, with the original outfits left as they are.
 
 ### Before you start
-Extra outfits need REFramework and Slotsloader in the game folder. In Extra outfit mode, the line under **INSTALL AS** says when either one is missing or out of date. One click on the line installs whatever is missing of REFramework, Slotsloader and Native Core; if your external mod manager installed REFramework, the line says to update it there. **Settings → Game files & replacements → REFramework and Slotsloader** has the same button.
+Extra outfits need REFramework and Slotsloader in the game folder. In Extra outfit mode, the line under **INSTALL AS** says when either one is missing or out of date. One click on the line installs whatever is missing of REFramework, Slotsloader and Native Core; if your external mod manager installed REFramework, the line says to update it there. **Settings → Game files & replacements → REFramework and Slotsloader** has the same button. **Uninstall dependencies** there takes the Slotsloader and Native Core this Manager installed out again, if you only replace outfits. REFramework, your mods and your extra outfits' files stay; **Install dependencies** puts them back.
 
 ### Slots and the outfit name
 - **CHARACTER** is the fighter the mod is for. The Manager doesn't move a mod to another fighter.
@@ -273,6 +273,7 @@ Select the outfit. Its row says what Slotsloader did with it:
 - A variant is turned off. An archive you dropped into `costume_mods` with several variants has a **VARIANTS** list in its details on the Installed page.
 - A fighter has more than 100 outfits. Those past the 100th are left out and named in the log.
 - Colour-only mods, and mods made only of textures with no model, give no outfit. They change an original outfit, which is what **Replace original** does.
+- It doesn't work in the game, and the Manager says "Base textures missing: Mai C1": install the pack it names (by robhal) with **Replace original** and keep it installed.
 
 ## Game won't start or a black screen
 > Start with the smallest fix you can undo, and go further only if you need to.

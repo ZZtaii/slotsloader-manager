@@ -29,7 +29,7 @@ namespace SlotsInstaller
         private static readonly object Sync = new object();
         private static readonly string[] Extensions = { ".zip", ".rar", ".7z" };
         internal static string DataDirOverride;   // checks: a fixture Data folder
-        private static string RecordsPath { get { return System.IO.Path.Combine(DataDirOverride ?? AppConfig.DataDir, FileName); } }
+        internal static string RecordsPath { get { return System.IO.Path.Combine(DataDirOverride ?? AppConfig.DataDir, FileName); } }
 
         internal static bool IsArchive(string path) { return !String.IsNullOrEmpty(path) && File.Exists(path) && Extensions.Contains(System.IO.Path.GetExtension(path), StringComparer.OrdinalIgnoreCase); }
 
@@ -70,6 +70,15 @@ namespace SlotsInstaller
             using (var sha = FastHash.Sha256())
             using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, 1 << 20))
                 return BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", "");
+        }
+
+        // 22 Dec 2026: the copies below costumeRoot put in (or put in again) after `utc`, for GameNameMap.
+        internal static List<string> CopiedAfter(string costumeRoot, DateTime utc)
+        {
+            List<ArchiveInstallRecord> records; lock (Sync) records = Load().Records;
+            DateTime made;
+            return records.Where(r => DateTime.TryParse(r.CreatedUtc, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal, out made) && made > utc
+                && GameNameMap.SourceOf(costumeRoot, r.Path).Length > 0 && File.Exists(r.Path)).Select(r => r.Path).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         }
 
         // Marks the archives the Manager copied (Installer.ListInstalled). Never throws.

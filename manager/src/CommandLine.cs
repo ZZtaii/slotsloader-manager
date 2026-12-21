@@ -167,7 +167,9 @@ namespace SlotsInstaller
                 replace = true;
             }
             string sevenZip = String.IsNullOrEmpty(options.SevenZip) ? config.SevenZipPath : options.SevenZip;
+            List<string> packs = BaseTextures.Missing(plan, sevenZip, Path.GetDirectoryName(Path.GetDirectoryName(root)));   // 22 Dec 2026
             InstallResult result = Installer.Install(plan, root, character, name, sevenZip, replace);
+            if (packs.Count > 0) Console.Error.WriteLine("NOTE: " + BaseTextures.Note(packs));
             return (replace ? "Replaced '" : "Installed '") + name + "' for " + character + " as an extra outfit (" + ReplacePlanner.N(result.FileCount, "file") + ", " + Utilities.FriendlyBytes(result.Bytes) + ") in " + result.Folder + ". Restart SF6 to see changes.";
         }
 

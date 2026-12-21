@@ -15,6 +15,7 @@ namespace SlotsInstaller
         public Dictionary<string,PlannedFile> Files=new Dictionary<string,PlannedFile>(StringComparer.OrdinalIgnoreCase);
         public List<FileOverride> Overrides=new List<FileOverride>();
         public bool ReplaceMode;
+        internal List<string> BaseTextures=new List<string>();   // 22 Dec 2026: base texture packs the outfit needs that are not installed (BaseTextures.cs)
         public List<string> Errors=new List<string>(),Warnings=new List<string>();
         public long TotalBytes { get { return Files.Values.Sum(x=>x.Asset.Size); } }
         public bool CanInstall { get { return Errors.Count==0 && Files.Count>0; } }
