@@ -113,6 +113,14 @@ namespace SlotsInstaller
                     using(var sha=SHA256.Create()) Require(hashes.Count == 1 && hashes[selected.Asset.DestinationPath] == BitConverter.ToString(sha.ComputeHash(payload)).Replace("-","").ToLowerInvariant(),"selected 7Z verification differs");
                 }
                 results.Add("PASS selected 7Z payload verification produces expected hash");
+                // 22 Dec 2026: the material files of a 7Z come out of one 7-Zip run (one run each took seconds in a solid archive)
+                var stages=new List<string>();
+                using(OperationContext.Begin(new System.Threading.CancellationToken(),p=>stages.Add(p.Stage))) using(var reader=new SourceReader(sevenArchive,sevenZip))
+                {
+                    var read=MaterialCheck.ReadAll(reader,new[]{"first.bin","second.bin"},1024*1024);
+                    Require(read.Count == 2 && read["first.bin"].SequenceEqual(payload) && Encoding.UTF8.GetString(read["second.bin"]) == "unselected fixture" && stages.Contains("Reading mod info and previews"),"materials of a 7Z: "+read.Count+", "+String.Join(", ",stages));
+                }
+                results.Add("PASS several material files of a 7Z are read in one run");
             }
             return results;
         }

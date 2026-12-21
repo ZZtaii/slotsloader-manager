@@ -279,6 +279,99 @@ namespace SlotsInstaller
             Require(GameNameMap.Rows(game, "Juri/IG Copies.zip")[0].Given == "Mine" && GameNameMap.Of(GameNameMap.Read(game), "Juri/IG Copies.zip").Outfits[longLabel] == "Mine", "a typed name stays through the refresh");
             File.Delete(GameNameMap.FilePath(game));
             File.Delete(copy);
+            ForecastChecks(game, costumes);
+        }
+
+        // 22 Dec 2026: names of a copy the loader has not started with yet (LabelForecast), and combinations it made no outfit of
+        private static void ForecastChecks(string game, string costumes)
+        {
+            string data = Path.Combine(game, OutfitOrder.DataRelative), root = Path.GetDirectoryName(game), zips = Path.Combine(root, "forecast-zips");
+            Directory.CreateDirectory(zips);
+            const string M = "natives/stm/product/model/esf/esf016/001/";
+            Func<string, string, Dictionary<string, string>, string> pack = delegate(string name, string menu, Dictionary<string, string> options)
+            {
+                string zip = Path.Combine(zips, name + ".zip"); if (File.Exists(zip)) File.Delete(zip);
+                using (var archive = System.IO.Compression.ZipFile.Open(zip, System.IO.Compression.ZipArchiveMode.Create))
+                {
+                    Action<string, string> add = delegate(string path, string text) { using (var w = new StreamWriter(archive.CreateEntry(path).Open())) w.Write(text); };
+                    if (menu != null) add(name + "/00 Menu/modinfo.ini", "name=" + menu + "\r\n");
+                    foreach (var o in options)
+                    {
+                        string[] files = o.Value.Split('|');
+                        add(name + "/" + o.Key + "/modinfo.ini", files[0].Replace(";", "\r\n") + "\r\n");
+                        foreach (string f in files.Skip(1)) add(name + "/" + o.Key + "/" + M + f, o.Key + f);
+                    }
+                }
+                return zip;
+            };
+            const string Body = "01/esf016_001_01.mesh.230110883", Hair = "02/esf016_001_02.mesh.230110883", Skin = "01/esf016_001_01_body_albd.tex.241101895";
+            Func<string, string, List<string>> forecast = (zip, source) => LabelForecast.Of(PackageReader.Load(zip, ""), source);
+            // the user's Desert Chun C1: a flat choose-one menu; nails alone (no mesh) are no outfit
+            string flat = pack("FC Flat", "FC Flat", new Dictionary<string, string> {
+                { "01 Main outfit", "name=Main outfit;AddonFor=FC Flat|" + Body + "|" + Hair }, { "02 Barefoot", "name=Barefoot, bigger feet;AddonFor=FC Flat;Requirement=Main outfit|" + Body },
+                { "03 Nails", "name=Painted nails;AddonFor=FC Flat;Requirement=Main outfit|" + Skin }, { "04 Extra", "name=Sweat (Optional);AddonFor=FC Flat|" + Skin } });
+            const string at = "Juri/FC Flat.zip/FC Flat/01 Main outfit";
+            List<string> labels = forecast(flat, "Juri/FC Flat.zip");
+            Require(labels != null && labels.SequenceEqual(new[] { at + " - Main outfit", at + " - Barefoot, bigger feet" }), "a flat menu: " + (labels == null ? "none" : String.Join(" | ", labels)));
+            // two groups are crossed, the first varying fastest; no menu entry of their own
+            labels = forecast(pack("FC Cross", null, new Dictionary<string, string> {
+                { "01A Red", "name=Red;AddonFor=Body|" + Body }, { "01B Blue", "name=Blue;AddonFor=Body|" + Body },
+                { "02A Long", "name=Long;AddonFor=Hair|" + Hair }, { "02B Short", "name=Short;AddonFor=Hair|" + Hair } }), "Juri/FC Cross.zip");
+            Require(labels != null && labels.Select(l => l.Substring("Juri/FC Cross.zip/FC Cross/01A Red - ".Length)).SequenceEqual(new[] { "Red - Long", "Blue - Long", "Red - Short", "Blue - Short" }), "crossed groups: " + (labels == null ? "none" : String.Join(" | ", labels)));
+            // outfits side by side carry their own names; an option's add-on is left to the loader
+            labels = forecast(pack("FC Side", null, new Dictionary<string, string> { { "A", "name=Look A;NameAsBundle=FC Side|" + Body }, { "B", "name=Look B;NameAsBundle=FC Side|" + Body } }), "Juri/FC Side.zip");
+            Require(labels != null && labels.SequenceEqual(new[] { "Look A", "Look B" }), "side by side: " + (labels == null ? "none" : String.Join(" | ", labels)));
+            Require(forecast(pack("FC Kid", null, new Dictionary<string, string> { { "A", "name=Look A|" + Body }, { "B", "name=Long hair;AddonFor=Look A|" + Hair } }), "Juri/FC Kid.zip") == null, "an add-on of an option must not be forecast");
+
+            // a flat menu numbered in steps: the step whose options replace each other is a choice of its own, the optional one is not
+            labels = forecast(pack("FC Steps", "FC Steps", new Dictionary<string, string> {
+                { "1 Main", "name=1) Main files;AddonFor=FC Steps|" + Body }, { "2a Long", "name=2) Long hair;AddonFor=FC Steps|" + Hair }, { "2b Short", "name=2) Short hair;AddonFor=FC Steps|" + Hair },
+                { "3 Oil", "name=3) Oily skin (optional);AddonFor=FC Steps|" + Skin } }), "Juri/FC Steps.zip");
+            Require(labels != null && labels.Count == 2 && labels[0].EndsWith("2) Long hair") && labels[1].EndsWith("2) Short hair"), "a flat menu in steps: " + (labels == null ? "none" : String.Join(" | ", labels)));
+            // names: without a download's numbers, and never two alike after the cut to the longest name
+            string many = new string('x', 70);
+            List<string> cut = ShortNames.ForGame("Juri/" + many + "-2196-1-25-1749060634.zip", new[] { "Bunny barefoot - all", "Bunny barefoot - none" });
+            Require(ShortNames.Title("Juri/Gore Magala-2149-1-5-1749102547.zip") == "Gore Magala" && ShortNames.Title("Chun-Li/Wolf Cut 3631 1 2026-06-28T10-39Z YG8AkuM76.zip") == "Wolf Cut" && ShortNames.Title("Juri/Look 2-5.zip") == "Look 2-5", "a download's numbers");
+            Require(cut.SequenceEqual(new[] { "all", "none" }) || ShortNames.Distinct(cut), "cut names alike: " + String.Join(" | ", cut));
+            string bare = Path.Combine(root, "forecast-no-loader"); Directory.CreateDirectory(Path.Combine(bare, @"reframework\costume_mods"));
+            Require(!GameNameMap.SyncDefaults(bare, Path.Combine(bare, @"reframework\costume_mods")) && !Directory.Exists(Path.Combine(bare, OutfitOrder.DataRelative)), "a data folder made in a game without Slotsloader");
+
+            string previous = ArchiveInstalls.DataDirOverride; ArchiveInstalls.DataDirOverride = Path.Combine(root, "forecast-data");
+            try
+            {
+                // the loader's list is older than the install and holds the last version's labels
+                string list = Path.Combine(data, "variants.json");
+                Action<string, DateTime> listed = delegate(string variants, DateTime when) { File.WriteAllText(list, "{\"archives\": [{\"source\": \"Juri/FC Flat.zip\", \"variants\": [" + variants + "]}]}"); File.SetLastWriteTimeUtc(list, when); };
+                Func<string, string, string> row = (label, slot) => "{\"label\": \"" + at + " - " + label + "\", \"enabled\": true, \"slot\": " + slot + "}";
+                listed(row("Old one", "\"Outfit I\"") + ", " + row("Old two", "\"Outfit II\""), DateTime.UtcNow.AddMinutes(-10));
+                InstallResult installed = ArchiveInstalls.Install(flat, costumes, "Juri", "FC Flat");
+                Require(GameNameMap.SyncDefaults(game, costumes) && !GameNameMap.SyncDefaults(game, costumes), "a new copy's names are written before SF6 starts, once");
+                GameNameMap.Entry entry = GameNameMap.Of(GameNameMap.Read(game), "Juri/FC Flat.zip");
+                Require(entry != null && entry.Outfits.Count == 2 && entry.Outfits[at + " - Main outfit"] == "FC Flat: Main outfit" && entry.Outfits[at + " - Barefoot, bigger feet"] == "FC Flat: Barefoot, bigger feet",
+                    "a new copy's names: " + (entry == null ? "none" : String.Join(" | ", entry.Outfits.Select(o => o.Key + " = " + o.Value))));
+                // the loader has started since: its own list counts. A combination without a slot is no outfit: it gets no name
+                // and doesn't lengthen the others'; one turned off keeps its name.
+                listed(row("Main outfit", "\"Outfit I\"") + ", " + row("C4 Hair", "\"Outfit II\"") + ", " + row("Main outfit - C4 Hair", "null") + ", " + row("Off", "null").Replace("true", "false"), DateTime.UtcNow.AddMinutes(10));
+                GameNameMap.SyncDefaults(game, costumes);
+                entry = GameNameMap.Of(GameNameMap.Read(game), "Juri/FC Flat.zip");
+                Require(entry != null && entry.Outfits.Count == 3 && entry.Outfits[at + " - Main outfit"] == "FC Flat: Main outfit" && entry.Outfits[at + " - C4 Hair"] == "FC Flat: C4 Hair" && entry.Outfits[at + " - Off"] == "FC Flat: Off",
+                    "names beside a combination that is no outfit: " + (entry == null ? "none" : String.Join(" | ", entry.Outfits.Select(o => o.Key + " = " + o.Value))));
+                // the same mod installed again: the loader's list has exactly these outfits, so what it says of them still counts
+                listed(row("Main outfit", "\"Outfit I\"") + ", " + row("Barefoot, bigger feet", "null"), DateTime.UtcNow.AddMinutes(-10));
+                GameNameMap.SyncDefaults(game, costumes);
+                entry = GameNameMap.Of(GameNameMap.Read(game), "Juri/FC Flat.zip");
+                Require(entry != null && entry.Outfits.Count == 1 && entry.Outfits[at + " - Main outfit"] == "FC Flat: Main outfit", "names after the same mod is installed again: " + (entry == null ? "none" : String.Join(" | ", entry.Outfits.Select(o => o.Key + " = " + o.Value))));
+                listed(row("Main outfit", "\"Outfit I\"") + ", " + row("C4 Hair", "\"Outfit II\""), DateTime.UtcNow.AddMinutes(10));
+                GameNameMap.SyncDefaults(game, costumes);
+                // a typed name stays although the next version's forecast doesn't list its outfit
+                List<NameRow> rows = GameNameMap.Rows(game, "Juri/FC Flat.zip"); rows.Single(r => r.Key == at + " - C4 Hair").Given = "Mine"; GameNameMap.Save(game, costumes, "Juri/FC Flat.zip", rows);
+                File.SetLastWriteTimeUtc(list, DateTime.UtcNow.AddMinutes(-10));
+                GameNameMap.SyncDefaults(game, costumes);
+                entry = GameNameMap.Of(GameNameMap.Read(game), "Juri/FC Flat.zip");
+                Require(entry.Outfits[at + " - C4 Hair"] == "Mine" && !entry.Auto.Contains("variant:" + at + " - C4 Hair") && entry.Outfits[at + " - Barefoot, bigger feet"] == "FC Flat: Barefoot, bigger feet", "a typed name went with a forecast: " + String.Join(" | ", entry.Outfits.Select(o => o.Key + " = " + o.Value)));
+                File.Delete(installed.Folder); File.Delete(GameNameMap.FilePath(game));
+            }
+            finally { ArchiveInstalls.DataDirOverride = previous; }
         }
     }
 }

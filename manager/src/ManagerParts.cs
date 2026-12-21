@@ -420,7 +420,7 @@ namespace SlotsInstaller
                         CompositionPlan selection = Installer.SelectionFiles(o.Package, g.SelectedIds);
                         if (selection.Errors.Count == 0 && g.Parts != null && g.Parts.Count > 0) OutfitParts.Keep(selection, g.Parts, o.Reader);
                         if (selection.Errors.Count > 0) throw new IOException(label + " no longer has what was added (" + String.Join(" ", selection.Errors).TrimEnd('.') + ")");
-                        selection = Installer.WithoutOtherSlots(selection, g.ForSlots, Installer.SceneOn(outfit), Installer.TexturesIn(selection, o.Reader));   // 21 Dec 2026: a part cut for this outfit
+                        selection = Installer.WithoutOtherSlots(selection, g.ForSlots, Installer.SceneOn(outfit), Installer.TexturesIn(selection, o.Reader), g.Files);   // 21 Dec 2026: a part cut for this outfit
                         files = new Dictionary<string, PlannedFile>(StringComparer.OrdinalIgnoreCase);
                         foreach (var kv in selection.Files) files[Norm(kv.Key)] = kv.Value;
                         return files;

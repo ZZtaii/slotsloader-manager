@@ -577,6 +577,26 @@ namespace SlotsInstaller
             // A mod for one outfit with a texture in another outfit's folder (Lily Barefoot C2): not that texture alone.
             var oneOutfit = new[] { ij + "002/01/esf032_002_01.mesh.230110883", ij + "002/01/esf032_002_01_v00.mdf2.31", ij + "001/01/esf032_001_01_sole_albd.tex.241101895" };
             Require(Installer.FitPaths(oneOutfit, new[] { "001" }, null, p => new string[0], out namedLeft) == null, "a one-outfit mod's helper texture alone: " + namedLeft);
+            // 22 Dec 2026 (review): options that ship a same file go on as one part each (SplitOverlaps). A texture one of them
+            // brings for the other's material belongs to the selection, not to its own part alone: the add failed with
+            // "The mod changed after it was opened", and a reinstall would have left the part out. With and without a cut.
+            foreach (bool cut in new[] { true, false })
+            {
+                string pair = Path.Combine(root, cut ? "Ingrid Pair Cut.zip" : "Ingrid Pair.zip"), tex = ij + "003/01/esf032_003_01_pair_albd.tex.241101895";
+                var pairFiles = new Dictionary<string, string> { { "P/1 Body/modinfo.ini", "name=Body" }, { "P/2 Skin/modinfo.ini", "name=Skin" },
+                    { "P/1 Body/" + ij + "001/01/esf032_001_01_v00.mdf2.31", utf16("BaseDiffuseMap\0") + utf16("product/model/esf/esf032/003/01/esf032_003_01_pair_albd.tex") + "\0\0" },
+                    { "P/1 Body/" + chains[0], "chain body" }, { "P/2 Skin/" + chains[0], "chain skin" }, { "P/2 Skin/" + tex, "pair texture" } };
+                if (cut) { pairFiles["P/1 Body/" + chains[1]] = "chain 002"; pairFiles["P/2 Skin/" + chains[1]] = "chain 002 skin"; }
+                Zip(pair, pairFiles);
+                ModPackage pairPkg = PackageReader.Load(pair, "");
+                CompositionPlan pairSel = Installer.SelectionFiles(pairPkg, pairPkg.Components.Where(c => c.Assets.Count > 0).Select(c => c.Id));
+                Installer.AddToOutfit(c1Now(), costumes, pairSel, "");
+                Func<string> state = () => String.Join(" / ", c1Now().Parts.Where(g => g.SourcePath == pair).Select(g => String.Join(", ", g.Files)));
+                Func<bool> right = () => c1Now().Parts.Count(g => g.SourcePath == pair) == 2 && read(c1Now(), tex) == "pair texture" && read(c1Now(), chains[1]) == null;
+                Require(right(), "options that share a file, one with the other's texture" + (cut ? " (cut)" : "") + ": " + state());
+                Installer.Install(Composer.Plan(c1Pkg, Composer.DefaultSelection(c1Pkg)), costumes, "Ingrid", "C1 Slot", "", true);
+                Require(right(), "the same after a reinstall" + (cut ? " (cut)" : "") + ": " + state());
+            }
             string fitLeft; Require(Installer.FitPaths(otherChains.Files.Keys, new[] { "001" }, null, p => new string[0], out fitLeft) == null && Installer.FitPaths(chains, new[] { "004" }, null, p => new string[0], out fitLeft) == null, "chains for other outfits only");
             // An outfit whose mod ships its own costume scene wears what that scene names (A.K.I. WT Swimwear: Outfit 2's
             // body with Outfit 4's head and hair): the shared 000/02 hair is refused on it with the reason, Outfit 4's hair

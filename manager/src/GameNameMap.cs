@@ -31,6 +31,10 @@ namespace SlotsInstaller
     {
         private static readonly HashSet<string> Generic = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "main", "main file", "main files", "main mod", "mainfiles", "base", "base file", "base files", "core", "core files", "required", "required files", "files" };
 
+        // 22 Dec 2026 (the user's library): what Nexus Mods puts behind a download's file name, old and new ("-2196-1-25-1749060634",
+        // " 3631 1 2026-06-28T10-39Z YG8AkuM76"). It took the room of the words that tell the copies apart.
+        private static readonly Regex Download = new Regex(@"(-\d+(-\w+)*-\d{10}| \d+ \S+( \S+)? \d{4}-\d\d-\d\dT\d\d-\d\dZ \w+)(?=(\.(zip|rar|7z))?$)", RegexOptions.IgnoreCase);
+
         // The fighter folder a source starts with ("Ryu/..." -> "Ryu")
         internal static string Character(string source) { string s = (source ?? "").Replace('\\', '/'); int slash = s.IndexOf('/'); return slash > 0 ? s.Substring(0, slash) : ""; }
         // One piece of a name: "01 Main files" -> "Main files", "Swimsuit Sakura as Ryu C2.zip" -> "Swimsuit Sakura"
@@ -55,7 +59,7 @@ namespace SlotsInstaller
         internal static string Title(string source)
         {
             string s = (source ?? "").Replace('\\', '/').TrimEnd('/'); int slash = s.LastIndexOf('/');
-            return Bare(slash >= 0 ? s.Substring(slash + 1) : s, Character(source));
+            return Bare(Download.Replace(slash >= 0 ? s.Substring(slash + 1) : s, ""), Character(source));
         }
         // What tells each copy apart, without the mod's name ("" when nothing does)
         internal static List<string> Copies(string source, IList<string> labels)
@@ -85,7 +89,31 @@ namespace SlotsInstaller
         internal static List<string> ForGame(string source, IList<string> labels)
         {
             string title = Title(source);
-            return Copies(source, labels).Select(p => InGameNames.Clean(p.Length == 0 ? title : title.Length == 0 ? p : title + ": " + p)).ToList();
+            List<string> parts = Copies(source, labels), names = parts.Select(p => InGameNames.Clean(p.Length == 0 ? title : title.Length == 0 ? p : title + ": " + p)).ToList();
+            // Cut to the longest name, some may be the same: then without the mod's name, and counted when that is not enough.
+            if (Distinct(names)) return names;
+            names = parts.Select(p => InGameNames.Clean(p.Length == 0 ? title : p)).ToList();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < names.Count; i++)
+            {
+                string name = names[i];
+                for (int n = 2; !seen.Add(name); n++) { string end = " (" + n + ")"; name = names[i].Substring(0, Math.Min(names[i].Length, InGameNames.Longest - end.Length)).TrimEnd() + end; }
+                names[i] = name;
+            }
+            return names;
+        }
+        internal static bool Distinct(IList<string> names) { return names.Distinct(StringComparer.OrdinalIgnoreCase).Count() == names.Count; }
+        // The names of the copies the loader made an outfit of (`made`: their places in `labels`): told apart among themselves,
+        // or among all it lists when that is as clear and shorter (one outfit of several has nothing to be told apart from).
+        internal static void ForMade(string source, IList<string> labels, IList<int> made, List<string> details, List<string> shown)
+        {
+            List<string> own = made.Select(i => labels[i]).ToList(), shortDetails = Copies(source, own), shortNames = ForGame(source, own), among = made.Select(i => shown[i]).ToList();
+            bool keep = Distinct(among) && among.Sum(n => n.Length) < shortNames.Sum(n => n.Length);
+            for (int i = 0; i < labels.Count; i++)
+            {
+                int k = made.IndexOf(i);
+                if (k < 0) shown[i] = labels[i]; else if (!keep) { details[i] = shortDetails[k]; shown[i] = shortNames[k]; }
+            }
         }
         // A costume options row or option: its pieces without numbering and the mod's name ("06 Sakura hair - Swimsuit
         // Sakura as Ryu C2" -> "Sakura hair"); null when that changes nothing
@@ -163,17 +191,25 @@ namespace SlotsInstaller
         {
             if (String.IsNullOrEmpty(gameRoot) || String.IsNullOrEmpty(source)) return new List<NameRow>();
             string data = Path.Combine(gameRoot, OutfitOrder.DataRelative);
-            return Rows(Load(Path.Combine(data, "variants.json")), Load(Path.Combine(data, "costume_options.json")), Of(Read(gameRoot), source), source);
+            return Rows(Load(Path.Combine(data, "variants.json")), Load(Path.Combine(data, "costume_options.json")), Of(Read(gameRoot), source), source, null);
         }
-        private static List<NameRow> Rows(Dictionary<string, object> variants, Dictionary<string, object> options, Entry given, string source)
+        // `forecast`: the labels of a copy the loader has not started with yet (LabelForecast), in place of its list
+        private static List<NameRow> Rows(Dictionary<string, object> variants, Dictionary<string, object> options, Entry given, string source, List<string> forecast)
         {
             var rows = new List<NameRow>();
-            if (variants != null)
+            // 22 Dec 2026: combinations the loader lists but made no outfit of (on, without a slot: their options are picked in
+            // the game). They get no short name, and don't count when the others are told apart: "C4 Hair" and "Main outfit -
+            // C4 Hair" both shortened to "C4 Hair", so the outfit kept its long words.
+            var notMade = new HashSet<string>(StringComparer.Ordinal);
+            if (forecast != null) rows.AddRange(forecast.Select(label => new NameRow { Kind = NameRow.Variant, Key = label, Own = label, Where = "" }));
+            else if (variants != null)
                 foreach (Dictionary<string, object> a in Items(variants, "archives").Where(a => SameSource(Text(a, "source"), source)))
                     foreach (Dictionary<string, object> v in Items(a, "variants"))
                     {
                         string label = Text(v, "label");
-                        if (label.Length > 0 && !rows.Any(r => r.Kind == NameRow.Variant && r.Key == label)) rows.Add(new NameRow { Kind = NameRow.Variant, Key = label, Own = label, Where = Text(v, "slot") });
+                        if (label.Length == 0 || rows.Any(r => r.Kind == NameRow.Variant && r.Key == label)) continue;
+                        rows.Add(new NameRow { Kind = NameRow.Variant, Key = label, Own = label, Where = Text(v, "slot") });
+                        object on; if (Text(v, "slot").Length == 0 && !(v.TryGetValue("enabled", out on) && on is bool && !(bool)on)) notMade.Add(label);
                     }
             if (options != null)
                 foreach (Dictionary<string, object> mod in Items(options, "mods").Where(m => SameSource(Text(m, "source"), source)))
@@ -192,6 +228,8 @@ namespace SlotsInstaller
             List<NameRow> copies = rows.Where(r => r.Kind == NameRow.Variant).ToList();
             List<string> details = ShortNames.Copies(source, copies.Select(r => r.Own).ToList()), shown = ShortNames.ForGame(source, copies.Select(r => r.Own).ToList());
             // a lone outfit the loader names by its folder keeps that name (the mod's own); copies and archive labels get one
+            List<int> made = Enumerable.Range(0, copies.Count).Where(i => !notMade.Contains(copies[i].Key)).ToList();
+            if (made.Count > 0 && made.Count < copies.Count) ShortNames.ForMade(source, copies.Select(r => r.Own).ToList(), made, details, shown);
             for (int i = 0; i < copies.Count; i++) { copies[i].Detail = details[i].Length > 0 ? details[i] : ShortNames.Title(source); if (shown[i] != copies[i].Own && (copies.Count > 1 || copies[i].Own.Contains('/'))) copies[i].Default = shown[i]; }
             foreach (NameRow r in rows.Where(r => r.Kind != NameRow.Variant)) r.Default = ShortNames.Shorter(r.Own, source);
             if (given != null)
@@ -205,23 +243,45 @@ namespace SlotsInstaller
         // Writes the short names for every mod the loader listed at the last SF6 start, keeping every typed name. Run
         // with the Installed page's refresh; does nothing while the loader's lists are as they were at the last run.
         private static string syncedStamp;
-        internal static bool SyncDefaults(string gameRoot, string costumeRoot)
+        // 22 Dec 2026: a copy put in since the loader last ran gets the names of the labels it will have (LabelForecast), so
+        // the first SF6 start shows them.
+        internal static bool SyncDefaults(string gameRoot, string costumeRoot, string sevenZip = "")
         {
             if (String.IsNullOrEmpty(gameRoot) || String.IsNullOrEmpty(costumeRoot)) return false;
             string data = Path.Combine(gameRoot, OutfitOrder.DataRelative);
-            string[] files = { Path.Combine(data, "variants.json"), Path.Combine(data, "costume_options.json"), FilePath(gameRoot) };
+            if (!Directory.Exists(data)) return false;   // no Slotsloader here (its package brings the folder): nothing reads names, and the Manager makes no folder for it
+            string[] files = { Path.Combine(data, "variants.json"), Path.Combine(data, "costume_options.json"), FilePath(gameRoot), Path.Combine(gameRoot, "SF6_CostumeLoader.log"), ArchiveInstalls.RecordsPath };
             string stamp = gameRoot + "|" + String.Join("|", files.Select(f => File.Exists(f) ? File.GetLastWriteTimeUtc(f).Ticks.ToString() : "-"));
             if (stamp == syncedStamp) return false;
             Dictionary<string, object> variants = Load(files[0]), options = Load(files[1]);
             var sources = Items(variants, "archives").Select(a => Text(a, "source")).Concat(Items(options, "mods").Select(m => Text(m, "source")))
                 .Where(s => s.Length > 0 && Exists(costumeRoot, s)).GroupBy(s => s.Replace('\\', '/').Trim('/'), StringComparer.OrdinalIgnoreCase).Select(g => g.Key).ToList();
+            // The loader adds to its log at every start and writes variants.json only when it builds.
+            DateTime ran = new[] { files[0], files[3] }.Where(File.Exists).Select(f => File.GetLastWriteTimeUtc(f)).DefaultIfEmpty(DateTime.MinValue).Max();
+            var forecasts = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+            foreach (string copy in ArchiveInstalls.CopiedAfter(costumeRoot, ran))
+            {
+                string source = SourceOf(costumeRoot, copy); List<string> labels = Forecast(copy, source, sevenZip);
+                if (labels == null || labels.Count == 0) continue;
+                // 22 Dec 2026 (review): the same mod installed again: the loader's list has exactly these outfits and also knows
+                // which of them it made, so it stays the one that counts.
+                if (new HashSet<string>(Items(variants, "archives").Where(a => SameSource(Text(a, "source"), source)).SelectMany(a => Items(a, "variants")).Select(v => Text(v, "label")), StringComparer.Ordinal).SetEquals(labels)) continue;
+                forecasts[source] = labels;
+                if (!sources.Contains(source, StringComparer.OrdinalIgnoreCase)) sources.Add(source);
+            }
             bool changed;
             using (Installer.AcquireMutation(costumeRoot))
             {
                 List<Entry> all = Read(gameRoot);
                 foreach (string source in sources)
                 {
-                    Entry entry = Build(source, Rows(variants, options, Of(all, source), source));
+                    List<string> forecast; Entry before = Of(all, source);
+                    if (!forecasts.TryGetValue(source, out forecast)) forecast = null;
+                    Entry entry = Build(source, Rows(variants, options, before, source, forecast));
+                    // A forecast may miss a label: no typed name goes because of it.
+                    if (forecast != null && before != null)
+                        foreach (string[] k in Kinds)
+                            foreach (var typed in before.Map(k[0]).Where(n => !before.Auto.Contains(k[0] + ":" + n.Key)).ToList()) { entry.Map(k[0])[typed.Key] = typed.Value; entry.Auto.Remove(k[0] + ":" + typed.Key); }
                     all.RemoveAll(e => SameSource(e.Source, source));
                     if (!entry.Empty) all.Add(entry);
                 }
@@ -229,6 +289,23 @@ namespace SlotsInstaller
             }
             syncedStamp = gameRoot + "|" + String.Join("|", files.Select(f => File.Exists(f) ? File.GetLastWriteTimeUtc(f).Ticks.ToString() : "-"));
             return changed;
+        }
+
+        // The labels are worked out once per copy: the refresh runs often, and a RAR or 7Z is slow to list.
+        private static readonly Dictionary<string, List<string>> forecastCache = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+        private static List<string> Forecast(string copy, string source, string sevenZip)
+        {
+            try
+            {
+                var info = new FileInfo(copy);
+                string key = info.FullName + "|" + info.Length + "|" + info.LastWriteTimeUtc.Ticks;
+                List<string> labels;
+                lock (forecastCache) if (forecastCache.TryGetValue(key, out labels)) return labels;
+                labels = LabelForecast.Of(PackageReader.Load(copy, sevenZip), source);
+                lock (forecastCache) forecastCache[key] = labels;
+                return labels;
+            }
+            catch (Exception ex) { if (ex is OutOfMemoryException || ex is OperationCanceledException) throw; Program.LogLine("Names in game: " + source + " not read for its short names (" + ex.Message + ")."); return null; }
         }
 
         // One source's names: the typed ones, else the short ones (marked as picked by the Manager)

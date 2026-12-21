@@ -225,6 +225,18 @@ namespace SlotsInstaller
             CompositionPlan other=Composer.Plan(plain,Composer.DefaultSelection(plain));
             Require(other.Errors.Any(e=>e.StartsWith("The selection has no outfit mesh")) && !other.Errors.Contains(Composer.SharedTexturesHint),"Textures of an outfit folder: "+Errors(other));
             Require(!Composer.SharedTexturesOnly(new[]{"natives/stm/product/model/esf/esf028/C01/01/x.mdf2.31","natives/stm/product/model/esf/esf028/C01/01/x.tex.241101895"}),"A material counts as base textures.");
+            // 22 Dec 2026 (BaseTextures.cs): the packs a swap's materials need that nobody has
+            const string body="natives/stm/product/model/esf/esf028/c01/01/body_albd.tex", face="natives/stm/product/model/esf/esf028/c01/00/face_albd.tex", juri="natives/stm/product/model/esf/esf016/C02/01/x_albd.tex", stock="natives/stm/product/model/esf/esf028/001/01/y_albd.tex", loose="natives/stm/product/model/esf/esf016/swm/z_albd.tex";
+            Func<string[],string[],string[],string> missing=(named,brought,inGame)=>String.Join("|",BaseTextures.Missing(named,brought,()=>x=>inGame.Contains(x)));
+            Require(missing(new[]{body,face,juri,stock,loose},new string[0],new string[0])=="Juri C2|Mai C1","both packs, no stock or other folder");
+            Require(missing(new[]{body,face},new string[0],new[]{face})=="","one texture found: the pack is installed");
+            Require(missing(new[]{body},new[]{"natives/STM/Product/Model/esf/esf028/C01/01/Body_ALBD.tex.241101895"},new string[0])=="","textures the mod brings itself");
+            bool asked=false; BaseTextures.Missing(new[]{stock},new string[0],()=>{asked=true; return null;}); Require(!asked,"the game is read for a mod that needs no pack");
+            Require(BaseTextures.Missing(new[]{body},new string[0],()=>null).Count==0,"no verdict without a readable game");
+            // A note never stops an install, whatever fails while it is made (7-Zip blocked by Windows: Win32Exception); a cancel does.
+            Func<Exception,IEnumerable<string>> fails=ex=>new[]{"a.mdf2.40"}.Select<string,string>(x=>{throw ex;});
+            Require(BaseTextures.MissingIn(Path.GetTempPath(),fails(new System.ComponentModel.Win32Exception(5)),"").Count==0,"a failed read must give no note");
+            bool cancelled=false; try { BaseTextures.MissingIn(Path.GetTempPath(),fails(new OperationCanceledException()),""); } catch (OperationCanceledException) { cancelled=true; } Require(cancelled,"a cancel must stop the read");
         }
         // 19 Dec 2026 (player reports: Ingrid's Monoid colours in esf032/000, a SiRN Bison material in esf026/000, voice and
         // announcer banks, avatar battle data): no file of an outfit and no model = no outfit (Composer.NoOutfit). Extra

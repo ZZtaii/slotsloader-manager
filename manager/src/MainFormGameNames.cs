@@ -88,10 +88,10 @@ namespace SlotsInstaller
         // 3 Dec 2026 (the user: the names picked by default should be short too): the short names (ShortNames) for what
         // the loader listed at the last SF6 start, written with the Installed page's refresh (on the worker thread). A
         // name typed in the window always wins. Only a loader that reads manager_names.json shows them.
-        private static void SyncGameNameDefaults(string gameRoot, string costumeRoot)
+        private static void SyncGameNameDefaults(string gameRoot, string costumeRoot, string sevenZip)
         {
             if (GameReadOnly) return;   // a check's window on the real game (MainFormReplace.cs)
-            try { if (GameNameMap.SyncDefaults(gameRoot, costumeRoot)) Program.LogLine("Names in game: the short names were written to " + GameNameMap.FileName + "."); }
+            try { if (GameNameMap.SyncDefaults(gameRoot, costumeRoot, sevenZip)) Program.LogLine("Names in game: the short names were written to " + GameNameMap.FileName + "."); }
             catch (Exception ex) { if (ex is OutOfMemoryException) throw; Program.LogLine("Names in game: the short names were not written (" + ex.Message + ")."); }
         }
 

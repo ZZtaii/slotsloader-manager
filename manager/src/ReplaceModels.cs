@@ -248,6 +248,7 @@ namespace SlotsInstaller
     internal sealed class ReplacePlan
     {
         internal string ModName = "", SourcePath = "", Kind = "", Method = "";
+        internal List<string> BaseTextures = new List<string>();   // 22 Dec 2026: base texture packs that are not installed (BaseTextures.cs); also a warn item
         internal List<string> SelectedIds = new List<string>();
         internal List<string> OnlyParts = new List<string>();   // 1.0.18: CompositionPlan.OnlyParts, kept on the record
         internal List<PreparedFile> Files = new List<PreparedFile>();

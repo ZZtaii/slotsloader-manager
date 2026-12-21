@@ -202,6 +202,7 @@ namespace SlotsInstaller
                 full("first-start detection (2.4.3): the SF6 folder from Steam's libraryfolders.vdf and appmanifest_1364780.acf (installdir), else steamapps\\common\\Street Fighter 6; nothing found is empty; Fluffy libraries are real <Fluffy>\\Games\\SF6\\Mods folders; compiled defaults are empty", delegate { DetectionChecks.Run(Path.Combine(run, "detection")); });
                 full("CLI same source (2.4.1): replace-install of an installed mod, or of Slotsloader from another zip, updates the record in place (one record at the same priority, no stacking), the INFO line says so, and uninstall still restores the game's own amd_ags_x64.dll", delegate { CliSameSource(Path.Combine(run, "cli-same")); });
                 check("outfit mods off (1.0.18): one switch disables every enabled replacement and the Manager's Slotsloader (game files and the game's own amd_ags_x64.dll back), records exactly those, says so in the status, and turning back on enables only those; a mod the user had disabled stays disabled; off twice or on twice is refused", delegate { ModsOff(Path.Combine(run, "mods-off")); });
+                check("uninstall dependencies (22 Dec 2026): the Manager's Slotsloader and Native Core go in one change (turned off ones too), the game's own amd_ags_x64.dll is back, REFramework, a replacement and the extra outfits stay; a package that also holds REFramework and a copy the Manager didn't install are left and named; with outfit mods off the setup offers Slotsloader again", delegate { UninstallDependencies(Path.Combine(run, "uninstall-deps")); });
                 full("CLI loose loader (2.1.0): tool-only replace-install needs neither --yes nor --no-loader; natives files fail without one; --no-loader installs with the loader off and leaves the config; --yes with --no-loader is refused", delegate { LooseLoaderCli(Path.Combine(run, "cli-loader")); });
                 full("relocation rules (2.1.0): only missing paths under another Data root are rebased (case/trailing separators tolerated); existing, outside-Data, game-folder and custom-store paths are left; a copied folder is reported", delegate { RelocationRules(Path.Combine(run, "reloc-rules")); });
                 check("relocation (2.1.0): the whole app folder (CLI exe + Data) moved to a new path and the old one deleted: status OK, 0 missing backups, rebase logged once; uninstall from the new folder restores the genuine file and the PAK index byte-exact; Recovery lists the removed copies; the state file names only the new folder", delegate { RelocationMove(Path.Combine(run, "reloc")); });
@@ -1570,6 +1571,45 @@ namespace SlotsInstaller
                 f.Engine.SetModsOff(false);
                 s = f.Engine.LoadState();
                 Require(!s.Find(a.Id).Enabled && s.Find(tool.Id).Enabled, "a mod the user had disabled came back on");
+            }
+            finally { try { f.Engine.RestoreAll(); } catch (Exception ex) { if (ex is OutOfMemoryException) throw; } }
+        }
+
+        // The packages of the one-click setup, small: Slotsloader ("tool"), REFramework and Native Core.
+        internal static void PutDependencies(Fixture f)
+        {
+            Put(f.Mods, "refw/REFramework/modinfo.ini", Bytes("name=REFramework\r\n")); Put(f.Mods, "refw/REFramework/dinput8.dll", Bytes("REFramework 13.10.2026"));
+            Put(f.Mods, "core/SF6 Native Core/modinfo.ini", Bytes("name=SF6 Native Core\r\n")); Put(f.Mods, "core/SF6 Native Core/" + LoaderFlags.CorePlugin, Bytes("native core"));
+        }
+        private static void UninstallDependencies(string root)
+        {
+            Fixture f = Create(root, true, ReplaceMethods.Pak); PutDependencies(f);
+            try
+            {
+                string genuine = File.ReadAllText(GameFile(f, "amd_ags_x64.dll")), plugin = GameFile(f, LoaderCostumePak.PluginPath), corePath = GameFile(f, LoaderFlags.CorePlugin), costume = GameFile(f, "reframework/costume_mods/Cammy/My outfit.zip");
+                Directory.CreateDirectory(Path.GetDirectoryName(costume)); File.WriteAllText(costume, "the user's outfit");
+                ReplaceMod a = Install(f, "modA", "Cammy Colors"), refw = Install(f, "refw", "REFramework"), loader = Install(f, "tool", "Tool Pack"), core = Install(f, "core", "SF6 Native Core");
+                Func<DependencyRecords> found = () => DependencyRecords.Of(ToolStatus.Detect(f.Game), f.Engine.LoadState());
+                DependencyRecords d = found();
+                Require(d.Names.SequenceEqual(new[] { "Slotsloader", "Native Core" }) && d.Ids.OrderBy(x => x).SequenceEqual(new[] { loader.Id, core.Id }.OrderBy(x => x)) && d.Left.Count == 0, "found: " + String.Join(", ", d.Names) + " / left " + String.Join(", ", d.Left));
+                f.Engine.SetEnabled(core.Id, false);   // a turned off record goes too
+                string said = f.Engine.UninstallDependencies(found(), DriftChoice.Ask, RecycleBin.Current);
+                ReplaceState s = f.Engine.LoadState();
+                Require(s.Mods.Select(m => m.Id).OrderBy(x => x).SequenceEqual(new[] { a.Id, refw.Id }.OrderBy(x => x)) && s.Mods.All(m => m.Enabled), "records left: " + String.Join(", ", s.Mods.Select(m => m.Name)));
+                Require(File.ReadAllText(GameFile(f, "dinput8.dll")) == "REFramework 13.10.2026" && File.ReadAllText(GameFile(f, "amd_ags_x64.dll")) == genuine && !File.Exists(plugin) && !File.Exists(corePath)
+                    && File.Exists(GameFile(f, V1)) && File.ReadAllText(costume) == "the user's outfit" && said.Contains("Your extra outfits stay in costume_mods"), "game files after it: " + said);
+                Require(!found().Any && GameSetup.Needs(new ToolStatus { GameFound = true, ReFrameworkFile = true, ReFramework = true }, s, null).Loader, "the setup must offer Slotsloader again");
+                // outfit mods off, then their Slotsloader uninstalled: gone, not switched off
+                loader = Install(f, "tool", "Tool Pack"); f.Engine.SetModsOff(true);
+                Require(f.Engine.LoadState().ModsOff.LoaderId == loader.Id, "fixture: Slotsloader parked");
+                f.Engine.UninstallDependencies(found(), DriftChoice.Ask, RecycleBin.Current); s = f.Engine.LoadState();
+                Require(s.ModsOff != null && s.ModsOff.LoaderId == "" && GameSetup.Needs(new ToolStatus { GameFound = true, ReFrameworkFile = true, ReFramework = true }, s, null).Loader, "Slotsloader still counts as switched off");
+                f.Engine.SetModsOff(false);
+                Require(f.Engine.LoadState().Mods.Count == 2 && f.Engine.LoadState().Mods.All(m => m.Enabled), "turning mods back on after it");
+                // not the Manager's own, and a package that holds REFramework too
+                var mixed = new ReplaceState(); mixed.Mods.Add(new ReplaceMod { Id = "suite", Name = "Suite", Files = new[] { "dinput8.dll", LoaderCostumePak.PluginPath, LoaderFlags.CorePlugin }.Select(p => new ModFile { Path = p }).ToList() });
+                d = DependencyRecords.Of(new ToolStatus { SlotsLoader = true, NativeCore = true }, mixed);
+                Require(!d.Any && d.LeftText() == "Slotsloader and Native Core stay: this Manager didn't install them.", "a package with REFramework: " + String.Join(", ", d.Names) + " / " + d.LeftText());
             }
             finally { try { f.Engine.RestoreAll(); } catch (Exception ex) { if (ex is OutOfMemoryException) throw; } }
         }

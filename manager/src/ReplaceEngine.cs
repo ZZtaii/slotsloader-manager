@@ -1435,7 +1435,7 @@ namespace SlotsInstaller
             var mod = new ReplaceMod { Id = newId ?? Guid.NewGuid().ToString("N"), Name = name, SourcePath = plan.SourcePath, Kind = plan.Kind, InstalledUtc = DateTime.UtcNow.ToString("o"), SelectedIds = plan.SelectedIds.ToList(), OnlyParts = (plan.OnlyParts ?? new List<string>()).ToList(), Enabled = true, Test = test, Affects = plan.AffectsText };
             mod.ArchiveSha = plan.ArchiveSha; mod.ArchiveStamp = plan.ArchiveStamp; mod.ArchiveSize = plan.ArchiveSize;
             mod.Files = plan.Files.Select(f => new ModFile { ArchiveEntry = plan.ArchiveSha != null && !f.Fixes.Any(x => x.Changed) ? f.EntryPath : null, Path = f.Path, Sha256 = f.Sha256, Size = f.Size, Fixes = String.Join("; ", f.Fixes.Where(x => x.Changed).Select(x => x.Message)) }).ToList();
-            mod.Notes = plan.Items.Where(i => i.Level == "fix" || i.Level == "warn").Select(i => i.Text).ToList();
+            mod.Notes = plan.Items.Where(i => i.Level == "fix" || i.Level == "warn").Select(i => i.Text).Where(x => !x.StartsWith(BaseTextures.Marker, StringComparison.Ordinal)).ToList();   // base textures: judged anew at every check (CheckInstalledFiles)
             foreach (ModFile f in mod.Files) ValidateDestination(f.Path);
             string root = StoreRoot(state);
             storeDir = Safety.Under(root, mod.Id);
@@ -1501,7 +1501,7 @@ namespace SlotsInstaller
         {
             var trash = recoverable ? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { { id, id + "-" + DateTime.UtcNow.ToString("yyyyMMddHHmmss") + "-" + Guid.NewGuid().ToString("N").Substring(0, 6) } } : null;
             bool loader = LoaderCostumePak.IsLoaderMod(LoadState().Mods.FirstOrDefault(m => m.Id == id));
-            string result = Change("Uninstall replacement", true, delegate(ReplaceState s) { s.Mods.Remove(Need(s, id)); return s; }, new ChangeOptions { Choice = choice }, null, trash);
+            string result = Change("Uninstall replacement", true, delegate(ReplaceState s) { s.Mods.Remove(Need(s, id)); ForgetParkedLoader(s, id); return s; }, new ChangeOptions { Choice = choice }, null, trash);
             removedFolder = trash == null ? null : trash[id];
             return loader ? (result + " " + AfterLoaderRemoved()).Trim() : result;
         }
@@ -1922,6 +1922,8 @@ namespace SlotsInstaller
             foreach (var fix in mod.Files.Where(f => !String.IsNullOrWhiteSpace(f.Fixes)).GroupBy(f => f.Fixes))
                 rows.Add(new HealthItem("info", "Patched at install · " + ReplacePlanner.N(fix.Count(), "file") + " · " + fix.Key));
             foreach (string note in mod.Notes) rows.Add(new HealthItem("info", note));
+            List<string> packs = BaseTextures.MissingIn(GameRoot, mod.Files.Select(f => f.Path).Where(p => deployments.ContainsKey(p) && String.Equals(deployments[p].Owner, mod.Id, StringComparison.OrdinalIgnoreCase)), GameRoot);   // 22 Dec 2026
+            if (packs.Count > 0) { rows[0].Level = "heading"; rows.Add(new HealthItem("warn", BaseTextures.Note(packs))); }
             return rows;
         }
 

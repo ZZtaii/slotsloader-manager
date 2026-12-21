@@ -88,7 +88,7 @@ namespace SlotsInstaller
         private FlatButton reclaimSpaceButton;
         private Control reclaimSpaceRow;
         private bool reclaimShown;   // the row's requested state (Visible reads false while Settings is hidden)
-        private FlatButton loaderOnButton, loaderOffButton, installSlotsLoaderButton, installReFrameworkButton, installAllToolsButton;
+        private FlatButton loaderOnButton, loaderOffButton, installSlotsLoaderButton, installReFrameworkButton, installAllToolsButton, uninstallToolsButton;
         private bool loadingReplaceSettings;
         private string gameMethod = "";
         // Loose-method replacements of natives files may change while SF6 runs (the engine re-checks).
@@ -373,6 +373,8 @@ namespace SlotsInstaller
                 if (conflict != null) { planDetails.Text = blocked + conflict + " · View report"; detailColor = Palette.Accent; }
                 else if (same != null) { planDetails.Text = blocked + "Already installed as '" + same.Name + "' · Install updates it · View report"; detailColor = Palette.Accent; }
                 else planDetails.Text = blocked + (replacePlan.VanillaReplaced == 1 ? "1 replaces a game file · " : replacePlan.VanillaReplaced + " replace game files · ") + replacePlan.Fixed + " auto-fixed" + (warnings > 0 ? " · " + ReplacePlanner.N(warnings, "warning") : "") + " · View report";
+                // 22 Dec 2026: missing base textures come first, as in Extra outfit mode
+                if (replacePlan.BaseTextures.Count > 0) { planDetails.Text = conflict != null || same != null ? BaseTextures.Short(replacePlan.BaseTextures) + " · " + planDetails.Text : blocked + BaseTextures.SeeReport(replacePlan.BaseTextures); detailColor = Palette.Accent; }
                 tip = ReplacePlanner.Report(replacePlan);
             }
             planDetails.ForeColor = detailColor;
@@ -524,6 +526,7 @@ namespace SlotsInstaller
             AddonSplit split = package.MergedFrom == null || editingReplacement != null ? null : LibraryAddons.Split(package, selectedOrder, true);
             var shown = new HashSet<string>(shownAddonRecords, StringComparer.OrdinalIgnoreCase);
             FlashNeedsAtInstall();   // 13 Nov 2026: what the ticks leave out lights up now, and only now (MainFormNeeds.cs)
+            List<string> baseMissing = replacePlan.BaseTextures;   // 22 Dec 2026
             Work("Installing replacement…", delegate
             {
                 if (convert) engine.SwitchMethod(ReplaceMethods.Pak);
@@ -538,7 +541,7 @@ namespace SlotsInstaller
                 {
                     ReplaceMod mod = r.Main;
                     string method = usePak && mod.Files.Any(f => f.Path.StartsWith("natives/", StringComparison.OrdinalIgnoreCase)) ? (overridden ? " · PAK method used: loose file loader off" : " · PAK method (loose file loader off)") : "";
-                    RefreshInstalled((r.Failed.Count == 0 ? "✓ " : "") + "Installed " + mod.Name + " · " + ReplacePlanner.N(mod.Files.Count, "file") + AddonInstallText(r, false) + method + AddonInstallText(r, true) + ". " + (gameRunning ? "Restart SF6 to see it." : "Start SF6 to see it."));
+                    RefreshInstalled((r.Failed.Count == 0 ? "✓ " : "") + "Installed " + mod.Name + " · " + ReplacePlanner.N(mod.Files.Count, "file") + AddonInstallText(r, false) + method + AddonInstallText(r, true) + ". " + (gameRunning ? "Restart SF6 to see it." : "Start SF6 to see it.") + (baseMissing.Count > 0 ? " " + BaseTextures.SeeReport(baseMissing) : ""));
                 });
             });
         }
@@ -1074,7 +1077,7 @@ namespace SlotsInstaller
             return answer == 0 ? DriftChoice.RestoreOriginal : answer == 1 ? DriftChoice.KeepCurrent : DriftChoice.Ask;
         }
         private void ChangeWithDriftChoice(string label, Func<ReplaceEngine, DriftChoice, string> action, string done) { ChangeWithDriftChoice(label, action, done, null); }
-        private void ChangeWithDriftChoice(string label, Func<ReplaceEngine, DriftChoice, string> action, string done, Func<ReplaceEngine, string> undo, Func<string> undoBlocker = null)
+        private void ChangeWithDriftChoice(string label, Func<ReplaceEngine, DriftChoice, string> action, string done, Func<ReplaceEngine, string> undo, Func<string> undoBlocker = null, Action after = null)
         {
             if (busy || !GameIdle(label.ToLowerInvariant())) return;
             ReplaceEngine engine = Engine();
@@ -1085,12 +1088,12 @@ namespace SlotsInstaller
                 catch (DriftException ex) { return new DriftAttempt { Drift = ex }; }
             }, delegate(DriftAttempt attempt)
             {
-                if (attempt.Drift == null) { Finished(done, attempt.Message, undo, undoBlocker); return; }
+                if (attempt.Drift == null) { if (after != null) after(); Finished(done, attempt.Message, undo, undoBlocker); return; }
                 DriftChoice choice = AskDrift(attempt.Drift);
                 LastDriftChoice = choice;
                 if (choice == DriftChoice.Ask) { SetPageStatus(currentPage, "Cancelled: nothing changed. " + attempt.Drift.Items[0].Text + ".", Palette.Accent); return; }
                 ReplaceEngine again = Engine();
-                Work(label + "…", delegate { return action(again, choice); }, delegate(string message) { Finished(done, message, undo, undoBlocker); });
+                Work(label + "…", delegate { return action(again, choice); }, delegate(string message) { if (after != null) after(); Finished(done, message, undo, undoBlocker); });
             });
         }
 
@@ -1377,6 +1380,11 @@ namespace SlotsInstaller
             installAllToolsButton = Button("Install dependencies", true, 200, delegate { RunGameSetup(); }); installAllToolsButton.Name = "installAllToolsButton";
             installAllToolsButton.Height = 32; installAllToolsButton.Font = Palette.Small; installAllToolsButton.Margin = new Padding(0, 0, 8, 0); installAllToolsButton.Visible = false;
             var toolRow = buttonRow(8); toolRow.Controls.Add(installAllToolsButton); toolRow.Controls.Add(installReFrameworkButton); toolRow.Controls.Add(installSlotsLoaderButton); add(left, toolRow);
+            // 22 Dec 2026: takes the Manager's Slotsloader and Native Core out again, REFramework stays (MainFormSetup.cs).
+            uninstallToolsButton = Button("Uninstall dependencies", false, 200, delegate { UninstallDependencies(); }); uninstallToolsButton.Name = "uninstallToolsButton"; uninstallToolsButton.Danger = true;
+            uninstallToolsButton.AccessibleDescription = "Uninstalls Slotsloader and Native Core. REFramework, your mods and your extra outfit files stay.";
+            uninstallToolsButton.Height = 32; uninstallToolsButton.Font = Palette.Small; uninstallToolsButton.Margin = Padding.Empty; uninstallToolsButton.Visible = false;
+            installSlotsLoaderButton.Margin = new Padding(0, 0, 8, 0); toolRow.Controls.Add(uninstallToolsButton);
 
             add(right, Caption("Game files"));
             settingsGameFiles = note("", 76); add(right, settingsGameFiles);
@@ -1544,7 +1552,10 @@ namespace SlotsInstaller
                     installAllToolsButton.Width = TextRenderer.MeasureText(installAllToolsButton.Text, installAllToolsButton.Font, Size.Empty, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine).Width + Px(48);
                     if (needs.ReFramework) installReFrameworkButton.Visible = false;
                 }
-                installSlotsLoaderButton.Visible = !(all && needs.Loader);
+                // An installed Slotsloader's greyed Install button makes room for the uninstall button; three don't fit.
+                bool canUninstall = DependencyRecords.Of(tools, v.State).Any, installLoader = !(all && needs.Loader) && (v.TakeOver || !canUninstall);
+                installSlotsLoaderButton.Visible = installLoader;
+                uninstallToolsButton.Visible = canUninstall && !((all || tools.ReFrameworkOffer) && installLoader);
                 if (v.State != null) { settingsGameFiles.Text = v.GameFiles; settingsStoreStatus.Text = v.StoreStatus; }
                 migrateModsButton.Text = v.PendingMigration ? "Resume migration" : "Migrate installed mods";
                 migrateModsButton.Enabled = v.PendingMigration || v.Fluffy.Mods.Count > 0;
@@ -1623,6 +1634,7 @@ namespace SlotsInstaller
                 busy = true;
                 try { view = dialog.ShowDialog(this) == DialogResult.OK; }
                 finally { busy = false; }
+                RunWaitingReload();
                 string folder = dialog.LibraryFolder;
                 if (dialog.Completed && Directory.Exists(folder) && !config.Libraries.Contains(folder,StringComparer.OrdinalIgnoreCase))
                 {

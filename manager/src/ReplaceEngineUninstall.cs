@@ -72,7 +72,7 @@ namespace SlotsInstaller
                         kept.Add(mod);
                     }
                     loader |= LoaderCostumePak.IsLoaderMod(mod);
-                    state.Mods.Remove(mod);
+                    state.Mods.Remove(mod); ForgetParkedLoader(state, mod.Id);
                 }
                 return state;
             }, new ChangeOptions { Choice = choice, RecycleSurvivingFiles = true }, null, trash) ?? "";

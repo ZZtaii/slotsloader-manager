@@ -143,7 +143,7 @@ El Manager comprueba automáticamente los cambios de personaje al instalar y rei
 > Ranuras de atuendo nuevas a través de Slotsloader, con los atuendos originales intactos.
 
 ### Antes de empezar
-Los atuendos extra necesitan REFramework y Slotsloader en la carpeta del juego. En el modo Atuendo extra, la línea bajo **INSTALAR COMO** indica cuándo falta alguno o está desactualizado. Un clic en la línea instala lo que falte de REFramework, Slotsloader y Native Core; si REFramework lo instaló tu gestor de mods externo, la línea indica que lo actualices allí. **Ajustes → Archivos del juego y reemplazos → REFramework y Slotsloader** tiene el mismo botón.
+Los atuendos extra necesitan REFramework y Slotsloader en la carpeta del juego. En el modo Atuendo extra, la línea bajo **INSTALAR COMO** indica cuándo falta alguno o está desactualizado. Un clic en la línea instala lo que falte de REFramework, Slotsloader y Native Core; si REFramework lo instaló tu gestor de mods externo, la línea indica que lo actualices allí. **Ajustes → Archivos del juego y reemplazos → REFramework y Slotsloader** tiene el mismo botón. **Desinstalar dependencias** quita ahí el Slotsloader y el Native Core que instaló este Manager, si solo reemplazas atuendos. REFramework, tus mods y los archivos de tus atuendos extra se quedan; **Instalar dependencias** los vuelve a poner.
 
 ### Ranuras y nombre del atuendo
 - **PERSONAJE** es el luchador para el que es el mod. El Manager no pasa un mod a otro luchador.
@@ -273,6 +273,7 @@ Selecciona el atuendo. Su fila dice qué hizo Slotsloader con él:
 - Hay una variante desactivada. Un archivo comprimido con varias variantes que soltaste en `costume_mods` tiene una lista **VARIANTES** en sus detalles de la página Instalados.
 - Un luchador tiene más de 100 atuendos. Los que pasan del 100 se omiten y aparecen en el registro.
 - Los mods solo de colores, y los mods hechos solo de texturas sin modelo, no dan ningún atuendo. Cambian un atuendo original, que es lo que hace **Reemplazar original**.
+- No funciona en el juego, y el Manager dice «Faltan texturas base: Mai C1»: instala el paquete que indica (de robhal) con **Reemplazar original** y déjalo instalado.
 
 ## El juego no se inicia o se queda en negro
 > Empieza por la solución más pequeña que se pueda deshacer y ve más allá solo si hace falta.

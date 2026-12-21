@@ -73,6 +73,8 @@ namespace SlotsInstaller
         {
             var report = new OutfitPatchReport();
             var paths = manifest.Sha256.Keys.ToList();
+            List<string> packs = BaseTextures.MissingIn(outfit.Folder, paths, game);   // 22 Dec 2026
+            if (packs.Count > 0) report.Warnings.Add(BaseTextures.Note(packs));
             report.Other.AddRange(paths.Where(p => !Candidate(p)));
             var candidates = paths.Where(Candidate).ToList();
             if (candidates.Count == 0) return report;

@@ -121,6 +121,8 @@ namespace SlotsInstaller
                         report.Add("    " + realAddons);
                         check("Options on the Installed page for a replacement (4 Dec 2026, the user: \"we can't do that for the replacement mods. It just takes you to the library instead\"): Save reinstalls the record with the ticked options at the top of the list; Undo puts the earlier options back in the earlier place", delegate { OptionsOnInstalled(form, f); });
                         check("cleanup: Restore original game files leaves no replacement installed (the next suites share Data)", delegate { var e = new ReplaceEngine(f.Game, AppConfig.DataDir, ReplaceSettings.Load()); e.RestoreAll(); Require(e.LoadState().Mods.Count == 0 && !Directory.Exists(Path.Combine(f.Game, "natives")), "cleanup"); });
+                        check("a swap mod's missing base textures (22 Dec 2026): the footer and the Report name the pack, Install stays available, and the pack installed with Replace original ends the note", delegate { BaseTexturesNote(form, f); });
+                        check("Uninstall dependencies (22 Dec 2026): Settings → Game files & replacements shows it only while the Manager's Slotsloader or Native Core is installed, inside the row at 1110 wide, without the greyed Install button; one click takes both out with no dialog, REFramework stays and Install dependencies is back; the command line lists first and needs --yes", delegate { UninstallDependencies(form, f); });
                         full("multi-select Uninstall in Mod library and Installed removes both replacements and keeps both sources", delegate { UninstallSelections(form, f, root); });
                         full("game entries left invalidated and Fluffy PAK installs (2.4.2): the banner says \"2 game entries left invalidated by another tool.\" with Repair (compact row, rendered at the device DPI); SF6 or Fluffy running refuses inline; Repair restores both (the Fluffy-owned entry stays) with the result inline and no popup; both Fluffy instances are watched, also with an unreadable Manager record; an invalidate install uninstalls from the Installed page (entry restored) and Undo zeroes it again", delegate { FluffyPakUiChecks.Run(root, probe); });
                         full("replacement method (2.4.1): Automatic installs with the Fluffy PAK method while the loose file loader is off (entries zeroed) and loose when it is on, with no question; an explicit loose setting is respected and the banner converts it (Use PAK method; refused while SF6 runs); another variant of an installed mod is a switch (one record, no warning, priority kept), duplicates collapse with no copy kept (1.0.1), a different mod still warns; Fluffy open does not block loose or tool installs", delegate { AutomaticMethod(root, probe); });
@@ -1919,6 +1921,82 @@ namespace SlotsInstaller
                     if (File.Exists(dll)) File.Delete(dll);
                     if (!hadDir && Directory.Exists(dir)) Directory.Delete(dir, true);
                 }
+            }
+        }
+
+        // 22 Dec 2026 (BaseTextures.cs): a swap mod names its missing base pack in the footer, the Report and the result;
+        // Install stays available, and installing the pack with Replace original ends the note.
+        private static void BaseTexturesNote(MainForm form, ReplaceChecks.Fixture f)
+        {
+            const string T = "Product/Model/esf/esf028/C01/01/esf028_000_01_Body_ALBD.tex";
+            ReplaceChecks.Put(f.Mods, "swap/modinfo.ini", System.Text.Encoding.UTF8.GetBytes("name=Mai swap to Ryu\r\n"));
+            ReplaceChecks.Put(f.Mods, "swap/natives/stm/product/model/esf/esf001/001/01/esf001_001_01.mesh.230110883", System.Text.Encoding.UTF8.GetBytes("MESH"));
+            ReplaceChecks.Put(f.Mods, "swap/natives/stm/product/model/esf/esf001/001/01/esf001_001_01.mdf2.40", System.Text.Encoding.Unicode.GetBytes("MDF\0Body\0" + T + "\0"));
+            ReplaceChecks.Put(f.Mods, "swapbase/modinfo.ini", System.Text.Encoding.UTF8.GetBytes("name=!BASE: Mai C1 ORIGINAL TEXTURE FILES\r\n"));
+            ReplaceChecks.Put(f.Mods, "swapbase/natives/stm/" + T + "." + GameReference.Tables(f.Game).TexVersion, ReplaceChecks.Tex(128));
+            var engine = new ReplaceEngine(f.Game, AppConfig.DataDir, ReplaceSettings.Load()); string id = null;
+            Func<Control, string> allText = null; allText = c => c.Text + "\n" + String.Concat(c.Controls.Cast<Control>().Select(allText));
+            Action open = delegate { ShowLibrary(form); Call(form, "LoadPackage", new LibraryEntry { SourcePath = f.Mod("swap"), Name = "swap" }); WaitIdle(form); };
+            try
+            {
+                Call(form, "SetInstallMode", InstallModes.Slot, true); open(); Label details = Get<Label>(form, "planDetails"); CompositionPlan plan = Get<CompositionPlan>(form, "plan");
+                Require(!form.IsReplaceMode && plan.CanInstall && plan.BaseTextures.SequenceEqual(new[] { "Mai C1" }) && details.Text == "Base textures missing: Mai C1 · see Report" && Get<FlatButton>(form, "installButton").Enabled, "without the pack: " + details.Text + " / " + String.Join(" | ", plan.Errors.Concat(plan.BaseTextures)));
+                using (var report = (Form)Call(form, "CreateOutfitHealthReport", new object[] { null })) Require(allText(report).Contains("!BASE: Mai C1 ORIGINAL TEXTURE FILES"), "the Report must name the pack");
+                // The same swap with Replace original: footer, Report, result, the installed check; then the pack ends it
+                Call(form, "SetInstallMode", InstallModes.Replace, true); WaitIdle(form); ReplacePlan replacing = Get<ReplacePlan>(form, "replacePlan");
+                Require(form.IsReplaceMode && replacing.CanInstall && replacing.BaseTextures.SequenceEqual(new[] { "Mai C1" }) && details.Text.EndsWith("Base textures missing: Mai C1 · see Report") && Get<FlatButton>(form, "installButton").Enabled, "Replace original without the pack: " + details.Text);
+                using (var report = (Form)Call(form, "CreateHealthReport", replacing)) Require(allText(report).Contains("!BASE: Mai C1 ORIGINAL TEXTURE FILES"), "the Replace original Report must name the pack");
+                Call(form, "InstallReplacement"); WaitIdle(form); Application.DoEvents();
+                ReplaceMod swapped = engine.LoadState().Mods.Single(m => ReplacePlanner.SameSource(m.SourcePath, f.Mod("swap"))); id = swapped.Id;
+                Require(Get<Label>(form, "statusText").Text.EndsWith("Base textures missing: Mai C1 · see Report"), "result: " + Get<Label>(form, "statusText").Text);
+                Require(engine.CheckInstalledFiles(swapped.Id).Count(i => i.Level == "warn" && i.Text.Contains("!BASE: Mai C1")) == 1, "the check of the installed replacement must name the pack");
+                ModPackage pack = PackageReader.Load(f.Mod("swapbase"), ""); ReplacePlan prepared;
+                id = ReplacePlanner.PrepareAndInstall(Composer.Plan(pack, Composer.DefaultSelection(pack, true), true), "", engine, pack.Name, false, null, out prepared).Id;
+                open(); plan = Get<CompositionPlan>(form, "plan");
+                Require(!engine.CheckInstalledFiles(swapped.Id).Any(i => i.Text.Contains("Base textures")), "the installed replacement with the pack");
+                Require(Get<ReplacePlan>(form, "replacePlan").BaseTextures.Count == 0 && !details.Text.Contains("Base textures"), "Replace original with the pack: " + details.Text);
+                Call(form, "SetInstallMode", InstallModes.Slot, true); WaitIdle(form); plan = Get<CompositionPlan>(form, "plan");
+                Require(plan.CanInstall && plan.BaseTextures.Count == 0 && !details.Text.Contains("Base textures"), "with the pack: " + details.Text);
+            }
+            finally { if (id != null) engine.RestoreAll(); Call(form, "SetInstallMode", InstallModes.Replace, true); ShowLibrary(form); WaitIdle(form); }
+        }
+
+        private static void UninstallDependencies(MainForm form, ReplaceChecks.Fixture f)
+        {
+            ReplaceChecks.PutDependencies(f);
+            var engine = new ReplaceEngine(f.Game, AppConfig.DataDir, ReplaceSettings.Load());
+            Func<string, ReplaceMod> put = delegate(string mod)
+            {
+                ModPackage package = PackageReader.Load(f.Mod(mod), ""); ReplacePlan plan;
+                return ReplacePlanner.PrepareAndInstall(Composer.Plan(package, Composer.DefaultSelection(package, true), true), "", engine, package.Name, false, null, out plan);
+            };
+            FlatButton uninstall = Get<FlatButton>(form, "uninstallToolsButton"), all = Get<FlatButton>(form, "installAllToolsButton"), single = Get<FlatButton>(form, "installSlotsLoaderButton");
+            Action settings = delegate { Call(form, "ShowPage", Get<Panel>(form, "settingsPage")); Call(form, "ShowSettingsTab", true); Call(form, "LoadReplaceSettingsFields"); Application.DoEvents(); };
+            Size before = form.ClientSize; int asked = 0; var responder = ThemedMessageBox.TestResponder;
+            try
+            {
+                settings();
+                Require(!uninstall.Visible, "shown with nothing to uninstall");
+                put("refw"); ReplaceMod loader = put("tool"), core = put("core");
+                form.ClientSize = new Size(DpiMetrics.Px(form, 1110), DpiMetrics.Px(form, 610)); settings();
+                var shown = uninstall.Parent.Controls.Cast<Control>().Where(c => c.Visible).ToList();
+                Require(uninstall.Visible && uninstall.Enabled && shown.All(c => c.Right <= uninstall.Parent.ClientSize.Width) && uninstall.Width >= TextRenderer.MeasureText(uninstall.Text, uninstall.Font).Width, "the button at 1110 wide: " + uninstall.Bounds + " in " + uninstall.Parent.ClientSize + ", beside " + String.Join(", ", shown.Select(c => c.Text)));
+                if (TestTier.Render) Render(form, Path.Combine(Path.GetDirectoryName(f.Game), "settings-uninstall-dependencies.png"));
+                string cli = ReplaceChecks.Cli("uninstall-tools", "--game", f.Game);
+                Require(cli.StartsWith("1\n") && cli.Contains("To uninstall: Slotsloader and Native Core. REFramework stays.") && engine.LoadState().Mods.Count == 3, "the command without --yes: " + cli);
+                ThemedMessageBox.TestResponder = delegate { asked++; return DialogResult.Cancel; };
+                Call(form, "UninstallDependencies"); WaitIdle(form); string status = Get<Label>(form, "statusText").Text; settings();
+                ReplaceState s = engine.LoadState();
+                Require(asked == 0 && s.Mods.Count == 1 && s.Mods[0].Files.Any(x => x.Path == "dinput8.dll") && File.Exists(Path.Combine(f.Game, "dinput8.dll")) && !File.Exists(Path.Combine(f.Game, LoaderFlags.CorePlugin.Replace('/', '\\'))), "after the click: " + String.Join(", ", s.Mods.Select(m => m.Name)) + ", asked " + asked);
+                Require(status.StartsWith("✓ Uninstalled Slotsloader and Native Core.") && status.Contains("Your extra outfits stay in costume_mods"), "status: " + status);
+                Require(!uninstall.Visible && all.Visible && !single.Visible, "Install dependencies must take its place");
+                put("core");
+                cli = ReplaceChecks.Cli("uninstall-tools", "--game", f.Game, "--yes");
+                Require(cli.StartsWith("0\n") && cli.Contains("Uninstalled Native Core.") && engine.LoadState().Mods.Count == 1 && ReplaceChecks.Cli("uninstall-tools", "--game", f.Game, "--yes").Contains("has no Slotsloader or Native Core installed"), "the command with --yes: " + cli);
+            }
+            finally
+            {
+                ThemedMessageBox.TestResponder = responder; engine.RestoreAll(); form.ClientSize = before; ShowLibrary(form); Call(form, "UpdateModeUi"); WaitIdle(form);
             }
         }
     }

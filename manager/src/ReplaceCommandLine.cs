@@ -11,7 +11,7 @@ namespace SlotsInstaller
     // Data folder (beside the executable) and safety checks as the app window.
     internal static class ReplaceCommandLine
     {
-        internal static readonly string[] Commands = { "replace-plan", "replace-install", "replace-status", "replace-list", "replace-enable", "replace-disable", "replace-move", "replace-restore-all", "replace-vanilla", "replace-cleanup", "replace-mods-off", "replace-mods-on", "replace-method", "replace-uninstall", "replace-reapply", "replace-keep-changes", "preset-map", "replace-restore-original", "manager-status", "manager-uninstall", "manager-restore", "loader-fetch", "setup-tools","loader-pak-remove", "update-check", "update-install", "update-rollback", "pak-repair", "variants", "loader-flags", "fluffy-status", "fluffy-uninstall", "fluffy-restore" };
+        internal static readonly string[] Commands = { "replace-plan", "replace-install", "replace-status", "replace-list", "replace-enable", "replace-disable", "replace-move", "replace-restore-all", "replace-vanilla", "replace-cleanup", "replace-mods-off", "replace-mods-on", "replace-method", "replace-uninstall", "replace-reapply", "replace-keep-changes", "preset-map", "replace-restore-original", "manager-status", "manager-uninstall", "manager-restore", "loader-fetch", "setup-tools", "uninstall-tools", "loader-pak-remove", "update-check", "update-install", "update-rollback", "pak-repair", "variants", "loader-flags", "fluffy-status", "fluffy-uninstall", "fluffy-restore" };
         // 2.5.1: the fluffy-* names keep working (left out of the help).
         internal static readonly Dictionary<string, string> Aliases = new Dictionary<string, string> { { "fluffy-status", "manager-status" }, { "fluffy-uninstall", "manager-uninstall" }, { "fluffy-restore", "manager-restore" } };
 
@@ -145,6 +145,7 @@ namespace SlotsInstaller
                 case "pak-repair": return PakRepairCommandLine.Run(engine, a.Yes);   // 2.4.2 (PakRepair.cs)
                 case "update-install": return UpdateInstallLoader(a, engine);
                 case "setup-tools": return SetupTools(a, engine, config);
+                case "uninstall-tools": return UninstallTools(a, engine);
                 case "replace-plan":
                 {
                     CompositionPlan composition = Compose(a);
@@ -662,6 +663,19 @@ namespace SlotsInstaller
             Console.WriteLine(r.Message);
             return r.Failed == null ? 0 : 1;
         }
+        // 22 Dec 2026: Settings' "Uninstall dependencies": the Manager's Slotsloader and Native Core; REFramework stays.
+        private static int UninstallTools(Args a, ReplaceEngine engine)
+        {
+            DependencyRecords found = DependencyRecords.Of(ToolStatus.Detect(engine.GameRoot), engine.LoadState());
+            if (!found.Any) { Console.WriteLine(("This Manager has no Slotsloader or Native Core installed. " + found.LeftText()).Trim()); return 0; }
+            Console.WriteLine("To uninstall: " + GameSetup.Join(found.Names) + ". REFramework stays.");
+            if (!a.Yes) { Console.WriteLine("Nothing changed: add --yes to uninstall."); return 1; }
+            if (GameProcesses.Probe.IsGameRunning()) { Console.Error.WriteLine("Close SF6 first."); return 1; }
+            string message = WithDrift(a, delegate(DriftChoice c) { return engine.UninstallDependencies(found, c, RecycleBin.Current); });
+            if (message == null) return 1;
+            Console.WriteLine(("Uninstalled " + GameSetup.Join(found.Names) + ". " + message).Trim());
+            return 0;
+        }
         private static int UpdateInstallManager(Args a)
         {
             if (!String.Equals(a.Target, "manager", StringComparison.OrdinalIgnoreCase)) throw new ArgumentException("update-install needs loader or manager.");
@@ -708,6 +722,7 @@ namespace SlotsInstaller
             Console.WriteLine("  update-rollback                      put back the Slotsloader Manager files kept before the last update");
             Console.WriteLine("  loader-fetch [--library <dir> ...] [--no-download]   the pinned Slotsloader " + LoaderRelease.Pin.Version + " zip: found by SHA-256 in the libraries or Data\\downloads, else downloaded from GitHub and verified; prints the source, path and hash (installs nothing)");
             Console.WriteLine("  setup-tools [--library <dir> ...] [--yes]   installs whatever of REFramework, Slotsloader and Native Core is missing (the window's one-click setup); without --yes it only lists them");
+            Console.WriteLine("  uninstall-tools [--yes] [--restore-originals|--keep-current]   uninstalls the Slotsloader and Native Core this Manager installed (Settings' Uninstall dependencies); REFramework stays");
             Console.WriteLine("Changes refuse while SF6 runs (loose natives files excepted); PAK-method changes and manager-uninstall/-restore refuse while the external mod manager runs. The app's Data folder beside this executable is used.");
         }
     }

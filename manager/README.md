@@ -14,16 +14,19 @@ A Windows mod manager for Street Fighter 6. It installs mods from your ZIP, RAR,
 
 - 1.6:
   - Add to outfit takes mods with a file for each outfit, such as a body chain for Outfits 1, 2, 3 and 5: only the picked outfit's own files are added. The list says which files stay out.
+  - Install all variants outfits show short names in the game from the first start, without Nexus Mods' file numbers and never two alike.
+  - Settings → Game files & replacements → Uninstall dependencies removes Slotsloader and Native Core and keeps REFramework.
+  - The Manager warns when a swap mod's base textures (robhal's ORIGINAL TEXTURE FILES packs) aren't installed.
 
 - 1.5:
-  - Mods with no outfit of their own (sounds, shared parts, game data) open in Replace original; an Extra outfit install queue installs them that way instead of failing.
+  - Mods with no outfit of their own (sounds, shared parts, game data) open in Replace original, also in an Extra outfit install queue.
   - Stage mods with a REFramework script install as an extra stage; the script is removed with the stage.
   - A stage mod's music option that picks one of the game's songs plays on its extra stage.
   - Textures with a mip table one row too tall are repaired, so the stage no longer loads without them.
   - Replace original warns when a mod's sound is in another format than its sound bank expects: the game may play it silent.
   - When a mod keeps the outfit's mesh in an option of its own, Extra outfit names the option to tick.
   - Leftover files: loose files no mod manager lists show at the top of the Installed page, with Remove files and Undo.
-  - Gear → Restore → Clean up game files: your mods are turned off, then every patch PAK and the natives folder go to the Recycle Bin. Turn mods back on brings the mods back.
+  - Gear → Restore → Clean up game files turns your mods off and moves every patch PAK and the natives folder to the Recycle Bin. Turn mods back on brings them back.
 
 - 1.4.2:
   - Migrate installed mods works when your other mod manager keeps its game settings (the store and game folder) at the top of its installed mod list. Before, migration stopped and said the list was unreadable.

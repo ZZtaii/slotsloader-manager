@@ -401,6 +401,7 @@ namespace SlotsInstaller
                 else plan.Items.Add(new HealthItem("info", plan.Method == ReplaceMethods.Pak ? "Method: PAK method · " + N(plan.RowsToInvalidate, "PAK entry") + " to invalidate (restored exactly on uninstall)." : "Method: REFramework loose file loader · no PAK changes."));
             }
             if (plan.Files.Count == 0) plan.Items.Add(new HealthItem("error", "The selection has no files to install."));
+            if (plan.CanInstall && (plan.BaseTextures = BaseTextures.Missing(composition, sevenZip, engine.GameRoot)).Count > 0) plan.Items.Add(new HealthItem("warn", BaseTextures.Note(plan.BaseTextures)));   // 22 Dec 2026
             plan.Milliseconds = clock.ElapsedMilliseconds;
             return plan;
         }
