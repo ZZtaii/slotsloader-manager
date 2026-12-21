@@ -236,7 +236,7 @@ namespace SlotsInstaller
             p = Regex.Replace(p, @"\.\d+$", "");
             return Regex.Replace(p, @"^natives/stm/streaming/", "natives/stm/");
         }
-        // The textures each material file of the plan names, read once from its mod (MaterialCheck.Textures).
+        // The textures each material file of the plan names, read once from its mod (MaterialCheck.Textures), when one is asked for.
         internal static Func<string, IEnumerable<string>> TexturesIn(CompositionPlan plan, SourceReader reader)
         {
             var cache = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
@@ -264,11 +264,12 @@ namespace SlotsInstaller
                 {
                     using (var reader = new SourceReader(plan.Package.SourcePath, sevenZipPath))
                     {
-                        Func<string, IEnumerable<string>> read = TexturesIn(plan, reader);
-                        foreach (string p in plan.Files.Keys.Where(k => MaterialName.IsMatch(k))) map[p] = read(p).ToList();
+                        List<KeyValuePair<string, PlannedFile>> materials = plan.Files.Where(f => MaterialName.IsMatch(f.Key)).ToList();
+                        Dictionary<string, byte[]> bytes = MaterialCheck.ReadAll(reader, materials.Where(f => f.Value.Asset.Size <= 64 * 1024 * 1024).Select(f => f.Value.Asset.EntryPath), 64 * 1024 * 1024);
+                        foreach (var f in materials) { byte[] b; map[f.Key] = bytes.TryGetValue(f.Value.Asset.EntryPath, out b) ? MaterialCheck.Textures(b) : new List<string>(); }
                     }
                 }
-                catch (Exception ex) { if (ex is OutOfMemoryException) throw; Program.Log(ex); return null; }
+                catch (Exception ex) { if (ex is OutOfMemoryException || ex is OperationCanceledException) throw; Program.Log(ex); return null; }
             return p => { List<string> t; return map.TryGetValue(p, out t) ? t : new List<string>(); };
         }
         // The selection cut to FitPaths' files: the same plan when nothing is left out, null when it can't go on this outfit.
@@ -288,14 +289,15 @@ namespace SlotsInstaller
             return cut;
         }
         // An added part cut for an outfit (PartGraft.ForSlots): the files FitPaths left out are left out again whenever
-        // its mod is read (a reinstall, Edit options), so it stays the same files.
-        internal static CompositionPlan WithoutOtherSlots(CompositionPlan plan, IList<string> forSlots, Func<string, Dictionary<string, List<string>>> sceneOf, Func<string, IEnumerable<string>> texturesOf)
+        // its mod is read (a reinstall, Edit options), so it stays the same files. had: the files it was added with; they
+        // stay (a texture that a material of another option of the same addition names, SplitOverlaps).
+        internal static CompositionPlan WithoutOtherSlots(CompositionPlan plan, IList<string> forSlots, Func<string, Dictionary<string, List<string>>> sceneOf, Func<string, IEnumerable<string>> texturesOf, IEnumerable<string> had)
         {
             if (forSlots == null || forSlots.Count == 0) return plan;
             bool shared, custom;
             List<string> other = OtherSlotFiles(plan.Files.Keys.ToList(), forSlots, sceneOf, texturesOf, out shared, out custom);
             if (other == null || other.Count == 0) return plan;
-            var bad = new HashSet<string>(other, StringComparer.OrdinalIgnoreCase);
+            var bad = new HashSet<string>(other.Except(had ?? new string[0], StringComparer.OrdinalIgnoreCase), StringComparer.OrdinalIgnoreCase);
             return OnlyFiles(plan, plan.Files.Keys.Where(p => !bad.Contains(p)).ToList());
         }
         // The costume scene of an installed (or staged) outfit, when its mod ships one: what SlotMismatch reads.
@@ -316,9 +318,14 @@ namespace SlotsInstaller
             var codes = SelectionCodes(selection);
             if (codes.Any(c => c != code)) throw new IOException("These files belong to " + String.Join(", ", codes.Where(c => c != code).Select(c => Characters.ByCode.ContainsKey(c) ? Characters.ByCode[c] : "esf" + c)) + ", not " + m.Character + "; the Manager can't retarget mods.");
             List<string> folders = OutfitFolders(outfit);
-            string leftOut; CompositionPlan fitted = FitToOutfit(selection, folders, SceneOn(outfit.Folder), ReadTextures(selection, sevenZipPath), out leftOut);
+            Func<string, IEnumerable<string>> textures = ReadTextures(selection, sevenZipPath);
+            string leftOut; CompositionPlan fitted = FitToOutfit(selection, folders, SceneOn(outfit.Folder), textures, out leftOut);
             if (fitted == null) throw new IOException("Can't add to " + m.Name + ": these files are made for " + SlotMismatch(selection.Files.Keys, folders, SceneOn(outfit.Folder)) + (folders.Count == 0 ? "" : " and it is built on " + SlotText(folders)) + ". Materials point at their own outfit slot's files.");
-            List<string> forSlots = leftOut == null ? new List<string>() : folders.ToList();
+            // Also kept when nothing is left out but an option doesn't fit without the ones ticked with it (SplitOverlaps makes
+            // each a part of its own, 22 Dec 2026 review).
+            string alone; List<CompositionPlan> pieces = SplitOverlaps(fitted);
+            bool together = pieces.Count > 1 && pieces.Any(p => FitPaths(p.Files.Keys, folders, SceneOn(outfit.Folder), textures, out alone) == null || alone != null);
+            List<string> forSlots = leftOut == null && !together ? new List<string>() : folders.ToList();
             var fittedFiles = new HashSet<string>(fitted.Files.Keys, StringComparer.OrdinalIgnoreCase);
             selection = fitted;
 
@@ -338,7 +345,7 @@ namespace SlotsInstaller
                 var whole = new PartGraft { SourcePath = selection.Package.SourcePath, SelectedIds = selection.Layers.Select(c => c.Id).ToList(), Parts = (selection.OnlyParts ?? new List<string>()).ToList() };
                 var grafts = (m.Parts ?? new List<PartGraft>()).Where(g => !SamePart(g, whole)).ToList();   // added before as one part
                 PartGraft graft = null; int fileCount = 0;
-                foreach (CompositionPlan whole2 in SplitOverlaps(selection))
+                foreach (CompositionPlan whole2 in pieces)
                 {
                     // A piece SplitOverlaps read again from the mod is cut like the selection (FitToOutfit).
                     CompositionPlan piece = forSlots.Count == 0 ? whole2 : OnlyFiles(whole2, whole2.Files.Keys.Where(fittedFiles.Contains).ToList());
@@ -420,11 +427,16 @@ namespace SlotsInstaller
                 CompositionPlan current = SelectionFiles(fresh, graft.SelectedIds);
                 if (current.Errors.Count == 0 && graft.Parts != null && graft.Parts.Count > 0) OutfitParts.Keep(current, graft.Parts, reader);   // 1.0.18
                 if (current.Errors.Count > 0) throw new IOException(String.Join(" ", current.Errors));
-                current = WithoutOtherSlots(current, graft.ForSlots, SceneOn(stage), TexturesIn(current, reader));   // 21 Dec 2026
+                bool cut = graft.ForSlots != null && graft.ForSlots.Count > 0;
+                var had = new HashSet<string>(opened != null ? opened.Files.Keys : (IEnumerable<string>)graft.Files ?? new string[0], StringComparer.OrdinalIgnoreCase);
+                current = WithoutOtherSlots(current, graft.ForSlots, SceneOn(stage), TexturesIn(current, reader), had);   // 21 Dec 2026
+                if (cut && opened != null) current = OnlyFiles(current, current.Files.Keys.Where(had.Contains).ToList());   // 22 Dec 2026: decided for all options together, not for this one alone
                 if (current.Files.Count == 0) throw new IOException("none of its files are for this outfit any more");
                 if (checkFolders != null)
                 {
-                    string leftOut; List<string> fit = FitPaths(current.Files.Keys, checkFolders, SceneOn(stage), TexturesIn(current, reader), out leftOut);
+                    // On the same outfit folders the files it was added with fit, also a texture another part's material names.
+                    bool same = cut && new HashSet<string>(graft.ForSlots, StringComparer.Ordinal).SetEquals(checkFolders);
+                    string leftOut; List<string> fit = FitPaths(current.Files.Keys.Where(p => !same || !had.Contains(p)), checkFolders, SceneOn(stage), TexturesIn(current, reader), out leftOut);
                     if (fit == null || leftOut != null) throw new IOException("made for " + (SlotMismatch(current.Files.Keys, checkFolders, SceneOn(stage)) ?? "another outfit"));
                 }
                 if (opened != null && (current.Files.Count != opened.Files.Count || current.Files.Any(k => !opened.Files.ContainsKey(k.Key) || opened.Files[k.Key].Asset.Size != k.Value.Asset.Size || opened.Files[k.Key].Asset.EntryPath != k.Value.Asset.EntryPath)))

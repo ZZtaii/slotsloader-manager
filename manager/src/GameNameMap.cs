@@ -262,7 +262,10 @@ namespace SlotsInstaller
             foreach (string copy in ArchiveInstalls.CopiedAfter(costumeRoot, ran))
             {
                 string source = SourceOf(costumeRoot, copy); List<string> labels = Forecast(copy, source, sevenZip);
-                if (labels == null) continue;
+                if (labels == null || labels.Count == 0) continue;
+                // 22 Dec 2026 (review): the same mod installed again: the loader's list has exactly these outfits and also knows
+                // which of them it made, so it stays the one that counts.
+                if (new HashSet<string>(Items(variants, "archives").Where(a => SameSource(Text(a, "source"), source)).SelectMany(a => Items(a, "variants")).Select(v => Text(v, "label")), StringComparer.Ordinal).SetEquals(labels)) continue;
                 forecasts[source] = labels;
                 if (!sources.Contains(source, StringComparer.OrdinalIgnoreCase)) sources.Add(source);
             }

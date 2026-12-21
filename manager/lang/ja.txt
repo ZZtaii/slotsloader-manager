@@ -1981,27 +1981,27 @@ tr: 不明なキャラクター「{0}」です。次のいずれかを使って�
 en: These files are for {0}, not {1}. The Manager cannot move mods to another character.
 tr: このファイルは{1}用ではなく{0}用です。ManagerはMODを別のキャラクターに移せません。
 
-# 95735653  BaseTextures.cs:93  Marker =
+# 95735653  BaseTextures.cs:90  Marker =
 #     internal const string Marker = "Base textures missing";
 en: Base textures missing
 tr: ベーステクスチャがありません
 
-# 0e8aa5e9  BaseTextures.cs:94  Format()
+# 0e8aa5e9  BaseTextures.cs:91  Format()
 #     internal static string Short(List<string> packs) { return String.Format("Base textures missing: {0}", String.Join(", ", packs)); }
 en: Base textures missing: {0}
 tr: ベーステクスチャがありません：{0}
 
-# b31a8ea7  BaseTextures.cs:96  Format()
+# b31a8ea7  BaseTextures.cs:93  Format()
 #     internal static string SeeReport(List<string> packs) { return packs.Count == 0 ? "" : String.Format("Base textures missing: {0} · see Report", Stri...
 en: Base textures missing: {0} · see Report
 tr: ベーステクスチャがありません：{0} · 「レポート」を確認
 
-# 38917d6f  BaseTextures.cs:100  Format()
+# 38917d6f  BaseTextures.cs:97  Format()
 #     ? String.Format("Base textures missing. Install “!BASE: {0} ORIGINAL TEXTURE FILES” (by robhal) with Replace original. Without it this outfit does ...
 en: Base textures missing. Install “!BASE: {0} ORIGINAL TEXTURE FILES” (by robhal) with Replace original. Without it this outfit does not work in the game.
 tr: ベーステクスチャがありません。「!BASE: {0} ORIGINAL TEXTURE FILES」（robhal作）を「オリジナルを置き換え」でインストールしてください。これがないと、このコスチュームはゲーム内で機能しません。
 
-# ff370c33  BaseTextures.cs:101  Format()
+# ff370c33  BaseTextures.cs:98  Format()
 #     : String.Format("Base textures missing: {0}. Install the “ORIGINAL TEXTURE FILES” pack of each (by robhal) with Replace original. Without them this...
 en: Base textures missing: {0}. Install the “ORIGINAL TEXTURE FILES” pack of each (by robhal) with Replace original. Without them this outfit does not work in the game.
 tr: ベーステクスチャがありません：{0}。それぞれの「ORIGINAL TEXTURE FILES」パック（robhal作）を「オリジナルを置き換え」でインストールしてください。これらがないと、このコスチュームはゲーム内で機能しません。
@@ -3121,7 +3121,7 @@ tr: コスチューム名はピリオドで始めたり、「natives」にした
 
 # 935a97c6  Core.cs:1079  IOException()  | {0} = String.Join(", ",actualCodes.Select(c=>Characters.ByCode.ContainsKey(c) ? Charac; {1} = character
 #     if (actualCodes.Any(c=>c!=expected)) throw new IOException("These files belong to "+String.Join(", ",actualCodes.Select(c=>Characters.ByCode.Contai...
-# 935a97c6  InstallerParts.cs:317  IOException()  | {0} = String.Join(", ", codes.Where(c => c != code).Select(c => Characters.ByCode.Cont; {1} = m.Character
+# 935a97c6  InstallerParts.cs:319  IOException()  | {0} = String.Join(", ", codes.Where(c => c != code).Select(c => Characters.ByCode.Cont; {1} = m.Character
 #     if (codes.Any(c => c != code)) throw new IOException("These files belong to " + String.Join(", ", codes.Where(c => c != code).Select(c => Character...
 en: These files belong to {0}, not {1}; the Manager can't retarget mods.
 tr: このファイルは{1}ではなく{0}のものです。ManagerはMODの対象キャラクターを変えられません。
@@ -3317,9 +3317,9 @@ tr: ほかのコスチューム
 
 # 7b30a385  CostumeSwaps.cs:84  Format()
 #     return numbers.Count == 1 ? String.Format("Outfit {0}", numbers[0]) : String.Format("Outfits {0} and {1}", String.Join(Lang.ListComma, numbers.Take...
-# 7b30a385  InstallerParts.cs:303  Select()  | {0} = Int32.Parse(f)
+# 7b30a385  InstallerParts.cs:305  Select()  | {0} = Int32.Parse(f)
 #     internal static string SlotText(IEnumerable<string> folders) { return String.Join(", ", folders.Select(f => "Outfit " + Int32.Parse(f))); }
-# 7b30a385  MainFormAddParts.cs:289  Select()  | {0} = Int32.Parse(f)
+# 7b30a385  MainFormAddParts.cs:298  Select()  | {0} = Int32.Parse(f)
 #     string slot = built.Count == 0 ? "No outfit body" : String.Join(", ", built.Select(f => "Outfit " + Int32.Parse(f)));
 en: Outfit {0}
 tr: コスチューム{0}
@@ -4903,121 +4903,121 @@ tr: 追加するオプションにチェックを入れてください。natives
 en: Couldn't read {0} in {1}.
 tr: {1}の{0}を読み込めませんでした。
 
-# cc7d41a0  InstallerParts.cs:313  IOException()
+# cc7d41a0  InstallerParts.cs:315  IOException()
 #     if (selection == null || selection.Files.Count == 0 || selection.Errors.Count > 0) throw new IOException(selection == null ? "Open a mod first." : ...
 # cc7d41a0  MainFormAddParts.cs:228  SetPageStatus()
 #     if (selection == null || selection.Errors.Count > 0 || selection.Files.Count == 0) { SetPageStatus(libraryPage, selection == null ? "Open a mod fir...
 en: Open a mod first.
 tr: 先にMODを開いてください。
 
-# a1b77d6e  InstallerParts.cs:313  DefaultIfEmpty()
+# a1b77d6e  InstallerParts.cs:315  DefaultIfEmpty()
 #     if (selection == null || selection.Files.Count == 0 || selection.Errors.Count > 0) throw new IOException(selection == null ? "Open a mod first." : ...
-# a1b77d6e  InstallerParts.cs:388  DefaultIfEmpty()
+# a1b77d6e  InstallerParts.cs:395  DefaultIfEmpty()
 #     if (selection.Files.Count == 0 || selection.Errors.Count > 0) throw new IOException(from + ": " + String.Join(" ", selection.Errors.DefaultIfEmpty(...
 # a1b77d6e  MainFormAddParts.cs:228  DefaultIfEmpty()
 #     if (selection == null || selection.Errors.Count > 0 || selection.Files.Count == 0) { SetPageStatus(libraryPage, selection == null ? "Open a mod fir...
 en: Tick the options to add.
 tr: 追加するオプションにチェックを入れてください。
 
-# 8b5171c4  InstallerParts.cs:320    | {0} = SlotText(folders)
+# 8b5171c4  InstallerParts.cs:323    | {0} = SlotText(folders)
 #     if (fitted == null) throw new IOException("Can't add to " + m.Name + ": these files are made for " + SlotMismatch(selection.Files.Keys, folders, Sc...
 en: and it is built on {0}
 tr: 、さらに{0}がベースになっています
 
-# a663dd31  InstallerParts.cs:320  IOException()  | {0} = m.Name; {1} = SlotMismatch(selection.Files.Keys, folders, SceneOn(outfit.Folder)) + (folders.C
+# a663dd31  InstallerParts.cs:323  IOException()  | {0} = m.Name; {1} = SlotMismatch(selection.Files.Keys, folders, SceneOn(outfit.Folder)) + (folders.C
 #     if (fitted == null) throw new IOException("Can't add to " + m.Name + ": these files are made for " + SlotMismatch(selection.Files.Keys, folders, Sc...
 en: Can't add to {0}: these files are made for {1}. Materials point at their own outfit slot's files.
 tr: {0}に追加できません：このファイルは{1}用です。マテリアルは自分のコスチューム枠のファイルを参照します。
 
-# ed467f89  InstallerParts.cs:359  IOException()
+# ed467f89  InstallerParts.cs:366  IOException()
 #     if (now == null || now.Id != m.Id || File.ReadAllText(Path.Combine(outfit.Folder, ManifestName)) != reviewedManifest) throw new IOException("The ou...
 en: The outfit changed while adding. Refresh and try again.
 tr: 追加中にコスチュームが変更されました。更新して、もう一度お試しください。
 
-# 46537007  InstallerParts.cs:365  Changed()  | {0} = OptionText(selection); {1} = graft.Mod
+# 46537007  InstallerParts.cs:372  Changed()  | {0} = OptionText(selection); {1} = graft.Mod
 #     OutfitHistory.Changed(HistoryKinds.Update, outfit, "Added " + OptionText(selection) + " from " + graft.Mod);
 en: Added {0} from {1}
 tr: {1}から{0}を追加
 
-# 57e996cc  InstallerParts.cs:367  Message =  | {0} = OptionText(selection); {1} = graft.Mod; {2} = m.Name; {3} = ReplacePlanner.N(fileCount, "file")
+# 57e996cc  InstallerParts.cs:374  Message =  | {0} = OptionText(selection); {1} = graft.Mod; {2} = m.Name; {3} = ReplacePlanner.N(fileCount, "file")
 #     return new InstallResult { Folder = outfit.Folder, FileCount = fileCount, Message = "Added " + OptionText(selection) + " from " + graft.Mod + " to ...
 en: Added {0} from {1} to {2} · {3}. Restart SF6 to load it.
 tr: {1}から{0}を{2}に追加しました・{3}。SF6を再起動すると読み込まれます。
 
-# 12cdbf1f  InstallerParts.cs:390  IOException()  | {0} = from; {1} = String.Join(", ", codes.Where(c => c != code).Select(c => Characters.ByCode.Cont
+# 12cdbf1f  InstallerParts.cs:397  IOException()  | {0} = from; {1} = String.Join(", ", codes.Where(c => c != code).Select(c => Characters.ByCode.Cont
 #     if (codes.Any(c => c != code)) throw new IOException(from + ": these files belong to " + String.Join(", ", codes.Where(c => c != code).Select(c => ...
 en: {0}: these files belong to {1}; the Manager can't retarget mods.
 tr: {0}：このファイルは{1}のものです。ManagerはMODの対象キャラクターを変えられません。
 
-# 55d3259b  InstallerParts.cs:392    | {0} = SlotText(folders)
+# 55d3259b  InstallerParts.cs:399    | {0} = SlotText(folders)
 #     if (mismatch != null) throw new IOException("Can't add " + OptionText(selection) + " from " + from + ": these files are made for " + mismatch + (fo...
 en: and the outfit is built on {0}
 tr: 、さらにコスチュームは{0}がベースです
 
-# a70810ed  InstallerParts.cs:392  IOException()  | {0} = OptionText(selection); {1} = from; {2} = mismatch + (folders.Count == 0 ? "" : " and the outfit is built on " + SlotText(
+# a70810ed  InstallerParts.cs:399  IOException()  | {0} = OptionText(selection); {1} = from; {2} = mismatch + (folders.Count == 0 ? "" : " and the outfit is built on " + SlotText(
 #     if (mismatch != null) throw new IOException("Can't add " + OptionText(selection) + " from " + from + ": these files are made for " + mismatch + (fo...
 en: Can't add {0} from {1}: these files are made for {2}. Materials point at their own outfit slot's files.
 tr: {1}から{0}を追加できません：このファイルは{2}用です。マテリアルは自分のコスチューム枠のファイルを参照します。
 
-# 0d8aa648  InstallerParts.cs:424  IOException()
+# 0d8aa648  InstallerParts.cs:434  IOException()
 #     if (current.Files.Count == 0) throw new IOException("none of its files are for this outfit any more");
 en: none of its files are for this outfit any more
 tr: このコスチューム用のファイルがもう一つもありません
 
-# c94fd90d  InstallerParts.cs:428  
+# c94fd90d  InstallerParts.cs:440  
 #     if (fit == null || leftOut != null) throw new IOException("made for " + (SlotMismatch(current.Files.Keys, checkFolders, SceneOn(stage)) ?? "another...
 en: another outfit
 tr: 別のコスチューム
 
-# 86fd63e4  InstallerParts.cs:428  IOException()  | {0} = (SlotMismatch(current.Files.Keys, checkFolders, SceneOn(stage)) ?? "another outf
+# 86fd63e4  InstallerParts.cs:440  IOException()  | {0} = (SlotMismatch(current.Files.Keys, checkFolders, SceneOn(stage)) ?? "another outf
 #     if (fit == null || leftOut != null) throw new IOException("made for " + (SlotMismatch(current.Files.Keys, checkFolders, SceneOn(stage)) ?? "another...
 en: made for {0}
 tr: {0}用
 
-# 8613c5cb  InstallerParts.cs:431  IOException()
+# 8613c5cb  InstallerParts.cs:443  IOException()
 #     throw new IOException("The mod changed after it was opened. Reload it and try again.");
 en: The mod changed after it was opened. Reload it and try again.
 tr: 開いた後にMODが変更されました。読み込み直して、もう一度お試しください。
 
-# ab675f74  InstallerParts.cs:452  IOException()
+# ab675f74  InstallerParts.cs:464  IOException()
 #     if (outfit == null || !outfit.Managed || part == null) throw new IOException("Select an outfit the Manager installed.");
-# ab675f74  InstallerParts.cs:463  IOException()
+# ab675f74  InstallerParts.cs:475  IOException()
 #     if (outfit == null || !outfit.Managed) throw new IOException("Select an outfit the Manager installed.");
 en: Select an outfit the Manager installed.
 tr: Managerがインストールしたコスチュームを選んでください。
 
-# 30a4c58c  InstallerParts.cs:453  IOException()
+# 30a4c58c  InstallerParts.cs:465  IOException()
 #     if (outfit.Parts == null || !outfit.Parts.Any(g => SamePart(g, part))) throw new IOException("That part is no longer on the outfit. Refresh and try...
 en: That part is no longer on the outfit. Refresh and try again.
 tr: そのパーツはもうコスチュームにありません。更新して、もう一度お試しください。
 
-# 170a2065  InstallerParts.cs:455  Message =  | {0} = GraftText(part); {1} = outfit.Name + result.PartsNote
+# 170a2065  InstallerParts.cs:467  Message =  | {0} = GraftText(part); {1} = outfit.Name + result.PartsNote
 #     result.Message = "Removed " + GraftText(part) + " from " + outfit.Name + result.PartsNote + ". Restart SF6 to load it.";
 en: Removed {0} from {1}. Restart SF6 to load it.
 tr: {1}から{0}を外しました。SF6を再起動すると読み込まれます。
 
-# 41fd0790  InstallerParts.cs:465  Message =  | {0} = outfit.Name + result.PartsNote.Replace(" · kept ", " · on it: ")
+# 41fd0790  InstallerParts.cs:477  Message =  | {0} = outfit.Name + result.PartsNote.Replace(" · kept ", " · on it: ")
 #     result.Message = "Saved the added parts of " + outfit.Name + result.PartsNote.Replace(" · kept ", " · on it: ") + ". Restart SF6 to load it.";
 en: Saved the added parts of {0}. Restart SF6 to load it.
 tr: {0}の追加パーツを保存しました。SF6を再起動すると読み込まれます。
 
-# fa74e9aa  InstallerParts.cs:492    | {0} = options; {1} = (String.IsNullOrEmpty(g.Mod) ? Path.GetFileName(g.SourcePath ?? "") : g.Mod)
+# fa74e9aa  InstallerParts.cs:504    | {0} = options; {1} = (String.IsNullOrEmpty(g.Mod) ? Path.GetFileName(g.SourcePath ?? "") : g.Mod)
 #     return options + " from " + (String.IsNullOrEmpty(g.Mod) ? Path.GetFileName(g.SourcePath ?? "") : g.Mod);
-# fa74e9aa  MainFormAddParts.cs:279  Text =  | {0} = ReplacePlanner.N(fileCount, "file"); {1} = modName
+# fa74e9aa  MainFormAddParts.cs:288  Text =  | {0} = ReplacePlanner.N(fileCount, "file"); {1} = modName
 #     var source = new Label { UseMnemonic = false, Dock = DockStyle.Top, Height = 22, ForeColor = Palette.Muted, Font = Palette.Small, AutoEllipsis = tr...
-# fa74e9aa  MaterialCheck.cs:78    | {0} = String.Join(" + ", options); {1} = l.ModName
+# fa74e9aa  MaterialCheck.cs:91    | {0} = String.Join(" + ", options); {1} = l.ModName
 #     layers.Add(new Layer { Shown = whole ? l.ModName : String.Join(" + ", options) + " from " + l.ModName, Mod = l.ModName, Source = l.SourcePath ?? ""...
 en: {0} from {1}
 tr: {1}の{0}
 
-# 00cf43c6  InstallerParts.cs:507  IOException()
+# 00cf43c6  InstallerParts.cs:519  IOException()
 #     if (!File.Exists(graft.SourcePath) && !Directory.Exists(graft.SourcePath)) throw new IOException("its mod is gone");
 # 00cf43c6  MainFormAddParts.cs:135  
 #     Note = PartSourceGone(r.Key) ? "its mod is gone" : r.Value ? ReplacePlanner.N((r.Key.Files ?? new List<string>()).Count, "file") : "off", NoteAccen...
 en: its mod is gone
 tr: 元のMODがありません
 
-# e879dd7c  InstallerParts.cs:523  IOException()
+# e879dd7c  InstallerParts.cs:535  IOException()
 #     if ((File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0) throw new IOException("The outfit folder contains a link; the Manager won't...
 en: The outfit folder contains a link; the Manager won't copy it.
 tr: コスチュームのフォルダーにリンクが含まれています。Managerはこれをコピーしません。
@@ -7738,69 +7738,76 @@ tr: これらのオプションは複数のファイターを変更します。1
 en: No fighter found in these options.
 tr: これらのオプションにファイターが見つかりません。
 
-# aafeea57  MainFormAddParts.cs:237  Work()  | {0} = Installer.OptionText(selection); {1} = target.Name
+# d981bd27  MainFormAddParts.cs:238  Work()
+#     try { Work("Reading the mod…", delegate { return new[] { Installer.ReadTextures(selection, sevenZip) }; }, delegate(Func<string, IEnumerable<string...
+# d981bd27  MainFormBatch.cs:345  SetBatchItem()
+#     PostToUi(delegate { SetBatchItem(item, BatchStates.Working, "Reading the mod…"); });
+en: Reading the mod…
+tr: MODを読み込み中…
+
+# aafeea57  MainFormAddParts.cs:246  Work()  | {0} = Installer.OptionText(selection); {1} = target.Name
 #     Work("Adding " + Installer.OptionText(selection) + " to " + target.Name + "…", delegate { return Installer.AddToOutfit(target, root, selection, sev...
 en: Adding {0} to {1}…
 tr: {0}を{1}に追加中…
 
-# 862d84f7  MainFormAddParts.cs:275  Text =
+# 862d84f7  MainFormAddParts.cs:284  Text =
 #     Text = "Add to an installed outfit"; StartPosition = FormStartPosition.CenterParent;
 en: Add to an installed outfit
 tr: インストール済みのコスチュームに追加
 
-# 8a70ec3b  MainFormAddParts.cs:280  Text =
+# 8a70ec3b  MainFormAddParts.cs:289  Text =
 #     var note = new Label { UseMnemonic = false, Dock = DockStyle.Top, Height = 44, ForeColor = Palette.Muted, Font = Palette.Small, Padding = new Paddi...
 en: Copied into the outfit you pick; its files with the same names are replaced. Edit options and reinstalls of that outfit keep them.
 tr: 選んだコスチュームにコピーされ、同じ名前のファイルは置き換えられます。そのコスチュームの「オプションを編集」や再インストールでも残ります。
 
-# 477fbac6  MainFormAddParts.cs:281  Text =  | {0} = character.ToUpperInvariant()
+# 477fbac6  MainFormAddParts.cs:290  Text =  | {0} = character.ToUpperInvariant()
 #     var caption = new Label { UseMnemonic = false, Dock = DockStyle.Top, Height = 28, Font = new Font(Lang.UiFont, 8F, FontStyle.Bold), ForeColor = Pal...
 en: {0} OUTFITS
 tr: {0}のコスチューム
 
-# adfe5f9a  MainFormAddParts.cs:282  Empty =  | {0} = character
+# adfe5f9a  MainFormAddParts.cs:291  Empty =  | {0} = character
 #     rows = new OutfitRows(rowHeight) { Dock = DockStyle.Top, Name = "addPartsOutfits", AccessibleName = character + " outfits", Empty = "No " + charact...
 en: No {0} outfit installed by the Manager yet. Install one first.
 tr: Managerでインストールした{0}のコスチュームはまだありません。先にインストールしてください。
 
-# f0171c60  MainFormAddParts.cs:289  
+# f0171c60  MainFormAddParts.cs:298  
 #     string slot = built.Count == 0 ? "No outfit body" : String.Join(", ", built.Select(f => "Outfit " + Int32.Parse(f)));
 en: No outfit body
 tr: コスチュームのボディなし
 
-# 11ee073e  MainFormAddParts.cs:290    | {0} = mismatch
+# 11ee073e  MainFormAddParts.cs:299    | {0} = mismatch
 #     string why = mismatch != null ? " · these files are for " + mismatch : leftOut != null ? " · adds its " + ReplacePlanner.N(fit.Count, "file") + ", ...
 en: · these files are for {0}
 tr: ・このファイルは{0}用です
 
-# 3cd1565a  MainFormAddParts.cs:290    | {0} = ReplacePlanner.N(fit.Count, "file"); {1} = leftOut
+# 3cd1565a  MainFormAddParts.cs:299    | {0} = ReplacePlanner.N(fit.Count, "file"); {1} = leftOut
 #     string why = mismatch != null ? " · these files are for " + mismatch : leftOut != null ? " · adds its " + ReplacePlanner.N(fit.Count, "file") + ", ...
 en: · adds its {0}, not the ones for {1}
 tr: ・{0}を追加します（{1}用のファイルは除きます）
 
-# eaa81bfb  MainFormAddParts.cs:291  
+# eaa81bfb  MainFormAddParts.cs:300  
 #     rows.Add(o, o.Name, slot + (o.Enabled ? "" : " · disabled") + why, fit != null, fit == null ? 0 : fit.Count);
 en: · disabled
 tr: ・無効
 
-# cf87367b  MainFormAddParts.cs:299  FlatButton()  | {0} = ReplacePlanner.N(fileCount, "file")
+# cf87367b  MainFormAddParts.cs:308  FlatButton()  | {0} = ReplacePlanner.N(fileCount, "file")
 #     addButton = new FlatButton("Add " + ReplacePlanner.N(fileCount, "file"), true) { Width = 150, Dock = DockStyle.Right, Font = Palette.Small, Name = ...
-# cf87367b  MainFormAddParts.cs:318  Text =  | {0} = ReplacePlanner.N(target == null ? fileCount : rows.SelectedFiles, "file")
+# cf87367b  MainFormAddParts.cs:327  Text =  | {0} = ReplacePlanner.N(target == null ? fileCount : rows.SelectedFiles, "file")
 #     addButton.Text = "Add " + ReplacePlanner.N(target == null ? fileCount : rows.SelectedFiles, "file");
 en: Add {0}
 tr: {0}を追加
 
-# bc5928fd  MainFormAddParts.cs:319  
+# bc5928fd  MainFormAddParts.cs:328  
 #     summary.Text = target == null ? (rows.Count == 0 ? "" : "Choose an outfit.") : "Into " + target.Name;
 en: Choose an outfit.
 tr: コスチュームを選んでください。
 
-# 7ac51bde  MainFormAddParts.cs:319    | {0} = target.Name
+# 7ac51bde  MainFormAddParts.cs:328    | {0} = target.Name
 #     summary.Text = target == null ? (rows.Count == 0 ? "" : "Choose an outfit.") : "Into " + target.Name;
 en: Into {0}
 tr: 追加先：{0}
 
-# 03b3c110  MainFormAddParts.cs:345  
+# 03b3c110  MainFormAddParts.cs:354  
 #     internal string RowTextForTest(int index) { Row r = items[index]; return r.Title + " | " + r.Detail + (r.Usable ? "" : " | muted"); }
 en: | muted
 tr: | muted
@@ -7940,11 +7947,6 @@ tr: {0}をインストール中…
 #     if (token.IsCancellationRequested) { for (int j = i; j < items.Count; j++) { BatchItem rest = items[j]; PostToUi(delegate { SetBatchItem(rest, Batc...
 en: Cancelled before it started
 tr: 開始前にキャンセルしました
-
-# d981bd27  MainFormBatch.cs:345  SetBatchItem()
-#     PostToUi(delegate { SetBatchItem(item, BatchStates.Working, "Reading the mod…"); });
-en: Reading the mod…
-tr: MODを読み込み中…
 
 # edc7cbcb  MainFormBatch.cs:346  Report()  | {0} = label; {1} = (i + 1); {2} = items.Count
 #     OperationContext.Report("Installing " + label + " (" + (i + 1) + "/" + items.Count + ")", i, items.Count);
@@ -12588,17 +12590,17 @@ tr: パーツの読み込み中にコスチュームのフォルダーが変更�
 en: a mod changed while its part was read
 tr: パーツの読み込み中にMODが変更されました
 
-# 812a8659  MaterialCheck.cs:176  Format()
+# 812a8659  MaterialCheck.cs:189  Format()
 #     ? "{0} is a material file made for another model. Here it goes on {1}'s model, and it uses {2} that neither the game nor this recipe has ({3}). {1}...
 en: {0} is a material file made for another model. Here it goes on {1}'s model, and it uses {2} that neither the game nor this recipe has ({3}). {1} will not look right in game and may not show at all.
 tr: {0}は別のモデル用に作られたマテリアルファイルです。ここでは{1}のモデルに使われ、ゲームにもこのレシピにもない{2}を使います（{3}）。{1}はゲーム内で正しく表示されず、まったく表示されない可能性もあります。
 
-# bd0802b9  MaterialCheck.cs:177  Format()
+# bd0802b9  MaterialCheck.cs:190  Format()
 #     : "{0} is material files made for another model. Here it goes on {1}'s model, and it uses {2} that neither the game nor this recipe has ({3}). {1} ...
 en: {0} is material files made for another model. Here it goes on {1}'s model, and it uses {2} that neither the game nor this recipe has ({3}). {1} will not look right in game and may not show at all.
 tr: {0}は別のモデル用に作られたマテリアルファイルです。ここでは{1}のモデルに使われ、ゲームにもこのレシピにもない{2}を使います（{3}）。{1}はゲーム内で正しく表示されず、まったく表示されない可能性もあります。
 
-# 39849f9a  MaterialCheck.cs:178  N()  | {0} = a number. English says "1 texture", "2 textures"
+# 39849f9a  MaterialCheck.cs:191  N()  | {0} = a number. English says "1 texture", "2 textures"
 #     topFirst[i].Shown, replaced, ReplacePlanner.N(missing.Count, "texture"), list);
 # 39849f9a  ReplacePlanner.cs:169  N()  | {0} = a number. English says "1 texture", "2 textures"
 #     if (texRenamed > 0) plan.Items.Add(new HealthItem("fix", N(texRenamed, "texture") + " renamed from .tex.143230113 to .tex." + reference.TexVersion ...
@@ -12607,7 +12609,7 @@ tr: {0}は別のモデル用に作られたマテリアルファイルです。�
 en: {0} texture
 tr: テクスチャ{0}件
 
-# 4c7cb410  MaterialCheck.cs:178  N()  | {0} = a number. English says "1 texture", "2 textures"
+# 4c7cb410  MaterialCheck.cs:191  N()  | {0} = a number. English says "1 texture", "2 textures"
 #     topFirst[i].Shown, replaced, ReplacePlanner.N(missing.Count, "texture"), list);
 # 4c7cb410  ReplacePlanner.cs:169  N()  | {0} = a number. English says "1 texture", "2 textures"
 #     if (texRenamed > 0) plan.Items.Add(new HealthItem("fix", N(texRenamed, "texture") + " renamed from .tex.143230113 to .tex." + reference.TexVersion ...
@@ -12616,17 +12618,17 @@ tr: テクスチャ{0}件
 en: {0} textures
 tr: テクスチャ{0}件
 
-# 8ebea5fb  MaterialCheck.cs:179  Format()
+# 8ebea5fb  MaterialCheck.cs:192  Format()
 #     if (bringers.Count > 0) note += " " + (bringers.Count <= 2 ? String.Format("Those textures come with {0} of {1}.", String.Join(" and ", bringers), ...
 en: Those textures come with {0} of {1}.
 tr: そのテクスチャは{1}の{0}に含まれています。
 
-# be14fc5e  MaterialCheck.cs:179  Format()
+# be14fc5e  MaterialCheck.cs:192  Format()
 #     if (bringers.Count > 0) note += " " + (bringers.Count <= 2 ? String.Format("Those textures come with {0} of {1}.", String.Join(" and ", bringers), ...
 en: Those textures come with {0} other options of {1}.
 tr: そのテクスチャは{1}のほかのオプション{0}件に含まれています。
 
-# 5c69d647  MaterialCheck.cs:180  note +=  | {0} = replaced
+# 5c69d647  MaterialCheck.cs:193  note +=  | {0} = replaced
 #     note += " Take it off, or use a look that " + replaced + " brings itself.";
 en: Take it off, or use a look that {0} brings itself.
 tr: 外すか、{0}自体が持つ見た目を使ってください。

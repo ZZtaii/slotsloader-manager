@@ -42,11 +42,7 @@ namespace SlotsInstaller
                     List<NativeAsset> unread = materials.Where(a => !known.ContainsKey(a.EntryPath)).ToList();
                     if (unread.Count > 0)
                         using (var reader = new SourceReader(package.SourcePath, sevenZip, package.PreviewEntries, package.PreviewSourceStamp))
-                            foreach (NativeAsset a in unread)
-                            {
-                                OperationContext.ThrowIfCancellationRequested();
-                                known[a.EntryPath] = Named(reader.ReadBytes(a.EntryPath, LargestMaterial));
-                            }
+                            foreach (var material in MaterialCheck.ReadAll(reader, unread.Select(a => a.EntryPath), LargestMaterial)) known[material.Key] = Named(material.Value);
                     return Missing(materials.SelectMany(a => known[a.EntryPath]), files.Select(a => a.DestinationPath), Lookup(gameRoot));
                 }
             });
@@ -63,13 +59,14 @@ namespace SlotsInstaller
         }
         private static List<string> Named(byte[] material) { return MaterialCheck.Textures(material).Where(t => Folder.IsMatch(t)).ToList(); }
         private static Func<Func<string, bool>> Lookup(string gameRoot) { return () => MaterialCheck.GameLookup(gameRoot); }
-        // A note is never a reason an install or a check fails.
+        // A note is never a reason an install or a check fails: only a cancel goes on (review: 7-Zip blocked by Windows is a
+        // Win32Exception, which stopped the install).
         private static List<string> Judge(Func<List<string>> work)
         {
             try { return work(); }
             catch (Exception ex)
             {
-                if (!(ex is IOException || ex is InvalidDataException || ex is UnauthorizedAccessException || ex is ArgumentException)) throw;
+                if (ex is OutOfMemoryException || ex is OperationCanceledException) throw;
                 Program.LogLine("Base textures not checked (" + ex.GetType().Name + ": " + ex.Message + ").");
                 return new List<string>();
             }

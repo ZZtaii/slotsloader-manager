@@ -26,6 +26,14 @@
   (PAKs, loose files) has any of them, the footer, the Report, the result, the queue, `install-extra` and an installed
   outfit's check name the pack; Replace original too (footer, Report, result, queue, installed check). Judged by files, not author; never refuses. User's library: 44 mods warned, 11 silent
   (their Mai C1 pack is installed), no other mod of 806.
+- Review of the 1.6 work before the merge (22 Dec 2026), each with a check:
+  - Add to outfit: options that share a file go on as one part each, and a texture one of them brings for the other's
+    material was judged for its own part alone. The add failed with "The mod changed after it was opened"; a reinstall
+    left the part out. The files an addition was made with now stay.
+  - Add to outfit read the materials of a mod with files for several outfits on the UI thread; now on the worker.
+  - The base-texture note let some errors through (7-Zip blocked by Windows), which stopped the install. Only a cancel does now.
+  - Material files of a RAR or 7Z come out of one 7-Zip run instead of one run each.
+  - The same mod installed again kept the forecast's names until the next start, although the loader's list still held.
 
 ### Manager 1.5: leftover files, a release check that wrote into the game (19 Dec 2026, 1.5)
 

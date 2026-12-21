@@ -47,6 +47,19 @@ namespace SlotsInstaller
             return found;
         }
 
+        // 22 Dec 2026 (review): material files of a mod by entry path, a RAR's or 7Z's in one 7-Zip run (one run each took
+        // seconds in a solid archive). When that fails (a path too long for the temporary folder), one by one.
+        internal static Dictionary<string, byte[]> ReadAll(SourceReader reader, IEnumerable<string> entryPaths, int limit)
+        {
+            List<string> paths = entryPaths.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            if (reader.UsesSevenZip && paths.Count > 1 && paths.All(reader.Entries.ContainsKey))
+                try { return reader.ReadManyBytes(paths.Select(p => reader.Entries[p]), limit); }
+                catch (IOException ex) { Program.LogLine("Material files are read one by one (" + ex.Message + ")."); }
+            var read = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
+            foreach (string path in paths) { OperationContext.ThrowIfCancellationRequested(); read[path] = reader.ReadBytes(path, limit); }
+            return read;
+        }
+
         // Whether the game has a texture: in one of its PAKs, or as a loose file another mod installed. Null when the
         // game can't be read (then nothing is judged).
         internal static Func<string, bool> GameLookup(string gameRoot)

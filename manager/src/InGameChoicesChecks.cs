@@ -356,6 +356,13 @@ namespace SlotsInstaller
                 entry = GameNameMap.Of(GameNameMap.Read(game), "Juri/FC Flat.zip");
                 Require(entry != null && entry.Outfits.Count == 3 && entry.Outfits[at + " - Main outfit"] == "FC Flat: Main outfit" && entry.Outfits[at + " - C4 Hair"] == "FC Flat: C4 Hair" && entry.Outfits[at + " - Off"] == "FC Flat: Off",
                     "names beside a combination that is no outfit: " + (entry == null ? "none" : String.Join(" | ", entry.Outfits.Select(o => o.Key + " = " + o.Value))));
+                // the same mod installed again: the loader's list has exactly these outfits, so what it says of them still counts
+                listed(row("Main outfit", "\"Outfit I\"") + ", " + row("Barefoot, bigger feet", "null"), DateTime.UtcNow.AddMinutes(-10));
+                GameNameMap.SyncDefaults(game, costumes);
+                entry = GameNameMap.Of(GameNameMap.Read(game), "Juri/FC Flat.zip");
+                Require(entry != null && entry.Outfits.Count == 1 && entry.Outfits[at + " - Main outfit"] == "FC Flat: Main outfit", "names after the same mod is installed again: " + (entry == null ? "none" : String.Join(" | ", entry.Outfits.Select(o => o.Key + " = " + o.Value))));
+                listed(row("Main outfit", "\"Outfit I\"") + ", " + row("C4 Hair", "\"Outfit II\""), DateTime.UtcNow.AddMinutes(10));
+                GameNameMap.SyncDefaults(game, costumes);
                 // a typed name stays although the next version's forecast doesn't list its outfit
                 List<NameRow> rows = GameNameMap.Rows(game, "Juri/FC Flat.zip"); rows.Single(r => r.Key == at + " - C4 Hair").Given = "Mine"; GameNameMap.Save(game, costumes, "Juri/FC Flat.zip", rows);
                 File.SetLastWriteTimeUtc(list, DateTime.UtcNow.AddMinutes(-10));

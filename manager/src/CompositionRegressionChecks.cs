@@ -233,6 +233,10 @@ namespace SlotsInstaller
             Require(missing(new[]{body},new[]{"natives/STM/Product/Model/esf/esf028/C01/01/Body_ALBD.tex.241101895"},new string[0])=="","textures the mod brings itself");
             bool asked=false; BaseTextures.Missing(new[]{stock},new string[0],()=>{asked=true; return null;}); Require(!asked,"the game is read for a mod that needs no pack");
             Require(BaseTextures.Missing(new[]{body},new string[0],()=>null).Count==0,"no verdict without a readable game");
+            // A note never stops an install, whatever fails while it is made (7-Zip blocked by Windows: Win32Exception); a cancel does.
+            Func<Exception,IEnumerable<string>> fails=ex=>new[]{"a.mdf2.40"}.Select<string,string>(x=>{throw ex;});
+            Require(BaseTextures.MissingIn(Path.GetTempPath(),fails(new System.ComponentModel.Win32Exception(5)),"").Count==0,"a failed read must give no note");
+            bool cancelled=false; try { BaseTextures.MissingIn(Path.GetTempPath(),fails(new OperationCanceledException()),""); } catch (OperationCanceledException) { cancelled=true; } Require(cancelled,"a cancel must stop the read");
         }
         // 19 Dec 2026 (player reports: Ingrid's Monoid colours in esf032/000, a SiRN Bison material in esf026/000, voice and
         // announcer banks, avatar battle data): no file of an outfit and no model = no outfit (Composer.NoOutfit). Extra

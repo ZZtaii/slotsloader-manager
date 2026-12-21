@@ -231,8 +231,17 @@ namespace SlotsInstaller
             if (String.IsNullOrEmpty(character)) { SetPageStatus(libraryPage, codes.Count > 1 ? "These options change several fighters; tick one fighter's options." : "No fighter found in these options.", Palette.Accent); return; }
             // Outfits the Manager composed (enabled or disabled); manual drops and Install all variants copies are not rewritten.
             List<InstalledOutfit> outfits = installed.Where(o => o.Managed && String.Equals(o.Character, character, StringComparison.OrdinalIgnoreCase)).OrderByDescending(o => o.Enabled).ThenBy(o => o.Name, StringComparer.OrdinalIgnoreCase).ToList();
+            string sevenZip = config.SevenZipPath, modName = package.Name;
+            // 22 Dec 2026 (review): the materials are read on the worker, a RAR or 7Z froze the window. Reading is no new change: Undo stays.
+            if (Installer.SelectionFolders(selection).Count(f => f != "000") < 2) { ChooseOutfitFor(selection, modName, character, outfits, p => new string[0]); return; }
+            bool previous = keepUndo; keepUndo = true;
+            try { Work("Reading the mod…", delegate { return new[] { Installer.ReadTextures(selection, sevenZip) }; }, delegate(Func<string, IEnumerable<string>>[] textures) { ChooseOutfitFor(selection, modName, character, outfits, textures[0]); }); }
+            finally { keepUndo = previous; }
+        }
+        private void ChooseOutfitFor(CompositionPlan selection, string modName, string character, List<InstalledOutfit> outfits, Func<string, IEnumerable<string>> textures)
+        {
             InstalledOutfit target;
-            if (!AddPartsForm.Choose(this, package.Name, Installer.OptionText(selection), selection.Files.Count, character, selection.Files.Keys.ToList(), outfits, Installer.ReadTextures(selection, config.SevenZipPath), out target)) return;
+            if (!AddPartsForm.Choose(this, modName, Installer.OptionText(selection), selection.Files.Count, character, selection.Files.Keys.ToList(), outfits, textures, out target)) return;
             string root = config.CostumeRoot, sevenZip = config.SevenZipPath;
             Work("Adding " + Installer.OptionText(selection) + " to " + target.Name + "…", delegate { return Installer.AddToOutfit(target, root, selection, sevenZip); }, delegate(InstallResult result)
             {
