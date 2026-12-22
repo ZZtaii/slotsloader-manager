@@ -594,6 +594,21 @@ bool is_backup_name(const std::string& file_name) {
     return lower(file_name).find(".old-") != std::string::npos;
 }
 
+std::string ags_aside_name(int n) {
+    std::string out = std::string(kAgsSlot) + ".other-program";
+    if (n > 0) out += "." + std::to_string(n);
+    return out;
+}
+
+bool is_ags_moved_name(const std::string& rel) {
+    const std::string l = lower(rel), aside = ags_aside_name(0);
+    if (l == kAgsChain || l == aside) return true;
+    if (l.size() <= aside.size() + 1 || l.compare(0, aside.size() + 1, aside + ".") != 0) return false;
+    for (size_t i = aside.size() + 1; i < l.size(); ++i)
+        if (l[i] < '0' || l[i] > '9') return false;
+    return true;
+}
+
 // ---- addresses ---------------------------------------------------------------------------------------------------------------------
 std::string asset_url(const std::string& tag, const std::string& asset) {
     return std::string("https://github.com/") + kRepo + "/releases/download/" + tag + "/" + asset;

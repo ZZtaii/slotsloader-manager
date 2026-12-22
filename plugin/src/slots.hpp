@@ -162,6 +162,7 @@ namespace menus {
         ReplaySettings,     // the Replays menu's Settings tab
         MusicVolume,        // the Music Player: Y sets the focused track's volume (music_volume.cpp; the file applies either way)
         TrainingMusicRow,   // Options > Audio: Training Music Volume (music_volume.cpp; the file's "training" applies either way)
+        DiSonarRow,         // Options > Audio: Drive Impact Sonar (di_sonar.cpp; di_sonar.json applies either way)
         kItems
     };
     bool shown(Item item);

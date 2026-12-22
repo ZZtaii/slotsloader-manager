@@ -2,6 +2,25 @@
   "format": "sf6suite-notes-1",
   "releases": [
     {
+      "version": "1.77.0",
+      "date": "2026-12-22",
+      "new": [
+        "Drive Impact Sonar: a new row in Options > Audio, under Training Music Volume. From 1 to 10, rising sonar pings play over a Drive Impact's startup sound until it hits, for both players, offline and online. 0 turns it off, and it starts at 0."
+      ]
+    },
+    {
+      "version": "1.76.0",
+      "date": "2026-12-21",
+      "new": [
+        "Zen Mode: each row now has four values: Show, Hide Mine, Hide Opponent's and Hide Both. Opponent's means every other player. Your settings are kept: a hidden row becomes Hide Both.",
+        "Replay Menu: Start Combo Recording, Send Symptoms and the mod's other rows there now have a green background, so they stand out."
+      ],
+      "fixed": [
+        "Zen Mode: with only the Ranks row shown, the result screen of a Ranked match still showed names, League Points and MR.",
+        "Updates and the Manager no longer replace another program's amd_ags_x64.dll: it is kept as amd_ags_x64_chain.dll, which the Slots Loader loads, and the Manager's uninstall puts it back. The in-game updater does so from the next update on."
+      ]
+    },
+    {
       "version": "1.75.1",
       "date": "2026-12-20",
       "new": [
