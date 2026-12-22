@@ -13,10 +13,17 @@ the public repository and the source from the same tag in the private one.
 Synced to: `4eae38e6d8f826798aa8a220aabfdabea8bd21a8` (release `v1.75.1`).
 
 **Source ahead of the Manager's loader (19 Dec 2026, again 21 Dec 2026).** The source above is v1.75.1 (Slots Loader 1.44.2), but
-`dependencies.json` still offers Managers the carried pre-release `slotsloader-v1.42.0.1-fixes` (Slots Loader 1.42.0.1:
-Wael's 1.42.0 zip, slimmed, with `amd_ags_x64.dll` built from the source of that time and `modinfo.ini` saying
-1.42.0.1), held back on purpose so Managers are not asked to update before the next Manager release. Its two carried
-changes are in the suite now: v1.73.8's `costumes/` and `common/` were byte for byte that source, and v1.75.1 leaves
+`dependencies.json` offers Managers the carried pre-release `slotsloader-v1.42.0.2-fixes` (Slots Loader 1.42.0.2:
+Wael's 1.42.0 zip, slimmed, with its own `amd_ags_x64.dll` and `modinfo.ini` saying 1.42.0.2), held back on purpose from
+the suite's newer loaders. The DLL is the source of 1.42.0.1 (v1.73.5 plus the two changes below) with
+`costumes/loader/loader_core.cpp` as it is here. It carries three changes.
+
+**Not in the suite yet (22 Dec 2026): borrowed physics**, `costumes/loader/loader_core.cpp` (`borrow_parts`,
+`LOADER_PAK_ID`). An outfit that takes its hair from another outfit (most Outfit 5s) also gets the mod's physics for it:
+the `.chain` or `.jcns` file and the user file that names it. Before, such hair hung stiff as an extra outfit. **The
+next sync takes this change out again**, in the source and in the zip: send it to Wael, or carry it on that release too.
+
+The other two are in the suite now: v1.73.8's `costumes/` and `common/` were byte for byte that source, and v1.75.1 leaves
 `costumes/` as it was and only adds `common/vfx_colour_table.*`:
 
 - Wael3rd/SF6_ModSuite_Private#12, alternative lists (`costumes/loader/loader_core.cpp`, `docs/RUNTIME_OPTIONS.md`,
@@ -34,7 +41,8 @@ request #99.)
 Until then the sync treats v1.75.1 as done (a carried build: its pre-release tag has a name after the version) and
 opens nothing. The next suite release is synced as always, with `dependencies.json` moving to it.
 
-The paths in [.github/upstream-paths.txt](.github/upstream-paths.txt) are byte for byte that commit:
+The paths in [.github/upstream-paths.txt](.github/upstream-paths.txt) are byte for byte that commit, except
+`costumes/loader/loader_core.cpp` (borrowed physics, above):
 
 - the Slots Loader: `costumes/`, `plugin/`, `common/`, `proxy/`, `stages/`, `updater/`, `tools/`, `packaging/`,
   `build.bat`, `TESTING.md`, `THIRD_PARTY.md`;

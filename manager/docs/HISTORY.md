@@ -2,6 +2,21 @@
 
 ## Next
 
+### Slotsloader 1.42.0.2: borrowed hair keeps its physics (22 Dec 2026, 1.6 rebuild)
+
+- The user's Kimberly C5 mod wears the hair of her Outfit 2: as an extra outfit the braids hung stiff, as a replacement
+  they moved. Outfit 5 borrows its hair, and the scene names the lending outfit's `_chain.user`, a file beside the part's
+  folder that `borrow_parts` did not see. The mod's hair came into the slot and moved with the game's chain.
+- `borrow_parts` now takes the chain (`.chain`) and joint constraint (`.jcns`) files the mod ships in the lending folder,
+  and the user file that names them: the mod's own, else a slot copy of the game's. Only the scene and the slot's copies
+  are repointed.
+- Compared with the loader before the change on the user's library as installed (117 slots, 10,877 files in both): only the four slots of that
+  mod differ. Of 904 library sources no other mod is affected today. Seven made cases (four fighters, with and without the user file, joint
+  constraints) all reach the mod's physics; none did before. The user checked Kimberly in the game. The chain-only and joint constraint
+  cases are checked offline only.
+- A carried build (UPSTREAM.md): the pre-release `slotsloader-v1.42.0.2-fixes`. The plugin is unchanged. Its new pak id
+  rebuilds the outfits once.
+
 ### Short names from the first start, Uninstall dependencies (22 Dec 2026, 1.6 rebuild)
 
 - The user's Desert Chun C1, a rebuilt Install all variants ZIP, showed "Chun-Li/Desert Chun C1.zip/Desert Chun C1/01

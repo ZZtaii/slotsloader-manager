@@ -17,6 +17,7 @@ A Windows mod manager for Street Fighter 6. It installs mods from your ZIP, RAR,
   - Install all variants outfits show short names in the game from the first start, without Nexus Mods' file numbers and never two alike.
   - Settings → Game files & replacements → Uninstall dependencies removes Slotsloader and Native Core and keeps REFramework.
   - The Manager warns when a swap mod's base textures (robhal's ORIGINAL TEXTURE FILES packs) aren't installed.
+  - Comes with Slotsloader 1.42.0.2: as an extra outfit, a mod's hair keeps its own physics on outfits that borrow their hair from another outfit. Before, it could hang stiff, such as braids on Kimberly's Outfit 5. The first start after updating rebuilds mod outfits once.
 
 - 1.5:
   - Mods with no outfit of their own (sounds, shared parts, game data) open in Replace original, also in an Extra outfit install queue.
