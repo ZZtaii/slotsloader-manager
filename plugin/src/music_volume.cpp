@@ -542,6 +542,7 @@ int64_t g_row_group = -1, g_row_entry = -1;
 int g_row_shown = kTrainingDefault;          // the value the row holds
 std::string g_row_built;                     // the texts it was made with
 int g_place_tries = 0;
+int g_row_serial = 0;                        // +1 at each row made (row_serial: the Drive Impact Sonar row follows it)
 std::atomic<int> g_row_in{ -1 };             // a value the player gave the row (on_value), taken by the next frame; -1 none
 
 // For the log: the game row the placed one comes under (the section's last row of the game's), once found
@@ -583,6 +584,7 @@ bool row_make(const std::string& title, const std::string& desc, const char** wh
     a->opt_ensure_built(C());
     g_row_shown = static_cast<int>(d.value);
     g_row_built = title + "\x1d" + desc;
+    ++g_row_serial;
     return true;
 }
 void row_frame() {
@@ -1715,6 +1717,7 @@ bool menus_y_held() {
     if (kb_y.scans.empty() && kb_y.vks.empty()) read_bindings("the Fighting Ground list's Training shortcut");
     return read_keys().y();
 }
+int row_serial() { return g_row_serial; }
 bool on_value(int64_t entry, int64_t value) {
     if (g_row_entry < 0 || entry != g_row_entry) return false;
     g_row_in.store(clamp_training(static_cast<double>(value)));     // numbers only here: the next frame writes and applies it

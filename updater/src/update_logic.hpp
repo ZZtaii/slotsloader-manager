@@ -163,6 +163,14 @@ bool check_allowed(const State& s, bool manager_mode, std::string* why);
 std::string backup_name(const std::string& file_name, const std::string& version, int n);   // n > 0: ".1", ".2"... when taken
 bool is_backup_name(const std::string& file_name);
 
+// ---- amd_ags_x64.dll holding another program's proxy when a package's is written (swap_in): that file becomes amd_ags_x64_chain.dll,
+// which the loader's proxy loads (proxy/slots_proxy.cpp); a chain file there already stays, and the slot's file goes aside as
+// amd_ags_x64.dll.other-program (".1", ".2"... when taken). Neither is an old copy: never cleaned up.
+constexpr const char* kAgsSlot = "amd_ags_x64.dll";
+constexpr const char* kAgsChain = "amd_ags_x64_chain.dll";
+std::string ags_aside_name(int n);
+bool is_ags_moved_name(const std::string& rel);     // kAgsChain or an ags_aside_name, at the game's root
+
 // ---- the GitHub addresses: fixed, nothing in a file changes them ----
 constexpr const char* kRepo = "Wael3rd/SF6-ModSuite";
 constexpr const char* kManifestUrl = "https://github.com/Wael3rd/SF6-ModSuite/releases/latest/download/manifest.json";

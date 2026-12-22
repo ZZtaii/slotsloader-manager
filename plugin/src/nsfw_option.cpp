@@ -38,6 +38,7 @@
 #include "raw_dr.hpp"
 #include "raw_dr_logic.hpp"
 #include "music_volume.hpp"
+#include "di_sonar.hpp"
 
 namespace slots::nsfwopt {
 namespace {
@@ -405,6 +406,7 @@ bool make_row(const char** why) {
 bool on_value(int64_t entry, int64_t value) {
     if (uipacks::on_value(entry, value)) return true;
     if (musicvol::on_value(entry, value)) return true;    // Options > Audio's Training Music Volume (music_volume.cpp)
+    if (disonar::on_value(entry, value)) return true;     // Options > Audio's Drive Impact Sonar (di_sonar.cpp)
     if (g_entry_dist >= 0 && entry == g_entry_dist) {     // choice: 1 = Game, 2 = +5 cm ... 21 = +100 cm ... 31 = +200 cm
         const int cm = throwkd::dist_of_choice(value);
         if (cm != g_shown_dist) {

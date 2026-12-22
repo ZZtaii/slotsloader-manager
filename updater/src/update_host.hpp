@@ -22,7 +22,8 @@
 
 namespace sf6up::host {
 
-constexpr uint32_t kUpdaterVersion = 12;       // raise when the updater's behaviour changes: the newest copy runs
+constexpr uint32_t kUpdaterVersion = 13;       // raise when the updater's behaviour changes: the newest copy runs
+                                               // 13: another program's amd_ags_x64.dll kept as amd_ags_x64_chain.dll (swap_in)
                                                // 11: the manifest's signature checked (update_sign.hpp), older manifests refused
 constexpr uint32_t kRoleCore = 2, kRolePlugin = 1;
 
