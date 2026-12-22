@@ -11,9 +11,12 @@
   and the user file that names them: the mod's own, else a slot copy of the game's. Only the scene and the slot's copies
   are repointed.
 - Compared with the loader before the change on the user's library as installed (117 slots, 10,877 files in both): only the four slots of that
-  mod differ. Of 904 library sources no other mod is affected today. Seven made cases (four fighters, with and without the user file, joint
+  mod differ. Of 904 library sources no other mod is affected today. Seven made cases (six fighters, with and without the user file, joint
   constraints) all reach the mod's physics; none did before. The user checked Kimberly in the game. The chain-only and joint constraint
   cases are checked offline only.
+- Review before the merge: a mod's user file that names a chain in the outfit's own folder, in `000/` or nowhere, and a
+  chain of a version the game does not use, had the whole outfit left out. The mod's user file is now taken only when all
+  it names is there (else the game's stays), and follows the slot's copies. Eleven more made cases, none left out.
 - A carried build (UPSTREAM.md): the pre-release `slotsloader-v1.42.0.2-fixes`. The plugin is unchanged. Its new pak id
   rebuilds the outfits once.
 

@@ -13,8 +13,8 @@
         "repository": "ZZtaii/slotsloader-manager",
         "release": "slotsloader-v1.42.0.2-fixes",
         "file": "SF6_SlotsLoader_v1.42.0.2-fixes-manager.zip",
-        "size": 4559442,
-        "sha256": "77fe8bfd984e6b87ccd6aecd07cdd583fa25ab1b446d187ca855471dda1f25c2",
+        "size": 4561186,
+        "sha256": "0c74d821a08ef04065a41e9943b9f4aee8c41f61148d4607b5ee267ebb5f4536",
         "from_sha256": "601308a195d738b943482dd9254cf1820fdc01fd6c8b7d582598ef67666c8cb6",
         "skip": [
           "SF6_SlotsClean.exe",
