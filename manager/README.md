@@ -13,16 +13,17 @@ A Windows mod manager for Street Fighter 6. It installs mods from your ZIP, RAR,
 ## What changed
 
 - 1.6:
-  - Add to outfit takes mods with a file for each outfit, such as a body chain for Outfits 1, 2, 3 and 5: only the picked outfit's own files are added. The list says which files stay out.
-  - Install all variants outfits show short names in the game from the first start, without Nexus Mods' file numbers and never two alike.
+  - Add to outfit takes mods with a file for each outfit, such as a body chain: only the picked outfit's own files are added, and the list says which stay out.
+  - Install all variants outfits show short names from the first start, without Nexus Mods' file numbers.
   - Settings → Game files & replacements → Uninstall dependencies removes Slotsloader and Native Core and keeps REFramework.
   - The Manager warns when a swap mod's base textures (robhal's ORIGINAL TEXTURE FILES packs) aren't installed.
+  - Slotsloader 1.42.0.2: mod hair on outfits that borrow another outfit's hair no longer hangs stiff as an extra outfit.
 
 - 1.5:
   - Mods with no outfit of their own (sounds, shared parts, game data) open in Replace original, also in an Extra outfit install queue.
   - Stage mods with a REFramework script install as an extra stage; the script is removed with the stage.
   - A stage mod's music option that picks one of the game's songs plays on its extra stage.
-  - Textures with a mip table one row too tall are repaired, so the stage no longer loads without them.
+  - Textures with a mip table one row too tall are repaired, so the stage loads with them.
   - Replace original warns when a mod's sound is in another format than its sound bank expects: the game may play it silent.
   - When a mod keeps the outfit's mesh in an option of its own, Extra outfit names the option to tick.
   - Leftover files: loose files no mod manager lists show at the top of the Installed page, with Remove files and Undo.

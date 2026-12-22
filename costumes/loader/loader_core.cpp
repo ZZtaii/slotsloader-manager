@@ -191,7 +191,7 @@ static const int   N_OLD_TEX = 1;
 // (apply_outfit_labels), "Outfit VII" when it has none. Id of the static table's first name message ("Outfit I"),
 // static_meta.json msg_id_base.
 static const uint32_t STATIC_MSG_ID_BASE = 5000;
-static const char* LOADER_PAK_ID = "2026-12-12-fight-safe-options";   // was "2026-12-11-fight-safe-versions"; an option whose mesh has another number of materials than what the outfit loads there is never swapped live either (an outfit of its own, "Leon as Luke - Optional - Leon Hair"), nor a base copy; was "2026-12-11-merge-versions"; a version (or a choice of the versions) with a part of another number of materials is never swapped live (an outfit of its own, Heihachi "- Mask"), a material under an alpha map zero everywhere is not part of a look (Heihachi C3 = C1); was "2026-12-11-fixes-refs"; a modular mod's outfits for several game outfits are versions of one outfit (merge_versions), a version made for another game outfit with the base's look has no option of its own, a version's part goes where the base wears it (000/), an add-on of one version only is a choice of the versions
+static const char* LOADER_PAK_ID = "2026-12-22-borrowed-physics";   // was "2026-12-12-fight-safe-options"; the chain and constraint files a borrowed part takes from another folder come into the slot with their user file (borrow_parts); before: "2026-12-11-fight-safe-versions"; an option whose mesh has another number of materials than what the outfit loads there is never swapped live either (an outfit of its own, "Leon as Luke - Optional - Leon Hair"), nor a base copy; was "2026-12-11-merge-versions"; a version (or a choice of the versions) with a part of another number of materials is never swapped live (an outfit of its own, Heihachi "- Mask"), a material under an alpha map zero everywhere is not part of a look (Heihachi C3 = C1); was "2026-12-11-fixes-refs"; a modular mod's outfits for several game outfits are versions of one outfit (merge_versions), a version made for another game outfit with the base's look has no option of its own, a version's part goes where the base wears it (000/), an add-on of one version only is a choice of the versions
 static const char* LOADER_META_ID = "2026-11-27-swatch-area";   // was "2026-10-20-fastpak"; swatches weigh by triangles
 // The rules of game_swatches.json, in its key after the meta id: another value makes it again at the next launch, the pak
 // kept ("|ccvd|": a game outfit's colours in its colour list's order, Ex / Dx files included, 27/11)
@@ -3664,12 +3664,15 @@ static size_t repoint_moved_refs(std::vector<uint8_t>& d, const std::unordered_m
 // They move into the slot's folder under their own names (only the folder in the path changes: they can't meet
 // the slot's own files, which carry the slot's number), and the scene and the slot's material files point at
 // them. A material file of such a part the mod does not ship, that names one of the moved textures, gets a copy
-// in the slot too. Physics files of the part stay the game's. Runs after donate_parts (a part it took over is
-// in the slot's folder already).
+// in the slot too. The outfit's physics follow the same way: a chain or joint constraint file of another folder that the
+// mod ships, named by one of the scene's user files (_chain.user, _jcs.user), and such a user file of the mod. The user
+// file that names a moved file is the slot's own copy (the mod's, else the game's). Runs after donate_parts (a part it
+// took over is in the slot's folder already).
 static int borrow_parts(PakWriter& writer, std::unordered_set<std::string>& written_paths,
                         std::vector<uint8_t>& scene, const ModCostume& mc, const SlotInfo& slot,
                         PakReader& base_pak, const std::unordered_map<std::string, ModFileRef>& all_mod,
-                        const std::unordered_map<std::string, std::string>& suffixes) {
+                        const std::unordered_map<std::string, std::string>& suffixes,
+                        const std::unordered_map<std::string, std::string>& physics_resources) {
     const std::string& fd = slot.fighter_dir;
     const std::string& old_f = slot.original_folder;
     const std::string& new_f = slot.new_folder;
@@ -3736,19 +3739,110 @@ static int borrow_parts(PakWriter& writer, std::unordered_set<std::string>& writ
             np.replace(np.find(old_dir), old_dir.size(), "/" + fd + "/" + new_f + "/");
             if (written_paths.count(np) || moved_path.count(low)) continue;
             moved_path[low] = np;
-            moved[ref_key_of(low)] = new_f;
+            // A chain or constraint file of a version the game does not ask for stays unused: nothing follows it.
+            const std::string key = ref_key_of(low);
+            if ((str_ends_with(key, ".chain") || str_ends_with(key, ".jcns")) && scene_ref_pak_path(key, suffixes) != low) continue;
+            moved[key] = new_f;
         }
+    // Physics. The scene names a part's user file, that names the chain or the joint constraints, and either can be another
+    // outfit's: most Outfit 5s take the _chain.user of the hair they borrow, others (Chun-Li) have their own that
+    // names the lender's chain. The user file lies beside the part's folder, so the lines above don't see it: the
+    // mod's hair came into the slot and moved with the game's chain, whose joints it may not have (Kimberly Outfit 5 with
+    // the hair of Outfit 2 hung stiff). A replacement install has the mod's.
+    auto lent = [&](const std::string& low) -> const ModFileRef* {
+        std::string folder;
+        if (!other_folder(low, folder)) return nullptr;
+        for (auto* m : {&mc.files_donor, &mc.files_other}) if (auto it = m->find(low); it != m->end()) return &it->second;
+        return nullptr;
+    };
+    auto to_slot = [&](const std::string& low) {   // the same name in the slot's folder
+        std::string pf, folder, np = low;
+        if (!parse_model_folder(low, pf, folder)) return std::string();
+        const std::string od = "/" + fd + "/" + folder + "/";
+        const size_t at = np.find(od);
+        if (at == std::string::npos) return std::string();
+        return np.replace(at, od.size(), "/" + fd + "/" + new_f + "/");
+    };
+    auto take_file = [&](const std::string& low) {
+        const std::string np = to_slot(low);
+        if (np.empty()) return;
+        if (!moved_path.count(low)) {
+            if (written_paths.count(np)) return;
+            moved_path[low] = np;
+        }
+        moved[ref_key_of(low)] = new_f;
+    };
+    // What a user file names, lowercase, without the "@" some references start with.
+    auto names_of = [](const std::vector<uint8_t>& d) {
+        std::set<std::string> out;
+        for (size_t i = 0; i + 1 < d.size(); i += 2) {
+            size_t j = i; std::string s;
+            while (j + 1 < d.size() && d[j + 1] == 0 && d[j] >= 0x20 && d[j] < 0x7f) { s += (char)tolower(d[j]); j += 2; }
+            i = j;
+            s.erase(0, std::min(s.find_first_not_of("@ "), s.size()));
+            if (s.find('/') != std::string::npos && s.rfind('.') != std::string::npos) out.insert(s);
+        }
+        return out;
+    };
+    // The mod's chain or constraint file a name leads to, in the version the game asks for: the only one it loads.
+    auto lent_physics = [&](const std::string& s) {
+        if (!str_ends_with(s, ".chain") && !str_ends_with(s, ".jcns")) return std::string();
+        const std::string res = scene_ref_pak_path(s, suffixes);
+        return !res.empty() && lent(res) ? res : std::string();
+    };
+    // The mod's user file is taken only when all it names is there: in the slot, or the game's. An outfit whose
+    // files name one that exists nowhere is left out by the slot check; with the game's user file it stays, as before.
+    auto complete = [&](const std::set<std::string>& names, const std::set<std::string>& game_names) {
+        for (auto& s : names) {
+            if (moved.count(s) || physics_resources.count(s) || game_names.count(s)) continue;
+            if (const std::string res = lent_physics(s); !res.empty()) {
+                if (written_paths.count(to_slot(res))) return false;   // the slot has another file there
+                continue;
+            }
+            if (str_ends_with(s, ".havokcloth")) return false;   // its version is missing from some indexes: not looked up
+            const std::string res = scene_ref_pak_path(s, suffixes);
+            if (!res.empty() && !own_find(base_pak, pak_path_hash(std::string_view(res)))) return false;
+        }
+        return true;
+    };
+    std::map<std::string, std::string> game_users;   // user file of the game (or the slot's copy of it) -> its reference key
+    for (auto& r : scene_model_refs(scene, true)) {
+        const std::string key = str_lower(r.text);
+        const std::string path = scene_ref_pak_path(key, suffixes);
+        std::string pf, folder;
+        if (path.empty() || !parse_model_folder(path, pf, folder) || pf != fd || folder == "000") continue;
+        const std::string target = to_slot(path);
+        std::vector<uint8_t> d;
+        if (written_paths.count(target)) d = writer.get(pak_path_hash(std::string_view(target)));
+        else if (auto* e = own_find(base_pak, pak_path_hash(std::string_view(path)))) { auto v = base_pak.read(*e); d.assign(v.begin(), v.end()); }
+        std::set<std::string> names = names_of(d);
+        const ModFileRef* mine = lent(path);
+        if (mine) {
+            auto v = mine->read_data();
+            const std::set<std::string> own_names = names_of(std::vector<uint8_t>(v.begin(), v.end()));
+            if (complete(own_names, names)) names = own_names; else mine = nullptr;
+        }
+        bool names_moved = false;
+        for (auto& s : names) {
+            if (const std::string res = lent_physics(s); !res.empty()) take_file(res);
+            if (moved.count(s) && (str_ends_with(s, ".chain") || str_ends_with(s, ".jcns"))) names_moved = true;
+        }
+        if (mine) take_file(path);
+        else if (names_moved) game_users[path] = key;
+    }
     if (moved_path.empty()) return 0;
     const ModFileMaps own = {&mc.files_in_folder, &mc.files_other, &mc.files_donor, &mc.files_shared};
-    int files = 0, twins = 0, mdf_copies = 0;
+    int files = 0, twins = 0, mdf_copies = 0, user_copies = 0;
     for (auto& [low, np] : moved_path) {
         const ModFileRef* mf = nullptr;
         for (auto* m : own) { auto it = m->find(low); if (it != m->end()) { mf = &it->second; break; } }
         if (!mf) continue;
         const uint64_t h = pak_path_hash(std::string_view(np));
-        if (low.find(".mdf2.") != std::string::npos) {
+        if (low.find(".mdf2.") != std::string::npos || low.find(".user.") != std::string::npos) {
             std::vector<uint8_t> d = mf->read_data();
             repoint_moved_refs(d, moved, fd);
+            // and the physics files the slot has from the outfit's own folder or 000/
+            if (low.find(".user.") != std::string::npos) patch_resource_references(d, physics_resources);
             writer.add_uncompressed(h, std::move(d));
         } else put_mod_raw(writer, h, *mf);
         written_paths.insert(np);
@@ -3784,11 +3878,25 @@ static int borrow_parts(PakWriter& writer, std::unordered_set<std::string>& writ
         written_paths.insert(target);
         mdf_copies++;
     }
+    // The game's user files that name a moved chain or constraint file: the slot's copy names the slot's.
+    for (auto& [path, key] : game_users) {
+        const std::string target = to_slot(path);
+        const uint64_t th = pak_path_hash(std::string_view(target));
+        const bool there = written_paths.count(target) > 0;
+        std::vector<uint8_t> d;
+        if (there) d = writer.get(th);
+        else if (auto* e = own_find(base_pak, pak_path_hash(std::string_view(path)))) { auto v = base_pak.read(*e); d.assign(v.begin(), v.end()); }
+        if (d.empty() || repoint_moved_refs(d, moved, fd) == 0) continue;
+        if (there) writer.replace(th, std::move(d)); else writer.add_uncompressed(th, std::move(d));
+        written_paths.insert(target);
+        moved[key] = new_f;   // the scene follows it
+        user_copies++;
+    }
     const size_t in_scene = repoint_moved_refs(scene, moved, fd);
-    printf("      %d files of parts and textures this outfit takes from other folders of %s moved into the slot "
-           "(%d streaming twins, %d material copies), %zu scene references\n",
-           files, fd.c_str(), twins, mdf_copies, in_scene);
-    return files + mdf_copies;
+    printf("      %d files of parts, physics and textures this outfit takes from other folders of %s moved into the slot "
+           "(%d streaming twins, %d material copies, %d physics user file copies), %zu scene references\n",
+           files, fd.c_str(), twins, mdf_copies, user_copies, in_scene);
+    return files + mdf_copies + user_copies;
 }
 
 static void add_slot_files(PakWriter& writer,
@@ -4890,7 +4998,7 @@ static void add_slot_files(PakWriter& writer,
         }
         if (!vdata.empty()) {
             patched += donate_parts(writer, written_paths, vdata, *mc, slot, base_pak, inv.suffixes);
-            patched += borrow_parts(writer, written_paths, vdata, *mc, slot, base_pak, all_mod, inv.suffixes);
+            patched += borrow_parts(writer, written_paths, vdata, *mc, slot, base_pak, all_mod, inv.suffixes, physics_resources);
             patch_scene_minimal(vdata, fd, old_f, new_f,
                                 &written_paths, &inv.suffixes);
             // Second pass: patch 000/ references for parts we relocated

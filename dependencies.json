@@ -4,17 +4,17 @@
   "packages": {
     "slots_loader": {
       "name": "SF6 Slots Loader",
-      "version": "1.42.0.1",
+      "version": "1.42.0.2",
       "release": "v1.73.5",
       "file": "SF6_SlotsLoader_v1.42.0.zip",
       "size": 7195748,
       "sha256": "601308a195d738b943482dd9254cf1820fdc01fd6c8b7d582598ef67666c8cb6",
       "slim": {
         "repository": "ZZtaii/slotsloader-manager",
-        "release": "slotsloader-v1.42.0.1-fixes",
-        "file": "SF6_SlotsLoader_v1.42.0.1-fixes-manager.zip",
-        "size": 4556484,
-        "sha256": "119e28d54aa84e079b7c3404d0984f96109a242fb387e1651d2f7c72446fe61b",
+        "release": "slotsloader-v1.42.0.2-fixes",
+        "file": "SF6_SlotsLoader_v1.42.0.2-fixes-manager.zip",
+        "size": 4561186,
+        "sha256": "0c74d821a08ef04065a41e9943b9f4aee8c41f61148d4607b5ee267ebb5f4536",
         "from_sha256": "601308a195d738b943482dd9254cf1820fdc01fd6c8b7d582598ef67666c8cb6",
         "skip": [
           "SF6_SlotsClean.exe",
