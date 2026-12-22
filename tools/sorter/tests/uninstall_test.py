@@ -11,7 +11,9 @@ SF6_OVERDRIVE_PROFILE / SF6_MODSORTER_SETTINGS / SF6_MANAGER_FAKE_BIN under the 
 Recycle Bin). Checks: the suite's footprint is gone, every foreign file is the same byte for byte, amd_ags_x64.dll holds the bytes the
 former amd_ags_x64_real.dll held, the player data are kept or in the fake bin, the folders left empty are removed only when the
 player data and REFramework both go; a pak of ours below another mod's becomes a marker-only pak; the proxy without the game's own is
-deleted (verify in Steam); another program's amd_ags_x64.dll is never touched; a file in use stays and a second run finishes; archives
+deleted (verify in Steam); another program's amd_ags_x64.dll is never touched; another program's proxy behind ours
+(amd_ags_x64_chain.dll) takes amd_ags_x64.dll back with AMD's library kept as amd_ags_x64_real.dll, or stays where it is without AMD's
+library, and a chain file that cannot be renamed puts the proxy back; a file in use stays and a second run finishes; archives
 only in the costume pak refuse the run until --uninstall-hollow-ok; the game running refuses it; the running Manager inside the game
 folder is deleted once it has exited. Steam's check of the game files (--verify-steam) is never asked of Steam:
 SF6_MANAGER_FAKE_STEAM=<case>/steam.txt in every run gets the address instead; checked: asked once after the run when ticked,
@@ -531,6 +533,83 @@ def main():
     rc, out = c.run("--suite", "--keep-reframework", "--manager")
     check(out.get("ok") is True and out.get("manager") == "removed" and not os.path.exists(inst) and not c.there("reframework/plugins/sf6core_native.dll"),
           "manager: with the suite: both done, the Manager last (%s)" % out.get("manager"))
+
+    print("[17] another program's proxy behind ours (amd_ags_x64_chain.dll): it takes amd_ags_x64.dll back, AMD's library stays")
+    def ags_case(name, chain=True, real=True):
+        c = Case(a, name, template)
+        g = c.game
+        if chain:   # another program's proxy: a DLL that is neither the loader's nor AMD's
+            shutil.copyfile(os.path.join(g, "dinput8.dll"), os.path.join(g, "amd_ags_x64_chain.dll"))
+        if real == "other":
+            shutil.copyfile(os.path.join(g, "reframework", "plugins", "sf6core_native.dll"), os.path.join(g, "amd_ags_x64_real.dll"))
+        elif not real:
+            os.remove(os.path.join(g, "amd_ags_x64_real.dll"))
+        return c, (sha(os.path.join(g, "amd_ags_x64_chain.dll")) if chain else None)
+    def logged(out, text):
+        try:
+            with open(out.get("log", ""), encoding="utf-8", errors="replace") as f:
+                return text in f.read()
+        except OSError:
+            return False
+    c, _ = ags_case("chain_others", chain=False)
+    g = c.game
+    for r in ["reframework/autorun/OtherScript.lua", "reframework/plugins/OtherPlugin.dll", "re_chunk_000.pak.patch_001.pak",
+              "reframework/data/SF6_Costumes_Data/fluffy_location.txt"]:
+        os.remove(os.path.join(g, r))
+    check(c.scan().get("others") is False, "chain_others: only the suite: Steam's check starts On")
+    shutil.copyfile(os.path.join(g, "dinput8.dll"), os.path.join(g, "amd_ags_x64_chain.dll"))
+    check(c.scan().get("others") is True, "chain_others: a chain file is another mod: Steam's check starts Off")
+    os.remove(os.path.join(g, "amd_ags_x64_chain.dll"))
+    shutil.copyfile(os.path.join(g, "dinput8.dll"), os.path.join(g, "amd_ags_x64.dll"))
+    check(c.scan().get("others") is True, "chain_others: another program's amd_ags_x64.dll too")
+
+    c, fc = ags_case("chain")
+    rc, out = c.run("--suite", "--keep-reframework")
+    ags, real = os.path.join(c.game, "amd_ags_x64.dll"), os.path.join(c.game, "amd_ags_x64_real.dll")
+    check(out.get("ok") is True and out.get("ags") == "chained" and sha(ags) == fc and not c.there("amd_ags_x64_chain.dll"),
+          "chain: amd_ags_x64.dll holds the former chain file's bytes, no chain file left (ags %s, %s)" % (out.get("ags"), out.get("errors")))
+    check(c.there("amd_ags_x64_real.dll") and sha(real) == c.real_bytes and "amd_ags_x64_real.dll" in out.get("kept", []),
+          "chain: amd_ags_x64_real.dll (AMD's) kept: the chain file forwards to it")
+    check(not c.there("amd_ags_x64.dll.uninstall-old") and not c.there("reframework/plugins/sf6core_native.dll")
+          and logged(out, "put back amd_ags_x64_chain.dll -> amd_ags_x64.dll"), "chain: the loader's proxy deleted, the rest uninstalled, logged")
+    pr = out.get("progress", {})
+    check(pr.get("steady") is True and pr.get("done") == pr.get("total") and pr.get("total", 0) > 10, "chain: the progress counted (%s)" % pr)
+    s = c.scan()
+    check(s.get("suite") is False and s.get("proxy_ours") is False, "chain: the scan says the suite is gone (AMD's library kept is not the suite) (%s)" % s)
+    rc, out = c.run("--suite", "--keep-reframework")
+    check(out.get("ok") is True and out.get("ags") == "foreign" and sha(ags) == fc and sha(real) == c.real_bytes,
+          "chain: a second run leaves another program's amd_ags_x64.dll and AMD's library (ags %s)" % out.get("ags"))
+
+    for name, real_kind in [("chain_no_real", False), ("chain_other_real", "other")]:
+        c, fc = ags_case(name, real=real_kind)
+        real = os.path.join(c.game, "amd_ags_x64_real.dll")
+        fr = sha(real) if real_kind else None
+        rc, out = c.run("--suite", "--keep-reframework", "--verify-steam")
+        check(out.get("ok") is True and out.get("ags") == "deleted" and not c.there("amd_ags_x64.dll") and not c.there("amd_ags_x64.dll.uninstall-old"),
+              "%s: without AMD's library the proxy alone is deleted (Steam's check puts the game's back) (ags %s, %s)" % (name, out.get("ags"), out.get("errors")))
+        check(sha(os.path.join(c.game, "amd_ags_x64_chain.dll")) == fc and "amd_ags_x64_chain.dll" in out.get("kept", []),
+              "%s: the chain file stays as it is (in the slot it would stop the game)" % name)
+        check((sha(real) == fr) if real_kind else not c.there("amd_ags_x64_real.dll"), "%s: amd_ags_x64_real.dll as it was" % name)
+        check(out.get("steam") == "opened" and c.steam_lines() == [STEAM_URL], "%s: Steam's check asked" % name)
+
+    c, fc = ags_case("chain_in_use")
+    ags = os.path.join(c.game, "amd_ags_x64.dll")
+    ours = sha(ags)
+    held = open(os.path.join(c.game, "amd_ags_x64_chain.dll"), "rb")   # no FILE_SHARE_DELETE: it cannot be renamed
+    rc, out = c.run("--suite", "--keep-reframework")
+    held.close()
+    check(out.get("ok") is False and out.get("ags") == "failed" and sha(ags) == ours and sha(os.path.join(c.game, "amd_ags_x64_chain.dll")) == fc
+          and sha(os.path.join(c.game, "amd_ags_x64_real.dll")) == c.real_bytes and not c.there("amd_ags_x64.dll.uninstall-old"),
+          "chain_in_use: the chain file held: the loader's proxy put back in place, nothing lost (ags %s)" % out.get("ags"))
+    rc, out = c.run("--suite", "--keep-reframework")
+    check(out.get("ok") is True and out.get("ags") == "chained" and sha(ags) == fc and not c.there("amd_ags_x64_chain.dll"),
+          "chain_in_use: a second run finishes (ags %s, %s)" % (out.get("ags"), out.get("errors")))
+
+    c, _ = ags_case("no_chain", chain=False)
+    rc, out = c.run("--suite", "--keep-reframework")
+    check(out.get("ok") is True and out.get("ags") == "restored" and sha(os.path.join(c.game, "amd_ags_x64.dll")) == c.real_bytes
+          and not c.there("amd_ags_x64_real.dll") and not c.there("amd_ags_x64_chain.dll"),
+          "no_chain: AMD's library put back as before, no chain file made (ags %s)" % out.get("ags"))
 
     if FAILS:
         print("\n%d FAIL(S):" % len(FAILS))

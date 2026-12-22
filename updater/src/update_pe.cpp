@@ -1,8 +1,10 @@
-// SF6 Mod Suite updater: a package's version read from its main DLL's file (update_pe.hpp).
+// SF6 Mod Suite updater: a package's version read from its main DLL's file, what amd_ags_x64.dll is (update_pe.hpp).
 #include "update_pe.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <cstring>
+#include <vector>
 
 #include "update_fs.hpp"
 #include "update_logic.hpp"
@@ -115,6 +117,103 @@ std::string file_package_version(const std::wstring& dll) {
     std::string bytes;
     if (!read_file(dll, &bytes, 64u << 20)) return {};
     return image_package_version(bytes);
+}
+
+// ---- amd_ags_x64.dll ----------------------------------------------------------------------------------------------------------------
+namespace {
+
+// A DLL's export table, the file read as bytes (every offset checked against the size): its export names, and where its forwarded
+// exports go ("amd_ags_x64_real.agsInitialize")
+struct PeExports { bool ok = false; std::vector<std::string> names, forwards; };
+PeExports pe_exports(const std::string& img) {
+    PeExports e;
+    auto u16 = [&](size_t o, uint32_t& v) { if (o + 2 > img.size()) return false; v = (uint8_t)img[o] | ((uint8_t)img[o + 1] << 8); return true; };
+    auto u32 = [&](size_t o, uint32_t& v) {
+        if (o + 4 > img.size()) return false;
+        v = (uint32_t)(uint8_t)img[o] | ((uint32_t)(uint8_t)img[o + 1] << 8) | ((uint32_t)(uint8_t)img[o + 2] << 16) | ((uint32_t)(uint8_t)img[o + 3] << 24);
+        return true;
+    };
+    uint32_t lfanew = 0, magic = 0, nsec = 0, optsz = 0;
+    if (img.size() < 64 || img[0] != 'M' || img[1] != 'Z' || !u32(0x3C, lfanew)) return e;
+    const size_t nt = lfanew;
+    if (nt + 24 > img.size() || img.compare(nt, 4, std::string("PE\0\0", 4)) != 0) return e;
+    if (!u16(nt + 6, nsec) || !u16(nt + 20, optsz) || !u16(nt + 24, magic)) return e;
+    const size_t dd = nt + 24 + (magic == 0x20B ? 112 : magic == 0x10B ? 96 : 0);
+    if (dd == nt + 24) return e;
+    uint32_t exp_rva = 0, exp_size = 0;
+    if (!u32(dd, exp_rva) || !u32(dd + 4, exp_size)) return e;
+    const size_t sec = nt + 24 + optsz;
+    auto off = [&](uint32_t rva, size_t& o) {
+        for (uint32_t i = 0; i < nsec && i < 96; ++i) {
+            uint32_t vsize = 0, va = 0, rsize = 0, ptr = 0;
+            const size_t s = sec + i * 40;
+            if (!u32(s + 8, vsize) || !u32(s + 12, va) || !u32(s + 16, rsize) || !u32(s + 20, ptr)) return false;
+            if (rva >= va && rva < va + (std::max)(vsize, rsize)) {
+                o = (size_t)ptr + (rva - va);
+                return o < img.size();
+            }
+        }
+        return false;
+    };
+    auto cstr = [&](uint32_t rva, std::string& out) {
+        size_t o = 0;
+        if (!off(rva, o)) return false;
+        const size_t end = img.find('\0', o);
+        if (end == std::string::npos || end - o > 512) return false;
+        out = img.substr(o, end - o);
+        return true;
+    };
+    e.ok = true;   // a PE image; without an export table it has no names
+    size_t ed = 0;
+    if (!exp_rva || !off(exp_rva, ed)) return e;
+    uint32_t nfun = 0, nnames = 0, afun = 0, anames = 0, aords = 0;
+    if (!u32(ed + 20, nfun) || !u32(ed + 24, nnames) || !u32(ed + 28, afun) || !u32(ed + 32, anames) || !u32(ed + 36, aords)) return e;
+    size_t of = 0, on = 0, oo = 0;
+    if (!off(afun, of) || !off(anames, on) || !off(aords, oo)) return e;
+    for (uint32_t i = 0; i < nnames && i < 65536; ++i) {
+        uint32_t nrva = 0, ord = 0, frva = 0;
+        std::string name;
+        if (!u32(on + 4 * (size_t)i, nrva) || !cstr(nrva, name)) continue;
+        e.names.push_back(name);
+        if (!u16(oo + 2 * (size_t)i, ord) || ord >= nfun || !u32(of + 4 * (size_t)ord, frva)) continue;
+        std::string fwd;
+        if (frva >= exp_rva && frva < exp_rva + exp_size && cstr(frva, fwd)) e.forwards.push_back(fwd);
+    }
+    return e;
+}
+
+// image_ags_kind; pe: whether the bytes are a PE image at all
+AgsKind ags_kind_of(const std::string& img, bool* pe) {
+    const PeExports e = pe_exports(img);
+    if (pe) *pe = e.ok;
+    if (!e.ok) return AgsKind::Other;
+    for (auto& n : e.names)
+        for (const char* pre : {"SF6SlotsLoader_", "SF6StageSlots_", "SF6TitleSlots_", "SF6UISlots_", "SF6VoiceSlots_"})
+            if (n.rfind(pre, 0) == 0) return AgsKind::Ours;
+    bool to_real = false, ags_init = false;
+    for (auto& f : e.forwards) to_real = to_real || _strnicmp(f.c_str(), "amd_ags_x64_real.", 17) == 0;
+    for (auto& n : e.names) ags_init = ags_init || n == "agsInitialize";
+    if (to_real && img.find("SF6_CostumeLoader.log") != std::string::npos) return AgsKind::Ours;
+    if (ags_init && e.forwards.empty()) return AgsKind::Amd;
+    return AgsKind::Other;
+}
+
+}  // namespace
+
+AgsKind image_ags_kind(const std::string& image) { return ags_kind_of(image, nullptr); }
+
+AgsKind file_ags_kind(const std::wstring& path) {
+    if (!exists(path)) return AgsKind::Missing;
+    std::string bytes;
+    read_file(path, &bytes, 64u << 20);
+    return image_ags_kind(bytes);
+}
+
+bool file_is_other_proxy(const std::wstring& path) {
+    std::string bytes;
+    if (!read_file(path, &bytes, 64u << 20)) return false;
+    bool pe = false;
+    return ags_kind_of(bytes, &pe) == AgsKind::Other && pe;
 }
 
 }  // namespace sf6up
