@@ -14,6 +14,8 @@ extern "C" {
 #include <memory>
 #include <stdexcept>
 
+#include "../../../common/keep_alive.hpp"
+
 namespace reframework {
 #pragma pack(push, 1)
 struct InvokeRet {
@@ -723,6 +725,8 @@ public:
         }
 
         void release() {
+            // SF6 OVERDRIVE EDITION: dropped by the Native Core some frames later (common/keep_alive.hpp says why)
+            if (sf6keep::release_later(this)) return;
             static const auto fn = API::s_instance->sdk()->managed_object->release;
             fn(*this);
         }
