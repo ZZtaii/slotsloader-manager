@@ -16,5 +16,8 @@ bool menus_y_held();
 // The core's on_value for the plugin's option rows (nsfw_option.cpp hands it on, game thread): true when `entry` is the Training
 // Music Volume row's (Options > Audio, a slider 0..10: music_volumes.json's "training", every music in offline Training at value / 10)
 bool on_value(int64_t entry, int64_t value);
+// +1 each time the Training Music Volume row is made (again): a row placed after it in the same section is made again after it, to
+// stay right under it (di_sonar.cpp). Game thread.
+int row_serial();
 
 }  // namespace slots::musicvol

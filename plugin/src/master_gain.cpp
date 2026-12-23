@@ -9,10 +9,18 @@
 //
 // Until the level goes above 10 nothing is touched: the buffers are the game's, bit for bit. After that, the stage of a client
 // stays engaged (its constant 2 ms delay: master_gain_logic.hpp).
+//
+// The Drive Impact Sonar (di_sonar.cpp) adds its pings here, into one client only: while the sonar's row is On (disonar::render_on)
+// each usable client's non-silent frames are counted per second and the one writing the most is the main output (pick_main; another
+// one takes over only when it writes 25 % more, or when the main one stopped for 1.5 s). While a ping rings the main output's buffer
+// is converted to float, the pings added, then the stage's gain runs as before (Master Volume above 10 applies to them too) and the
+// buffer is converted back. No ping ringing: nothing of this touches the buffers. The render threads never wait on the game thread
+// (atomics and the sonar's lock-free queue).
 #include "slots.hpp"
 #include "slots_ui.hpp"
 #include "master_gain.hpp"
 #include "master_gain_logic.hpp"
+#include "di_sonar.hpp"
 
 #include <audioclient.h>
 #include <mmdeviceapi.h>
@@ -20,6 +28,7 @@
 
 #include <atomic>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <memory>
 #include <mutex>
@@ -47,10 +56,17 @@ struct Client {
     UINT32 frames = 0;
     std::unique_ptr<Stage> stage;
     std::vector<float> tmp;
+    // the DI sonar's pick of the main output (pick_main): this client's own render thread writes, any thread reads
+    uint64_t win_ms = 0;         // its counting window: start, non-silent frames in it
+    uint32_t win_frames = 0;
+    std::atomic<uint32_t> fps{ 0 };          // non-silent frames per second, last window
+    std::atomic<uint64_t> last_ms{ 0 };      // its last ReleaseBuffer (GetTickCount64)
 };
 constexpr int kMaxClients = 16;
 Client g_clients[kMaxClients];
 std::mutex g_clients_mu;             // taken to add / find a slot only (the render threads hold it for a few instructions)
+std::atomic<int> g_main{ -1 };       // the DI sonar's main output: an index of g_clients, -1 none
+std::atomic<int> g_main_serial{ 0 }; // +1 at each change of it (the game thread logs it)
 
 struct AudioFmt { Fmt fmt = Fmt::Unknown; uint32_t rate = 0, channels = 0, block = 0; };
 AudioFmt read_format(const WAVEFORMATEX* w) {
@@ -143,11 +159,39 @@ HRESULT STDMETHODCALLTYPE h_GetBuffer(IAudioRenderClient* self, UINT32 frames, B
     }
     return hr;
 }
+// The DI sonar's main output (render thread of `c`, a usable client): its non-silent frames counted per second; the one writing the
+// most is the main one. True when `c` is the main output now. Never blocks: atomics only (the log is the game thread's).
+bool pick_main(Client* c, UINT32 written, DWORD flags) {
+    const int me = static_cast<int>(c - g_clients);
+    const uint64_t now = GetTickCount64();
+    c->last_ms.store(now, std::memory_order_relaxed);
+    if (!c->win_ms) c->win_ms = now;
+    if (!(flags & AUDCLNT_BUFFERFLAGS_SILENT)) c->win_frames += written;
+    if (now - c->win_ms >= 1000) {
+        const uint32_t fps = static_cast<uint32_t>(static_cast<uint64_t>(c->win_frames) * 1000 / (now - c->win_ms));
+        c->fps.store(fps, std::memory_order_relaxed);
+        c->win_ms = now;
+        c->win_frames = 0;
+        int cur = g_main.load(std::memory_order_acquire);
+        if (cur != me && fps > 0) {
+            const Client* m = cur >= 0 ? &g_clients[cur] : nullptr;
+            const bool gone = !m || m->refused || now - m->last_ms.load(std::memory_order_relaxed) > 1500;
+            if ((gone || fps > m->fps.load(std::memory_order_relaxed) / 4 * 5) && g_main.compare_exchange_strong(cur, me, std::memory_order_acq_rel))
+                g_main_serial.fetch_add(1, std::memory_order_release);
+        }
+    }
+    return g_main.load(std::memory_order_acquire) == me;
+}
+
 HRESULT STDMETHODCALLTYPE h_ReleaseBuffer(IAudioRenderClient* self, UINT32 written, DWORD flags) {
     Client* c = find_render(self, false);
     const float target = g_target.load(std::memory_order_relaxed);
-    if (c && !c->refused && c->buf && written && written <= c->frames && (c->stage || target != 1.0f)) {
-        if (!c->stage) { c->stage = std::make_unique<Stage>(); c->stage->prepare(c->rate, c->channels); logf("master gain: stage on for client %p (gain %.3f)", self, target); }
+    const bool usable = c && !c->refused && c->buf && written && written <= c->frames;
+    // the DI sonar (di_sonar.cpp): while its row is On, the main output picked; its pings go into that one, while one rings
+    const bool ping = usable && disonar::render_on() && pick_main(c, written, flags) && disonar::render_busy();
+    if (usable && (c->stage || target != 1.0f || ping)) {
+        const bool staged = c->stage || target != 1.0f;
+        if (staged && !c->stage) { c->stage = std::make_unique<Stage>(); c->stage->prepare(c->rate, c->channels); logf("master gain: stage on for client %p (gain %.3f)", self, target); }
         const size_t n = static_cast<size_t>(written) * c->channels;
         if (flags & AUDCLNT_BUFFERFLAGS_SILENT) { std::memset(c->buf, 0, static_cast<size_t>(written) * c->block); flags &= ~static_cast<DWORD>(AUDCLNT_BUFFERFLAGS_SILENT); }
         if (c->tmp.size() < n) c->tmp.resize(n);
@@ -156,7 +200,8 @@ HRESULT STDMETHODCALLTYPE h_ReleaseBuffer(IAudioRenderClient* self, UINT32 writt
             c->refused = true;
             logf("master gain: client %p sends values that are not audio (NaN / far above full scale): left alone from now on", self);
         } else {
-            c->stage->process(c->tmp.data(), written, target);
+            if (ping) disonar::render_mix(c->tmp.data(), written, c->channels, c->rate);   // before the gain: Master above 10 applies to the pings
+            if (staged) c->stage->process(c->tmp.data(), written, target);
             from_float(c->tmp.data(), c->fmt, n, c->buf);
         }
     }
@@ -335,6 +380,31 @@ void set_level(int level) {
     level = clamp_level(level);
     g_level.store(level);
     g_target.store(g_installed ? gain_of(level) : 1.0f);
+}
+
+bool installed() { return g_installed; }
+bool main_alive() {
+    const int m = g_main.load(std::memory_order_acquire);
+    if (m < 0 || m >= kMaxClients) return false;
+    const Client& c = g_clients[m];
+    return !c.refused && GetTickCount64() - c.last_ms.load(std::memory_order_relaxed) < 500;
+}
+bool main_changed(std::string& desc) {
+    static int seen = 0;
+    const int s = g_main_serial.load(std::memory_order_acquire);
+    if (s == seen) return false;
+    seen = s;
+    const int m = g_main.load(std::memory_order_acquire);
+    if (m < 0 || m >= kMaxClients) { desc = "none"; return true; }
+    const Client& c = g_clients[m];
+    static const char* const kFmt[] = { "unknown", "float32", "int16", "int24", "int32" };
+    int others = 0;
+    { std::lock_guard<std::mutex> lk(g_clients_mu); for (const auto& o : g_clients) others += o.render && &o != &c; }
+    char b[256];
+    snprintf(b, sizeof b, "render client %p (%u Hz, %u channel(s), %s, %u non-silent frames/s; %d other client(s) seen)", c.render, c.rate, c.channels,
+             kFmt[static_cast<int>(c.fmt) < 5 ? static_cast<int>(c.fmt) : 0], c.fps.load(std::memory_order_relaxed), others);
+    desc = b;
+    return true;
 }
 
 void frame() {
