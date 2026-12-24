@@ -1418,6 +1418,150 @@ static void test_hash_gap() {
     remove_tree(tree);
 }
 
+// ---- amd_ags_x64.dll holding another program's proxy: it becomes amd_ags_x64_chain.dll (the loader's proxy loads it), or goes
+// aside when a chain file is there; never an old copy, never cleaned up. Ours and AMD's are replaced as any file ----
+static void test_ags_chain() {
+    const std::wstring root = g_work + L"\\ags_game", tree = g_work + L"\\ags_tree", journal = g_work + L"\\ags_journal.json";
+    const std::wstring slot = join(root, "amd_ags_x64.dll"), chain = join(root, "amd_ags_x64_chain.dll"), real = join(root, "amd_ags_x64_real.dll");
+    const std::string ours_old = pe_image("SF6SlotsLoader_Build", "1.0.0", 0), ours_new = pe_image("SF6SlotsLoader_Build", "2.0.0", 0);
+    const std::string amd = pe_image("agsInitialize", "6.2.0", 0), other = pe_image("OtherProxy_Init", "1.0.0", 0),
+                      other2 = pe_image("OtherProxy_Start", "2.0.0", 0);
+    // the classifier, one for the updater and the Manager's uninstall
+    check(image_ags_kind(ours_old) == AgsKind::Ours && image_ags_kind(amd) == AgsKind::Amd && image_ags_kind(other) == AgsKind::Other,
+          "amd_ags_x64.dll: the loader's proxy, AMD's library, another program's");
+    check(image_ags_kind("proxy old") == AgsKind::Other && image_ags_kind("") == AgsKind::Other, "not a DLL: not ours, not AMD's");
+    put(g_work + L"\\ags_other.dll", other);
+    put(g_work + L"\\ags_text.dll", "proxy old");
+    put(g_work + L"\\ags_amd.dll", amd);
+    check(file_is_other_proxy(g_work + L"\\ags_other.dll") && !file_is_other_proxy(g_work + L"\\ags_text.dll") &&
+              !file_is_other_proxy(g_work + L"\\ags_amd.dll") && !file_is_other_proxy(g_work + L"\\ags_none.dll"),
+          "another program's proxy: a DLL, neither ours nor AMD's (a text file, AMD's, no file: not one)");
+    check(file_ags_kind(g_work + L"\\ags_none.dll") == AgsKind::Missing && file_ags_kind(g_work + L"\\ags_amd.dll") == AgsKind::Amd, "read from a file");
+    // a game folder with `in_slot` in amd_ags_x64.dll (and `in_chain` as amd_ags_x64_chain.dll), AMD's as amd_ags_x64_real.dll; the
+    // package's proxy and a plugin staged
+    auto setup = [&](const std::string& in_slot, const std::string& in_chain) {
+        remove_tree(root);
+        put(slot, in_slot);
+        put(real, amd);
+        if (!in_chain.empty()) put(chain, in_chain);
+        remove_tree(tree);
+        put(join(tree, "amd_ags_x64.dll"), ours_new);
+        put(join(tree, "reframework/plugins/A.dll"), "A new");
+        Staged st;
+        st.files.push_back({ "amd_ags_x64.dll", Entry::File, "slots_loader", "1.0.0" });
+        st.files.push_back({ "reframework/plugins/A.dll", Entry::File, "slots_loader", "1.0.0" });
+        return st;
+    };
+    const std::vector<std::string> none, to_chain = { "amd_ags_x64_chain.dll" };
+    // another program's proxy in the slot: it becomes the chain file, the package's in its place, AMD's kept
+    {
+        const SwapResult r = swap_in(root, tree, setup(other, ""), journal);
+        check(r.ok && get(slot) == ours_new && get(chain) == other && get(real) == amd, "another program's proxy: amd_ags_x64_chain.dll, ours in the slot: " + r.why);
+        check(r.others == to_chain && r.backups.empty() && r.replaced == 1 && r.added == 1 && !exists(join(root, "amd_ags_x64.dll.old-1.0.0")),
+              "... not an old copy: never cleaned up");
+        std::string l;
+        check(cleanup_backups(root, to_chain, &l).empty() && get(chain) == other, "the chain file listed for the clean-up by mistake: not a backup, kept");
+    }
+    // another program's proxy and a chain file already there: the chain stays, the slot's file goes aside, then .1
+    {
+        const SwapResult r = swap_in(root, tree, setup(other2, other), journal);
+        check(r.ok && get(slot) == ours_new && get(chain) == other && get(join(root, "amd_ags_x64.dll.other-program")) == other2,
+              "a chain there: kept, the slot's file aside as amd_ags_x64.dll.other-program: " + r.why);
+        check(r.others == std::vector<std::string>{ "amd_ags_x64.dll.other-program" } && r.backups.empty(), "... not an old copy");
+        put(slot, other2);
+        put(join(tree, "amd_ags_x64.dll"), ours_new);
+        Staged st;
+        st.files.push_back({ "amd_ags_x64.dll", Entry::File, "slots_loader", "2.0.0" });
+        const SwapResult r2 = swap_in(root, tree, st, journal);
+        check(r2.ok && get(join(root, "amd_ags_x64.dll.other-program.1")) == other2 && get(chain) == other, "that name taken: .1");
+    }
+    // ours in the slot: replaced as any file (an old copy), no chain made; a chain file there is not touched
+    {
+        SwapResult r = swap_in(root, tree, setup(ours_old, ""), journal);
+        check(r.ok && get(slot) == ours_new && get(join(root, "amd_ags_x64.dll.old-1.0.0")) == ours_old && !exists(chain) && r.others.empty() &&
+                  r.backups == std::vector<std::string>{ "amd_ags_x64.dll.old-1.0.0" },
+              "ours in the slot: plainly replaced: " + r.why);
+        r = swap_in(root, tree, setup(ours_old, other), journal);
+        check(r.ok && get(slot) == ours_new && get(chain) == other && r.others.empty(), "ours in the slot, a chain there: the chain untouched");
+    }
+    // AMD's in the slot: replaced as any file
+    {
+        const SwapResult r = swap_in(root, tree, setup(amd, ""), journal);
+        check(r.ok && get(slot) == ours_new && get(join(root, "amd_ags_x64.dll.old-1.0.0")) == amd && !exists(chain) && r.others.empty(),
+              "AMD's in the slot: plainly replaced: " + r.why);
+    }
+    // a failure at any step: the folder as before, the other program's proxy back in the slot
+    for (int fail = 0; fail < 2; ++fail) {
+        const Staged st = setup(other, "");
+        const auto before = snapshot(root);
+        const SwapResult r = swap_in(root, tree, st, journal, fail);
+        check(!r.ok && snapshot(root) == before && !exists(journal), "another program's proxy, a failure at step " + std::to_string(fail) + ": nothing changed");
+    }
+    // a swap stopped in the middle (the chain step done): undone at the next start; a journal naming another file: not followed
+    {
+        const Staged st = setup(other, "");
+        const auto before = snapshot(root);
+        std::string esc;
+        for (char c : narrow(tree)) { esc += c; if (c == '\\') esc += '\\'; }
+        put(journal, "{\"format\":\"sf6suite-swap-1\",\"tree\":\"" + esc + "\",\"steps\":["
+                     "{\"target\":\"amd_ags_x64.dll\",\"backup\":\"amd_ags_x64_chain.dll\"}]}");
+        MoveFileW(slot.c_str(), chain.c_str());
+        MoveFileW(join(tree, "amd_ags_x64.dll").c_str(), slot.c_str());
+        std::string l;
+        check(recover_journal(root, journal, &l) && snapshot(root) == before && get(join(tree, "amd_ags_x64.dll")) == ours_new,
+              "the chain step undone: " + l);
+        put(join(root, "reframework/plugins/A.dll"), "A in place");
+        put(journal, "{\"format\":\"sf6suite-swap-1\",\"tree\":\"" + esc + "\",\"steps\":["
+                     "{\"target\":\"reframework/plugins/A.dll\",\"backup\":\"amd_ags_x64_chain.dll\"}]}");
+        put(chain, other2);
+        recover_journal(root, journal, &l);
+        check(get(join(root, "reframework/plugins/A.dll")) == "A in place" && get(chain) == other2, "the chain's name for another file: not followed");
+    }
+    // the whole install (run_install), the package's proxy a DLL Windows loads (its Smart App Control check): the line in the log,
+    // the chain file never in the clean-up
+    {
+        const Paths p(g_work + L"\\ags_install");
+        remove_tree(p.root);
+        put(join(p.root, "amd_ags_x64.dll"), other);
+        put(join(p.root, "amd_ags_x64_real.dll"), amd);
+        wchar_t sys[MAX_PATH] = {};
+        GetSystemDirectoryW(sys, MAX_PATH);
+        std::string dll;
+        read_file(std::wstring(sys) + L"\\version.dll", &dll, 64u << 20);
+        const std::string zip = stored_zip({ { "amd_ags_x64.dll", dll } });
+        Plan plan;
+        plan.suite = "9.9.9";
+        plan.tag = "v9.9.9";
+        plan.verified = true;
+        PlanItem it;
+        it.pkg.id = "slots_loader";
+        it.pkg.name = "slots_loader";
+        it.pkg.version = "9.9.9";
+        it.pkg.asset = "SF6_SlotsLoader_v9.9.9.zip";
+        it.pkg.size = (int64_t)zip.size();
+        it.pkg.sha256 = sha256_bytes(zip);
+        it.pkg.proof = find_known("slots_loader")->proof;
+        it.from = "1.0.0";
+        plan.items = { it };
+        const Fetch fetch = [&](const PlanItem&, const std::wstring& dest, const BytesFn&, std::string*) { put(dest, zip); return true; };
+        std::vector<std::string> lines;
+        const LogFn log = [&](const std::string& l) { lines.push_back(l); };
+        const InstallResult r = run_install(p, plan, fetch, log);
+        check(!dll.empty() && r.ok && get(join(p.root, "amd_ags_x64.dll")) == dll && get(join(p.root, "amd_ags_x64_chain.dll")) == other,
+              "run_install: another program's proxy became the chain file: " + r.why);
+        bool said = false;
+        for (auto& l : lines) said = said || l == "amd_ags_x64.dll held another program's proxy: renamed amd_ags_x64_chain.dll (the loader's proxy loads it)";
+        check(said, "run_install: said in the log");
+        const State s = load_state(p);
+        check(std::find(s.cleanup.begin(), s.cleanup.end(), "amd_ags_x64_chain.dll") == s.cleanup.end(), "run_install: the chain file not in pending_cleanup");
+        cleanup(p, log);
+        check(get(join(p.root, "amd_ags_x64_chain.dll")) == other, "the next start's clean-up: the chain file kept");
+        remove_tree(p.root);
+    }
+    remove_tree(root);
+    remove_tree(tree);
+}
+
 // Disable Online (common/online_gate.hpp): the in-game host's gate is asked before every request of both calls; refused, nothing
 // is sent (no connection opened: the answer comes back before WinHTTP is touched) and the result says why
 static int g_gate_asked = 0;
@@ -1463,6 +1607,7 @@ int main(int argc, char** argv) {
     test_signature();
     test_signed_check();
     test_hash_gap();
+    test_ags_chain();
     test_pe();
     test_waiter();
     test_gate();

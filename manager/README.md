@@ -4,7 +4,7 @@ A Windows mod manager for Street Fighter 6. It installs mods from your ZIP, RAR,
 - as **extra outfits** through Slotsloader;
 - by **replacing the original** files, like other mod managers, including tool mods such as REFramework scripts and plugins.
 
-**Start:** unzip anywhere and open **Slotsloader Manager.exe** (keep the other files beside it). Windows already has what it needs (.NET Framework 4.8); 7-Zip for RAR/7Z is downloaded by itself if you don't have it. The game and your mod manager's libraries are found for you; change them in Settings.
+**Start:** unzip anywhere and open **Slotsloader Manager.exe** (keep the other files beside it). Windows already has what it needs (.NET Framework 4.8); 7-Zip for RAR/7Z is included. The game and your mod manager's libraries are found for you; change them in Settings.
 
 **Guide with pictures:** [zztaii.com/modmanager](https://zztaii.com/modmanager) shows what the Manager does and how to get started, with the latest downloads.
 
@@ -17,7 +17,8 @@ A Windows mod manager for Street Fighter 6. It installs mods from your ZIP, RAR,
   - Install all variants outfits show short names from the first start, without Nexus Mods' file numbers.
   - Settings → Game files & replacements → Uninstall dependencies removes Slotsloader and Native Core and keeps REFramework.
   - The Manager warns when a swap mod's base textures (robhal's ORIGINAL TEXTURE FILES packs) aren't installed.
-  - Slotsloader 1.42.0.2: mod hair on outfits that borrow another outfit's hair no longer hangs stiff as an extra outfit.
+  - Slotsloader 1.47.0.1: SF6 Mod Suite 1.78.5, and mod hair on outfits that borrow another outfit's hair no longer hangs stiff as an extra outfit.
+  - 7-Zip for RAR and 7Z mods is in the download.
 
 - 1.5:
   - Mods with no outfit of their own (sounds, shared parts, game data) open in Replace original, also in an Extra outfit install queue.

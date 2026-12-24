@@ -85,7 +85,7 @@ bool call_named(Obj* self, const char* name, int nparams, std::vector<void*> arg
 
 Obj* new_string(const std::string& s) {
     auto& a = API::get();
-    return a ? reinterpret_cast<Obj*>(a->sdk()->functions->create_managed_string_normal(s.c_str())) : nullptr;
+    return a ? sf6keep::keep(reinterpret_cast<Obj*>(a->sdk()->functions->create_managed_string_normal(s.c_str()))) : nullptr;
 }
 
 Obj* g_box = nullptr;

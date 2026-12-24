@@ -47,6 +47,13 @@ struct ShowCard { std::wstring dir, folder, name; };
 // For each entry, the card it belongs to (an index in cards), -1 none
 std::vector<int> show_match(const std::vector<ShowEntry>& entries, const std::vector<ShowCard>& cards);
 
+// What Fluffy Mod Manager put in the game (csi::fluffy_source): its fighter and the source's name ("Mai suit.zip", a pak of the game
+// folder, "natives"). False: a mod of costume_mods.
+bool show_from_fluffy(const ShowEntry& e, std::string* name);
+inline constexpr const wchar_t* kCostumeSettingsRel = L"reframework\\costume_mods\\settings.ini";   // its FluffyReplaceOnly= line (csi::replace_only)
+bool show_replace_only(const std::string& settings);
+std::string show_with_replace_only(const std::string& settings, bool on);
+
 enum class ShowFile { Read, Missing, Failed };
 // The file's bytes. Missing: no such file (or folder); Failed: there but unreadable (*error: its Windows error)
 ShowFile show_read_file(const std::wstring& path, std::string& text, unsigned long* error = nullptr);

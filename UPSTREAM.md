@@ -10,39 +10,26 @@ the public repository and the source from the same tag in the private one.
 
 ## Copied from
 
-Synced to: `4eae38e6d8f826798aa8a220aabfdabea8bd21a8` (release `v1.75.1`).
+Synced to: `ca92c2728843c2c2513a0462c3d94d819e0a8572` (release `v1.78.5`).
 
-**Source ahead of the Manager's loader (19 Dec 2026, again 21 Dec 2026).** The source above is v1.75.1 (Slots Loader 1.44.2), but
-`dependencies.json` offers Managers the carried pre-release `slotsloader-v1.42.0.2-fixes` (Slots Loader 1.42.0.2:
-Wael's 1.42.0 zip, slimmed, with its own `amd_ags_x64.dll` and `modinfo.ini` saying 1.42.0.2), held back on purpose from
-the suite's newer loaders. The DLL is the source of 1.42.0.1 (v1.73.5 plus the two changes below) with
-`costumes/loader/loader_core.cpp` as it is here. It carries three changes.
+**A carried build (25 Dec 2026).** `dependencies.json` offers Managers the pre-release `slotsloader-v1.47.0.1-fixes` (Slots
+Loader 1.47.0.1): Wael's 1.47.0 zip of v1.78.5, slimmed, with its own `amd_ags_x64.dll` and `modinfo.ini` saying 1.47.0.1. The DLL
+is built from the source here, which is v1.78.5 plus two changes that are **not in the suite**:
 
-**Not in the suite yet (22 Dec 2026): borrowed physics**, `costumes/loader/loader_core.cpp` (`borrow_parts`,
-`LOADER_PAK_ID`). An outfit that takes its hair from another outfit (most Outfit 5s) also gets the mod's physics for it:
-the `.chain` or `.jcns` file and the user file that names it. Before, such hair hung stiff as an extra outfit. **The
-zip of the next sync does not have it**, while the source here may keep it: a sync pull request that leaves
-`loader_core.cpp` alone (#109, 1.46.0) merges without touching it. Send the change to Wael, or carry it on that release too.
+- Borrowed physics, `costumes/loader/loader_core.cpp` (`borrow_parts`, `LOADER_PAK_ID`), carried since 1.42.0.2. An outfit that
+  takes its hair from another outfit (most Outfit 5s) also gets the mod's physics for it: the `.chain` or `.jcns` file and the
+  user file that names it. Without it such hair hangs stiff as an extra outfit.
+- File properties for `amd_ags_x64.dll`: `proxy/slots_proxy.rc` and its two lines in `build.bat`. They must never describe the
+  file as AMD's library ("AMD GPU Services"): the Manager tells the game's own file apart by that text.
 
-The other two are in the suite now: v1.73.8's `costumes/` and `common/` were byte for byte that source, and v1.75.1 leaves
-`costumes/` as it was and only adds `common/vfx_colour_table.*`:
+**The zip of the next sync has neither**, and a sync pull request that changes `loader_core.cpp` or `build.bat` takes them out of
+the source too (#115 did). Carry them again on that release, or merge it once the suite has them.
 
-- Wael3rd/SF6_ModSuite_Private#12, alternative lists (`costumes/loader/loader_core.cpp`, `docs/RUNTIME_OPTIONS.md`,
-  `costumes/tools/alternative_lists_test/`), in v1.73.6.
-- The game update of 17 Dec 2026 (`common/crc_migrations.hpp`, `costumes/loader/patch.*`,
-  `costumes/loader/loader_core.cpp`, `stages/loader/stage_loader.cpp`), in v1.73.6. The Manager does the same for
-  replacements (`manager/src/PakModFixes.cs`).
-
-To offer 1.44.2, take `packages.slots_loader` and `packages.native_core` from `dependencies.json` of commit d5354ef
-(sync pull request #104): Slots Loader 1.44.2 with its slim zip on the pre-release `slotsloader-v1.44.2`, Native Core
-0.9.84. If that pre-release was deleted in the meantime, run "Sync with the SF6 Mod Suite" with `v1.75.1` after moving
-the "Synced to" line back, or rebuild the slim zip by hand. (1.43.0 was the same way, from commit 10e928d of pull
-request #99.)
-
-The sync treats v1.75.1 as done (a carried build: its pre-release tag has a name after the version). The next suite release is synced as always, with `dependencies.json` moving to it.
+The sync treats v1.78.5 as done (a carried build: its pre-release tag has a name after the version). The next suite release is
+synced as always, with `dependencies.json` moving to it.
 
 The paths in [.github/upstream-paths.txt](.github/upstream-paths.txt) are byte for byte that commit, except
-`costumes/loader/loader_core.cpp` (borrowed physics, above):
+`costumes/loader/loader_core.cpp`, `build.bat` and the added `proxy/slots_proxy.rc` (above):
 
 - the Slots Loader: `costumes/`, `plugin/`, `common/`, `proxy/`, `stages/`, `updater/`, `tools/`, `packaging/`,
   `build.bat`, `TESTING.md`, `THIRD_PARTY.md`;

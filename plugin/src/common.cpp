@@ -318,7 +318,7 @@ Obj* new_string(const std::string& utf8) {
     std::wstring w(static_cast<size_t>(n), L'\0');
     MultiByteToWideChar(CP_UTF8, 0, utf8.c_str(), -1, w.data(), n);
     auto fn = api().sdk()->functions->create_managed_string;
-    return fn ? reinterpret_cast<Obj*>(fn(w.c_str())) : nullptr;
+    return fn ? sf6keep::keep(reinterpret_cast<Obj*>(fn(w.c_str()))) : nullptr;
 }
 
 std::string type_name(Obj* o) {

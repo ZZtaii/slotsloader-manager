@@ -145,13 +145,23 @@ const Slot* Manifest::slot_of_paths(const std::vector<std::string>& paths) const
         }
         return !model_files;
     };
+    // The game outfit whose body (part 01, or an option's copy of it) the model wears goes before one it only borrows parts
+    // from: A.K.I.'s Drive Tech wears its body in esf013/005 with props of esf013/001 and the hair every outfit shares, an
+    // option of both ("Emily Hair", Nexus 4420): it was taken for Outfit 1
+    auto body_of = [](const Slot& s, const std::string& p) {
+        size_t at = s.prefix.size();
+        if (p.compare(at, 4, "rto/") == 0) at = p.find('/', at + 4) + 1;   // (npos + 1 = 0: no match below)
+        return at && p.compare(at, 3, "01/") == 0;
+    };
     const Slot* game = nullptr;
-    bool plain = false;
+    bool plain = false, body = false;
     for (auto& p : paths) {
         for (auto& s : slots) {
             if (s.prefix.empty() || p.compare(0, s.prefix.size(), s.prefix) != 0) continue;
             if (!s.game) return &s;
-            if (!game && worn(s)) game = &s;
+            if (body || (game && !body_of(s, p)) || !worn(s)) continue;
+            game = &s;
+            body = body_of(s, p);
         }
         for (auto& f : plain_outfits) if (!plain && p.compare(0, f.size(), f) == 0) plain = true;
     }

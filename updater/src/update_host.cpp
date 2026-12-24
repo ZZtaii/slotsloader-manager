@@ -378,6 +378,7 @@ void frame() {
         case St::Offer: {
             if (!g_menu_idle) break;
             if (!sf6online::online_allowed()) break;   // Disable Online turned on since the check: no box; it comes back if turned off
+            if (game::game_dialog_up()) { g_menu_idle = false; break; }   // one came since the last look (an answer to a report, report_mod)
             const std::string lang = game::language();
             g_lang = lang;
             set_state(open_box(offer_text(lang), lang, "offer", game::Buttons::YesNoThird, text::ignore(lang), true) ? St::AskInstall : St::Done);
