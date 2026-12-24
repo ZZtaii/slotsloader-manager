@@ -15,10 +15,13 @@
 //     account owns. Native: a Lua hook cannot change it;
 //   - the inventories' own records and save (not DlcManager's): the costume records (CostumeInventory.GetMasterDataRecord:
 //     fighterId, costumeNo, isDefault), every colour record of an outfit (TableDataManager.GetFighterCostumeColors(record, false):
-//     id, colorNo, isDefault), what is bought (CostumeInventory.ExistsSaveData, ColorInventory.get_SaveDataList).
-// An outfit or a colour is the account's: a default one, one in the save, one no DLC gives (the game lists it on grounds the
-// unlock-all script does not touch), or one a DLC the account owns on Steam gives. Outfit 1 and Colors 1 and 2 (numbers 0 and
-// 1, no colour record) are every player's. Not known (the tables not read yet or not readable, no record for it, a DLC to ask
+//     ManageId, colorNo, isDefault, isBundleCostume), what is bought (CostumeInventory.ExistsSaveData,
+//     ColorInventory.get_SaveDataList). A colour's key everywhere (the save, DlcItemColor, ColorInventory.GetMasterDataRecord) is
+//     its ManageId: `id` is 8 more for the 292 newest ones, and names another colour (read in game 24/12/2026).
+// An outfit or a colour is the account's: a default one, a colour that comes with its outfit, one in the save, or one a DLC the
+// account owns on Steam gives; nothing else (carrier.hpp own_of). Checked 24/12/2026 against the game's own answers without an
+// unlock-all script (CostumeInventory.Contains, ColorInventory.Contains) on the 140 outfits and 1536 colours of its tables.
+// Outfit 1 and Colors 1 and 2 (numbers 0 and 1) are every player's. Not known (the tables not read yet or not readable, no record for it, a DLC to ask
 // Steam about with no Steam): Own::Unknown, never "owned" as the old answer of this module was for the Random outfit in ranked
 // matches (10/11 - 22/11): not known is not sent.
 //

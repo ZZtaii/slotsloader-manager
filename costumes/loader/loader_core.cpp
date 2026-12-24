@@ -191,7 +191,8 @@ static const int   N_OLD_TEX = 1;
 // (apply_outfit_labels), "Outfit VII" when it has none. Id of the static table's first name message ("Outfit I"),
 // static_meta.json msg_id_base.
 static const uint32_t STATIC_MSG_ID_BASE = 5000;
-static const char* LOADER_PAK_ID = "2026-12-22-borrowed-physics";   // was "2026-12-12-fight-safe-options"; the chain and constraint files a borrowed part takes from another folder come into the slot with their user file (borrow_parts); before: "2026-12-11-fight-safe-versions"; an option whose mesh has another number of materials than what the outfit loads there is never swapped live either (an outfit of its own, "Leon as Luke - Optional - Leon Hair"), nor a base copy; was "2026-12-11-merge-versions"; a version (or a choice of the versions) with a part of another number of materials is never swapped live (an outfit of its own, Heihachi "- Mask"), a material under an alpha map zero everywhere is not part of a look (Heihachi C3 = C1); was "2026-12-11-fixes-refs"; a modular mod's outfits for several game outfits are versions of one outfit (merge_versions), a version made for another game outfit with the base's look has no option of its own, a version's part goes where the base wears it (000/), an add-on of one version only is a choice of the versions
+static const char* LOADER_PAK_ID = "2026-12-22-whole-part-addons";   // was "2026-12-12-fight-safe-options"; an add-on's hair that ships its own chain is offered although it lacks joints of the hair it replaces
+// LOADER_PAK_ID = "2026-12-12-fight-safe-options";   // was "2026-12-11-fight-safe-versions"; an option whose mesh has another number of materials than what the outfit loads there is never swapped live either (an outfit of its own, "Leon as Luke - Optional - Leon Hair"), nor a base copy; was "2026-12-11-merge-versions"; a version (or a choice of the versions) with a part of another number of materials is never swapped live (an outfit of its own, Heihachi "- Mask"), a material under an alpha map zero everywhere is not part of a look (Heihachi C3 = C1); was "2026-12-11-fixes-refs"; a modular mod's outfits for several game outfits are versions of one outfit (merge_versions), a version made for another game outfit with the base's look has no option of its own, a version's part goes where the base wears it (000/), an add-on of one version only is a choice of the versions
 static const char* LOADER_META_ID = "2026-11-27-swatch-area";   // was "2026-10-20-fastpak"; swatches weigh by triangles
 // The rules of game_swatches.json, in its key after the meta id: another value makes it again at the next launch, the pak
 // kept ("|ccvd|": a game outfit's colours in its colour list's order, Ex / Dx files included, 27/11)
@@ -3434,6 +3435,7 @@ namespace slotcheck {
 static bool mesh_materials(const std::vector<uint8_t>& b, std::vector<std::string>& out, std::vector<std::string>* all = nullptr);
 static bool mesh_joint_names(const std::vector<uint8_t>& b, std::set<std::string>& out);
 static bool chain_names_joint(const std::vector<uint8_t>& chain, const std::string& joint);
+static std::string part_stem_of(const std::string& path);
 static bool mdf2_materials(const std::vector<uint8_t>& b, std::vector<std::string>& out);
 static std::string material_fit(PakWriter& writer, PakReader& base_pak,
                                 const std::unordered_map<std::string, std::string>& suffixes,
@@ -3444,10 +3446,44 @@ static std::string addon_fit(PakWriter& writer, PakReader& base_pak, const std::
                              const std::vector<uint8_t>& data, const std::string& target,
                              const std::function<std::vector<uint8_t>(const std::string&)>& worn,
                              const std::set<std::string>& own_tex,
-                             const std::unordered_map<std::string, std::string>* origin = nullptr);
+                             const std::unordered_map<std::string, std::string>* origin = nullptr,
+                             const std::function<std::string()>& whole_part = {});
+static std::string whole_part_fit(const std::vector<RtoOption>& options, const RtoOption& op, const std::string& p,
+                                  const std::function<std::vector<uint8_t>(const std::string&)>& worn, std::string& chain);
 // The patch paks of other tools the game loads over its own, highest first (set before the slots are
 // built): the runtime options' fit checks look where the slot check looks
 static std::vector<PakReader*> g_game_patch_paks;
+}
+// An add-on option's whole parts (slotcheck::whole_part_fit), kept in the build cache's answer after its files: a line
+// "unit<tab>mesh<tab>chain" each. The mesh, its material files and its chain say so in the manifest ("unit"): the runtime
+// then never swaps the mesh without its chain.
+using WholeParts = std::map<std::string, std::string>;   // the option's mesh -> its chain
+static std::string offered_text(const std::vector<std::string>& paths, const WholeParts& units) {
+    std::string s = "+";
+    for (auto& p : paths) s += p + "\n";
+    for (auto& [m, c] : units) s += "unit\t" + m + "\t" + c + "\n";
+    return s;
+}
+static void offered_read(const std::string& s, std::vector<std::string>& paths, WholeParts& units) {
+    paths.clear(); units.clear();
+    for (size_t a = 1; a < s.size();) {
+        const size_t b = s.find('\n', a);
+        const std::string l = s.substr(a, b - a);
+        a = b + 1;
+        if (l.compare(0, 5, "unit\t") != 0) { paths.push_back(l); continue; }
+        const size_t t = l.find('\t', 5);
+        units[l.substr(5, t - 5)] = l.substr(t + 1);
+    }
+}
+// The other options an add-on's whole part is checked against: named in its build cache key
+static std::string whole_part_key(const std::vector<RtoOption>& options, const RtoOption& op) {
+    std::string s;
+    for (auto& [p, mf] : op.files) {
+        if (str_lower(p).find(".mesh.") == std::string::npos) continue;
+        for (auto& o : options)
+            if (&o != &op && o.mode != "base" && o.files.count(p)) s += "beside " + o.id + "\n" + bcache::files_key(o.files);
+    }
+    return s;
 }
 // Why an option's files are not fight-safe on a model, or empty: a mesh among `paths` (not a streaming twin) with another
 // number of materials than what the model loads at its place (`worn`: the slot's file there, empty when it loads none).
@@ -3664,15 +3700,12 @@ static size_t repoint_moved_refs(std::vector<uint8_t>& d, const std::unordered_m
 // They move into the slot's folder under their own names (only the folder in the path changes: they can't meet
 // the slot's own files, which carry the slot's number), and the scene and the slot's material files point at
 // them. A material file of such a part the mod does not ship, that names one of the moved textures, gets a copy
-// in the slot too. The outfit's physics follow the same way: a chain or joint constraint file of another folder that the
-// mod ships, named by one of the scene's user files (_chain.user, _jcs.user), and such a user file of the mod. The user
-// file that names a moved file is the slot's own copy (the mod's, else the game's). Runs after donate_parts (a part it
-// took over is in the slot's folder already).
+// in the slot too. Physics files of the part stay the game's. Runs after donate_parts (a part it took over is
+// in the slot's folder already).
 static int borrow_parts(PakWriter& writer, std::unordered_set<std::string>& written_paths,
                         std::vector<uint8_t>& scene, const ModCostume& mc, const SlotInfo& slot,
                         PakReader& base_pak, const std::unordered_map<std::string, ModFileRef>& all_mod,
-                        const std::unordered_map<std::string, std::string>& suffixes,
-                        const std::unordered_map<std::string, std::string>& physics_resources) {
+                        const std::unordered_map<std::string, std::string>& suffixes) {
     const std::string& fd = slot.fighter_dir;
     const std::string& old_f = slot.original_folder;
     const std::string& new_f = slot.new_folder;
@@ -3739,110 +3772,19 @@ static int borrow_parts(PakWriter& writer, std::unordered_set<std::string>& writ
             np.replace(np.find(old_dir), old_dir.size(), "/" + fd + "/" + new_f + "/");
             if (written_paths.count(np) || moved_path.count(low)) continue;
             moved_path[low] = np;
-            // A chain or constraint file of a version the game does not ask for stays unused: nothing follows it.
-            const std::string key = ref_key_of(low);
-            if ((str_ends_with(key, ".chain") || str_ends_with(key, ".jcns")) && scene_ref_pak_path(key, suffixes) != low) continue;
-            moved[key] = new_f;
+            moved[ref_key_of(low)] = new_f;
         }
-    // Physics. The scene names a part's user file, that names the chain or the joint constraints, and either can be another
-    // outfit's: most Outfit 5s take the _chain.user of the hair they borrow, others (Chun-Li) have their own that
-    // names the lender's chain. The user file lies beside the part's folder, so the lines above don't see it: the
-    // mod's hair came into the slot and moved with the game's chain, whose joints it may not have (Kimberly Outfit 5 with
-    // the hair of Outfit 2 hung stiff). A replacement install has the mod's.
-    auto lent = [&](const std::string& low) -> const ModFileRef* {
-        std::string folder;
-        if (!other_folder(low, folder)) return nullptr;
-        for (auto* m : {&mc.files_donor, &mc.files_other}) if (auto it = m->find(low); it != m->end()) return &it->second;
-        return nullptr;
-    };
-    auto to_slot = [&](const std::string& low) {   // the same name in the slot's folder
-        std::string pf, folder, np = low;
-        if (!parse_model_folder(low, pf, folder)) return std::string();
-        const std::string od = "/" + fd + "/" + folder + "/";
-        const size_t at = np.find(od);
-        if (at == std::string::npos) return std::string();
-        return np.replace(at, od.size(), "/" + fd + "/" + new_f + "/");
-    };
-    auto take_file = [&](const std::string& low) {
-        const std::string np = to_slot(low);
-        if (np.empty()) return;
-        if (!moved_path.count(low)) {
-            if (written_paths.count(np)) return;
-            moved_path[low] = np;
-        }
-        moved[ref_key_of(low)] = new_f;
-    };
-    // What a user file names, lowercase, without the "@" some references start with.
-    auto names_of = [](const std::vector<uint8_t>& d) {
-        std::set<std::string> out;
-        for (size_t i = 0; i + 1 < d.size(); i += 2) {
-            size_t j = i; std::string s;
-            while (j + 1 < d.size() && d[j + 1] == 0 && d[j] >= 0x20 && d[j] < 0x7f) { s += (char)tolower(d[j]); j += 2; }
-            i = j;
-            s.erase(0, std::min(s.find_first_not_of("@ "), s.size()));
-            if (s.find('/') != std::string::npos && s.rfind('.') != std::string::npos) out.insert(s);
-        }
-        return out;
-    };
-    // The mod's chain or constraint file a name leads to, in the version the game asks for: the only one it loads.
-    auto lent_physics = [&](const std::string& s) {
-        if (!str_ends_with(s, ".chain") && !str_ends_with(s, ".jcns")) return std::string();
-        const std::string res = scene_ref_pak_path(s, suffixes);
-        return !res.empty() && lent(res) ? res : std::string();
-    };
-    // The mod's user file is taken only when all it names is there: in the slot, or the game's. An outfit whose
-    // files name one that exists nowhere is left out by the slot check; with the game's user file it stays, as before.
-    auto complete = [&](const std::set<std::string>& names, const std::set<std::string>& game_names) {
-        for (auto& s : names) {
-            if (moved.count(s) || physics_resources.count(s) || game_names.count(s)) continue;
-            if (const std::string res = lent_physics(s); !res.empty()) {
-                if (written_paths.count(to_slot(res))) return false;   // the slot has another file there
-                continue;
-            }
-            if (str_ends_with(s, ".havokcloth")) return false;   // its version is missing from some indexes: not looked up
-            const std::string res = scene_ref_pak_path(s, suffixes);
-            if (!res.empty() && !own_find(base_pak, pak_path_hash(std::string_view(res)))) return false;
-        }
-        return true;
-    };
-    std::map<std::string, std::string> game_users;   // user file of the game (or the slot's copy of it) -> its reference key
-    for (auto& r : scene_model_refs(scene, true)) {
-        const std::string key = str_lower(r.text);
-        const std::string path = scene_ref_pak_path(key, suffixes);
-        std::string pf, folder;
-        if (path.empty() || !parse_model_folder(path, pf, folder) || pf != fd || folder == "000") continue;
-        const std::string target = to_slot(path);
-        std::vector<uint8_t> d;
-        if (written_paths.count(target)) d = writer.get(pak_path_hash(std::string_view(target)));
-        else if (auto* e = own_find(base_pak, pak_path_hash(std::string_view(path)))) { auto v = base_pak.read(*e); d.assign(v.begin(), v.end()); }
-        std::set<std::string> names = names_of(d);
-        const ModFileRef* mine = lent(path);
-        if (mine) {
-            auto v = mine->read_data();
-            const std::set<std::string> own_names = names_of(std::vector<uint8_t>(v.begin(), v.end()));
-            if (complete(own_names, names)) names = own_names; else mine = nullptr;
-        }
-        bool names_moved = false;
-        for (auto& s : names) {
-            if (const std::string res = lent_physics(s); !res.empty()) take_file(res);
-            if (moved.count(s) && (str_ends_with(s, ".chain") || str_ends_with(s, ".jcns"))) names_moved = true;
-        }
-        if (mine) take_file(path);
-        else if (names_moved) game_users[path] = key;
-    }
     if (moved_path.empty()) return 0;
     const ModFileMaps own = {&mc.files_in_folder, &mc.files_other, &mc.files_donor, &mc.files_shared};
-    int files = 0, twins = 0, mdf_copies = 0, user_copies = 0;
+    int files = 0, twins = 0, mdf_copies = 0;
     for (auto& [low, np] : moved_path) {
         const ModFileRef* mf = nullptr;
         for (auto* m : own) { auto it = m->find(low); if (it != m->end()) { mf = &it->second; break; } }
         if (!mf) continue;
         const uint64_t h = pak_path_hash(std::string_view(np));
-        if (low.find(".mdf2.") != std::string::npos || low.find(".user.") != std::string::npos) {
+        if (low.find(".mdf2.") != std::string::npos) {
             std::vector<uint8_t> d = mf->read_data();
             repoint_moved_refs(d, moved, fd);
-            // and the physics files the slot has from the outfit's own folder or 000/
-            if (low.find(".user.") != std::string::npos) patch_resource_references(d, physics_resources);
             writer.add_uncompressed(h, std::move(d));
         } else put_mod_raw(writer, h, *mf);
         written_paths.insert(np);
@@ -3878,25 +3820,11 @@ static int borrow_parts(PakWriter& writer, std::unordered_set<std::string>& writ
         written_paths.insert(target);
         mdf_copies++;
     }
-    // The game's user files that name a moved chain or constraint file: the slot's copy names the slot's.
-    for (auto& [path, key] : game_users) {
-        const std::string target = to_slot(path);
-        const uint64_t th = pak_path_hash(std::string_view(target));
-        const bool there = written_paths.count(target) > 0;
-        std::vector<uint8_t> d;
-        if (there) d = writer.get(th);
-        else if (auto* e = own_find(base_pak, pak_path_hash(std::string_view(path)))) { auto v = base_pak.read(*e); d.assign(v.begin(), v.end()); }
-        if (d.empty() || repoint_moved_refs(d, moved, fd) == 0) continue;
-        if (there) writer.replace(th, std::move(d)); else writer.add_uncompressed(th, std::move(d));
-        written_paths.insert(target);
-        moved[key] = new_f;   // the scene follows it
-        user_copies++;
-    }
     const size_t in_scene = repoint_moved_refs(scene, moved, fd);
-    printf("      %d files of parts, physics and textures this outfit takes from other folders of %s moved into the slot "
-           "(%d streaming twins, %d material copies, %d physics user file copies), %zu scene references\n",
-           files, fd.c_str(), twins, mdf_copies, user_copies, in_scene);
-    return files + mdf_copies + user_copies;
+    printf("      %d files of parts and textures this outfit takes from other folders of %s moved into the slot "
+           "(%d streaming twins, %d material copies), %zu scene references\n",
+           files, fd.c_str(), twins, mdf_copies, in_scene);
+    return files + mdf_copies;
 }
 
 static void add_slot_files(PakWriter& writer,
@@ -4998,7 +4926,7 @@ static void add_slot_files(PakWriter& writer,
         }
         if (!vdata.empty()) {
             patched += donate_parts(writer, written_paths, vdata, *mc, slot, base_pak, inv.suffixes);
-            patched += borrow_parts(writer, written_paths, vdata, *mc, slot, base_pak, all_mod, inv.suffixes, physics_resources);
+            patched += borrow_parts(writer, written_paths, vdata, *mc, slot, base_pak, all_mod, inv.suffixes);
             patch_scene_minimal(vdata, fd, old_f, new_f,
                                 &written_paths, &inv.suffixes);
             // Second pass: patch 000/ references for parts we relocated
@@ -5305,7 +5233,7 @@ static void add_slot_files(PakWriter& writer,
         std::string slot_key;
         {
             auto sorted = [](auto& c) { std::vector<std::string> v; for (auto& x : c) v.push_back(x); std::sort(v.begin(), v.end()); return v; };
-            slot_key = "slot_option\n" + fd + "|" + new_f + "|" + old_f + "|" + std::to_string(slot.fighter) + "|"
+            slot_key = "slot_option2\n" + fd + "|" + new_f + "|" + old_f + "|" + std::to_string(slot.fighter) + "|"
                      + std::to_string(slot.original_costume_no) + "\n";
             std::vector<std::string> st;
             for (auto& [o, t] : slot_targets) st.push_back("target " + o + "=" + t);
@@ -5353,7 +5281,9 @@ static void add_slot_files(PakWriter& writer,
                 std::vector<std::pair<std::string, std::string>> org(op.origin.begin(), op.origin.end());
                 std::sort(org.begin(), org.end());
                 for (auto& [np, orig] : org) okey += "origin " + np + "=" + orig + "\n";
+                okey += whole_part_key(rm.options, op);
             }
+            WholeParts units;
             bool decided = false;
             const std::string offered = bcache::memo(okey, [&]() -> std::string {
                 decided = true;
@@ -5388,7 +5318,11 @@ static void add_slot_files(PakWriter& writer,
                             d = material_data(p, &op.files.at(p));
                             if (!rebind.empty()) mdf2_rebind_textures(d, rebind);
                         } else d = op.files.at(p).read_data();
-                        why = slotcheck::addon_fit(writer, base_pak, inv.suffixes, op.files, p, d, target_of(p), worn, fit_tex, &op.origin);
+                        why = slotcheck::addon_fit(writer, base_pak, inv.suffixes, op.files, p, d, target_of(p), worn, fit_tex, &op.origin, [&] {
+                            std::string chain, w = slotcheck::whole_part_fit(rm.options, op, p, worn, chain);
+                            if (w.empty()) units[p] = chain;
+                            return w;
+                        });
                         if (!why.empty()) { which = p; break; }
                     }
                     if (!why.empty()) {
@@ -5397,23 +5331,24 @@ static void add_slot_files(PakWriter& writer,
                         return {};
                     }
                 }
-                std::string s = "+";
-                for (auto& p : paths) s += p + "\n";
-                return s;
+                for (auto& [m, c] : units)
+                    printf("      runtime options: %s: %s lacks joints of the outfit's: swapped with its chain (%s) as one unit\n",
+                           op.name.c_str(), rel_tail(m).c_str(), rel_tail(c).c_str());
+                return offered_text(paths, units);
             });
             if (offered.empty()) continue;
             if (!decided) {   // taken back from the build cache: its files, named as the check did
-                paths.clear();
-                for (size_t a = 1; a < offered.size();) {
-                    const size_t b = offered.find('\n', a);
-                    paths.push_back(offered.substr(a, b - a));
-                    a = b + 1;
-                }
+                offered_read(offered, paths, units);
                 name_textures();
             }
             const ModFileMaps twins = {&op.files};
             auto& files = out.files[oi];
-            for (auto& p : paths) files.push_back(store(op.id, p, &op.files.at(p), rebind, &twins));
+            for (auto& p : paths) {
+                files.push_back(store(op.id, p, &op.files.at(p), rebind, &twins));
+                for (auto& [m, c] : units)
+                    if (p == c || (rto_kind(str_lower(p)) != std::string("texture") && slotcheck::part_stem_of(p) == slotcheck::part_stem_of(m)))
+                        files.back().unit = resource_name(target_of(c));
+            }
             // Joint constraints (.jcns and the _jcs.user naming them) are not swapped on a live model: such an
             // option is applied at the next launch, when the slot is built with it ("other" files)
             for (auto& p : paths) {
@@ -5960,7 +5895,10 @@ static void add_game_options(PakWriter& writer, std::unordered_set<std::string>&
         };
         auto belongs = [&](const std::string& p) {
             std::string pfd, folder;
-            return parse_model_folder(p, pfd, folder) && pfd == g.fighter_dir && (folder == g.folder || folder == "000");
+            if (parse_model_folder(p, pfd, folder)) return pfd == g.fighter_dir && (folder == g.folder || folder == "000");
+            // a texture in a named folder of the fighter ("esf013/EHair/"), as for a slot: the option's own, beside its files
+            const std::string low = str_lower(p);
+            return low.compare(0, fighter_root.size(), fighter_root) == 0 && low.find(".tex.") != std::string::npos;
         };
         size_t stored_new = 0;
         for (size_t oi = 0; oi < rm.options.size(); ++oi) {
@@ -6002,12 +5940,14 @@ static void add_game_options(PakWriter& writer, std::unordered_set<std::string>&
             // build cache, named by the outfit and the option's files (what addon_fit asks of our pak: recorded)
             std::string okey;
             if (const std::string fk = bcache::files_key(op.files); !fk.empty()) {
-                okey = "game_option\n" + g.fighter_dir + "|" + std::to_string(g.fighter) + "|" + std::to_string(g.costume_no) + "|"
+                okey = "game_option2\n" + g.fighter_dir + "|" + std::to_string(g.fighter) + "|" + std::to_string(g.costume_no) + "|"
                      + g.folder + "\n" + op.id + "|" + op.mode + "|" + (op.retouch ? "retouch" : "") + "|" + op.name + "\n" + fk;
                 std::vector<std::pair<std::string, std::string>> org(op.origin.begin(), op.origin.end());
                 std::sort(org.begin(), org.end());
                 for (auto& [np, orig] : org) okey += "origin " + np + "=" + orig + "\n";
+                okey += whole_part_key(rm.options, op);
             }
+            WholeParts units;
             bool decided = false;
             const std::string offered = bcache::memo(okey, [&]() -> std::string {
                 decided = true;
@@ -6033,7 +5973,11 @@ static void add_game_options(PakWriter& writer, std::unordered_set<std::string>&
                     const std::string kd = rto_kind(low);
                     if (!why.empty() || (kd != "mesh" && kd != "material" && kd != "texture" && kd != "chain")) continue;
                     why = slotcheck::addon_fit(writer, base_pak, inv.suffixes, op.files, p,
-                                               data.count(p) ? data[p] : op.files.at(p).read_data(), p, worn, own_tex, &op.origin);
+                                               data.count(p) ? data[p] : op.files.at(p).read_data(), p, worn, own_tex, &op.origin, [&] {
+                                                   std::string chain, w = slotcheck::whole_part_fit(rm.options, op, p, worn, chain);
+                                                   if (w.empty()) units[p] = chain;
+                                                   return w;
+                                               });
                     if (!why.empty()) which = p;
                 }
                 if (!why.empty()) {
@@ -6041,18 +5985,14 @@ static void add_game_options(PakWriter& writer, std::unordered_set<std::string>&
                            rel_tail(which).c_str(), why.c_str());
                     return {};
                 }
-                std::string s = "+";
-                for (auto& p : paths) s += p + "\n";
-                return s;
+                for (auto& [m, c] : units)
+                    printf("      runtime options: %s: %s lacks joints of the outfit's: swapped with its chain (%s) as one unit\n",
+                           op.name.c_str(), rel_tail(m).c_str(), rel_tail(c).c_str());
+                return offered_text(paths, units);
             });
             if (offered.empty()) continue;
             if (!decided) {   // taken back from the build cache: its files, named and rebuilt as the check did
-                paths.clear();
-                for (size_t a = 1; a < offered.size();) {
-                    const size_t b = offered.find('\n', a);
-                    paths.push_back(offered.substr(a, b - a));
-                    a = b + 1;
-                }
+                offered_read(offered, paths, units);
                 name_textures();
                 for (auto& p : paths) if (str_ends_with(str_lower(p), ".mdf2.31")) data[p] = material_data(p);
             }
@@ -6073,6 +6013,9 @@ static void add_game_options(PakWriter& writer, std::unordered_set<std::string>&
                 RtoFile rf{rto_kind(low), resource_name(p), resource_name(path)};
                 if (rf.kind == "texture" && ((op.files.at(p).is_disk() && tex_npot_at(op.files.at(p).disk_path))
                                              || g_tex_bad_files.count(op.files.at(p).source()))) rf.no_live = true;   // (tex_npot_at)
+                for (auto& [m, c] : units)
+                    if (p == c || (rf.kind != "texture" && slotcheck::part_stem_of(p) == slotcheck::part_stem_of(m)))
+                        rf.unit = resource_name(c);
                 files.push_back(std::move(rf));
             }
         }
@@ -6541,6 +6484,85 @@ static const ModFileRef* mod_file(const std::unordered_map<std::string, ModFileR
     return nullptr;
 }
 
+// A model part's file without its extension and material variant, lowercase: ".../000/02/esf013_000_02"
+static std::string part_stem_of(const std::string& path) {
+    const std::string low = str_lower(path);
+    std::string s = low.substr(0, std::min(low.find(".mesh."), low.find(".mdf2.")));
+    if (low.find(".mdf2.") != std::string::npos)
+        if (auto v = s.rfind("_v"); v != std::string::npos && v > s.rfind('/')) s.resize(v);
+    return s;
+}
+
+// A separate add-on's mesh that lacks joints of the mesh the outfit wears: why it cannot be swapped with its chain as one
+// part unit (docs/RUNTIME_OPTIONS.md, Part units), or empty and `chain` = the option's chain of that part. A hair made
+// from another character's (A.K.I. with Emily's hair, Nexus 4420) has none of the game's hair joints, and its own chain:
+// the runtime stops the chain, sets the option's on the mesh still worn, then its mesh. The rule is that of a slot's part
+// unit: between any two of what the model may wear there (the outfit's own part, each option shipping that mesh), the
+// chain of one names no joint only the mesh of the other has. p: the option's mesh, worn(x): what the outfit loads at x.
+static std::string whole_part_fit(const std::vector<RtoOption>& options, const RtoOption& op, const std::string& p,
+                                  const std::function<std::vector<uint8_t>(const std::string&)>& worn, std::string& chain) {
+    chain.clear();
+    const std::string low = str_lower(p), stem = part_stem_of(p);
+    std::string fd, folder;
+    if (!parse_model_folder(p, fd, folder)) return "not a costume part";
+    const auto us = stem.rfind('_');
+    if (us == std::string::npos || us < stem.rfind('/')) return "no part number";
+    // the chain of the part: the same number, in the folder of the outfit (000/02/esf013_000_02.mesh, 001/esf013_001_02_chain.chain)
+    const std::string tail = stem.substr(us) + "_chain.chain.";
+    for (auto& [q, mf] : op.files) {
+        std::string qfd, qfolder;
+        const std::string ql = str_lower(q);
+        if (ql.find(tail) == std::string::npos || !parse_model_folder(q, qfd, qfolder) || qfd != fd || worn(ql).empty()) continue;
+        if (!chain.empty()) { chain.clear(); return "several chains for this part"; }
+        chain = q;
+    }
+    if (chain.empty()) return "it ships no chain the outfit loads for this part";
+    struct Wear { std::string who; std::set<std::string> joints; std::vector<uint8_t> chain; };
+    std::vector<Wear> wears;
+    auto add = [&](const std::string& who, const std::vector<uint8_t>& mesh, std::vector<uint8_t> ch) {
+        Wear w{who, {}, std::move(ch)};
+        if (!mesh_joint_names(mesh, w.joints)) return false;
+        wears.push_back(std::move(w));
+        return true;
+    };
+    const std::string chain_low = str_lower(chain);
+    const std::vector<uint8_t> worn_chain = worn(chain_low);
+    if (!add("the outfit", worn(low), worn_chain) || !add(op.name, op.files.at(p).read_data(), op.files.at(chain).read_data())) {
+        chain.clear();
+        return "a mesh is not readable";
+    }
+    for (auto& o : options) {
+        if (&o == &op || o.mode == "base") continue;
+        const ModFileRef *m = nullptr, *c = nullptr;
+        for (auto& [q, mf] : o.files) {
+            const std::string ql = str_lower(q);
+            if (ql == low) m = &mf;
+            else if (ql == chain_low) c = &mf;
+        }
+        if (m) add(o.name, m->read_data(), c ? c->read_data() : worn_chain);
+    }
+    std::string why;
+    // the scan must find a joint of each chain's own mesh, else the chain is not read this way
+    for (size_t k = 0; k < 2 && why.empty(); ++k) {
+        bool any = false;
+        for (auto& n : wears[k].joints) if (chain_names_joint(wears[k].chain, n)) { any = true; break; }
+        if (!any) why = "the chain of " + wears[k].who + " names no joint of its mesh";
+    }
+    for (size_t b = 0; b < wears.size() && why.empty(); ++b) {
+        if (b == 1) continue;
+        for (int turn = 0; turn < 2 && why.empty(); ++turn) {
+            const Wear &from = wears[turn ? 1 : b], &to = wears[turn ? b : 1];
+            for (auto& n : from.joints)
+                if (!to.joints.count(n) && chain_names_joint(to.chain, n)) {
+                    why = "the chain of " + to.who + " names " + n + ", a joint of the mesh of " + from.who + " only";
+                    break;
+                }
+        }
+    }
+    if (!why.empty()) chain.clear();
+    return why;
+}
+
 // Runtime options: why a file of a separate add-on's option does not fit what an outfit wears, or empty
 // (docs/RUNTIME_OPTIONS.md, Add-ons on other outfits). p: the option's file (its original path), data: that file as
 // it would be stored (a material file pointed at the outfit's and the option's textures), target: the path the
@@ -6552,7 +6574,8 @@ static std::string addon_fit(PakWriter& writer, PakReader& base_pak, const std::
                              const std::vector<uint8_t>& data, const std::string& target,
                              const std::function<std::vector<uint8_t>(const std::string&)>& worn,
                              const std::set<std::string>& own_tex,
-                             const std::unordered_map<std::string, std::string>* origin) {
+                             const std::unordered_map<std::string, std::string>* origin,
+                             const std::function<std::string()>& whole_part) {
     const std::string low = str_lower(p), tlow = str_lower(target);
     auto stem = [](const std::string& l) {   // ".../00/esf028_002_00" for its mesh and its _v00 material file
         std::string s = l.substr(0, std::min(l.find(".mesh."), l.find(".mdf2.")));
@@ -6581,7 +6604,13 @@ static std::string addon_fit(PakWriter& writer, PakReader& base_pak, const std::
         // and coat no mesh: Outfit 1's 681 joints, none of its 832 blend shapes)
         size_t miss = 0; std::string first;
         for (auto& n : need) if (n.compare(0, 3, "BS_") != 0 && !have.count(n) && miss++ == 0) first = n;
-        if (miss) return std::to_string(miss) + " joints of the outfit's mesh missing (" + first + "...)";
+        if (miss) {
+            // (the option may ship the whole part, its chain too: swapped as one unit, whole_part_fit)
+            const std::string not_whole = whole_part ? whole_part() : std::string("-");
+            if (!not_whole.empty())
+                return std::to_string(miss) + " joints of the outfit's mesh missing (" + first + "...)"
+                       + (whole_part ? ", not a whole part: " + not_whole : std::string());
+        }
         std::vector<uint8_t> mdf = own(stem(low) + mdf_ext);
         if (mdf.empty()) mdf = worn(stem(tlow) + mdf_ext);
         if (mdf.empty()) return "no material file for this part";
@@ -12510,6 +12539,12 @@ static std::vector<std::string> distinct_labels(const std::vector<std::string>& 
     while (p < mn && std::all_of(ws.begin(), ws.end(), [&](auto& w) { return eqw(w[p], ws[0][p]); })) ++p;
     while (s < mn - p && std::all_of(ws.begin(), ws.end(), [&](auto& w) { return eqw(w[w.size() - 1 - s], ws[0][ws[0].size() - 1 - s]); }))
         ++s;
+    // A label left with a bare "No" or a sort number says nothing ("A.K.I. 2B - No Skirt" / "A.K.I. 2B - 01 Skirt": "No" /
+    // "01"): the words they end with stay, and a sort number before them goes ("No Skirt" / "Skirt")
+    auto number = [](const std::string& w) { return !w.empty() && std::all_of(w.begin(), w.end(), [](unsigned char c) { return isdigit(c); }); };
+    auto bare = [&](const std::string& w) { const std::string l = str_lower(w); return l == "no" || l == "not" || l == "without" || l == "with"; };
+    const bool keep_end = s && std::any_of(ws.begin(), ws.end(), [&](auto& w) { return w.size() == p + s + 1 && bare(w[p]); });
+    if (keep_end) s = 0;
     // each label: the name's own text from its first distinct word to its last ("Jun's Outfit" keeps its apostrophe),
     // '_' as a space, camel case split ("TigerPhoto": "Tiger Photo")
     std::vector<std::string> out;
@@ -12521,7 +12556,7 @@ static std::vector<std::string> distinct_labels(const std::vector<std::string>& 
         for (size_t k = 0; k < w.size(); ++k) {   // each word where it is in the name (a version left out is skipped)
             const size_t f = name.find(w[k], at);
             if (f == std::string::npos) return {};
-            if (k == p) from = f;
+            if (k == p || (keep_end && k == p + 1 && number(w[p]))) from = f;
             if (k + 1 + s == w.size()) to = f + w[k].size();
             at = f + w[k].size();
         }
@@ -13638,6 +13673,83 @@ static bool merge_versions(ScanOutputs& o, std::vector<Version>& vs, const char*
     return true;
 }
 
+// Main textures (22/12, docs/RUNTIME_OPTIONS.md, Main textures): "A.K.I. 2B Bundle" (Nexus 2027) is a body mesh alone per
+// version ("No Skirt", "01 Skirt") and one option with the textures of that body ("00 Main Textures"), nothing in its
+// modinfo saying they go together. The game has textures at those paths, so nothing was missing: they were one more add-on,
+// off, and the outfit wore the mod's mesh with the game's textures. They are files of each outfit of the mod they are for,
+// always worn, no option. Only when the author's name says so (main, required, needed, or numbered 00), every file of it is a
+// texture, no outfit it completes ships a texture of the same parts, each ships the mesh of one, and it is the only such
+// option for them: a tan or a recolour stays an option, going back to these textures. The outfits keep their ids (slots).
+static bool main_textures_name(const std::string& label) {
+    bool yes = false;
+    std::string w;
+    for (char c : str_lower(label) + " ") {
+        if (isalnum((unsigned char)c)) { w += c; continue; }
+        if (w == "optional" || w == "addon" || w == "add") return false;
+        if (w == "main" || w == "required" || w == "needed" || w == "00") yes = true;
+        w.clear();
+    }
+    return yes;
+}
+static void wear_main_textures(ScanOutputs& o, std::map<size_t, std::vector<size_t>>& addons_of) {
+    // the costume parts ("002/01") a unit ships files of, by kind of file
+    auto parts_of = [](const UnitFiles& u, const char* ext) {
+        std::set<std::string> out;
+        for (auto& [p, mf] : u.files) {
+            const std::string low = str_lower(model_path(str_lower(p)));
+            std::string fd, folder;
+            if (low.find(ext) == std::string::npos || !parse_model_folder(low, fd, folder)) continue;
+            if (const std::string nn = part_number(low); !nn.empty()) out.insert(fd + "/" + folder + "/" + nn);
+        }
+        return out;
+    };
+    auto meet = [](const std::set<std::string>& a, const std::set<std::string>& b) {
+        return std::any_of(a.begin(), a.end(), [&](const std::string& x) { return b.count(x) != 0; });
+    };
+    std::map<size_t, std::vector<size_t>> bases;   // a candidate -> the outfits it completes
+    for (auto& [j, adds] : addons_of) for (auto a : adds) bases[a].push_back(j);
+    for (auto it = bases.begin(); it != bases.end();) {
+        const UnitFiles& a = g_units[it->first];
+        const std::set<std::string> tex = parts_of(a, ".tex.");
+        bool ok = !tex.empty() && a.costumes.empty() && main_textures_name(unit_label(a));
+        for (auto& [p, mf] : a.files) ok = ok && std::string(rto_kind(model_path(str_lower(p)))) == "texture";
+        for (auto j : it->second)
+            ok = ok && g_units[j].source == a.source && meet(tex, parts_of(g_units[j], ".mesh.")) && !meet(tex, parts_of(g_units[j], ".tex."));
+        it = ok ? std::next(it) : bases.erase(it);
+    }
+    std::set<size_t> twice;   // two of them for the same part of an outfit: a choice, not its main textures
+    for (auto& [a, ja] : bases)
+        for (auto& [b, jb] : bases)
+            if (a != b && meet(parts_of(g_units[a], ".tex."), parts_of(g_units[b], ".tex."))
+                && std::any_of(ja.begin(), ja.end(), [&](size_t j) { return std::find(jb.begin(), jb.end(), j) != jb.end(); })) twice.insert(a);
+    for (auto& [a, js] : bases) {
+        if (twice.count(a)) continue;
+        const std::unordered_map<std::string, ModFileRef> files = g_units[a].files;
+        auto dress = [&](std::vector<ModCostume>& costumes) {   // as detect_mod_costumes sorts them; the outfit's own files win
+            for (auto& mc : costumes)
+                for (auto& [p, mf] : files) {
+                    std::string fd, folder;
+                    if (!parse_model_folder(model_path(p), fd, folder) || fd != mc.fighter_dir) continue;
+                    if (folder == "000") mc.files_shared.emplace(p, mf);
+                    else if (folder == mc.original_folder && parse_model_folder(p, fd, folder)) mc.files_in_folder.emplace(p, mf);
+                }
+        };
+        for (auto j : js) {
+            UnitFiles& b = g_units[j];
+            b.files.insert(files.begin(), files.end());
+            dress(b.costumes);
+            for (auto& e : o.mods_out) if (e.first == b.mod_id) dress(e.second);
+            note_mod_paths(b.mod_id, files);
+            auto& adds = addons_of[j];
+            adds.erase(std::remove(adds.begin(), adds.end(), a), adds.end());
+            printf("\n  %s: the textures of %s, which ships its mesh alone: part of the outfit, always worn\n",
+                   unit_label(g_units[a]).c_str(), unit_label(b).c_str());
+            if (adds.empty()) addons_of.erase(j);
+        }
+        o.all_mod_out.insert(files.begin(), files.end());
+    }
+}
+
 // The merges of RuntimeOptions=on (merge_versions): the outfits of one archive for one fighter ("versions of one
 // archive"), then outfits of several archives whose meshes are the same bytes for the same game outfit ("identical
 // meshes"); outfits that share a mesh without being merged go in the audit. apart: units that are no outfit of their
@@ -14642,6 +14754,7 @@ static void finalize_units(ScanOutputs& o) {
                unit_label(g_units[j]).c_str());
         addons_of[j].push_back(i);
     }
+    if (g_rto_layout == RtoLayout::One && !g_manager_mode) wear_main_textures(o, addons_of);
 
     // Versions (docs/RUNTIME_OPTIONS.md): with RuntimeOptions=on, outfits of one archive for one fighter, and outfits
     // of several archives with the same meshes for the same game outfit, are one outfit with a choice (merge_outfits;

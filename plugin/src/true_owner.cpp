@@ -30,7 +30,7 @@ std::map<uint32_t, std::vector<int>> g_cos_dlcs;                     // costume 
 std::map<uint32_t, std::vector<int>> g_col_dlcs;                     // colour record -> the DLCs that give it
 std::map<std::pair<int, int>, std::vector<uint32_t>> g_cos_rids;     // (fighter, costume) -> its records
 std::map<std::tuple<int, int, int>, std::vector<uint32_t>> g_col_rids;   // (fighter, costume, colour) -> its records
-std::set<uint32_t> g_cos_default, g_col_default;
+std::set<uint32_t> g_cos_default, g_col_default;                     // every player's (the colours that come with their outfit included)
 bool g_colours_ok = false;                                           // the colour records and DlcItemColor read
 // what the save and Steam say now (refresh)
 std::set<uint32_t> g_cos_saved, g_col_saved;
@@ -77,12 +77,13 @@ bool read_colours(const std::map<uint32_t, std::pair<int, int>>& fc_of, std::map
             Obj* cr = list_item(list, j);
             int32_t no = -1;
             if (!cr || !get_i32(cr, "colorNo", no) || no < 0) continue;
-            uint32_t id = u32_of(cr, "id");
-            if (!id) id = u32_of(cr, "ManageId");
+            const uint32_t id = u32_of(cr, "ManageId");   // the save's and DlcItemColor's key; never `id` (true_owner.hpp)
             if (!id) continue;
             rids[{ fc.first, fc.second, no }].push_back(id);
-            bool def = false;
-            if (get_bool(cr, "isDefault", def) && def) defaults.insert(id);
+            bool def = false, bundle = false;
+            get_bool(cr, "isDefault", def);
+            get_bool(cr, "isBundleCostume", bundle);
+            if (def || bundle) defaults.insert(id);
         }
     }
     return !rids.empty();
@@ -152,6 +153,37 @@ std::string g_last_summary;
 
 }  // namespace
 
+namespace {
+// The rule of the top, for the records of one outfit or one colour (under g_mx)
+Own own_of(const std::vector<uint32_t>& rids, const std::set<uint32_t>& defaults, const std::set<uint32_t>& saved,
+           const std::map<uint32_t, std::vector<int>>& dlcs) {
+    carrier::Grounds g;
+    for (uint32_t rid : rids) {
+        g.standard |= defaults.count(rid) != 0;
+        g.saved |= saved.count(rid) != 0;
+        auto d = dlcs.find(rid);
+        if (d == dlcs.end()) continue;
+        for (int id : d->second) {
+            auto a = g_dlc_app.find(id);
+            if (a == g_dlc_app.end() || !a->second) continue;          // not on Steam (a PlayStation pack): never owned here
+            if (!g_steam) { g.dlc_unknown = true; continue; }
+            if (auto o = g_app_owned.find(a->second); o != g_app_owned.end() && o->second) g.dlc_owned = true;
+        }
+    }
+    return carrier::own_of(g);
+}
+// The game's outfits that are the account's, and their colours that are (under g_mx): for the log
+std::pair<size_t, size_t> count_owned() {
+    size_t outfits = 0, colours = 0;
+    std::set<std::pair<int, int>> mine;
+    for (auto& [fc, rids] : g_cos_rids)
+        if (own_of(rids, g_cos_default, g_cos_saved, g_cos_dlcs) == Own::Yes) { ++outfits; mine.insert(fc); }
+    for (auto& [key, ids] : g_col_rids)
+        if (mine.count({ std::get<0>(key), std::get<1>(key) }) && own_of(ids, g_col_default, g_col_saved, g_col_dlcs) == Own::Yes) ++colours;
+    return { outfits, colours };
+}
+}  // namespace
+
 bool refresh(const char* why) {
     bool fresh = false;                                  // the tables (or the colours) read by this call
     if (g_state == State::Failed) return false;          // (g_state, g_colours_ok: written on this thread only)
@@ -173,7 +205,7 @@ bool refresh(const char* why) {
             g_col_rids = std::move(rids);                // (not read by anyone before g_colours_ok)
             g_col_default = std::move(defaults);
             colours_now = fresh = true;
-            logf("true owner: %zu colours of the game's outfits read (%zu default)", g_col_rids.size(), g_col_default.size());
+            logf("true owner: %zu colours of the game's outfits read (%zu default or with their outfit)", g_col_rids.size(), g_col_default.size());
         } else if (!g_told_colours) {
             g_told_colours = true;
             logf("true owner: the colour records %s (%s): a colour from Color 3 on goes on the network as Color 1 until they are",
@@ -240,6 +272,8 @@ bool refresh(const char* why) {
     g_steam = sa != nullptr;
     if (b != g_last_summary) {
         g_last_summary = b;
+        const auto [outfits, colours] = count_owned();
+        logf("true owner (%s): the account has %zu of the game's %zu outfits, with %zu colours", why, outfits, g_cos_rids.size(), colours);
         logf("true owner (%s): %s%s%s", why, b, owned_list.empty() ? "" : "; owned: ", owned_list.c_str());
     }
     return changed;
@@ -249,28 +283,6 @@ State state() {
     std::lock_guard lk(g_mx);
     return g_state;
 }
-
-namespace {
-// The rule of the top, for the records of one outfit or one colour (under g_mx)
-Own own_of(const std::vector<uint32_t>& rids, const std::set<uint32_t>& defaults, const std::set<uint32_t>& saved,
-           const std::map<uint32_t, std::vector<int>>& dlcs) {
-    bool dlc = false, ask_steam = false;
-    for (uint32_t rid : rids) {
-        if (defaults.count(rid) || saved.count(rid)) return Own::Yes;
-        auto d = dlcs.find(rid);
-        if (d == dlcs.end()) continue;
-        dlc = true;
-        for (int id : d->second) {
-            auto a = g_dlc_app.find(id);
-            if (a == g_dlc_app.end() || !a->second) continue;          // not on Steam (a PlayStation pack): never owned here
-            if (!g_steam) { ask_steam = true; continue; }
-            if (auto o = g_app_owned.find(a->second); o != g_app_owned.end() && o->second) return Own::Yes;
-        }
-    }
-    if (!dlc) return Own::Yes;                                         // no DLC gives it: the game's list counts it on other grounds
-    return ask_steam ? Own::Unknown : Own::No;
-}
-}  // namespace
 
 Own outfit(int fid, int cos) {
     if (cos == carrier::kOutfit1) return Own::Yes;                     // every fighter's default
