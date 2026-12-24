@@ -181,6 +181,22 @@ every other one is named `<mod> - <body option>` ("Akuma Heihachi TK8 - C2 Outfi
 game outfit (`cno`). A mod whose first combination is complete keeps that outfit as it was (same files, id and options).
 Test: `costumes/tools/parts_outfits_test/parts_outfits_test.ps1`.
 
+### Main textures (22/12, loader `2026-12-22-whole-part-addons`, `wear_main_textures`)
+
+"A.K.I. 2B Bundle" (Nexus 2027) ships its body mesh alone, once per version ("No Skirt", "01 Skirt"), and that body's
+textures as one more option ("00 Main Textures"); its `modinfo.ini` files do not say they go together. The game has
+textures at those paths, so nothing was missing: the textures were an add-on, Off, and the outfit wore the mod's mesh with
+the game's textures. They are now files of each outfit of the mod they complete: always worn, no row in the menu; the
+outfits keep their ids and slots. Only when all of this holds: the option's name says so (the word main, required, needed
+or `00`, and none of optional, add, addon), all its files are textures, each outfit it completes comes from the same
+archive or folder, ships a mesh of one of its parts and no texture of any, and no other such option covers the same parts. A tan
+or a recolour stays an option, and turning it off goes back to these textures. Normal mode only (Manager mode makes one
+outfit per variant, as before).
+
+The names of versions leave out the words they all end with; when that leaves a bare "No" / "Not" / "With" / "Without",
+those words stay and a sort number before them goes ("No Skirt" / "Skirt", was "No" / "01"). Test:
+`costumes/tools/main_textures_test` (with `-Hair`, the whole-part add-ons below too).
+
 ### Add-ons on other outfits (20/10, loader `2026-10-20-rto-addons`)
 
 A separate add-on that makes no outfit of its own becomes runtime options of the outfits whose files it replaces
@@ -236,8 +252,17 @@ not offered here`.
   blend shapes, `BS_<mesh>.<joint>_...` in the same name table, do not count: no chain moves them); every material of
   the add-on's mesh is in the part's material file (the option's own, else the one the outfit loads for that part:
   a slot's own copy when it relocated it, C.Viper lace lingerie's head material file);
+  **A whole part** (22/12, loader `2026-12-22-whole-part-addons`, `slotcheck::whole_part_fit`): a mesh lacking joints of
+  the outfit's is offered all the same when the option ships the chain of that part too (same part number, in the
+  outfit's folder: `000/02/esf013_000_02.mesh` + `001/esf013_001_02_chain.chain`) and, between any two of what the model
+  may wear there (the outfit's part, each option shipping that mesh), the chain of one names no joint only the mesh of
+  the other has. Its mesh, material files and chain carry `unit` in the manifest: the runtime swaps them as a part unit,
+  never the mesh without its chain. "AKI with Emily Hair" (Nexus 4420: 12 / 15 / 61 of the game's hair joints missing on
+  Outfits 1-2 / 3 / 4) was refused on every outfit. Not checked: joint constraints (`.jcns`) naming a joint that goes
+  away (Outfit 4 and Drive Tech have some: seen in Training, no fault);
 - a material file: every material of the part's mesh (the option's, else the outfit's) is in it, and every texture it
   names exists (the option's own textures count);
+- (a game outfit takes an option's textures of a named folder of the fighter, `esf013/EHair/`, as a slot does: 22/12)
 - a texture: the outfit loads a texture at that path (any size: "remove wrinkles" is an 8x8 over a 512x256 mask);
 - a chain: the outfit has one at that path.
 

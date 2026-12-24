@@ -17,6 +17,7 @@ MODULES = [
     ("Training Lab", os.path.join(REPO, "traininglab", "locale", "locale.json")),
     ("Native Core", os.path.join(REPO, "core", "locale", "locale.json")),
     ("Custom Combos", os.path.join(REPO, "custom_combos", "locale", "locale.json")),   # appended at the end: check_locale.py uses the first five by index
+    ("Profile Mod", os.path.join(REPO, "profile_mod", "locale", "locale.json")),       # its Zen tab (21/12); its other texts: its C++ tables still
 ]
 GAME_WORDS = os.path.join(REPO, "plugin", "locale", "game_words.json")
 

@@ -177,6 +177,10 @@ bool costume_material_roundtrip(const std::vector<uint8_t>& data, std::vector<ui
 // tightly packed but whose pitch is wrong gets the right pitch (counted in *repaired). Returns the
 // number of levels left inconsistent; 0 for a texture of unknown format or not a texture.
 int texture_mip_check(std::vector<uint8_t>& tex, bool repair, int* repaired);
+// A texture texture_mip_check leaves inconsistent, written again level by level: each level's rows read from where its table says
+// (what is past the end of the file: 0), a clean table over them. False, the texture untouched, when it is of unknown format, has
+// several images, or a level that starts outside the file (a streaming texture's own).
+bool texture_rebuild(std::vector<uint8_t>& tex);
 
 // Runtime costume options: points every texture binding of a material file (.mdf2) whose path is a key
 // of `to` at the value instead (the new path is appended to the file, as modernize_mdf2 does). Keys:

@@ -34,7 +34,7 @@ struct CrashReport {
     // what a send of this report carries (the .bat's body), gathered when the zip is made
     std::vector<std::string> crash_lines, mods;
     std::vector<std::pair<std::string, std::string>> versions;   // a mod's file name, the start of its SHA-256
-    std::string log_text, core_tail, windows, cpu, gpu;
+    std::string log_text, core_tail, stage_tail, windows, cpu, gpu;
     double memory_gb = 0;
     bool has_dump = false, with_dump = false;
     std::wstring dump_path;

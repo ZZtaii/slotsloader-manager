@@ -296,7 +296,7 @@ CrashReport crash_make(const std::wstring& game, bool with_dump_asked, const std
     CrashReport r;
     if (game.empty()) { r.error = {E_NO_GAME, {}}; return r; }
     const std::wstring dmp = game + L"\\reframework_crash.dmp", log = game + L"\\re2_framework_log.txt",
-                       core = game + L"\\reframework\\data\\sf6core\\sf6core.log";
+                       core = game + L"\\reframework\\data\\sf6core\\sf6core.log", stages = game + L"\\SF6_StageSlots.log";
     WIN32_FILE_ATTRIBUTE_DATA dfa{}, lfa{};
     const bool has_dmp = file_info(dmp, dfa), has_log = file_info(log, lfa);
     if (!has_log && !has_dmp) { r.error = {T_CR_NOTHING, {}}; return r; }
@@ -364,6 +364,12 @@ CrashReport crash_make(const std::wstring& game, bool with_dump_asked, const std
 
     bool core_found = false;
     const std::string core_tail = tail(core, 4000, core_found);
+    // the stage loader's log (written again at each start of the game): the stage mods, the one chosen. Without its line per VFX
+    // colour slot, thousands of them
+    bool stages_found = false;
+    std::string stage_tail;
+    for (const std::string& l : split_lines(tail(stages, 12000, stages_found)))
+        if (l.find("vfx_mods:") == std::string::npos && l.find("vfx slots:") == std::string::npos) stage_tail += l + "\r\n";
 
     // what a send carries: the same material
     r.crash_lines = crash_lines;
@@ -371,6 +377,7 @@ CrashReport crash_make(const std::wstring& game, bool with_dump_asked, const std
     for (auto& [p, fd] : files) r.versions.push_back({to_utf8(fd.cFileName), sha12(p)});
     r.log_text = log_text;
     r.core_tail = core_tail;
+    r.stage_tail = stage_tail;
     r.has_dump = has_dmp;
     r.with_dump = with_dmp;
     r.dump_path = dmp;
@@ -397,6 +404,7 @@ CrashReport crash_make(const std::wstring& game, bool with_dump_asked, const std
     add_text("report.txt", join(rep, "\r\n"));
     if (has_log) add_text("re2_framework_log.txt", log_text);
     if (core_found && !core_tail.empty()) add_text("sf6core.log", core_tail);
+    if (stages_found && !stage_tail.empty()) add_text("SF6_StageSlots.log", stage_tail);
     if (ok && with_dmp) {
         FILE* df = nullptr;
         if (!_wfopen_s(&df, long_path_w(dmp).c_str(), L"rb") && df) {
@@ -566,7 +574,7 @@ std::string crash_payload(const CrashReport& r, bool& dump_left_out) {
     j += std::string(",\"memory_gb\":") + mem;
     j += ",\"lines\":" + json_esc(last_chars(crash_clean(lines), 9000)) + "}";
     j += ",\"logs\":{\"crash\":" + json_esc(last_chars(crash_clean(r.log_text), 120000)) +
-         ",\"core\":" + json_esc(last_chars(crash_clean(r.core_tail), 120000)) + "}";
+         ",\"core\":" + json_esc(last_chars(crash_clean(r.core_tail), 120000)) + ",\"loader\":" + json_esc(last_chars(crash_clean(r.stage_tail), 60000)) + "}";
     j += ",\"versions\":{";
     for (size_t i = 0; i < r.versions.size(); ++i) j += (i ? "," : "") + json_esc(r.versions[i].first) + ":" + json_esc(r.versions[i].second);
     j += "},\"mods\":[";

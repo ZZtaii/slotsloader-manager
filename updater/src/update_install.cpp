@@ -193,6 +193,10 @@ InstallResult run_install(const Paths& p, const Plan& plan, const Fetch& fetch, 
     // d: the swap, all or nothing
     r.swap = swap_in(p.root, tree, staged, p.journal, fail_at);
     if (!r.swap.ok) return fail(Fail::Files, r.swap.why);
+    for (auto& o : r.swap.others)
+        if (log)
+            log(std::string(kAgsSlot) + " held another program's proxy: renamed " + o +
+                (o == kAgsChain ? " (the loader's proxy loads it)" : std::string(" (") + kAgsChain + " was there already and stays)"));
     update_state(p, [&](State& st) {
         for (auto& b : r.swap.backups) st.cleanup.push_back(b);
     });
