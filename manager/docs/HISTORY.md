@@ -11,8 +11,13 @@
   slots of the Kimberly C5 mod with their physics. The nine made cases of 1.42.0.2 all reach the mod's physics.
 - `amd_ags_x64.dll` has file properties (name, version, authors). Its exports are the suite's.
 - 7-Zip was in the release zip for a few hours and is out again (the user: not worth the size, many have it). As before, an
-  installed 7-Zip is used, and without one the Manager downloads the pinned `tool-7zip-26.00` the first time a RAR or 7Z
-  needs it.
+  installed 7-Zip is used, else the Manager's own copy.
+- That copy (the pinned `tool-7zip-26.00`) is now fetched by a click only (`MainFormSevenZip.cs`, `SevenZipTool.Install`). Before,
+  the first read of a RAR or 7Z did it, which was the library's background read at the first start. Now a banner in the Mod
+  library counts the mods that wait for it and has Install 7-Zip, their rows say "Needs 7-Zip" (`SevenZipMissingException`),
+  Install dependencies and `setup-tools` take 7-Zip along, the note under Settings' 7-Zip field installs it, and Convert RAR
+  to ZIP says that it downloads it. The mod that was opened without it opens afterwards. An app folder that already has the
+  copy keeps it.
 - The app's manifest names the app (it still had the first name), and both exes use high-entropy address randomisation.
 
 ### Slotsloader 1.42.0.2: borrowed hair keeps its physics (22 Dec 2026, 1.6 rebuild)

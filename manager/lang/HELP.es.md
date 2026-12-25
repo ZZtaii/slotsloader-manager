@@ -143,7 +143,7 @@ El Manager comprueba automáticamente los cambios de personaje al instalar y rei
 > Ranuras de atuendo nuevas a través de Slotsloader, con los atuendos originales intactos.
 
 ### Antes de empezar
-Los atuendos extra necesitan REFramework y Slotsloader en la carpeta del juego. En el modo Atuendo extra, la línea bajo **INSTALAR COMO** indica cuándo falta alguno o está desactualizado. Un clic en la línea instala lo que falte de REFramework, Slotsloader y Native Core; si REFramework lo instaló tu gestor de mods externo, la línea indica que lo actualices allí. **Ajustes → Archivos del juego y reemplazos → REFramework y Slotsloader** tiene el mismo botón. **Desinstalar dependencias** quita ahí el Slotsloader y el Native Core que instaló este Manager, si solo reemplazas atuendos. REFramework, tus mods y los archivos de tus atuendos extra se quedan; **Instalar dependencias** los vuelve a poner.
+Los atuendos extra necesitan REFramework y Slotsloader en la carpeta del juego. En el modo Atuendo extra, la línea bajo **INSTALAR COMO** indica cuándo falta alguno o está desactualizado. Un clic en la línea instala lo que falte de REFramework, Slotsloader, Native Core y 7-Zip (para los mods RAR y 7Z); si REFramework lo instaló tu gestor de mods externo, la línea indica que lo actualices allí. **Ajustes → Archivos del juego y reemplazos → REFramework y Slotsloader** tiene el mismo botón. **Desinstalar dependencias** quita ahí el Slotsloader y el Native Core que instaló este Manager, si solo reemplazas atuendos. REFramework, tus mods y los archivos de tus atuendos extra se quedan; **Instalar dependencias** los vuelve a poner.
 
 ### Ranuras y nombre del atuendo
 - **PERSONAJE** es el luchador para el que es el mod. El Manager no pasa un mod a otro luchador.
@@ -394,7 +394,7 @@ No se inicia mientras tu gestor de mods externo siga incluyendo mods (desinstál
 ## Los mods RAR o 7Z no se abren
 > Cómo encuentra el Manager 7-Zip y qué hacer cuando un archivo comprimido no se puede leer.
 
-Los archivos ZIP y las carpetas funcionan sin 7-Zip. Los archivos RAR y 7Z se leen con 7-Zip; si no hay ninguno, el Manager descarga el suyo en su carpeta `7-Zip` la primera vez que lo necesita.
+Los archivos ZIP y las carpetas funcionan sin 7-Zip. Los archivos RAR y 7Z se leen con 7-Zip. Si no está instalado, la Biblioteca muestra un botón **Instalar 7-Zip**: un clic descarga la copia propia del Manager en su carpeta `7-Zip`. **Instalar dependencias** en Ajustes también lo instala, o puedes instalar 7-Zip por tu cuenta.
 
 ### Qué 7-Zip se usa
 **Ajustes → General → 7-Zip (RAR y 7Z)** puede quedarse vacío («Automático»). La línea de debajo dice qué 7-Zip se ejecuta:
@@ -405,7 +405,7 @@ Los archivos ZIP y las carpetas funcionan sin 7-Zip. Los archivos RAR y 7Z se le
 - Si no, la copia propia del Manager («Usando el 7-Zip propio del Manager»).
 
 ### Mensajes de error
-- «Los archivos RAR y 7Z necesitan 7-Zip y no hay ninguno instalado…»: el Manager no pudo descargar su copia (el mensaje dice por qué; lo vuelve a intentar unos minutos después). Revisa tu conexión o instala 7-Zip.
+- «Los mods RAR y 7Z necesitan 7-Zip y no hay ninguno instalado…»: haz clic en **Instalar 7-Zip** en la Biblioteca. Si la descarga falla, el mensaje dice por qué: revisa tu conexión y vuelve a hacer clic, o instala 7-Zip por tu cuenta.
 - «No se encuentra en esa ruta · vacía el campo para buscar 7-Zip automáticamente»: la ruta de Ajustes es incorrecta. Vacía el campo.
 - «Los datos comprimidos del ZIP están dañados…» o un tamaño que no coincide: la descarga está dañada. Vuelve a descargar el mod.
 

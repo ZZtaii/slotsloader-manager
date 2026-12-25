@@ -140,6 +140,7 @@ namespace SlotsInstaller
                 Program.LogLine("Library index: read " + identityApplied + " mods and the names of " + namesApplied + " in the background.");
             }
             UpdateLibraryCaption();
+            if (finished) UpdateSevenZipBanner();   // an installed 7-Zip too old for some of them (MainFormSevenZip.cs)
         }
 
         // "2,554 MODS · READING 37%" (pass 1), then "· NAMES 60%" (pass 2).

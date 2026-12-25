@@ -8,9 +8,16 @@ using Microsoft.Win32;
 
 namespace SlotsInstaller
 {
+    // 25 Dec 2026: a RAR or 7Z can't be read because no 7-Zip (or only one too old for it) is there. The window answers with
+    // its "Install 7-Zip" banner (MainFormSevenZip.cs), the library row says "Needs 7-Zip".
+    internal sealed class SevenZipMissingException : IOException
+    {
+        internal SevenZipMissingException(string message, Exception inner) : base(message, inner) { }
+    }
+
     // 1.0.11: RAR and 7Z archives are read with 7-Zip. Which 7z.exe runs: the one chosen in Settings, else an
-    // installed 7-Zip (its registry key, then Program Files), else the copy the release ships in "7-Zip\" beside
-    // the exe. An empty or missing Settings path means "find one", so a PC without 7-Zip still reads RAR/7Z.
+    // installed 7-Zip (its registry key, then Program Files), else the Manager's own copy in "7-Zip\" beside the exe
+    // (Install below). An empty or missing Settings path means "find one".
     // An installed 7-Zip older than the bundled copy gives way to it (7-Zip before 15.06 can't read RAR5).
     internal static class SevenZipTool
     {
@@ -36,7 +43,7 @@ namespace SlotsInstaller
             if (configured.Length > 0 && File.Exists(configured)) { source = "settings"; return configured; }
             lock (CacheLock)
             {
-                if (cachedFor == configured && cachedPath != null && (cachedPath.Length == 0 || File.Exists(cachedPath))) { source = cachedSource; older = cachedOlder; return cachedPath; }
+                if (cachedFor == configured && !String.IsNullOrEmpty(cachedPath) && File.Exists(cachedPath)) { source = cachedSource; older = cachedOlder; return cachedPath; }
             }
             string found = Installed().FirstOrDefault(Usable), how = "installed";
             if (found != null && Usable(BundledExe) && IsOlder(VersionOf(found), VersionOf(BundledExe))) { older = found; found = null; }
@@ -46,12 +53,11 @@ namespace SlotsInstaller
         }
         internal static void ClearCache() { lock (CacheLock) { cachedFor = cachedPath = cachedSource = cachedOlder = null; } }
 
-        // 1.0.11 (the user: "SLM should be smart enough to deal with this and not annoy users"): the release zip can't
-        // carry 7-Zip, because the updater of 1.0.10 and older refuses any file besides the app's own. So the Manager
-        // fetches it: when RAR/7Z need a 7-Zip and none is usable (none installed, or only one too old for RAR5), the
-        // first read downloads this project's pinned 7-Zip release (size and SHA-256 checked, like the REFramework and
-        // Slotsloader pins) and unpacks its three files into "7-Zip\" beside the exe. A failed download is not tried
-        // again for five minutes; its reason is in FetchFailure.
+        // The Manager's own copy: this project's pinned 7-Zip release (size and SHA-256 checked, like the REFramework and
+        // Slotsloader pins), its three files unpacked into "7-Zip\" beside the exe. From 1.0.11 the first read of a RAR/7Z
+        // fetched it, which was the library's background read at the first start. Since 25 Dec 2026 (the user) only a click
+        // does: Install 7-Zip (the library banner, Settings), Install dependencies (GameSetup.cs), or Convert RAR to ZIP,
+        // whose question says so. Reading a mod never downloads anything.
         internal sealed class Release { internal string Version, Asset, Sha256, Url; internal long Size; }
         internal static readonly Release Supported = new Release { Version = "26.00", Asset = "7-Zip-26.00-x64.zip", Size = 1921731,
             Sha256 = "D5DCEF65301960D16BC0E7848523A2E7830AC06AAC57D1E599C960CCBF519C7E",
@@ -76,7 +82,26 @@ namespace SlotsInstaller
             return version != null && version < Rar5;
         }
 
-        // The 7z.exe to run a RAR/7Z with, fetching the pinned copy first when it is needed ("" when that failed too).
+        // Why a RAR/7Z can't be read now. source: Resolve's; the message names the ways out.
+        internal static SevenZipMissingException Missing(string configured, Exception inner)
+        {
+            string exe = Resolve(configured);
+            if (exe.Length == 0) return new SevenZipMissingException("RAR and 7Z mods need 7-Zip, and none is installed. Click Install 7-Zip in the Mod library, or choose 7z.exe in Settings.", inner);
+            return new SevenZipMissingException("This mod needs a newer 7-Zip than your installed " + Label(VersionOf(exe)) + ". Click Install 7-Zip in the Mod library, or choose 7z.exe in Settings.", inner);
+        }
+
+        // The click: fetches the pinned copy when one is needed and returns the 7z.exe that runs now. Throws when it failed.
+        internal static string Install(string configured)
+        {
+            lock (FetchLock) fetchFailedUtc = DateTime.MinValue;   // asked for: no five-minute wait
+            ClearCache();
+            string exe = ResolveOrFetch(configured);
+            if (NeedsFetch(configured)) throw new IOException(FetchFailure ?? "7-Zip was not installed.");
+            return exe;
+        }
+
+        // The 7z.exe to run a RAR/7Z with, fetching the pinned copy first when it is needed ("" when that failed too). A failed
+        // download is not tried again for five minutes; its reason is in FetchFailure. Only behind a click (Install, Convert).
         internal static string ResolveOrFetch(string configured)
         {
             if (!NeedsFetch(configured)) return Resolve(configured);
@@ -137,9 +162,9 @@ namespace SlotsInstaller
             switch (source)
             {
                 case "settings": return "Found";
-                case "installed": return "Using your installed 7-Zip · " + exe;
+                case "installed": return NeedsFetch(configured) ? "Your 7-Zip " + Label(VersionOf(exe)) + " can't open newer RAR files · click to install 7-Zip " + Pin.Version : "Using your installed 7-Zip · " + exe;
                 case "bundled": return "Using the Manager's own 7-Zip" + (older != null ? " · newer than your installed 7-Zip " + Label(VersionOf(older)) : "");
-                default: return FetchFailure != null ? "Not found · " + FetchFailure.TrimEnd('.') : "Not found · the Manager gets it the first time a RAR or 7Z needs it";
+                default: return FetchFailure != null ? "Not found · " + FetchFailure.TrimEnd('.') + " · click to try again" : "Not found · RAR and 7Z mods need it · click to install it";
             }
         }
 

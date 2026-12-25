@@ -143,7 +143,7 @@ The Manager automatically checks character swaps during installation and reinsta
 > New costume slots through Slotsloader, with the original outfits left as they are.
 
 ### Before you start
-Extra outfits need REFramework and Slotsloader in the game folder. In Extra outfit mode, the line under **INSTALL AS** says when either one is missing or out of date. One click on the line installs whatever is missing of REFramework, Slotsloader and Native Core; if your external mod manager installed REFramework, the line says to update it there. **Settings → Game files & replacements → REFramework and Slotsloader** has the same button. **Uninstall dependencies** there takes the Slotsloader and Native Core this Manager installed out again, if you only replace outfits. REFramework, your mods and your extra outfits' files stay; **Install dependencies** puts them back.
+Extra outfits need REFramework and Slotsloader in the game folder. In Extra outfit mode, the line under **INSTALL AS** says when either one is missing or out of date. One click on the line installs whatever is missing of REFramework, Slotsloader, Native Core and 7-Zip (for RAR and 7Z mods); if your external mod manager installed REFramework, the line says to update it there. **Settings → Game files & replacements → REFramework and Slotsloader** has the same button. **Uninstall dependencies** there takes the Slotsloader and Native Core this Manager installed out again, if you only replace outfits. REFramework, your mods and your extra outfits' files stay; **Install dependencies** puts them back.
 
 ### Slots and the outfit name
 - **CHARACTER** is the fighter the mod is for. The Manager doesn't move a mod to another fighter.
@@ -394,7 +394,7 @@ It won't start while your external mod manager still lists mods (uninstall them 
 ## RAR or 7Z mods won't open
 > How the Manager finds 7-Zip, and what to do when an archive won't read.
 
-ZIP files and folders work without 7-Zip. RAR and 7Z archives are read with 7-Zip; without one, the Manager downloads its own into its `7-Zip` folder the first time it needs it.
+ZIP files and folders work without 7-Zip. RAR and 7Z archives are read with 7-Zip. When none is installed, the Mod library shows an **Install 7-Zip** button: one click downloads the Manager's own copy into its `7-Zip` folder. **Install dependencies** in Settings takes it along too, or install 7-Zip yourself.
 
 ### Which 7-Zip is used
 **Settings → General → 7-Zip (RAR and 7Z)** can stay empty ("Automatic"). The line under it says which 7-Zip runs:
@@ -405,7 +405,7 @@ ZIP files and folders work without 7-Zip. RAR and 7Z archives are read with 7-Zi
 - Otherwise the Manager's own copy ("Using the Manager's own 7-Zip").
 
 ### Error messages
-- "RAR and 7Z archives need 7-Zip, and none is installed…": the Manager couldn't download its copy (the message says why; it tries again a few minutes later). Check your connection, or install 7-Zip.
+- "RAR and 7Z mods need 7-Zip, and none is installed…": click **Install 7-Zip** in the Mod library. When the download fails, the message says why: check your connection and click again, or install 7-Zip yourself.
 - "Not found at that path · clear the field to find 7-Zip automatically": the path in Settings is wrong. Clear the field.
 - "Compressed ZIP data is corrupt…" or a size mismatch: the download is damaged. Download the mod again.
 

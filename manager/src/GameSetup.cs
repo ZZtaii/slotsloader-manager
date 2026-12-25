@@ -21,13 +21,16 @@ namespace SlotsInstaller
         // of the same zip keeps the record off), the status says to turn them back on.
         internal List<string> TurnedOff = new List<string>();
         internal LoaderPin CorePin;   // the Native Core to install (UpdateCheck.CoreInstallPin)
-        internal bool Any { get { return ReFramework || Loader || Core || CoreUpdate; } }
+        internal bool SevenZip;       // 25 Dec 2026: no 7-Zip for RAR and 7Z mods (GameSetup.WithSevenZip); goes beside the Manager
+        internal bool Game { get { return ReFramework || Loader || Core || CoreUpdate; } }   // what goes into the game folder
+        internal bool Any { get { return Game || SevenZip; } }
         internal List<string> Names()
         {
             var names = new List<string>();
             if (ReFramework) names.Add("REFramework");
             if (Loader) names.Add("Slotsloader");
             if (Core || CoreUpdate) names.Add("Native Core");
+            if (SevenZip) names.Add("7-Zip");
             return names;
         }
         // "REFramework, Slotsloader and Native Core"
@@ -38,12 +41,13 @@ namespace SlotsInstaller
     {
         internal List<string> Installed = new List<string>();
         internal string Failed;          // the step that failed and why (the ones before it stay installed)
+        internal bool SevenZip;          // 7-Zip was installed: the library's RAR and 7Z mods can be read now
         internal string Message
         {
             get
             {
                 string done = Installed.Count == 0 ? "" : "Installed " + GameSetup.Join(Installed) + ".";
-                if (Failed == null) return done + " Start SF6 to use them.";
+                if (Failed == null) return done + (SevenZip && Installed.Count == 1 ? "" : " Start SF6 to use them.");
                 return (done.Length > 0 ? done + " " : "") + Failed;
             }
         }
@@ -56,6 +60,9 @@ namespace SlotsInstaller
             if (names.Count <= 1) return names.Count == 0 ? "" : names[0];
             return String.Join(", ", names.Take(names.Count - 1)) + " and " + names[names.Count - 1];
         }
+
+        // 25 Dec 2026 (the user): Install dependencies takes 7-Zip along when RAR and 7Z mods have none to be read with.
+        internal static SetupNeeds WithSevenZip(SetupNeeds needs, string configured) { needs.SevenZip = SevenZipTool.NeedsFetch(configured); return needs; }
 
         // What one click would install. state: the Manager's records (null when unreadable: then the loader counts as
         // missing only by the game folder).
@@ -124,6 +131,16 @@ namespace SlotsInstaller
                     result.Failed = step.Key + " was not installed: " + ex.Message;
                     break;
                 }
+            }
+            if (needs.SevenZip && result.Failed == null)   // last: a failed download never keeps the game's tools out
+            {
+                OperationContext.ThrowIfCancellationRequested();
+                try
+                {
+                    Program.LogLine("Set up: 7-Zip " + SevenZipTool.Pin.Version + ": " + SevenZipTool.Install(sevenZip));
+                    result.SevenZip = true; result.Installed.Add("7-Zip " + SevenZipTool.Pin.Version);
+                }
+                catch (IOException ex) { Program.Log(ex); result.Failed = "7-Zip was not installed: " + ex.Message; }
             }
             return result;
         }

@@ -69,6 +69,7 @@ namespace SlotsInstaller
             List<ArchiveConvert.Candidate> candidates = ConvertCandidates();
             string none, question = ConvertQuestion(candidates, ArchiveConvert.FreeSpace, out none);
             if (question == null) { ThemedMessageBox.Show(this, none, "Convert RAR and 7Z to ZIP", MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
+            if (SevenZipTool.NeedsFetch(config.SevenZipPath)) question += "\n\n7-Zip reads these mods. Convert also downloads 7-Zip " + SevenZipTool.Pin.Version + " (" + ConvertForm.SizeText(SevenZipTool.Pin.Size) + ") for the Manager.";
             bool ignored;
             if (ThemedMessageBox.Ask(this, question, "Convert RAR and 7Z to ZIP", MessageBoxIcon.Question, new[] { "Convert", "Cancel" }, 0, null, out ignored) != 0) return;
             ConvertRuns++;

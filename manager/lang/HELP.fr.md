@@ -143,7 +143,7 @@ Le Manager vérifie automatiquement les échanges de personnage à l'installatio
 > De nouveaux emplacements de tenue grâce à Slotsloader, sans toucher aux tenues d'origine.
 
 ### Avant de commencer
-Les tenues ajoutées nécessitent REFramework et Slotsloader dans le dossier du jeu. En mode Tenue ajoutée, la ligne sous **MODE** signale quand l'un d'eux manque ou n'est pas à jour. Un clic sur la ligne installe ce qui manque parmi REFramework, Slotsloader et Native Core ; si votre gestionnaire de mods externe a installé REFramework, la ligne indique de le mettre à jour depuis celui-ci. **Réglages → Fichiers du jeu et remplacements → REFramework et Slotsloader** propose le même bouton. **Désinstaller les dépendances** y retire le Slotsloader et le Native Core installés par ce Manager, si vous ne faites que remplacer des tenues. REFramework, vos mods et les fichiers de vos tenues ajoutées restent ; **Installer les dépendances** les remet.
+Les tenues ajoutées nécessitent REFramework et Slotsloader dans le dossier du jeu. En mode Tenue ajoutée, la ligne sous **MODE** signale quand l'un d'eux manque ou n'est pas à jour. Un clic sur la ligne installe ce qui manque parmi REFramework, Slotsloader, Native Core et 7-Zip (pour les mods RAR et 7Z) ; si votre gestionnaire de mods externe a installé REFramework, la ligne indique de le mettre à jour depuis celui-ci. **Réglages → Fichiers du jeu et remplacements → REFramework et Slotsloader** propose le même bouton. **Désinstaller les dépendances** y retire le Slotsloader et le Native Core installés par ce Manager, si vous ne faites que remplacer des tenues. REFramework, vos mods et les fichiers de vos tenues ajoutées restent ; **Installer les dépendances** les remet.
 
 ### Emplacements et nom de la tenue
 - **PERSONNAGE** est le combattant auquel le mod est destiné. Le Manager ne transfère pas un mod vers un autre combattant.
@@ -394,7 +394,7 @@ Le nettoyage ne démarre pas tant que votre gestionnaire de mods externe liste e
 ## Les mods RAR ou 7Z ne s'ouvrent pas
 > Comment le Manager trouve 7-Zip, et que faire quand une archive ne se lit pas.
 
-Les fichiers ZIP et les dossiers fonctionnent sans 7-Zip. Les archives RAR et 7Z se lisent avec 7-Zip ; s'il n'y en a pas, le Manager télécharge sa propre copie dans son dossier `7-Zip` la première fois qu'il en a besoin.
+Les fichiers ZIP et les dossiers fonctionnent sans 7-Zip. Les archives RAR et 7Z se lisent avec 7-Zip. S'il n'est pas installé, la Bibliothèque affiche un bouton **Installer 7-Zip** : un clic télécharge la copie du Manager dans son dossier `7-Zip`. **Installer les dépendances** dans les Réglages l'installe aussi ; vous pouvez également installer 7-Zip vous-même.
 
 ### Quel 7-Zip est utilisé
 **Réglages → Général → 7-Zip (RAR et 7Z)** peut rester vide (« Automatique »). La ligne en dessous indique quel 7-Zip est utilisé :
@@ -405,7 +405,7 @@ Les fichiers ZIP et les dossiers fonctionnent sans 7-Zip. Les archives RAR et 7Z
 - Sinon, la copie du Manager (« Utilise le 7-Zip du Manager »).
 
 ### Messages d'erreur
-- « Les archives RAR et 7Z nécessitent 7-Zip, qui n'est pas installé… » : le Manager n'a pas pu télécharger sa copie (le message dit pourquoi ; il réessaie quelques minutes plus tard). Vérifiez votre connexion, ou installez 7-Zip.
+- « Les mods RAR et 7Z ont besoin de 7-Zip, qui n'est pas installé… » : cliquez sur **Installer 7-Zip** dans la Bibliothèque. Si le téléchargement échoue, le message dit pourquoi : vérifiez votre connexion et cliquez à nouveau, ou installez 7-Zip vous-même.
 - « Introuvable à cet emplacement · videz le champ pour trouver 7-Zip automatiquement » : le chemin indiqué dans les Réglages est faux. Videz le champ.
 - « Données ZIP compressées endommagées… » ou une taille incorrecte : le téléchargement est endommagé. Téléchargez à nouveau le mod.
 
