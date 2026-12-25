@@ -6,7 +6,8 @@
 
 - The suite's v1.78.5 (sync pull request #115): the source of Slots Loader 1.47.0. Its zip does not have the borrowed
   physics of 1.42.0.2, so there is a carried build again, 1.47.0.1 (UPSTREAM.md), as a pre-release and in the 1.6 zip.
-  `dependencies.json` stays at 1.42.0.2 and Native Core 0.9.75, so no Manager offers or installs it yet. Compared on the user's
+  Approved for every Manager the same day with Native Core 0.9.92, after the user's game test: V-Rival in an extra outfit, its
+  rematch, then Outfit 1. The update was run with the shipped 1.5 and 1.6 (from 1.42.0.1, from 1.42.0.2, fresh). Compared on the user's
   library as installed (148 outfits): the same 12,050 files as 1.42.0.2, and as the suite's own 1.47.0 but for the four
   slots of the Kimberly C5 mod with their physics. The nine made cases of 1.42.0.2 all reach the mod's physics.
 - `amd_ags_x64.dll` has file properties (name, version, authors). Its exports are the suite's.
