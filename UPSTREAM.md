@@ -12,9 +12,13 @@ the public repository and the source from the same tag in the private one.
 
 Synced to: `ca92c2728843c2c2513a0462c3d94d819e0a8572` (release `v1.78.5`).
 
-**A carried build (25 Dec 2026).** `dependencies.json` offers Managers the pre-release `slotsloader-v1.47.0.1-fixes` (Slots
-Loader 1.47.0.1): Wael's 1.47.0 zip of v1.78.5, slimmed, with its own `amd_ags_x64.dll` and `modinfo.ini` saying 1.47.0.1. The DLL
-is built from the source here, which is v1.78.5 plus two changes that are **not in the suite**:
+**Source ahead of the Manager's loader (25 Dec 2026).** The source above is v1.78.5 (Slots Loader 1.47.0), but
+`dependencies.json` still offers Managers the carried pre-release `slotsloader-v1.42.0.2-fixes` (Slots Loader 1.42.0.2) and Native
+Core 0.9.75, held back on purpose: the merge of #115 left that file alone.
+
+The newest build is the pre-release `slotsloader-v1.47.0.1-fixes` (Slots Loader 1.47.0.1): Wael's 1.47.0 zip of v1.78.5, slimmed,
+with its own `amd_ags_x64.dll` and `modinfo.ini` saying 1.47.0.1. The Manager 1.6 zip of 25 Dec 2026 carries it too. The DLL is
+built from the source here, which is v1.78.5 plus two changes that are **not in the suite**:
 
 - Borrowed physics, `costumes/loader/loader_core.cpp` (`borrow_parts`, `LOADER_PAK_ID`), carried since 1.42.0.2. An outfit that
   takes its hair from another outfit (most Outfit 5s) also gets the mod's physics for it: the `.chain` or `.jcns` file and the
@@ -25,8 +29,12 @@ is built from the source here, which is v1.78.5 plus two changes that are **not 
 **The zip of the next sync has neither**, and a sync pull request that changes `loader_core.cpp` or `build.bat` takes them out of
 the source too (#115 did). Carry them again on that release, or merge it once the suite has them.
 
-The sync treats v1.78.5 as done (a carried build: its pre-release tag has a name after the version). The next suite release is
-synced as always, with `dependencies.json` moving to it.
+To offer 1.47.0.1, take `dependencies.json` of commit 5225521 (Slots Loader 1.47.0.1 with its slim zip, Native Core 0.9.92).
+"Delete old Slots Loader pre-releases" runs whenever that file changes on main and keeps only what it names, the Latest Manager's
+build and open sync pull requests: offering another version first deletes the 1.47.0.1 pre-release.
+
+The sync treats v1.78.5 as done (a carried build: the approved pre-release's tag has a name after the version). The next suite
+release is synced as always, with `dependencies.json` moving to it in its pull request.
 
 The paths in [.github/upstream-paths.txt](.github/upstream-paths.txt) are byte for byte that commit, except
 `costumes/loader/loader_core.cpp`, `build.bat` and the added `proxy/slots_proxy.rc` (above):
