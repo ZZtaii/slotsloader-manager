@@ -109,7 +109,7 @@ enum Action { A_NONE, A_ROW, A_LEFT, A_RIGHT, A_TOGGLE, A_BROWSE, A_GAME, A_INST
               A_DEL, A_UNDO, A_ADD_LINK,
               A_LOST_REINSTALL, A_LOST_REMOVE,   // the red line of a mod whose files are gone: Reinstall, Remove (item: its index in App::reinstall)
               A_CTX_ROW, A_CTX_OUT,
-              A_SHOW, A_SHOW_KEY, A_HIDDEN_ONLY,   // Installed, Costumes: an outfit's row (item: its card, row: its row), H, V
+              A_SHOW, A_SHOW_KEY, A_HIDDEN_ONLY, A_FLUFFY_ONLY,   // Installed, Costumes: an outfit's row (item: its card, row: its row), H, V
               A_DLG_BTN, A_DLG_CHECK,
               A_UN_NEXT,
               A_HB_GAUGE, A_HB_RESET, A_HB_RESET_ALL };   // More > Hitbox Colours: a gauge's track pressed (item: its row; the mouse then
@@ -130,6 +130,7 @@ struct InstEntry {
     std::vector<int> outs;             // a costume: its outfits in costume_slots.ini (indexes in App::show), in the file's order
     bool later = false;                // a costume without outfit there that the loader has not built since it came: its switch comes
                                        // after the game's next start (else, e.g. an add-on, it never gets one: nothing is said)
+    std::wstring path;                 // a mod of Fluffy's: where it is ("": under its category's folder, entry_path)
 };
 struct InstGroup {
     enum Kind { Character, Several, AllChars, Common, Flat } kind = Flat;
@@ -144,6 +145,7 @@ struct InstCat {
     bool pictures = false;             // shown as a grid of the mods' pictures (colour files have none: a list of names)
     bool colours = false;              // color_mods: a list of rows (one per colour mod), grouped by character
     bool music = false;                // music_mods: its series and their tracks (App::music)
+    bool fluffy = false;               // the costume mods Fluffy Mod Manager installed: shown or hidden here, never moved nor deleted
     int count = 0;
     std::vector<InstGroup> groups;
 };
@@ -691,6 +693,7 @@ struct App {
     bool show_file = false;           // costume_slots.ini was read (else: no file yet, the game not started with that loader)
     unsigned long show_err = 0;       // there but not readable (its Windows error): said in the footer, no outfit rows
     std::vector<ShowEntry> show;      // its outfits, in the file's order
+    bool fluffy_only = false;        // FluffyReplaceOnly=yes (costume_mods\settings.ini): every outfit of Fluffy's mods is hidden
     bool hidden_only = false;        // V: only the mods with a hidden outfit (the costume categories)
     int out_cell = -1, out_row = 0;   // the outfit row the cursor is on, in the card out_cell (another card: its first row)
     bool home_on_pc = false;          // the Home's install copied the Manager to this PC (the line that says so)
@@ -1274,12 +1277,13 @@ void scan_installed(App& a) {
         }
         a.inst.push_back(c);
     }
-    a.cat = std::max(0, std::min(a.cat, (int)a.inst.size() - 1));
     reload_reinstall(a);
-    show_load(a);
+    show_load(a);   // (it adds Fluffy's category, the last one)
+    a.cat = std::max(0, std::min(a.cat, (int)a.inst.size() - 1));
 }
 
 std::wstring entry_path(const App& a, const InstCat& c, const InstGroup& g, const InstEntry& e) {
+    if (!e.path.empty()) return e.path;
     return a.game_dir + L"\\reframework\\" + c.dir + L"\\" + (g.folder.empty() ? std::wstring() : g.folder + L"\\") + e.name;
 }
 
@@ -1299,7 +1303,12 @@ bool needs_reinstall(const App& a, const InstCat& c, const InstGroup& g, const I
 // built without an outfit of its own (an add-on, colour-only or parts: it never gets a section) says nothing. V: only the mods
 // with a hidden outfit.
 
-bool show_category(const InstCat& c) { return c.pictures && (c.dir == L"costume_mods" || c.dir == L"costume_mods_nsfw"); }
+bool show_category(const InstCat& c) { return c.fluffy || (c.pictures && (c.dir == L"costume_mods" || c.dir == L"costume_mods_nsfw")); }
+bool fluffy_page(const App& a) {
+    return a.page == 1 && !a.game_dir.empty() && a.cat >= 0 && a.cat < (int)a.inst.size() && a.inst[a.cat].fluffy;
+}
+// Shown in the game: its own show=, and not one of Fluffy's while they only replace
+bool out_shown(const App& a, int i) { return a.show[i].shown && !(a.fluffy_only && show_from_fluffy(a.show[i], nullptr)); }
 bool show_page(const App& a) {
     return a.page == 1 && !a.game_dir.empty() && a.cat >= 0 && a.cat < (int)a.inst.size() && show_category(a.inst[a.cat]);
 }
@@ -1308,7 +1317,7 @@ bool hidden_filter(const App& a, const InstCat& c) { return a.hidden_only && a.s
 bool show_strips(const App& a, const InstCat& c) { return show_category(c) && !a.game_dir.empty() && !a.show_err; }
 int hidden_count(const App& a, const InstEntry& e) {
     int n = 0;
-    for (int i : e.outs) n += a.show[i].shown ? 0 : 1;
+    for (int i : e.outs) n += out_shown(a, i) ? 0 : 1;
     return n;
 }
 const float kOutH = 30.f, kOutGap = 4.f, kStripTop = 6.f;
@@ -1330,8 +1339,12 @@ uint64_t newest_time(const std::wstring& path) {
 // A card without outfit there gets the "after the game's next start" line only when the loader has not built since the mod came
 // (its registry.json / outfits.json, written by every build, a mod added or removed making one, are older than the mod): built
 // since without a section, it is no outfit of its own (an add-on, colour-only or parts) and never gets one.
+// Fluffy's mods come last, as a category of their own made from the file alone (they are not in costume_mods): there when it names one,
+// or while "Replace only" is on.
+void show_load_fluffy(App& a);
 void show_load(App& a) {
     a.show.clear();
+    a.inst.erase(std::remove_if(a.inst.begin(), a.inst.end(), [](const InstCat& c) { return c.fluffy; }), a.inst.end());
     a.show_file = false;
     a.show_err = 0;
     for (auto& c : a.inst) for (auto& g : c.groups) for (auto& e : g.entries) { e.outs.clear(); e.later = false; }
@@ -1348,7 +1361,7 @@ void show_load(App& a) {
         for (auto& g : c.groups) for (auto& e : g.entries) { cards.push_back({c.dir, g.folder, e.name}); at.push_back(&e); }
     }
     const std::vector<int> m = show_match(a.show, cards);
-    for (size_t i = 0; i < m.size(); ++i) if (m[i] >= 0) at[m[i]]->outs.push_back((int)i);
+    for (size_t i = 0; i < m.size(); ++i) if (m[i] >= 0 && !show_from_fluffy(a.show[i], nullptr)) at[m[i]]->outs.push_back((int)i);
     const std::wstring data = a.game_dir + L"\\reframework\\data\\SF6_Costumes_Data\\";
     const uint64_t built = std::max(newest_time(data + L"registry.json"), newest_time(data + L"outfits.json"));
     for (auto& c : a.inst) {
@@ -1357,17 +1370,68 @@ void show_load(App& a) {
             for (auto& e : g.entries)
                 if (e.outs.empty()) e.later = !a.show_file || !built || newest_time(entry_path(a, c, g, e)) > built;
     }
+    show_load_fluffy(a);
+}
+
+// A path the loader wrote: UTF-8, else this PC's code page
+std::wstring path_text(const std::string& s) {
+    for (const UINT cp : {(UINT)CP_UTF8, (UINT)CP_ACP}) {
+        const int n = MultiByteToWideChar(cp, cp == CP_UTF8 ? MB_ERR_INVALID_CHARS : 0, s.data(), (int)s.size(), nullptr, 0);
+        if (n <= 0) continue;
+        std::wstring w(n, L'\0');
+        MultiByteToWideChar(cp, 0, s.data(), (int)s.size(), &w[0], n);
+        return w;
+    }
+    return std::wstring();
+}
+
+void show_load_fluffy(App& a) {
+    std::string text;
+    a.fluffy_only = show_read_file(a.game_dir + L"\\" + kCostumeSettingsRel, text) == ShowFile::Read && show_replace_only(text);
+    InstCat c;
+    c.label = T_I_FLUFFY;
+    c.fluffy = c.pictures = c.present = true;
+    std::wstring mods;   // Fluffy's folder of mods (the loader keeps where it found Fluffy): their pictures, Show in Explorer
+    if (show_read_file(a.game_dir + L"\\reframework\\data\\SF6_Costumes_Data\\fluffy_location.txt", text) == ShowFile::Read) {
+        while (!text.empty() && (unsigned char)text.back() <= ' ') text.pop_back();
+        if (!text.empty()) mods = path_text(text) + L"\\Games\\SF6\\Mods\\";
+    }
+    for (size_t i = 0; i < a.show.size(); ++i) {
+        std::string name;
+        if (!show_from_fluffy(a.show[i], &name)) continue;
+        const std::wstring fighter = from_utf8(a.show[i].fighter), n = from_utf8(name);
+        auto g = std::find_if(c.groups.begin(), c.groups.end(), [&](const InstGroup& x) { return x.name == fighter; });
+        if (g == c.groups.end()) {
+            InstGroup ng;
+            ng.kind = InstGroup::Character;
+            ng.name = fighter;
+            g = c.groups.insert(c.groups.end(), ng);
+        }
+        auto e = std::find_if(g->entries.begin(), g->entries.end(), [&](const InstEntry& x) { return x.name == n; });
+        if (e == g->entries.end()) {
+            InstEntry ne;
+            ne.name = n;
+            const bool in_game = n == L"natives" || lower_w(n).rfind(L"re_chunk_000.pak.patch_", 0) == 0;
+            ne.path = in_game || mods.empty() ? a.game_dir + L"\\" + n : mods + n;
+            ne.stamp = newest_time(ne.path);
+            e = g->entries.insert(g->entries.end(), ne);
+            ++c.count;
+        }
+        e->outs.push_back((int)i);
+    }
+    if (c.count || a.fluffy_only) a.inst.push_back(c);
 }
 
 // The Installed page's panel: where it is in the window, and the grid of pictures of the selected category (a section per
 // group, its heading first; y from the top of what scrolls). The same for the drawing and for the cursor's moves.
+const float kFluffyRowH = 52.f;   // Fluffy's category: its "Replace only" row above the grid
 struct InstPanel { float px, pr, top, y0, bottom, lx, gx1; };
 InstPanel inst_panel(const App& a) {
     InstPanel p;
     p.px = 36.f + std::floor((a.W - 72.f) * 0.33f) + 48.f;
     p.pr = a.W - 36.f;
     p.top = 108.f;
-    p.y0 = p.top + 40.f + lost_block_h(a);   // the red lines of the mods whose files are gone come first
+    p.y0 = p.top + 40.f + lost_block_h(a) + (fluffy_page(a) ? kFluffyRowH : 0.f);   // the red lines of the mods whose files are gone come first
     p.bottom = a.H - 100.f;
     p.lx = p.px + 22.f;
     p.gx1 = p.pr - 16.f;
@@ -1839,12 +1903,19 @@ void open_category(App& a) {
         const Grid g = grid_layout(a);
         if (a.inst_sel >= 0 && a.inst_sel < (int)g.cells.size()) {
             const InstGroup& gr = c.groups[g.cells[a.inst_sel].group];
-            const std::wstring arg = L"/select,\"" + entry_path(a, c, gr, gr.entries[g.cells[a.inst_sel].entry]) + L"\"";
+            const std::wstring p = entry_path(a, c, gr, gr.entries[g.cells[a.inst_sel].entry]);
+            if (c.fluffy && GetFileAttributesW(long_path_w(p).c_str()) == INVALID_FILE_ATTRIBUTES) return;   // Fluffy moved since
+            const std::wstring arg = L"/select,\"" + p + L"\"";
             ShellExecuteW(a.hwnd, L"open", L"explorer.exe", arg.c_str(), nullptr, SW_SHOWNORMAL);
             return;
         }
     }
-    const std::wstring dir = a.game_dir + L"\\reframework\\" + a.inst[a.cat].dir;
+    std::wstring dir = a.game_dir + L"\\reframework\\" + a.inst[a.cat].dir;
+    if (a.inst[a.cat].fluffy) {   // where the first of its mods is
+        if (a.inst[a.cat].groups.empty()) return;
+        const std::wstring& p = a.inst[a.cat].groups[0].entries[0].path;
+        dir = p.substr(0, p.find_last_of(L'\\'));
+    }
     ShellExecuteW(a.hwnd, L"open", dir.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
 }
 
@@ -1917,6 +1988,7 @@ void show_toggle(App& a, int cell, int row) {
     a.out_row = std::max(0, std::min(row, (int)e.outs.size() - 1));
     invalidate(a);
     if (e.outs.empty()) return;
+    if (a.fluffy_only && a.inst[a.cat].fluffy) { note(a, {T_NOTE_FLUFFY_HELD, {}}, false); return; }   // all hidden by the row above the grid
     const ShowEntry s = a.show[e.outs[a.out_row]];   // copies: show_load makes the lists again
     const std::string name = outfit_name(gr, s);
     const bool to = !s.shown;
@@ -1939,6 +2011,21 @@ void show_toggle(App& a, int cell, int row) {
         ensure_cell_visible(a, g);
     }
     note(a, {to ? T_NOTE_SHOWN : T_NOTE_HIDDEN, {name}}, false);
+}
+
+// R in Fluffy's category, or a click on its row: Fluffy's mods only replace the game's outfits (their own outfits all hidden), or
+// each keeps its own Shown / Hidden. Only that line of costume_mods\settings.ini is written.
+void fluffy_only_toggle(App& a) {
+    if (!fluffy_page(a)) return;
+    const std::wstring file = a.game_dir + L"\\" + kCostumeSettingsRel;
+    std::string text;
+    unsigned long err = 0;
+    if (show_read_file(file, text, &err) == ShowFile::Failed) { note(a, {T_FLUFFY_FAILED, {win_error(err)}}, true); return; }
+    const bool to = !show_replace_only(text);
+    if (const unsigned long we = show_write_file(file, show_with_replace_only(text, to))) { note(a, {T_FLUFFY_FAILED, {win_error(we)}}, true); return; }
+    scan_installed(a);   // (Off without a mod of Fluffy's left: the category goes)
+    if (grid_layout(a).cells.empty()) a.inst_grid = false;
+    note(a, {to ? T_NOTE_FLUFFY_ON : T_NOTE_FLUFFY_OFF, {}}, false);
 }
 
 // V: only the mods with a hidden outfit, or all of them again
@@ -1973,6 +2060,7 @@ bool in_multi(const App& a, const std::wstring& p) { return !p.empty() && std::f
 bool removable_page(const App& a) {
     if (a.page != 1 || a.cat < 0 || a.cat >= (int)a.inst.size()) return false;
     const InstCat& c = a.inst[a.cat];
+    if (c.fluffy) return false;   // Fluffy's own: turned off or removed in Fluffy
     return c.pictures || c.colours || (c.music && !a.game_dir.empty());
 }
 int item_count(const App& a, const Grid& g) { return is_music(a) ? (int)music_rows(a).size() : (int)g.cells.size(); }
@@ -2057,6 +2145,7 @@ void finalize_removals(App& a) {
 }
 
 void remove_cells(App& a, const std::vector<int>& cells) {
+    if (!removable_page(a)) return;   // never a file of Fluffy's
     if (cells.empty() || a.game_dir.empty()) return;
     const Grid g = grid_layout(a);
     struct One { std::wstring path, name, series; };   // series: the folder when it is a Music series that goes
@@ -2262,6 +2351,7 @@ void lost_run(App& a, int line_btn) {   // a key's focus: 2 * line + button
 }
 
 void inst_toggle_multi(App& a, int i) {
+    if (fluffy_page(a)) return;   // several are chosen to be removed: nothing here is
     const Grid g = grid_layout(a);
     if (i < 0 || i >= item_count(a, g)) return;
     if (a.inst_multi.empty() && a.inst_grid && a.inst_sel != i && a.inst_sel >= 0 && a.inst_sel < item_count(a, g) && !item_path(a, g, a.inst_sel).empty())
@@ -2277,6 +2367,7 @@ void inst_toggle_multi(App& a, int i) {
 
 // Shift: every card from the cursor's to this one
 void inst_range_multi(App& a, int i) {
+    if (fluffy_page(a)) return;
     const Grid g = grid_layout(a);
     if (i < 0 || i >= item_count(a, g)) return;
     const int from = a.inst_grid ? std::max(0, std::min(a.inst_sel, item_count(a, g) - 1)) : i;
@@ -2328,7 +2419,7 @@ void ctx_open(App& a, int cell, float x, float y) {
     }
     if (!several) {   // the outfit row under the cursor: Hide / Show in the game
         const int oi = out_index(a);
-        if (oi >= 0) rows.push_back({4, T(a.show[oi].shown ? T_H_HIDE : T_H_SHOW), a.show[oi].shown ? 2 : 1, false, false, {}});
+        if (oi >= 0 && !(a.fluffy_only && fluffy_page(a))) rows.push_back({4, T(a.show[oi].shown ? T_H_HIDE : T_H_SHOW), a.show[oi].shown ? 2 : 1, false, false, {}});
     }
     if (n > 0) rows.push_back({1, several ? T(T_I_DELETE_N, {std::to_string(n)}) : T(T_I_DELETE), 3, true, !rows.empty(), {}});   // the default series stays: no Delete
     const float rh = 38.f, sepv = 11.f, pad = 6.f, iconw = 34.f;
@@ -2382,7 +2473,7 @@ void ctx_run(App& a, int row) {
 
 // Menu key / Shift+F10: the menu on the card the cursor is on
 void ctx_open_at_cursor(App& a) {
-    if (!removable_page(a) || !a.inst_grid) return;
+    if (!(removable_page(a) || fluffy_page(a)) || !a.inst_grid) return;
     const Grid g = grid_layout(a);
     if (a.inst_sel < 0 || a.inst_sel >= item_count(a, g)) return;
     const InstPanel ip = inst_panel(a);
@@ -4632,7 +4723,7 @@ struct Painter {
             for (int k = 0; k < rows; ++k) {
                 const ShowEntry& s = a.show[e.outs[k]];
                 names.push_back(W8(outfit_name(g, s)));
-                values.push_back(T(s.shown ? T_I_V_SHOWN : T_I_V_HIDDEN));
+                values.push_back(T(out_shown(a, e.outs[k]) ? T_I_V_SHOWN : T_I_V_HIDDEN));
                 need = std::max(need, 38.f + text_w(names.back(), g_f.sub) + 10.f + text_w(values.back(), g_f.cat) + 14.f);
             }
         else need = text_w(T(T_I_SHOW_LATER), g_f.sub) + 20.f;
@@ -4651,7 +4742,7 @@ struct Painter {
         const float last_mid = top + float(rows - 1) * (kOutH + kOutGap) + kOutH / 2;
         line(r.left + 5.5f, top - kStripTop, r.left + 5.5f, last_mid, kLine, 0.35f);
         for (int k = 0; k < rows; ++k) {
-            const ShowEntry& s = a.show[e.outs[k]];
+            const bool shown = out_shown(a, e.outs[k]);
             const float y = top + k * (kOutH + kOutGap), mid = y + kOutH / 2;
             if (y + kOutH < y0 - 4.f || y > bottom) continue;
             const D2D1_RECT_F rr = D2D1::RectF(lx, y, right, y + kOutH);
@@ -4659,12 +4750,12 @@ struct Painter {
             const bool on = k == cur, hot = !on && a.mouse.x >= 0 && hit_at(vis);
             line(r.left + 5.5f, mid, rr.left - 3.f, mid, kLine, 0.35f);
             row_shell(rr, on, hot, 6.f, true);
-            const uint32_t vc = on ? (s.shown ? kBlueDeep : 0x8A5A00) : (s.shown ? kTextSoft : kYellow);
-            ctx_icon(s.shown ? 1 : 2, rr.left + (on ? 21.f : 17.f), mid, vc);
+            const uint32_t vc = on ? (shown ? kBlueDeep : 0x8A5A00) : (shown ? kTextSoft : kYellow);
+            ctx_icon(shown ? 1 : 2, rr.left + (on ? 21.f : 17.f), mid, vc);
             const std::wstring& v = values[k];
             const float vw = text_w(v, g_f.cat), vx = rr.right - 10.f - vw, nx = rr.left + (on ? 38.f : 34.f);
             text(v, g_f.cat, vx, y, vw + 4.f, kOutH, vc);
-            marquee(names[k], g_f.sub, nx, y, std::max(10.f, vx - 10.f - nx), kOutH, on ? kDark : s.shown ? kText : kTextDim, on || hot, 0);
+            marquee(names[k], g_f.sub, nx, y, std::max(10.f, vx - 10.f - nx), kOutH, on ? kDark : shown ? kText : kTextDim, on || hot, 0);
             Hit h{vis, A_SHOW, cell_i};
             h.row = k;
             a.hits.push_back(h);
@@ -5139,6 +5230,7 @@ struct Painter {
         item(L"report.txt", T_CR_F_REPORT, true);
         item(L"re2_framework_log.txt", T_CR_F_LOG, k.has_log || a.game_dir.empty());
         item(L"sf6core.log", T_CR_F_CORE, true);
+        item(L"SF6_StageSlots.log", T_CR_F_STAGES, true);
         item(L"reframework_crash.dmp", T_CR_F_DUMP, k.has_dump && a.crash_dump);
         y += 6.f;
         text(T(T_CR_TAKEN), g_f.label, lx, y, pr - lx, 24.f, kBlue);
@@ -5250,6 +5342,16 @@ struct Painter {
         panel_band(px, pr, ptop, !c ? std::wstring() : only ? T(T_I_HIDDEN_TITLE, {tr(c->label)}) : T(c->label));
         lost_rows_installed(ip);
         const float y0 = ip.y0;
+        if (c && c->fluffy) {   // "Replace only", On / Off: over all of Fluffy's mods, so above them (R, or a click)
+            const D2D1_RECT_F r = D2D1::RectF(ip.lx, y0 - kFluffyRowH + 4.f, ip.gx1, y0 - 12.f);
+            const bool hot = a.mouse.x >= 0 && hit_at(r);
+            row_shell(r, false, hot);
+            const std::wstring v = T(a.fluffy_only ? T_V_ON : T_V_OFF);
+            const float vw = text_w(v, g_f.cat);
+            marquee(T(T_FLUFFY_ONLY), g_f.row, r.left + 18.f, r.top, r.right - r.left - vw - 60.f, r.bottom - r.top, kText, hot, 0);
+            text(v, g_f.cat, r.right - 18.f - vw, r.top, vw + 4.f, r.bottom - r.top, a.fluffy_only ? kBlue : 0x9A9DA6);
+            a.hits.push_back({r, A_FLUFFY_ONLY});
+        }
         // the grid of pictures: its height is known before anything is drawn
         const bool pictures = c && c->pictures && !c->groups.empty();
         const bool colours = c && c->colours && !c->groups.empty();   // the colour mods: a row each
@@ -5273,7 +5375,7 @@ struct Painter {
             // nothing here: said plainly, with the way to add some
             const float mx = (px + pr) / 2, my = y0 + std::max(60.f, (bottom - y0) * 0.36f);
             text(T(T_I_EMPTY), g_f.line, px, my - 36.f, pr - px, 34.f, kTextDim);
-            home_link(my + 14.f, T_TAB_SORT, A_ADD_LINK, mx);
+            if (!c || !c->fluffy) home_link(my + 14.f, T_TAB_SORT, A_ADD_LINK, mx);
         } else if (only && grid.cells.empty()) {
             // V and no outfit of the category hidden: said plainly
             const float my = y0 + std::max(60.f, (bottom - y0) * 0.36f);
@@ -5341,7 +5443,7 @@ struct Painter {
                 }
                 // the remove control: a small round button at the card's top right, there while the pointer is on the card or the
                 // keyboard's cursor is (a click removes at once: the bar below offers the Undo)
-                if ((over || cursor) && !a.game_dir.empty() && r.top >= y0 - 1.f && r.top + 44.f < bottom) remove_button(r.right - 22.f, r.top + 22.f, i);
+                if ((over || cursor) && !c->fluffy && !a.game_dir.empty() && r.top >= y0 - 1.f && r.top + 44.f < bottom) remove_button(r.right - 22.f, r.top + 22.f, i);
             }
             py += grid.height;
         }
@@ -7205,7 +7307,7 @@ struct Painter {
         const bool self_row = a.page == 2 && a.opt_sel == OPT_SELF;  // on the sorter's own
         const bool suite_off = suite_shows_off(a), self_off = self_shows_off(a);   // the rows' switches
         const bool crash_row = a.page == 3;
-        std::wstring note = T(a.page == 1 ? (is_music(a) ? T_NOTE_MUSIC : show_page(a) ? (a.show_file ? T_NOTE_SHOW : T_NOTE_SHOW_NOFILE) : T_NOTE_INSTALLED)
+        std::wstring note = T(a.page == 1 ? (is_music(a) ? T_NOTE_MUSIC : fluffy_page(a) ? T_NOTE_FLUFFY : show_page(a) ? (a.show_file ? T_NOTE_SHOW : T_NOTE_SHOW_NOFILE) : T_NOTE_INSTALLED)
                               : a.page == 3 ? (a.crash_sel == CR_DUMP ? T_NOTE_CRASH_DUMP : T_NOTE_CRASH)
                               : a.page == 4 ? (a.home_list ? T_NOTE_HOME_LIST : a.home_done || a.up_check.state == SuiteCheck::Current ? T_NOTE_HOME_DONE : T_NOTE_HOME)
                               : a.page == 8 ? (a.un_stage == 1 ? T_UNINSTALL_RUNNING : T_UN_NOTE_PAGE)
@@ -7282,7 +7384,8 @@ struct Painter {
             if (nsfw_movable(a)) x = hint(x, cy, L"N", T(a.inst[a.cat].dir == L"costume_mods" ? T_H_MARK_NSFW : T_H_UNMARK_NSFW), A_NSFW);
             // on an outfit's row: H hides it in the game or shows it again; V: the hidden ones only, or all again
             const int oi = out_index(a);
-            if (oi >= 0) x = hint(x, cy, L"H", T(a.show[oi].shown ? T_H_HIDE : T_H_SHOW), A_SHOW_KEY);
+            if (fluffy_page(a)) x = hint(x, cy, L"R", T(T_FLUFFY_ONLY), A_FLUFFY_ONLY);
+            if (oi >= 0 && !(a.fluffy_only && fluffy_page(a))) x = hint(x, cy, L"H", T(a.show[oi].shown ? T_H_HIDE : T_H_SHOW), A_SHOW_KEY);
             if (show_page(a) && a.show_file) x = hint(x, cy, L"V", T(a.hidden_only ? T_H_ALL_OUTFITS : T_H_HIDDEN_ONLY), A_HIDDEN_ONLY);
             x = game_hint(x, cy);
             x = esc_hint(x, cy);
@@ -7717,6 +7820,7 @@ void do_action(App& a, const Hit& h) {
             break;
         case A_SHOW_KEY: show_toggle(a, -1, -1); break;
         case A_HIDDEN_ONLY: hidden_only_toggle(a); break;
+        case A_FLUFFY_ONLY: fluffy_only_toggle(a); break;
         case A_DLG_BTN: dlg_press(a, h.item); break;
         case A_DLG_CHECK: dlg_focus(a, -1); a.dlg.check = !a.dlg.check; break;
         case A_CTX_OUT: ctx_close(a); break;   // a click outside the menu only closes it
@@ -8381,6 +8485,7 @@ LRESULT CALLBACK wnd_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
                 case 'N': if (!(lp & (1 << 30))) move_nsfw_selected(a); break;   // not again while the key is held
                 case 'H': if (!(lp & (1 << 30))) show_toggle(a, -1, -1); break;    // the outfit under the cursor: hidden / shown in the game
                 case 'V': if (!(lp & (1 << 30))) hidden_only_toggle(a); break;     // the hidden outfits only, or all again
+                case 'R': if (!(lp & (1 << 30))) fluffy_only_toggle(a); break;     // Fluffy's category: its mods replace only, On / Off
                 case VK_DELETE: case VK_BACK: if (a.inst_grid && !(lp & (1 << 30))) remove_cells(a, removal_cells(a, -1)); break;
                 case VK_SPACE: if (a.inst_grid && !(lp & (1 << 30))) inst_toggle_multi(a, a.inst_sel); break;
                 case VK_PRIOR: a.panel_scroll = std::max(0.f, a.panel_scroll - step); invalidate(a); break;
@@ -8764,6 +8869,7 @@ int run_shot(const UiOptions& o) {
             if (t.rfind(L"cursor", 0) == 0) { a.inst_grid = true; a.inst_sel = n[0]; }
             else if (t.rfind(L"out", 0) == 0) { a.out_cell = a.inst_sel; a.out_row = n[0]; }   // out:R: the cursor on its card's outfit row R
             else if (t.rfind(L"hidden", 0) == 0) { if (n[0] && !a.hidden_only) hidden_only_toggle(a); }   // hidden:1: V pressed
+            else if (t.rfind(L"fluffy", 0) == 0) { if (n[0]) fluffy_only_toggle(a); }   // fluffy:1: R pressed (written for real)
             else if (t.rfind(L"toggle", 0) == 0) show_toggle(a, n[0], n.size() > 1 ? n[1] : -1);   // toggle:C;R: a click on that outfit row (written for real)
             else if (t.rfind(L"multi", 0) == 0) {
                 const Grid g = grid_layout(a);

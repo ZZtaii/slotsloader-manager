@@ -19,6 +19,7 @@
 #include "../../common/manager_mode.hpp"
 #include "../../common/third_party/miniz.h"
 #include "nlohmann/json.hpp"
+#include "update_pe.hpp"
 
 #pragma comment(lib, "bcrypt.lib")
 
@@ -409,6 +410,7 @@ struct Step {
     std::string rel, backup;      // backup "" = a file the game folder did not have
     std::wstring target, backup_w, staged;
     bool moved_old = false, moved_new = false;
+    bool other = false;           // the old file is another program's proxy in amd_ags_x64.dll: backup is kAgsChain or an aside name
 };
 
 std::string journal_text(const std::wstring& tree, const std::vector<Step>& steps) {
@@ -469,9 +471,13 @@ SwapResult swap_in(const std::wstring& root, const std::wstring& tree, const Sta
         if (has && same_content(s.target, s.staged)) { ++r.same; continue; }
         if (has) {
             const std::string dir = dir_of(f.rel), name = file_name_of(f.rel);
-            for (int k = 0; k < 100; ++k) {
-                const std::string b = (dir.empty() ? "" : dir + "/") + backup_name(name, f.from, k);
-                if (!exists(join(root, b)) && !taken.count(lower(b))) { s.backup = b; break; }
+            // another program's proxy in amd_ags_x64.dll: it rides behind the package's as amd_ags_x64_chain.dll; a chain file there
+            // already stays, and this one goes aside (update_logic.hpp)
+            s.other = lower(f.rel) == kAgsSlot && file_is_other_proxy(s.target);
+            if (s.other && !exists(join(root, kAgsChain)) && !taken.count(kAgsChain)) s.backup = kAgsChain;
+            for (int k = 0; k < 100 && s.backup.empty(); ++k) {
+                const std::string b = s.other ? ags_aside_name(k) : (dir.empty() ? "" : dir + "/") + backup_name(name, f.from, k);
+                if (!exists(join(root, b)) && !taken.count(lower(b))) s.backup = b;
             }
             if (s.backup.empty()) { r.why = "no free name for the old copy of " + f.rel; return r; }
             taken.insert(lower(s.backup));
@@ -515,7 +521,7 @@ SwapResult swap_in(const std::wstring& root, const std::wstring& tree, const Sta
     DeleteFileW(journal.c_str());
     for (auto& s : steps) {
         if (s.backup.empty()) ++r.added;
-        else { ++r.replaced; r.backups.push_back(s.backup); }
+        else { ++r.replaced; (s.other ? r.others : r.backups).push_back(s.backup); }
     }
     r.ok = true;
     return r;
@@ -536,7 +542,8 @@ bool recover_journal(const std::wstring& root, const std::wstring& journal, std:
             const std::wstring target = join(root, rel), staged = join(tree, rel);
             if (!backup.empty()) {
                 const std::wstring b = join(root, backup);
-                if (!is_backup_name(file_name_of(backup)) || !is_file(b)) continue;
+                const bool named = is_backup_name(file_name_of(backup)) || (lower(rel) == kAgsSlot && is_ags_moved_name(backup));
+                if (!named || !is_file(b)) continue;
                 if (exists(target) && !MoveFileExW(target.c_str(), staged.c_str(), MOVEFILE_REPLACE_EXISTING) && !DeleteFileW(target.c_str())) { all = false; continue; }
                 if (!MoveFileExW(b.c_str(), target.c_str(), 0)) all = false;
             } else if (is_file(target) && !is_file(staged)) {

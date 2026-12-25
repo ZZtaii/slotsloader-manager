@@ -58,6 +58,8 @@ const char* kOutfits  = "reframework/data/SF6_Costumes_Data/outfits.json";
 const char* kState    = "reframework/data/SF6_CostumeSlots_data/state.json";
 // The player's show=no per outfit (common/costume_slots_ini.hpp; written by the loader at each launch, read once at start)
 const char* kSlotsIni = "reframework/costume_mods/costume_slots.ini";
+// "FluffyReplaceOnly" (the same header): read once at start
+const char* kModSettings = "reframework/costume_mods/settings.ini";
 
 // ---- registry (written by the loader at every launch) ----
 struct Slot {
@@ -365,14 +367,18 @@ void load_registry() {
     const costume_slots_ini::Parsed ini = costume_slots_ini::parse(read_file(kSlotsIni));
     for (auto& b : ini.bad) logf("costumes: costume_slots.ini: line not understood, ignored: %s", b.c_str());
     const std::set<std::pair<int, int>> hidden_now = costume_slots_ini::hidden_outfits(reg_slots, ini);
+    const bool replace_only = costume_slots_ini::replace_only(read_file(kModSettings));
     std::string hidden_list;
     std::map<std::pair<int, int>, std::string> label_of;
+    std::set<std::pair<int, int>> from_fluffy;
     Json oj;
     if (json_parse(read_file(kOutfits), oj)) {
         if (const Json* os = oj.get("outfits"); os && os->kind == Json::Array)
             for (auto& e : os->arr) {
                 const Json* f = e.get("fighter"); const Json* c = e.get("costume_no"); const Json* l = e.get("label");
                 if (f && c && l) label_of[{static_cast<int>(f->as_int()), static_cast<int>(c->as_int())}] = l->as_str();
+                if (const Json* src = e.get("source"); f && c && src && costume_slots_ini::fluffy_source(src->as_str()))
+                    from_fluffy.insert({static_cast<int>(f->as_int()), static_cast<int>(c->as_int())});
             }
         if (const Json* mv = oj.get("moved"); mv && mv->kind == Json::Array)
             for (auto& e : mv->arr) {
@@ -401,7 +407,8 @@ void load_registry() {
             g_random_no[s.fighter] = s.costume_no;
         }
         // A mod's outfit the player hid (the Random outfit has no section: never)
-        if (!s.random && hidden_now.count({s.fighter, s.costume_no})) {
+        const std::pair<int, int> at{s.fighter, s.costume_no};
+        if (!s.random && (hidden_now.count(at) || (replace_only && from_fluffy.count(at)))) {
             s.hidden = true;
             ++g_hidden_slots;
             g_hidden_nos[s.fighter].push_back(static_cast<uint32_t>(s.costume_no));
@@ -426,8 +433,9 @@ void load_registry() {
     logf("costumes: %zu slots, %zu characters%s%s", g_slots.size(), g_fighters.size(),
          g_nsfw_slots ? (", " + std::to_string(g_nsfw_slots) + " NSFW").c_str() : "",
          g_random_no.empty() ? "" : (", a Random outfit for " + std::to_string(g_random_no.size()) + " of them").c_str());
+    if (replace_only) logf("costumes: Fluffy's mods replace only (FluffyReplaceOnly=yes): %zu outfit(s) of theirs hidden", from_fluffy.size());
     if (g_hidden_slots)
-        logf("costumes: costume_slots.ini hides %zu outfit%s (show=no): %s", g_hidden_slots, g_hidden_slots == 1 ? "" : "s", hidden_list.c_str());
+        logf("costumes: %zu outfit%s hidden (show=no of costume_slots.ini, or Fluffy's): %s", g_hidden_slots, g_hidden_slots == 1 ? "" : "s", hidden_list.c_str());
 }
 
 // A fresh settings.json: every key with its default (select_options_*: rto_select.cpp, the costume options on the

@@ -2,6 +2,19 @@
 
 ## Next
 
+### Slotsloader 1.47.0.1 and 7-Zip in the download (25 Dec 2026, 1.6 rebuild)
+
+- The suite's v1.78.5 (sync pull request #115): the source of Slots Loader 1.47.0. Its zip does not have the borrowed
+  physics of 1.42.0.2, so there is a carried build again, 1.47.0.1 (UPSTREAM.md), as a pre-release and in the 1.6 zip.
+  `dependencies.json` stays at 1.42.0.2 and Native Core 0.9.75, so no Manager offers or installs it yet. Compared on the user's
+  library as installed (148 outfits): the same 12,050 files as 1.42.0.2, and as the suite's own 1.47.0 but for the four
+  slots of the Kimberly C5 mod with their physics. The nine made cases of 1.42.0.2 all reach the mod's physics.
+- `amd_ags_x64.dll` has file properties (name, version, authors). Its exports are the suite's.
+- The release zip carries 7-Zip 26.00 (`Package-Release.ps1`, the pinned files), so RAR and 7Z mods work without a
+  download. The updaters since 1.0.13 accept the folder; older ones already refuse the releases without the CLI. The
+  download stays for an app folder without it.
+- The app's manifest names the app (it still had the first name), and both exes use high-entropy address randomisation.
+
 ### Slotsloader 1.42.0.2: borrowed hair keeps its physics (22 Dec 2026, 1.6 rebuild)
 
 - The user's Kimberly C5 mod wears the hair of her Outfit 2: as an extra outfit the braids hung stiff, as a replacement

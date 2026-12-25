@@ -29,7 +29,8 @@
 // fighters' prefabs, never by the common containers), so its pairs hold fighters' containers too. A file is PRIVATE when it is the mod's or names a private file,
 // to the end. Game files are read only where they can name something: containers, prefabs, efx; materials and UV sequences only when
 // the mod has a texture or another file they name. A file of the mod that no reached file names is left out (logged): never served. A
-// file of the mod under a version the game does not read (".tex.143230113") is left out too. The mod's gaps stay gaps: a reference to a
+// file of the mod under a version the game does not read (".mdf2.21") is left out too, but an older texture (".tex.143230113") is
+// converted (convert_old_texture). The mod's gaps stay gaps: a reference to a
 // file neither the mod nor the game has keeps its path.
 //
 // SF6VfxSlots_List (amd_ags_x64.dll): one line per slot the stage pak holds the copies of, "key\tfighter\tname\tcontainers\tshapes\n":
@@ -43,9 +44,18 @@
 //   shapes     per container, in the same order, ";"-separated, "<the copy's>=<the game's>": what each file holds (rsz_shape,
 //              "<type hash>:<count>,..."): the Color Mod puts a copy in once the game has filled it with that much (its readiness,
 //              vfx_swap.hpp). A Color Mod before 18/12 reads 4 columns and ignores this one.
+//   words      (22/12, only when there are any) the slot's effects whose words have a flipped copy for a fighter who faces left
+//              (vfx_words.hpp), ";"-separated private paths, lower case; an older Color Mod ignores the column
+//
+// SF6VfxSlots_Merged (22/12): a fighter's slot and a common slot chosen together. The Drive effects are named by each fighter's own
+// prefabs, so a fighter with a VFX mod or colour of his own had his slot's containers, which name the game's common effects: a common
+// mod's Drive Impact never showed. For each pair, the few prefabs and containers of the fighter's slot that name a file of the common
+// slot, once more, naming both slots' copies. One line per pair that needs one: "key\tfighter slot's key\tcommon slot's key\t
+// containers\tshapes\n". A common effect that both change stays the fighter's slot's.
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <memory>
 #include <set>
 #include <string>
 #include <unordered_map>
@@ -73,6 +83,10 @@ std::string ref_of(const std::string& natives_path, std::string* version = nullp
 // The version the game reads a file of this extension at (".efx" 3474371, ".pfb" 17, ".user" 2, ".tex" 241101895, ".mdf2" 31,
 // ".uvs" 7, ".mesh" 230110883, ".ucurve" 53, ".scn" 20); "" for another extension
 std::string game_version(const std::string& ref);
+// A texture made for the game before it moved its textures to 241101895 (".tex.143230113", most mods of before 2026's update; every
+// texture of "Text Effects" 3129, whose words drew nothing): the two layouts are the same, only the version differs, in the name and at
+// byte 4. Gives the file as the game reads it; false when it is not such a texture.
+bool convert_old_texture(const std::string& ref, std::string& version, const std::vector<uint8_t>& data, std::vector<uint8_t>& out);
 // "natives/stm/" + ref (lower case) + "." + version
 std::string natives_of(const std::string& ref, const std::string& version);
 
@@ -115,6 +129,7 @@ struct ModFile {
     std::string ref;                                   // lower case, as compared
     std::string version;                               // its file's
     const std::vector<uint8_t>* data = nullptr;
+    std::shared_ptr<std::vector<uint8_t>> own;         // data's bytes when converted (convert_old_texture), else null
     State state = kChanged;
     Kind kind = kOther;
     int folder = 0;                                    // fighter_folder (-1: a resource outside the VFX folder)
@@ -122,11 +137,16 @@ struct ModFile {
 struct ModIndex {
     std::vector<ModFile> files;
     std::unordered_map<std::string, size_t> used;      // ref -> files[i], changed or added
+    std::set<std::string> backwards;                   // its UV sequences whose picture is drawn backwards (find_backwards)
     bool common_stays = false;                         // a file of the common effects is never copied for naming a private one: the colour
                                                        // slots' grey pictures are the Drive's and the hit sparks' too, which Drive Colors paints
 };
 // mod: natives path (lower case, with its version) -> bytes; its VFX files and resources only are kept
 ModIndex index_mod(const std::map<std::string, std::vector<uint8_t>>& mod, const ReadFn& game);
+// The mod's own UV sequences whose picture of words is drawn backwards (vfx_words.hpp), into mod.backwards. decode: a texture of the
+// game's version -> RGBA. The scores for the log.
+using DecodeFn = std::function<bool(const std::vector<uint8_t>& tex, std::vector<uint8_t>& rgba, int& w, int& h)>;
+std::string find_backwards(ModIndex& mod, const DecodeFn& decode);
 // The slots of a mod: each fighter whose folder holds a changed or new file of the mod and who has a costume scene (the game plays
 // it), else, when the mod changes or adds anything in the VFX folder, one common slot {0}
 std::vector<int> slot_fighters(const ModIndex& mod, const ReadFn& game);
@@ -154,6 +174,10 @@ struct Chain {
     std::vector<std::string> containers;                                // "<private>=<the game's>" per private container (see above)
     std::vector<std::string> shapes;                                    // "<rsz_shape of the copy>=<of the game's>", same order
     std::vector<std::string> skipped;                                   // the mod's files not used (the log), with why
+    std::vector<std::string> words;                                     // private references (lower case) of the efx given flipped words
+    size_t words_made = 0;                                              // the words in them
+    std::map<std::string, std::string> priv;                            // every private file: the game's reference -> the private one (lower case)
+    std::vector<std::pair<std::string, std::vector<uint8_t>>> namers;   // its prefabs and containers: the game's reference -> the copy's bytes
     std::set<std::string> served;                                       // the mod's files served (references)
     KindCount kinds[kKinds];
     size_t scenes = 0;                                                  // the fighter's costume scenes read (common slot: 0)
@@ -177,9 +201,24 @@ struct Slot {
     std::string rel;                                                    // its place in vfx_mods (the log)
     std::vector<std::string> containers;                                // Chain::containers
     std::vector<std::string> shapes;                                    // Chain::shapes
+    std::vector<std::string> words;                                     // Chain::words
+    std::string with_fighter, with_common;                              // a merged slot (SF6VfxSlots_Merged): the two slots' keys
 };
-// One line per slot, "key\tfighter\tname\tcontainers\tshapes\n" (SF6VfxSlots_List)
+// What a merge needs of a slot
+struct MergePart {
+    std::string key;
+    int fighter = 0;
+    std::map<std::string, std::string> priv;                            // Chain::priv
+    std::vector<std::pair<std::string, std::vector<uint8_t>>> namers;   // Chain::namers (a fighter's slot)
+    std::vector<std::string> containers, shapes;                        // Chain's (a fighter's slot)
+};
+// The fighter's slot `f` with the common slot `c`: the copies to add (natives path -> bytes) and the merged slot; false when none of its
+// prefabs or containers names a file of the common slot
+bool merge_slots(const MergePart& f, const MergePart& c, std::vector<std::pair<std::string, std::vector<uint8_t>>>& files, Slot& out);
+// One line per slot, "key\tfighter\tname\tcontainers\tshapes[\twords]\n" (SF6VfxSlots_List); the merged slots are not in it
 std::string slots_text(const std::vector<Slot>& slots);
+// The merged slots, "key\tfighter slot\tcommon slot\tcontainers\tshapes\n" (SF6VfxSlots_Merged)
+std::string merged_text(const std::vector<Slot>& slots);
 // The private container path of a "<private>=<game's>" entry, as a natives path in the pak: natives/stm/<private>.2
 std::string container_pak_path(const std::string& entry);
 
