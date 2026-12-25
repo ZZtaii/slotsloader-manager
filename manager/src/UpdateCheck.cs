@@ -56,6 +56,13 @@ namespace SlotsInstaller
         public string LastCheckUtc = "";
         public UpdateCheckResult Last;
         public string SkipLoader = "", SkipManager = "", DismissedLoader = "", DismissedManager = "";
+        // 25 Dec 2026: the approved version whose "Go back" offer was closed with ✕. Whoever runs a newer Slotsloader chose
+        // it, so no check brings that offer back: only another approved version does. An update is never hidden by it.
+        public string DismissedBack = "";
+        internal bool HidesLoader(ReleaseOffer offer, string installedVersion)
+        {
+            return offer.Version == SkipLoader || offer.Version == DismissedLoader || (offer.Version == DismissedBack && UpdateCheck.GoesBack(offer, installedVersion));
+        }
         // 1.0.19: the last approved Slots Loader read from the list (at start or with a check), when, and by which Manager
         // version. A list read by another version (before a Manager update) is not used: the next read replaces it.
         public ReleaseOffer Approved;

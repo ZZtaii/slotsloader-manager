@@ -244,7 +244,7 @@ Les tenues ajoutées installées et leurs pièces ajoutées, les remplacements, 
 Au démarrage et une fois par jour, le Manager vérifie sur GitHub s'il existe un nouveau Manager ou un Slotsloader approuvé. Si c'est le cas, un avis apparaît en bas à droite avec **Mettre à jour**, **Nouveautés**, **Ignorer cette version** et ✕. Rien ne s'installe avant que vous cliquiez sur **Mettre à jour**.
 
 - **Mise à jour du Manager :** télécharge la version, vérifie son SHA-256, remplace les fichiers du programme et redémarre. Vos réglages et données dans `Data` sont conservés. La version précédente est gardée : Manager fermé, lancez `& '.\Slotsloader Manager.exe' update-rollback` dans PowerShell depuis son dossier pour la rétablir.
-- **Mise à jour de Slotsloader :** proposée pour un Slotsloader installé par le Manager. Elle passe par la vérification et s'installe par-dessus l'ancienne version, à la même priorité. Fermez d'abord SF6. Si une approbation est retirée, **Revenir** est proposé.
+- **Mise à jour de Slotsloader :** proposée pour un Slotsloader installé par le Manager. Elle passe par la vérification et s'installe par-dessus l'ancienne version, à la même priorité. Fermez d'abord SF6. Si une approbation est retirée, **Revenir** est proposé ; ✕ ferme cette proposition jusqu'à ce qu'une autre version soit approuvée.
 - **Mise à jour de Native Core :** proposée pour un Native Core installé par le Manager, quand une version plus récente est approuvée.
 - **Slotsloader installé hors du Manager :** **Installer** dans l'avis permet d'appliquer les réglages du Manager. Avec un autre gestionnaire de mods, désactivez d'abord son entrée Slotsloader.
 

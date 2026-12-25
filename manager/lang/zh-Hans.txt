@@ -12448,6 +12448,16 @@ tr: 回退到{0}
 en: Update {0} to
 tr: 把{0}更新到
 
+# c6074958  MainFormUpdates.cs:245    | {0} = name
+#     skip.AccessibleName = "Skip " + name + " " + offer.Version; close.AccessibleName = back ? "Close this offer until another " + name + " version is a...
+en: Close this offer until another {0} version is approved
+tr: 关闭此提示，直到批准其他版本的{0}
+
+# 3f80c83b  MainFormUpdates.cs:245    | {0} = name
+#     skip.AccessibleName = "Skip " + name + " " + offer.Version; close.AccessibleName = back ? "Close this offer until another " + name + " version is a...
+en: Dismiss the {0} update until the next check
+tr: 关闭{0}的更新提示，直到下次检查
+
 # 8a1e6ae7  MainFormUpdates.cs:265  SetToastText()  | {0} = offer.Version
 #     if (gameRunning) { SetToastText(UpdateProducts.Loader, "Close SF6 to update Slotsloader to " + offer.Version + "."); return; }
 en: Close SF6 to update Slotsloader to {0}.
@@ -19694,67 +19704,67 @@ tr: 这一项已不存在。
 en: {0} files are not mod archives. Use ZIP, RAR, 7Z or a folder.
 tr: {0}文件不是MOD压缩包。请使用ZIP、RAR、7Z或文件夹。
 
-# 49719e82  UpdateCheck.cs:186  Reason =
+# 49719e82  UpdateCheck.cs:193  Reason =
 #     catch (Exception ex) { if (ex is InvalidCastException || ex is ArgumentException || ex is InvalidOperationException) { result.Reason = "the release...
 en: the releases list could not be read
 tr: 无法读取版本列表
 
-# 70c0ade7  UpdateCheck.cs:220  
+# 70c0ade7  UpdateCheck.cs:227  
 #     if (zips.Count != 1) { why = zips.Count == 0 ? "no .zip asset" : zips.Count + " .zip assets (expected one" + (product == UpdateProducts.Manager ? "...
 en: no .zip asset
 tr: 没有.zip附件
 
-# 7262c060  UpdateCheck.cs:220  
+# 7262c060  UpdateCheck.cs:227  
 #     if (zips.Count != 1) { why = zips.Count == 0 ? "no .zip asset" : zips.Count + " .zip assets (expected one" + (product == UpdateProducts.Manager ? "...
 en: , or a *-portable.zip
 tr: ，或一个*-portable.zip
 
-# ed2d8c94  UpdateCheck.cs:220    | {0} = zips.Count; {1} = (product == UpdateProducts.Manager ? ", or a *-portable.zip" : "")
+# ed2d8c94  UpdateCheck.cs:227    | {0} = zips.Count; {1} = (product == UpdateProducts.Manager ? ", or a *-portable.zip" : "")
 #     if (zips.Count != 1) { why = zips.Count == 0 ? "no .zip asset" : zips.Count + " .zip assets (expected one" + (product == UpdateProducts.Manager ? "...
 en: {0} .zip assets (expected one{1})
 tr: {0}个.zip附件（应为一个{1}）
 
-# c79f52d7  UpdateCheck.cs:225  why =  | {0} = name
+# c79f52d7  UpdateCheck.cs:232  why =  | {0} = name
 #     if (size <= 0 || url.Length == 0) { why = name + " has no size or download URL"; return null; }
 en: {0} has no size or download URL
 tr: {0}没有大小或下载地址
 
-# 3d6d742a  UpdateCheck.cs:228  source =
+# 3d6d742a  UpdateCheck.cs:235  source =
 #     if (digest.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase) && Regex.IsMatch(digest.Substring(7), "^[0-9a-fA-F]{64}$")) { sha = digest.Sub...
 en: GitHub digest
 tr: GitHub摘要
 
-# 47502b3d  UpdateCheck.cs:232  why =  | {0} = name
+# 47502b3d  UpdateCheck.cs:239  why =  | {0} = name
 #     if (sums == null) { why = name + " has no SHA-256 digest and the release has no SHA256SUMS.txt"; return null; }
 en: {0} has no SHA-256 digest and the release has no SHA256SUMS.txt
 tr: {0}没有SHA-256摘要，且该版本没有SHA256SUMS.txt
 
-# b9da56ea  UpdateCheck.cs:242  why =  | {0} = f.Reason
+# b9da56ea  UpdateCheck.cs:249  why =  | {0} = f.Reason
 #     catch (DownloadFailure f) { why = "SHA256SUMS.txt could not be read (" + f.Reason + ")"; return null; }
 en: SHA256SUMS.txt could not be read ({0})
 tr: 无法读取SHA256SUMS.txt（{0}）
 
-# b2500ff8  UpdateCheck.cs:243  why =  | {0} = name
+# b2500ff8  UpdateCheck.cs:250  why =  | {0} = name
 #     if (sha.Length == 0) { why = "SHA256SUMS.txt does not list " + name; return null; }
 en: SHA256SUMS.txt does not list {0}
 tr: SHA256SUMS.txt中没有列出{0}
 
-# 82bd72a3  UpdateCheck.cs:318  
+# 82bd72a3  UpdateCheck.cs:325  
 #     if (r == null) return "Not checked yet";
 en: Not checked yet
 tr: 尚未检查
 
-# 0deca79d  UpdateCheck.cs:319    | {0} = r.Reason
+# 0deca79d  UpdateCheck.cs:326    | {0} = r.Reason
 #     if (!r.Ok) return "Could not check for updates: " + r.Reason;
 en: Could not check for updates: {0}
 tr: 无法检查更新：{0}
 
-# 814c21ac  UpdateCheck.cs:320    | {0} = (DateTime.Parse(r.CheckedUtc, null, System.Globalization.DateTimeStyles.Roundtri
+# 814c21ac  UpdateCheck.cs:327    | {0} = (DateTime.Parse(r.CheckedUtc, null, System.Globalization.DateTimeStyles.Roundtri
 #     return "Checked " + (DateTime.Parse(r.CheckedUtc, null, System.Globalization.DateTimeStyles.RoundtripKind).ToLocalTime().ToString("d MMM HH:mm"));
 en: Checked {0}
 tr: 检查于{0}
 
-# f6a96da2  UpdateCheck.cs:363  source =
+# f6a96da2  UpdateCheck.cs:370  source =
 #     if (n.Success) { source = "file name"; return n.Groups[1].Value; }
 en: file name
 tr: 文件名

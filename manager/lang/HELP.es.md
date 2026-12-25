@@ -244,7 +244,7 @@ Los atuendos extra instalados y sus piezas añadidas, los reemplazos, las copias
 Al iniciarse y una vez al día, el Manager consulta GitHub por si hay un Manager nuevo o un Slotsloader aprobado. Cuando lo hay, aparece un aviso abajo a la derecha con **Actualizar**, **Novedades**, **Omitir esta versión** y ✕. No se instala nada hasta que pulsas **Actualizar**.
 
 - **Actualización del Manager:** descarga la versión, comprueba su SHA-256, reemplaza los archivos del programa y se reinicia. Tus ajustes y registros de `Data` se mantienen. La versión anterior se conserva: con el Manager cerrado, ejecuta `& '.\Slotsloader Manager.exe' update-rollback` en PowerShell en su carpeta para recuperarla.
-- **Actualización de Slotsloader:** se ofrece para un Slotsloader que instaló el Manager. Pasa por la comprobación y se instala sobre el anterior con la misma prioridad. Cierra antes SF6. Si se retira una aprobación, se ofrece **Volver atrás**.
+- **Actualización de Slotsloader:** se ofrece para un Slotsloader que instaló el Manager. Pasa por la comprobación y se instala sobre el anterior con la misma prioridad. Cierra antes SF6. Si se retira una aprobación, se ofrece **Volver atrás**; ✕ cierra esa oferta hasta que se apruebe otra versión.
 - **Actualización de Native Core:** se ofrece para un Native Core que instaló el Manager, cuando se aprueba uno más reciente.
 - **Slotsloader instalado fuera del Manager:** **Instalar** en el aviso permite aplicar los ajustes del Manager. Con otro gestor de mods, desactiva antes su entrada de Slotsloader.
 

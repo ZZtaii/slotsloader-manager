@@ -175,7 +175,7 @@ namespace SlotsInstaller
             // offered to take its place (Install opens it like Install Slotsloader; its files are not kept as originals).
             bool takeover = loader == null && now.Outside && approved != null;
             if (takeover) loader = approved;
-            SetToast(UpdateProducts.Loader, loader != null && loader.Version != s.SkipLoader && loader.Version != s.DismissedLoader ? loader : null, now.Version, takeover);
+            SetToast(UpdateProducts.Loader, loader != null && !s.HidesLoader(loader, now.Version) ? loader : null, now.Version, takeover);
             SetToast(UpdateProducts.Manager, manager != null && manager.Version != s.SkipManager && manager.Version != s.DismissedManager ? manager : null, SafeHttp.AppVersion());
             // 26 Nov 2026: the Native Core the Manager installed, older than the approved one
             string coreNow = null; ReleaseOffer core = null;
@@ -240,9 +240,9 @@ namespace SlotsInstaller
             FlatButton update = Button(takeover ? "Install" : back ? "Go back" : "Update", true, 92, delegate { if (takeover) OfferSlotsLoaderInstall(); else if (product == UpdateProducts.Loader) StartLoaderUpdate(offer, installed); else if (product == UpdateProducts.Core) StartCoreUpdate(offer); else StartManagerUpdate(offer); });
             FlatButton notes = Button("What's new", false, 110, delegate { OpenReleasePage(offer.HtmlUrl); });
             FlatButton skip = Button("Skip this version", false, 140, delegate { UpdateSettings s = UpdateSettings.Load(); if (product == UpdateProducts.Loader) s.SkipLoader = offer.Version; else if (product == UpdateProducts.Core) s.SkipCore = offer.Version; else s.SkipManager = offer.Version; s.Save(); SetToast(product, null, null); });
-            FlatButton close = Button("✕", false, 40, delegate { UpdateSettings s = UpdateSettings.Load(); if (product == UpdateProducts.Loader) s.DismissedLoader = offer.Version; else if (product == UpdateProducts.Core) s.DismissedCore = offer.Version; else s.DismissedManager = offer.Version; s.Save(); SetToast(product, null, null); });
+            FlatButton close = Button("✕", false, 40, delegate { UpdateSettings s = UpdateSettings.Load(); if (back) s.DismissedBack = offer.Version; else if (product == UpdateProducts.Loader) s.DismissedLoader = offer.Version; else if (product == UpdateProducts.Core) s.DismissedCore = offer.Version; else s.DismissedManager = offer.Version; s.Save(); SetToast(product, null, null); });
             update.AccessibleName = (takeover ? "Install " + name + " " : back ? "Go back to " + name + " " : "Update " + name + " to ") + offer.Version; notes.AccessibleName = "What's new in " + name + " " + offer.Version + " (opens the release page)";
-            skip.AccessibleName = "Skip " + name + " " + offer.Version; close.AccessibleName = "Dismiss the " + name + " update until the next check";
+            skip.AccessibleName = "Skip " + name + " " + offer.Version; close.AccessibleName = back ? "Close this offer until another " + name + " version is approved" : "Dismiss the " + name + " update until the next check";
             foreach (FlatButton b in new[] { update, notes, skip, close }) { b.Width = Px(b.Width); b.Height = Px(32); b.Font = Palette.Small; b.Margin = new Padding(0, 0, Px(6), 0); row.Controls.Add(b); }
             toast.Controls.Add(row); toast.Controls.Add(label);
             toastHost.Controls.Add(toast);

@@ -863,6 +863,25 @@ namespace SlotsInstaller
                     Require(backButtons[0].Text == "Go back" && backButtons[0].AccessibleName == "Go back to Slotsloader 1.9.7" && TextRenderer.MeasureText(backText.Text, backText.Font).Width <= backText.Width, "the going-back toast: " + backButtons[0].Text + ", text " + TextRenderer.MeasureText(backText.Text, backText.Font).Width + " of " + backText.Width + " px");
                     Require(form.UpdateSummary(new UpdateCheckResult { Ok = true, CheckedUtc = DateTime.UtcNow.ToString("o") }).Contains("back to Slotsloader 1.9.7 (you have 1.9.8)"), "summary: " + form.UpdateSummary(new UpdateCheckResult { Ok = true, CheckedUtc = DateTime.UtcNow.ToString("o") }));
                     Render(form, Path.Combine(root, "toast-go-back.png"));
+                    // 25 Dec 2026: ✕ on the going-back offer closes it for good: not back with the list read, the next full check or
+                    // another Manager version; the Settings line still says it. Another approved version offers it again, and the
+                    // closed version stays offered to someone who has an older one.
+                    Require(backButtons[3].Text == "✕" && backButtons[3].AccessibleName == "Close this offer until another Slotsloader version is approved", "the going-back ✕: " + backButtons[3].AccessibleName);
+                    backButtons[3].PerformClick(); Application.DoEvents();
+                    UpdateSettings closed = UpdateSettings.Load();
+                    Require(form.UpdateToast(UpdateProducts.Loader) == null && closed.DismissedBack == "1.9.7" && closed.DismissedLoader == "", "going back closed");
+                    closed.ApprovedBy = "0.0"; closed.Save();
+                    reads = form.ListReadsRun; form.RunListRead(); wait(() => form.ListReadsRun > reads, "the list read (going back closed)");
+                    Require(form.UpdateToast(UpdateProducts.Loader) == null && UpdateSettings.Load().ApprovedLoader().Version == "1.9.7", "a closed going-back offer came back with the list");
+                    runs = form.UpdateChecksRun; form.RunUpdateCheck(false); wait(() => form.UpdateChecksRun > runs, "the check (going back closed)");
+                    Require(form.UpdateToast(UpdateProducts.Loader) == null && form.UpdateSummary(form.LastUpdateResult).Contains("back to Slotsloader 1.9.7 (you have 1.9.8)"), "a closed going-back offer came back with the next check: " + form.UpdateSummary(form.LastUpdateResult));
+                    ReleaseOffer closedOffer = UpdateSettings.Load().ApprovedLoader();
+                    Require(UpdateSettings.Load().HidesLoader(closedOffer, "1.9.8") && !UpdateSettings.Load().HidesLoader(closedOffer, "1.9.6"), "a closed going-back offer hides the update from an older version");
+                    Approve(server, "1.9.6", l197);
+                    reads = form.ListReadsRun; form.RunListRead(); wait(() => form.ListReadsRun > reads, "the list read (another version)");
+                    Require(form.UpdateToast(UpdateProducts.Loader) != null && form.UpdateToast(UpdateProducts.Loader).AccessibleName.StartsWith("Go back to Slotsloader 1.9.6"), "another approved version must be offered again");
+                    Approve(server, "1.9.7", l197);
+                    reads = form.ListReadsRun; form.RunListRead(); wait(() => form.ListReadsRun > reads, "the list read (1.9.7 again)");
                     // The same 1.9.8 installed by the user (not from an approved zip): no downgrade offered; the line says it is newer.
                     UpdateSettings manual = UpdateSettings.Load(); List<string> seenBefore = manual.ApprovedSeen.ToList(); manual.ApprovedSeen = manual.ApprovedSeen.Where(x => !x.Equals(Sha(l198), StringComparison.OrdinalIgnoreCase)).ToList(); manual.Save();
                     form.ShowUpdateToasts(); Application.DoEvents();

@@ -2,6 +2,12 @@
 
 ## Next
 
+### ✕ on "Go back" is for good (25 Dec 2026)
+
+- The offer to go back to the approved Slotsloader came back with the next daily check after ✕, for people who had chosen the
+  newer one themselves. ✕ now closes it until another version is approved (`UpdateSettings.DismissedBack`, `HidesLoader`). The
+  line in Settings still says it. Update offers come back with the next check as before.
+
 ### Slotsloader 1.47.0.1 (25 Dec 2026, 1.6 rebuild)
 
 - The suite's v1.78.5 (sync pull request #115): the source of Slots Loader 1.47.0. Its zip does not have the borrowed
