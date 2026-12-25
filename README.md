@@ -71,7 +71,7 @@ When there's an update, a small notice shows up in the app. Nothing changes unti
 
 ## Good to know about extra outfits
 
-- Mods can be `.zip`, `.rar`, `.7z` or plain folders. 7-Zip for them comes with the Manager.
+- Mods can be `.zip`, `.rar`, `.7z` or plain folders. 7-Zip is downloaded by itself the first time a `.rar` or `.7z` mod needs it.
 - A mod with options becomes one outfit per combination (up to 50 per mod), and you can switch each one on or off. Or pick an outfit's options in the game, if you turn that on in the Manager.
 - After a game update the loader rebuilds its data from the game's own files, so new fighters and outfits work without waiting for a loader update.
 - Slots made from Outfit 2, 3 or 4 only show up if you own that outfit. Outfit 1 and DriveTech (C5) slots always show.

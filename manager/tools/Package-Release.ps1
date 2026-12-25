@@ -6,15 +6,15 @@
 #  3. Builds (build.ps1 embeds the list) and packs Slotsloader-Manager-<version>-portable.zip: the Manager exe, its
 #     config and README.md at the root plus
 #     Slotsloader\<loader zip>, then SHA256SUMS.txt beside it.
-#  4. 25 Dec 2026: 7-Zip\7z.exe, 7z.dll and License.txt go in, unmodified, from this project's pinned release
-#     tool-7zip-26.00 (the official x64 files; size and SHA-256 below), so RAR and 7Z work without a download (SevenZipTool.Fetch
-#     stays for a copy of the app without that folder).
-#     Every updater that can take a release since 1.0.13 accepts the folder: 1.0.12 and older already refuse those for
-#     the missing CLI files. All three or none, flat, nothing else at the root (AppUpdater.Stage).
+#  4. 1.0.11: 7-Zip is NOT in the zip: a Manager 1.0.10 or older refuses an update zip with a 7-Zip folder ("unexpected
+#     files"), and someone can update from any older version. The Manager fetches its pinned 7-Zip release
+#     (SevenZipTool.Supported, tag tool-7zip-26.00) when no usable 7-Zip is installed. -BundleSevenZip still puts
+#     7-Zip\7z.exe, 7z.dll and License.txt in (x64, unmodified, from -SevenZipDir, default: the installed 7-Zip), for
+#     a zip that is never offered as an update.
 # Nothing is published: the commands to do that are printed at the end.
 # -LoaderZip <path>: use this local zip instead of downloading (it must match the list). -NoLoaderFetch: never
-#  download (offline); needs -LoaderZip or a cached copy in <output>\loader-cache. -SevenZipZip <path>: the pinned 7-Zip zip.
-param([string]$OutputDirectory = '', [switch]$NoLoaderFetch, [string]$LoaderZip = '', [string]$TestReport = '', [string]$SevenZipZip = '')
+#  download (offline); needs -LoaderZip or a cached copy in <output>\loader-cache.
+param([string]$OutputDirectory = '', [switch]$NoLoaderFetch, [string]$LoaderZip = '', [string]$TestReport = '', [string]$SevenZipDir = '', [switch]$BundleSevenZip)
 $ErrorActionPreference = 'Stop'
 $project = Split-Path -Parent (Split-Path -Parent $PSCommandPath)
 $repo = 'ZZtaii/slotsloader-manager'
@@ -26,20 +26,22 @@ $cache = Join-Path $OutputDirectory 'loader-cache'; New-Item -ItemType Directory
 
 function Get-Sha256([string]$path) { return (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToUpperInvariant() }
 
-# 4 (checked first, so a wrong 7-Zip stops before anything else is downloaded or built).
-$sevenFiles = @('7z.exe', '7z.dll', 'License.txt'); $sevenVersion = '26.00'
-$sevenPin = @{ asset = '7-Zip-26.00-x64.zip'; tag = 'tool-7zip-26.00'; size = 1921731; sha256 = 'D5DCEF65301960D16BC0E7848523A2E7830AC06AAC57D1E599C960CCBF519C7E' }
-[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
-if (-not $SevenZipZip) {
-    $SevenZipZip = Join-Path $cache $sevenPin.asset
-    Invoke-WebRequest -Uri "https://github.com/$repo/releases/download/$($sevenPin.tag)/$($sevenPin.asset)" -OutFile $SevenZipZip -UseBasicParsing
+# 4 (checked first, so a missing 7-Zip stops before anything is downloaded or rewritten).
+$sevenFiles = @('7z.exe', '7z.dll', 'License.txt'); $sevenVersion = ''
+if ($BundleSevenZip) {
+    if (-not $SevenZipDir) {
+        $key = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\7-Zip' -ErrorAction SilentlyContinue
+        $SevenZipDir = if ($key -and $key.Path64) { $key.Path64 } elseif ($key -and $key.Path) { $key.Path } else { Join-Path $env:ProgramW6432 '7-Zip' }
+    }
+    foreach ($f in $sevenFiles) { if (-not (Test-Path -LiteralPath (Join-Path $SevenZipDir $f))) { throw "7-Zip: $f is missing in $SevenZipDir (pass -SevenZipDir, or leave out -BundleSevenZip)." } }
+    $sevenInfo = (Get-Item -LiteralPath (Join-Path $SevenZipDir '7z.exe')).VersionInfo
+    if ($sevenInfo.CompanyName -ne 'Igor Pavlov') { throw "7-Zip: $SevenZipDir\7z.exe is not an official 7-Zip build (company '$($sevenInfo.CompanyName)')." }
+    $machine = [IO.File]::ReadAllBytes((Join-Path $SevenZipDir '7z.exe')); $pe = [BitConverter]::ToInt32($machine, 0x3C)
+    if ([BitConverter]::ToUInt16($machine, $pe + 4) -ne 0x8664) { throw "7-Zip: $SevenZipDir\7z.exe is not the x64 build." }
+    $sevenVersion = $sevenInfo.ProductVersion
+    if ((Get-Item -LiteralPath (Join-Path $SevenZipDir '7z.dll')).VersionInfo.ProductVersion -ne $sevenVersion) { throw "7-Zip: 7z.exe and 7z.dll in $SevenZipDir are different versions." }
+    Write-Output "7-Zip $sevenVersion from $SevenZipDir"
 }
-if ((Get-Item -LiteralPath $SevenZipZip).Length -ne $sevenPin.size -or (Get-Sha256 $SevenZipZip) -ne $sevenPin.sha256) { throw "7-Zip: $SevenZipZip is not the pinned $($sevenPin.asset)." }
-$SevenZipDir = Join-Path $OutputDirectory 'seven-zip'
-Add-Type -AssemblyName System.IO.Compression.FileSystem
-[IO.Compression.ZipFile]::ExtractToDirectory($SevenZipZip, $SevenZipDir)
-foreach ($f in $sevenFiles) { if (-not (Test-Path -LiteralPath (Join-Path $SevenZipDir $f))) { throw "7-Zip: $f is missing in the pinned zip." } }
-Write-Output "7-Zip $sevenVersion ($($sevenPin.tag))"
 
 # 1. The approved entry.
 if (-not (Test-Path -LiteralPath $listFile)) { throw "dependencies.json is missing: $listFile" }
@@ -88,11 +90,14 @@ foreach ($f in @('Slotsloader Manager.exe', 'Slotsloader Manager.exe.config')) {
 Copy-Item -LiteralPath (Join-Path $project 'README.md') -Destination $stage
 Copy-Item -LiteralPath $zipPath -Destination (Join-Path $stage 'Slotsloader')
 $validation = @("Slotsloader Manager $version", "Built $(Get-Date -Format 'yyyy-MM-dd HH:mm') by tools\Package-Release.ps1.", "Bundled Slots Loader $($pin.version): $($pin.host) release $($pin.release), Slotsloader\$($pin.asset), $($pin.size) bytes, SHA-256 $($pin.sha256) (dependencies.json)")
-New-Item -ItemType Directory -Path (Join-Path $stage '7-Zip') -Force | Out-Null
-$validation += "Bundled 7-Zip $sevenVersion (x64, unmodified, GNU LGPL + unRAR restriction; see 7-Zip\License.txt; source at https://www.7-zip.org):"
-foreach ($f in $sevenFiles) {
-    $to = Join-Path (Join-Path $stage '7-Zip') $f; Copy-Item -LiteralPath (Join-Path $SevenZipDir $f) -Destination $to
-    $validation += ("  7-Zip\{0}, {1} bytes, SHA-256 {2}" -f $f, (Get-Item -LiteralPath $to).Length, (Get-Sha256 $to))
+if (-not $BundleSevenZip) { $validation += "7-Zip: not in this zip; the Manager downloads its pinned 7-Zip release tool-7zip-26.00 when no usable 7-Zip is installed." }
+else {
+    New-Item -ItemType Directory -Path (Join-Path $stage '7-Zip') -Force | Out-Null
+    $validation += "Bundled 7-Zip $sevenVersion (x64, unmodified, GNU LGPL + unRAR restriction; see 7-Zip\License.txt; source at https://www.7-zip.org):"
+    foreach ($f in $sevenFiles) {
+        $to = Join-Path (Join-Path $stage '7-Zip') $f; Copy-Item -LiteralPath (Join-Path $SevenZipDir $f) -Destination $to
+        $validation += ("  7-Zip\{0}, {1} bytes, SHA-256 {2}" -f $f, (Get-Item -LiteralPath $to).Length, (Get-Sha256 $to))
+    }
 }
 if ($TestReport) { $validation += ''; $validation += 'Tests:'; $validation += Get-Content -LiteralPath $TestReport } else { $validation += 'Tests: none attached (run test.ps1 -Full -RealArchives and pass -TestReport before publishing).' }
 [IO.File]::WriteAllText((Join-Path $OutputDirectory 'VALIDATION.txt'), (($validation -join "`r`n") + "`r`n"), (New-Object Text.UTF8Encoding($false)))
