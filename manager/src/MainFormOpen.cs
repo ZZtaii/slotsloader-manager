@@ -123,7 +123,7 @@ namespace SlotsInstaller
                 if (next != null && result != null && String.Equals(next.SourcePath, path, StringComparison.OrdinalIgnoreCase)) next = null;   // stopped too late: it is read
                 if (next != null) { if (result != null) result.Dispose(); LoadPackage(next); return; }   // passed over: never shown
                 if (back) { if (result != null) result.Dispose(); if (package != null) RequestReview(BrowseReviewDelay); }   // the shown mod again
-                else if (e.Error != null) Error(e.Error);
+                else if (e.Error != null) { if (e.Error is SevenZipMissingException) sevenZipWaits = path; Error(e.Error); }
                 else if (result != null)
                 {
                     try { using (InstallMetrics.Measure("open: show")) show(result); } catch (Exception ex) { Error(ex); }

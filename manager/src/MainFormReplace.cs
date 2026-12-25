@@ -162,6 +162,7 @@ namespace SlotsInstaller
             if (IsDisposed || busy) return;
             string now = ToolStampNow();
             if (now != toolStamp) { toolStamp = now; UpdateModeUi(); }
+            CheckSevenZip();   // 7-Zip installed by its own installer meanwhile (MainFormSevenZip.cs)
             if (SettingsReplaceShown && now != settingsToolStamp) LoadReplaceSettingsFieldsSoon();
         }
 
@@ -1499,7 +1500,7 @@ namespace SlotsInstaller
                 v.Parked = state != null && state.ModsOff != null && state.ModsOff.LoaderId.Length > 0;
                 // 1.0.19: a Slotsloader installed outside the Manager can be taken over (installed again through it).
                 v.TakeOver = (!v.Tools.SlotsLoader || (state != null && InstalledLoader.Record(state) == null)) && !v.Parked;
-                v.Needs = GameSetup.Needs(v.Tools, state, v.Fluffy, UpdateCheck.CoreInstallPin(UpdateSettings.Load()));
+                v.Needs = GameSetup.WithSevenZip(GameSetup.Needs(v.Tools, state, v.Fluffy, UpdateCheck.CoreInstallPin(UpdateSettings.Load())), cfg.SevenZipPath);
                 if (state != null)
                 {
                     string pak = "Base PAK: not found";
@@ -1536,9 +1537,10 @@ namespace SlotsInstaller
                 loaderOnButton.Enabled = v.Loader == LooseLoaderState.Disabled; loaderOffButton.Enabled = v.Loader == LooseLoaderState.Enabled;
                 ToolStatus tools = v.Tools;
                 settingsToolStatus.Text = tools.ReFrameworkDetail + Environment.NewLine + tools.SlotsLoaderDetail + " · " + tools.NativeCoreDetail;
-                settingsToolStatus.ForeColor = tools.SlotsLoader && !tools.ReFrameworkOffer && tools.ReFramework && tools.NativeCore ? Palette.Muted : Palette.Accent;
+                settingsToolStatus.ForeColor = tools.SlotsLoader && !tools.ReFrameworkOffer && tools.ReFramework && tools.NativeCore && !v.Needs.SevenZip ? Palette.Muted : Palette.Accent;
                 installSlotsLoaderButton.Enabled = v.TakeOver;
                 if (v.Parked) settingsToolStatus.Text = tools.ReFrameworkDetail + Environment.NewLine + "Slotsloader is switched off with the outfit mods.";
+                if (v.Needs.SevenZip) settingsToolStatus.Text += " · no 7-Zip for RAR and 7Z mods";
                 installReFrameworkButton.Visible = tools.ReFrameworkOffer;
                 installReFrameworkButton.Text = (tools.ReFrameworkFile ? "Update to " : "Install ") + ReFrameworkRelease.Pin.Label;
                 // 26 Nov 2026: anything missing: the one button for it all, in place of the single ones it covers (those

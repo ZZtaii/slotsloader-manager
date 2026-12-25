@@ -8,7 +8,7 @@
 #     Slotsloader\<loader zip>, then SHA256SUMS.txt beside it.
 #  4. 1.0.11: 7-Zip is NOT in the zip: a Manager 1.0.10 or older refuses an update zip with a 7-Zip folder ("unexpected
 #     files"), and someone can update from any older version. The Manager fetches its pinned 7-Zip release
-#     (SevenZipTool.Supported, tag tool-7zip-26.00) when no usable 7-Zip is installed. -BundleSevenZip still puts
+#     (SevenZipTool.Supported, tag tool-7zip-26.00) when the user clicks Install 7-Zip or Install dependencies. -BundleSevenZip still puts
 #     7-Zip\7z.exe, 7z.dll and License.txt in (x64, unmodified, from -SevenZipDir, default: the installed 7-Zip), for
 #     a zip that is never offered as an update.
 # Nothing is published: the commands to do that are printed at the end.
@@ -90,7 +90,7 @@ foreach ($f in @('Slotsloader Manager.exe', 'Slotsloader Manager.exe.config')) {
 Copy-Item -LiteralPath (Join-Path $project 'README.md') -Destination $stage
 Copy-Item -LiteralPath $zipPath -Destination (Join-Path $stage 'Slotsloader')
 $validation = @("Slotsloader Manager $version", "Built $(Get-Date -Format 'yyyy-MM-dd HH:mm') by tools\Package-Release.ps1.", "Bundled Slots Loader $($pin.version): $($pin.host) release $($pin.release), Slotsloader\$($pin.asset), $($pin.size) bytes, SHA-256 $($pin.sha256) (dependencies.json)")
-if (-not $BundleSevenZip) { $validation += "7-Zip: not in this zip; the Manager downloads its pinned 7-Zip release tool-7zip-26.00 when no usable 7-Zip is installed." }
+if (-not $BundleSevenZip) { $validation += "7-Zip: not in this zip; the Manager downloads its pinned 7-Zip release tool-7zip-26.00 when the user clicks Install 7-Zip." }
 else {
     New-Item -ItemType Directory -Path (Join-Path $stage '7-Zip') -Force | Out-Null
     $validation += "Bundled 7-Zip $sevenVersion (x64, unmodified, GNU LGPL + unRAR restriction; see 7-Zip\License.txt; source at https://www.7-zip.org):"

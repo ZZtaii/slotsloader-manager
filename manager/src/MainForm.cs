@@ -752,6 +752,7 @@ namespace SlotsInstaller
             split.Panel2.Controls.Add(detailPanel = BuildDetail());
             split.Panel2.Controls.Add(BuildBatchPanel()); batchPanel.BringToFront();   // 1.0.6: hidden until several mods are selected
             page.Controls.Add(BuildLibraryManagerBanner());   // 26 Nov 2026 (MainFormManagerNotice.cs)
+            page.Controls.Add(BuildSevenZipBanner());   // 25 Dec 2026 (MainFormSevenZip.cs)
             page.Controls.Add(split); split.BringToFront();
             return page;
         }
@@ -1022,7 +1023,10 @@ namespace SlotsInstaller
             Label sevenHint = new Label { UseMnemonic=false, Name = "settingsSevenZipNote", Text = "ZIP and folders work without 7-Zip.", ForeColor = Palette.Muted, Font = Palette.Small, Dock = DockStyle.Fill, Padding = new Padding(0, Rhythm.Related, 0, 0), Margin = Padding.Empty, AutoEllipsis = true }; layout.Controls.Add(sevenHint, 0, 6); layout.SetColumnSpan(sevenHint, 2);
             settingsGame.TextChanged += delegate { dest.Text = Directory.Exists(settingsGame.Text) ? "Found · extra outfits install to reframework\\costume_mods" : "Folder not found"; dest.ForeColor = Directory.Exists(settingsGame.Text) ? Palette.Green : Palette.Red; };
             // 1.0.11: empty = automatic (installed 7-Zip, else the copy beside the Manager); the note says which one runs.
-            showSevenZipNote = delegate { string typed = settingsSevenZip.Text.Trim(); sevenHint.Text = typed.Length > 0 && !File.Exists(typed) ? "Not found at that path · clear the field to find 7-Zip automatically" : SevenZipTool.Describe(typed); };
+            showSevenZipNote = delegate { string typed = settingsSevenZip.Text.Trim(); sevenHint.Text = typed.Length > 0 && !File.Exists(typed) ? "Not found at that path · clear the field to find 7-Zip automatically" : SevenZipTool.Describe(typed);
+                bool offer = (typed.Length == 0 || File.Exists(typed)) && SevenZipTool.NeedsFetch(typed);   // 25 Dec 2026: the note is the button (like the line under INSTALL AS)
+                sevenHint.Cursor = offer ? Cursors.Hand : Cursors.Default; sevenHint.ForeColor = offer ? Palette.Accent : Palette.Muted; };
+            sevenHint.Click += delegate { if (sevenHint.Cursor == Cursors.Hand) InstallSevenZip(); };
             settingsSevenZip.TextChanged += delegate { showSevenZipNote(); };
             // 26 Nov 2026 (the user): "Hide add-ons" on the caption's line, so the library list keeps its height on short
             // windows. Add-on files leave the Mod library list; their options show inside the main mod, and right-clicking
@@ -1693,6 +1697,8 @@ namespace SlotsInstaller
                 // 2.4.3: nothing is compiled in; when Steam didn't reveal SF6 on the first start, say where to set it.
                 if (String.IsNullOrWhiteSpace(config.GameRoot)) SetPageStatus(libraryPage, "SF6 game folder not found. Choose it in gear → Settings → Game folder.", Palette.Accent);
                 ClearPageStatus(installedPage);
+                if (statusAfterScan != null) { SetPageStatus(libraryPage, statusAfterScan, Palette.Green); statusAfterScan = null; }
+                UpdateSevenZipBanner();   // 25 Dec 2026 (MainFormSevenZip.cs)
                 RefreshLibraryFolderStatus();
                 if (assistantPage != null) assistantPage.LibraryChanged();
                 if (package != null && screenshotFile == null) BeginInvoke((Action)delegate { CheckOpenPackage(); });   // 2.4.1: F5 / Refresh also reload a changed open mod
@@ -2259,6 +2265,7 @@ namespace SlotsInstaller
         {
             if (entry.Detection == "Ambiguous") return "Multiple characters";
             if (entry.Detection == "UnknownNative") return "Unmapped ESF code";
+            if (entry.NeedsSevenZip) return "Needs 7-Zip";
             if (entry.Detection == "Error") return "Source unreadable";
             return String.IsNullOrEmpty(entry.Character) ? "No character detected" : entry.Character;
         }
@@ -3878,6 +3885,7 @@ namespace SlotsInstaller
             // 1.5 review: a clean-up that stopped after it turned mods off: the rows show that at once (the message stays).
             if (exception is CleanupStoppedException && screenshotFile == null) { RefreshInstalled(exception.Message); return; }
             SetPageStatus(currentPage, exception.Message, Palette.Red);
+            if (exception is SevenZipMissingException) AskForSevenZip();   // the banner with its button, also for a dropped mod
             if (screenshotFile != null) { Environment.ExitCode = 1; Close(); return; }
             // 2.4.1: errors are inline (the status strip, red): the cause and the next step, no popup.
         }

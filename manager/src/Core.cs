@@ -149,6 +149,7 @@ namespace SlotsInstaller
         public List<string> StageIds = new List<string>();
         public List<string> MiscAreas = new List<string>();
         public string Detection, DetectionError, FilenameCharacter;
+        internal bool NeedsSevenZip;   // 25 Dec 2026: unread because 7-Zip is missing (SevenZipMissingException)
         // 2.4.1 "Added" sort: when the mod arrived in the library (Library.AddedTime: the archive/folder creation
         // time, or its last write time when the creation time is missing or later). MinValue = unknown.
         public DateTime AddedUtc;
@@ -549,7 +550,7 @@ namespace SlotsInstaller
         // Copies what IndexEntry found from `found` (a copy) onto the listed entry.
         internal static void TakeIdentity(LibraryEntry entry, LibraryEntry found)
         {
-            entry.CharacterCodes = found.CharacterCodes; entry.Character = found.Character; entry.Detection = found.Detection; entry.DetectionError = found.DetectionError;
+            entry.CharacterCodes = found.CharacterCodes; entry.Character = found.Character; entry.Detection = found.Detection; entry.DetectionError = found.DetectionError; entry.NeedsSevenZip = found.NeedsSevenZip;
             entry.OptionCount = found.OptionCount; entry.OptionIds = found.OptionIds; entry.CostumeKeys = found.CostumeKeys; entry.ToolKinds = found.ToolKinds; entry.StageIds = found.StageIds; entry.MiscAreas = found.MiscAreas; entry.HasPakPayload = found.HasPakPayload; entry.CodeKinds = found.CodeKinds; entry.FileMix = found.FileMix;
             entry.Authors = found.Authors; entry.DisplayName = found.DisplayName; entry.OptionNames = found.OptionNames; entry.AddonFors = found.AddonFors; entry.FilenameCharacter = found.FilenameCharacter;
             entry.Pending = false; entry.NamesPending = found.NamesPending;
@@ -815,7 +816,7 @@ namespace SlotsInstaller
                 // A bad archive remains visible, with no falsely confirmed filename identity.
                 // Failed reads are not cached, so Refresh can recover from temporary IO errors.
                 ForgetIdentity(entry.SourcePath);
-                entry.Character = ""; entry.FilenameCharacter=""; entry.Detection = "Error"; entry.DetectionError = ex.Message;
+                entry.Character = ""; entry.FilenameCharacter=""; entry.Detection = "Error"; entry.DetectionError = ex.Message; entry.NeedsSevenZip = ex is SevenZipMissingException;
                 entry.HasPakPayload = null; entry.CodeKinds = null; entry.FileMix = null; entry.CharacterCodes.Clear(); entry.OptionIds.Clear(); entry.OptionCount=-1; entry.CostumeKeys.Clear(); entry.ToolKinds.Clear(); entry.StageIds.Clear(); entry.MiscAreas.Clear(); entry.Authors.Clear(); entry.DisplayName = ""; entry.OptionNames.Clear(); entry.AddonFors = null; entry.NamesPending = false;
             }
         }
@@ -823,7 +824,7 @@ namespace SlotsInstaller
         private static void ApplyCodes(LibraryEntry entry, List<string> codes)
         {
             entry.CharacterCodes = codes;
-            entry.DetectionError = ""; entry.Pending = false;
+            entry.DetectionError = ""; entry.Pending = false; entry.NeedsSevenZip = false;
             if (codes.Count > 1) { entry.Character = ""; entry.Detection = "Ambiguous"; }
             else if (codes.Count == 1)
             {

@@ -112,7 +112,7 @@ An archive or folder you dropped into `costume_mods` can hold several variants. 
 
 ## One-click setup (26 Nov 2026)
 
-`setup-tools --game <SF6> [--yes]`: the window's one-click setup. Lists what is missing of REFramework, Slotsloader and Native Core; `--yes` installs it (found or downloaded as `loader-fetch` does). Exit **1** without `--yes`, while SF6 runs, or when a step failed.
+`setup-tools --game <SF6> [--yes]`: the window's one-click setup. Lists what is missing of REFramework, Slotsloader, Native Core and 7-Zip (for RAR and 7Z); `--yes` installs it (found or downloaded as `loader-fetch` does). Exit **1** without `--yes`, while SF6 runs, or when a step failed.
 
 `uninstall-tools --game <SF6> [--yes]` (1.6): Settings' **Uninstall dependencies**. Uninstalls the Manager's Slotsloader and Native Core; REFramework stays. Exit **1** without `--yes`, while SF6 runs, or when another tool changed their files (`--restore-originals` or `--keep-current`).
 

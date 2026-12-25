@@ -427,7 +427,8 @@ namespace SlotsInstaller
                 });
                 check("Manager self-update on a temporary copy of the app folder: stage (Manager exe, config and README, FileVersion = tag), apply (previous kept, running exes renamed to .old, new files in, 1.0.13: the CLI, CLI.md and VALIDATION.txt of an older install removed), .old cleanup and log at the next start, update-rollback, a failure mid-copy restores every file, a missing folder is refused; nothing else in Data changes", delegate { SelfUpdate(root); });
                 check("1.0.11 bundled 7-Zip in a self-update: the 7-Zip folder is accepted only complete (7z.exe, 7z.dll, License.txt); apply replaces the app's copy (old files as .old, kept in previous); a failure after it puts the old copy back; .old removed at the next start; rollback restores it; a release without 7-Zip leaves the app's copy alone", delegate { SelfUpdateSevenZip(root); });
-                check("1.0.11 which 7-Zip runs: an existing Settings path first, else an installed 7-Zip (with its 7z.dll), else the Manager's own copy beside the exe; with none usable (or only one too old for RAR5) the first RAR/7Z read fetches the pinned 7-Zip (a failed fetch says why in RAR/7Z errors and Settings and waits before trying again; a good one replaces a broken 7-Zip folder and a real 7Z archive is listed through it); an installed 7-Zip older than the Manager's copy gives way to it (same, newer or unknown version keeps its place)", delegate { SevenZipChoice(root, server); });
+                check("1.0.11 which 7-Zip runs: an existing Settings path first, else an installed 7-Zip (with its 7z.dll), else the Manager's own copy beside the exe; with none usable (or only one too old for RAR5) a RAR/7Z read never downloads and names Install 7-Zip; the click fetches the pinned 7-Zip (a failed fetch says why there and in Settings, the next click tries again at once; a good one replaces a broken 7-Zip folder and a real 7Z archive is listed through it); an installed 7-Zip older than the Manager's copy gives way to it (same, newer or unknown version keeps its place)", delegate { SevenZipChoice(root, server); });
+                check("25 Dec 2026 7-Zip by a click: without one the library's read downloads nothing, the RAR/7Z rows say Needs 7-Zip and the banner counts them; opening one names the button; Install 7-Zip fails with the reason and tries again at the next click, then the library reads the mods and the waiting one opens; Install dependencies takes 7-Zip along; the Convert question says so; a ZIP-only library shows no banner; a 7-Zip installed meanwhile is noticed", delegate { SevenZipClick(root, server); });
                 if (TestTier.Full) check("window: toasts for both products (bottom-right above the status strip, stacked), keyboard reachable with accessible names, no tooltips; Skip this version is remembered; ✕ comes back at the next check; a 404 background check is silent and logged; Settings → Updates reports up to date and the 404 reason", delegate { Window(root, server, catalogue, l197, l198); });
                 check("CLI update-check prints both products with source, asset, size and digest", delegate
                 {
@@ -604,7 +605,7 @@ namespace SlotsInstaller
             Require(SevenZipTool.Resolve(Path.Combine(dir, "gone.exe"), out source) == Path.Combine(installed, "7z.exe") && source == "installed", "a missing Settings path falls back to the installed 7-Zip (the one without 7z.dll skipped): " + source);
             Require(SevenZipTool.Describe("").StartsWith("Using your installed 7-Zip · ") && !SevenZipTool.NeedsFetch(""), "Settings note for an installed 7-Zip: " + SevenZipTool.Describe(""));
             candidates.Clear(); SevenZipTool.ClearCache();
-            Require(SevenZipTool.Resolve("", out source) == "" && source == "none" && SevenZipTool.NeedsFetch("") && SevenZipTool.Describe("") == "Not found · the Manager gets it the first time a RAR or 7Z needs it", "nothing installed or the Manager's own: " + source + " · " + SevenZipTool.Describe(""));
+            Require(SevenZipTool.Resolve("", out source) == "" && source == "none" && SevenZipTool.NeedsFetch("") && SevenZipTool.Describe("") == "Not found · RAR and 7Z mods need it · click to install it", "nothing installed or the Manager's own: " + source + " · " + SevenZipTool.Describe(""));
             // The pinned 7-Zip (a fixture zip with this PC's 7z.exe and 7z.dll) is served here; first from a missing address.
             string zipFile = Path.Combine(dir, "7-Zip-fixture.zip");
             using (ZipArchive zip = ZipFile.Open(zipFile, ZipArchiveMode.Create))
@@ -615,17 +616,22 @@ namespace SlotsInstaller
             var pin = new SevenZipTool.Release { Version = "26.00", Asset = "7-Zip-fixture.zip", Size = zipBytes.Length, Sha256 = SafeHttp.HashFile(zipFile), Url = server.Base + "/tool/gone.zip" };
             SevenZipTool.Pin = pin;
             string rar = Path.Combine(dir, "mod.rar"); File.WriteAllText(rar, "not really a rar");
-            Exception none = null; try { using (new SourceReader(rar, "")) { } } catch (IOException ex) { none = ex; }
-            Require(none != null && none.Message.Contains("Couldn't download 7-Zip 26.00: HTTP 404") && none.Message.Contains("tries again in a few minutes") && none.Message.Contains("Install 7-Zip or choose 7z.exe in Settings") && SevenZipTool.Fetches == 1, "a failed fetch: " + (none == null ? "read" : none.Message));
-            Require(SevenZipTool.Describe("").StartsWith("Not found · Couldn't download 7-Zip 26.00: HTTP 404") && !File.Exists(Path.Combine(app, SevenZipTool.BundleFolder, "7z.dll")), "Settings after a failed fetch: " + SevenZipTool.Describe(""));
-            try { using (new SourceReader(rar, "")) { } } catch (IOException) { }
-            Require(SevenZipTool.Fetches == 1, "a failed fetch was tried again at once: " + SevenZipTool.Fetches);
+            Func<string, Exception> read = delegate(string path) { try { using (new SourceReader(path, "")) { } return null; } catch (IOException ex) { return ex; } };
+            Exception none = read(rar);
+            Require(none is SevenZipMissingException && none.Message.Contains("none is installed") && none.Message.Contains("Click Install 7-Zip in the Mod library") && SevenZipTool.Fetches == 0, "reading without 7-Zip: " + SevenZipTool.Fetches + " fetch(es), " + (none == null ? "read" : none.Message));
+            Func<string> install = delegate { try { return SevenZipTool.Install(""); } catch (IOException ex) { return ex.Message; } };
+            string failed = install();
+            Require(failed.StartsWith("Couldn't download 7-Zip 26.00: HTTP 404") && SevenZipTool.Fetches == 1, "a failed install: " + failed);
+            Require(SevenZipTool.Describe("").StartsWith("Not found · Couldn't download 7-Zip 26.00: HTTP 404") && SevenZipTool.Describe("").EndsWith(" · click to try again") && !File.Exists(Path.Combine(app, SevenZipTool.BundleFolder, "7z.dll")), "Settings after a failed fetch: " + SevenZipTool.Describe(""));
+            Require(read(rar) is SevenZipMissingException && SevenZipTool.ResolveOrFetch("") == "" && SevenZipTool.Fetches == 1, "a read or a conversion's next mod tried the failed fetch again: " + SevenZipTool.Fetches);
+            Require(install().StartsWith("Couldn't download 7-Zip") && SevenZipTool.Fetches == 2, "the next click must try again at once: " + SevenZipTool.Fetches);
             // Then from the right address: a broken 7-Zip folder (7z.exe alone) is replaced and a real 7Z is listed.
             File.WriteAllText(Path.Combine(app, SevenZipTool.BundleFolder, "7z.exe"), "broken");
             pin.Url = server.Base + "/tool/7z.zip"; SevenZipTool.ResetFetch();
             string payload = Path.Combine(dir, "payload", "natives", "stm"); Directory.CreateDirectory(payload); File.WriteAllText(Path.Combine(payload, "a.txt"), "hello");
             string archive = Path.Combine(dir, "mod.7z");
             ProcessUtil.RunText(real, "a -t7z -y " + ProcessUtil.Quote(archive) + " " + ProcessUtil.Quote(Path.Combine(dir, "payload", "*")));
+            Require(install() == SevenZipTool.BundledExe, "the click must return the 7z.exe that runs");
             using (var reader = new SourceReader(archive, ""))
                 Require(reader.SevenZip == SevenZipTool.BundledExe && reader.Entries.Keys.Any(k => k.Replace('\\', '/').EndsWith("natives/stm/a.txt", StringComparison.OrdinalIgnoreCase)), "listed through the fetched 7-Zip: " + String.Join(", ", reader.Entries.Keys));
             Require(SevenZipTool.Fetches == 1 && SevenZipTool.BundleFiles.All(f => File.Exists(Path.Combine(app, SevenZipTool.BundleFolder, f))) && File.ReadAllBytes(SevenZipTool.BundledExe).SequenceEqual(File.ReadAllBytes(real))
@@ -641,9 +647,13 @@ namespace SlotsInstaller
             foreach (string d in new[] { old, newer }) File.WriteAllText(Path.Combine(d, "7z.exe"), "x");
             candidates.Add(Path.Combine(old, "7z.exe")); SevenZipTool.ClearCache();
             Require(SevenZipTool.Resolve("", out source) == SevenZipTool.BundledExe && source == "bundled" && SevenZipTool.Describe("") == "Using the Manager's own 7-Zip · newer than your installed 7-Zip 9.20", "an installed 9.20 gives way to the Manager's copy: " + source + " · " + SevenZipTool.Describe(""));
-            // Without the Manager's copy, an installed 7-Zip too old for RAR5 (before 15.06) makes the first RAR/7Z fetch it.
+            // Without the Manager's copy, an installed 7-Zip too old for RAR5 (before 15.06) still reads what it can; what it can't asks for the newer one.
             SevenZipTool.AppDirOverride = Path.Combine(dir, "app-without-copy"); SevenZipTool.ClearCache();
             Require(SevenZipTool.Resolve("", out source) == candidates[0] && source == "installed" && SevenZipTool.NeedsFetch(""), "an installed 9.20 alone needs the Manager's copy: " + source);
+            File.Copy(real, candidates[0], true);   // runs, and fails without its real 7z.dll, as an old one on a RAR5
+            int before = SevenZipTool.Fetches; Exception tooOld = read(rar);
+            Require(tooOld is SevenZipMissingException && tooOld.Message.StartsWith("This mod needs a newer 7-Zip than your installed 9.20.") && SevenZipTool.Fetches == before, "a RAR the installed 9.20 can't read: " + (tooOld == null ? "read" : tooOld.Message));
+            Require(SevenZipTool.Describe("") == "Your 7-Zip 9.20 can't open newer RAR files · click to install 7-Zip 26.00", "Settings note for an installed 9.20: " + SevenZipTool.Describe(""));
             SevenZipTool.AppDirOverride = app; SevenZipTool.ClearCache();
             candidates[0] = Path.Combine(newer, "7z.exe"); SevenZipTool.ClearCache();
             Require(SevenZipTool.Resolve("", out source) == candidates[0] && source == "installed", "a newer installed 7-Zip comes first: " + source);
@@ -651,6 +661,120 @@ namespace SlotsInstaller
             Require(SevenZipTool.Resolve("", out source) == real && source == "installed", "the same version installed comes first: " + source);
             candidates[0] = Path.Combine(installed, "7z.exe"); SevenZipTool.ClearCache();
             Require(SevenZipTool.Resolve("", out source) == candidates[0] && source == "installed", "an installed 7-Zip without a version keeps its place: " + source);
+        }
+
+        // 25 Dec 2026: the window without a 7-Zip (MainFormSevenZip.cs, GameSetup.WithSevenZip).
+        private static void SevenZipClick(string root, LoaderChecks.LoopbackServer server)
+        {
+            SevenZipTool.InstalledOverride = null; SevenZipTool.ClearCache();
+            string real = SevenZipTool.Resolve(""), dir = Path.Combine(root, "7z-click"), lib = Path.Combine(dir, "lib"), zips = Path.Combine(dir, "zips"), app = Path.Combine(dir, "app");
+            foreach (string d in new[] { lib, zips, app }) Directory.CreateDirectory(d);
+            Action<string, string> make = delegate(string file, string code)
+            {
+                string from = Path.Combine(dir, "src", Path.GetFileName(file)), native = Path.Combine(from, "natives", "stm", "product", "model", "esf", "esf" + code, "001", "01"); Directory.CreateDirectory(native);
+                File.WriteAllText(Path.Combine(native, "esf" + code + "_001_01.mesh.230110883"), "x"); File.WriteAllText(Path.Combine(from, "modinfo.ini"), "name=" + Path.GetFileNameWithoutExtension(file) + "\r\n");
+                ProcessUtil.RunText(real, "a -y " + ProcessUtil.Quote(file) + " " + ProcessUtil.Quote(Path.Combine(from, "*")));
+            };
+            string first = Path.Combine(lib, "First.7z"), second = Path.Combine(lib, "Second.7z");
+            make(first, "001"); make(second, "001"); make(Path.Combine(lib, "Third.zip"), "001"); make(Path.Combine(zips, "Only.zip"), "001");
+            string zipFile = Path.Combine(dir, "7-Zip-fixture2.zip");
+            using (ZipArchive zip = ZipFile.Open(zipFile, ZipArchiveMode.Create))
+                foreach (string f in SevenZipTool.BundleFiles)
+                    using (Stream s = zip.CreateEntry(f).Open()) { byte[] bytes = f == "License.txt" ? Encoding.UTF8.GetBytes("7-Zip licence (fixture)") : File.ReadAllBytes(Path.Combine(Path.GetDirectoryName(real), f)); s.Write(bytes, 0, bytes.Length); }
+            server.Routes["/tool/7z-click.zip"] = new LoaderChecks.LoopbackServer.Route { Body = File.ReadAllBytes(zipFile) };
+            var pin = new SevenZipTool.Release { Version = "26.00", Asset = "7-Zip-fixture2.zip", Size = new FileInfo(zipFile).Length, Sha256 = SafeHttp.HashFile(zipFile), Url = server.Base + "/tool/gone-click.zip" };
+            var candidates = new List<string>();
+            SevenZipTool.InstalledOverride = delegate { return candidates; }; SevenZipTool.AppDirOverride = app; SevenZipTool.DownloadDirOverride = Path.Combine(dir, "downloads"); SevenZipTool.Pin = pin; SevenZipTool.ResetFetch(); SevenZipTool.ClearCache();
+
+            // What Install dependencies installs, and what its button says.
+            SetupNeeds only = GameSetup.WithSevenZip(new SetupNeeds(), ""), both = GameSetup.WithSevenZip(new SetupNeeds { Loader = true }, "");
+            Require(only.Any && !only.Game && only.Text() == "7-Zip" && MainForm.SetupButtonText(only) == "Install 7-Zip" && both.Text() == "Slotsloader and 7-Zip" && MainForm.SetupButtonText(both) == "Install dependencies"
+                && MainForm.SetupButtonText(GameSetup.WithSevenZip(new SetupNeeds { ReFramework = true, ReFrameworkUpdate = true }, "")) == "Install dependencies", "setup: " + only.Text() + " / " + both.Text());
+            SetupResult result = GameSetup.Run(null, only, null, null, "", dir);
+            Require(!result.SevenZip && result.Message.StartsWith("7-Zip was not installed: Couldn't download 7-Zip 26.00: HTTP 404"), "a failed setup: " + result.Message);
+            pin.Url = server.Base + "/tool/7z-click.zip"; result = GameSetup.Run(null, only, null, null, "", dir);
+            Require(result.SevenZip && result.Failed == null && result.Message == "Installed 7-Zip 26.00." && !GameSetup.WithSevenZip(new SetupNeeds(), "").Any, "setup: " + result.Message);
+            Directory.Delete(Path.Combine(app, SevenZipTool.BundleFolder), true); Directory.Delete(SevenZipTool.DownloadDirOverride, true); pin.Url = server.Base + "/tool/gone-click.zip"; SevenZipTool.ResetFetch(); SevenZipTool.ClearCache();
+
+            ReplaceChecks.Fixture game = ReplaceChecks.Create(Path.Combine(dir, "game"), true, ReplaceMethods.Loose);
+            var config = new AppConfig { GameRoot = game.Game, Libraries = new List<string> { lib }, SevenZipPath = "" };
+            IProcessProbe previousProbe = GameProcesses.Probe; GameProcesses.Probe = new FakeProcessProbe();
+            SynchronizationContext previous = SynchronizationContext.Current; bool previousAuto = WindowsFormsSynchronizationContext.AutoInstall; WindowsFormsSynchronizationContext.AutoInstall = false;
+            var asked = new List<string>(); ThemedMessageBox.TestResponder = delegate(ThemedMessageForm box) { asked.Add(box.MessageText); return DialogResult.Cancel; };
+            try
+            {
+                // Not disposed: that disposes the thread's one marshaling control, and the next window check would never see its work finish.
+                SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
+                using (var form = new MainForm(config))
+                {
+                    Func<string, object> field = delegate(string name) { return typeof(MainForm).GetField(name, Any).GetValue(form); };
+                    Action<string, Type[], object[]> call = delegate(string name, Type[] types, object[] values) { typeof(MainForm).GetMethod(name, Any, null, types, null).Invoke(form, values); };
+                    typeof(MainForm).GetField("firstLoad", Any).SetValue(form, false);
+                    form.ShowInTaskbar = false; form.Opacity = 0; form.MinimumSize = Size.Empty; form.Show(); form.ClientSize = new Size(DpiMetrics.Px(form, 1232), DpiMetrics.Px(form, 640)); Application.DoEvents();
+                    Action<string> idle = delegate(string what) { DateTime end = DateTime.UtcNow.AddSeconds(15); int still = 0; while (still < 5 && DateTime.UtcNow < end) { Application.DoEvents(); Thread.Sleep(20); still = form.Working || form.Indexing || form.PackageLoading ? 0 : still + 1; } Require(still >= 5, what + " did not finish"); };
+                    Action scan = delegate { call("RefreshLibrary", new[] { typeof(bool) }, new object[] { false }); idle("the library scan"); };
+                    Func<string, LibraryEntry> row = delegate(string path) { return ((List<LibraryEntry>)field("library")).Single(e => String.Equals(e.SourcePath, path, StringComparison.OrdinalIgnoreCase)); };
+                    Func<string> status = delegate { return ((Label)field("statusText")).Text; };
+                    var banner = (NoticeBanner)field("sevenZipBanner"); FlatButton click = banner.Actions.Controls.OfType<FlatButton>().Single();
+                    Action<string> picture = delegate(string name) { if (!TestTier.Render) return; using (var b = new Bitmap(form.Width, form.Height)) { form.DrawToBitmap(b, new Rectangle(0, 0, b.Width, b.Height)); b.Save(Path.Combine(dir, name + ".png")); } };
+
+                    // The library's read: nothing is downloaded.
+                    scan();
+                    Require(SevenZipTool.Fetches == 0 && !Directory.Exists(Path.Combine(app, SevenZipTool.BundleFolder)), "the library's read downloaded 7-Zip");
+                    Require(row(first).NeedsSevenZip && MainForm.LibraryCharacterLabel(row(second)) == "Needs 7-Zip" && !row(Path.Combine(lib, "Third.zip")).NeedsSevenZip && row(Path.Combine(lib, "Third.zip")).Detection != "Error", "rows without 7-Zip: " + MainForm.LibraryCharacterLabel(row(first)));
+                    Require(banner.Visible && banner.Message.Text == "RAR and 7Z mods need 7-Zip to open. 2 mods in your library.", "banner: " + banner.Visible + ", " + banner.Message.Text);
+                    picture("1-banner");
+                    // Opening one: the reason names the button.
+                    call("LoadPackage", new[] { typeof(LibraryEntry) }, new object[] { row(first) }); idle("opening a 7Z");
+                    Require(field("package") == null && status().StartsWith("RAR and 7Z mods need 7-Zip, and none is installed. Click Install 7-Zip") && SevenZipTool.Fetches == 0, "opening without 7-Zip: " + status());
+                    picture("2-opened");
+                    // Settings: the note under the field is the button too.
+                    var note = (Label)((Control)field("settingsPage")).Controls.Find("settingsSevenZipNote", true).Single(); ((Action)field("showSevenZipNote"))();
+                    Require(note.Text == "Not found · RAR and 7Z mods need it · click to install it" && note.Cursor == Cursors.Hand, "Settings note: " + note.Text);
+                    call("ShowPage", new[] { typeof(Panel) }, new[] { field("settingsPage") }); Application.DoEvents(); picture("3-settings-general");
+                    call("ShowSettingsTab", new[] { typeof(bool) }, new object[] { true }); idle("the settings tab"); DateTime until = DateTime.UtcNow.AddSeconds(20);
+                    var all = (FlatButton)field("installAllToolsButton"); while (!((Label)field("settingsToolStatus")).Text.Contains("7-Zip") && DateTime.UtcNow < until) { Application.DoEvents(); Thread.Sleep(20); }
+                    Require(((Label)field("settingsToolStatus")).Text.Contains(" · no 7-Zip for RAR and 7Z mods") && all.Text.StartsWith("Install"), "Settings tools: " + ((Label)field("settingsToolStatus")).Text + " [" + all.Text + "]");
+                    picture("4-settings-tools");
+                    // Convert says that it downloads 7-Zip; Cancel leaves everything.
+                    form.ConvertArchives();
+                    Require(asked.Count == 1 && asked[0].Contains("7-Zip reads these mods. Convert also downloads 7-Zip 26.00 (") && SevenZipTool.Fetches == 0, "convert question: " + String.Join(" | ", asked));
+                    call("ShowPage", new[] { typeof(Panel) }, new[] { field("libraryPage") }); Application.DoEvents();
+                    // The button: a failed download, again at once, then a good one.
+                    for (int i = 1; i <= 2; i++) { click.PerformClick(); idle("a failed install"); Require(status().StartsWith("Couldn't download 7-Zip 26.00: HTTP 404") && banner.Visible && SevenZipTool.Fetches == i, "a failed install: " + SevenZipTool.Fetches + ", " + status()); }
+                    pin.Url = server.Base + "/tool/7z-click.zip"; click.PerformClick(); idle("the install");
+                    Require(!banner.Visible && SevenZipTool.Fetches == 3 && File.Exists(SevenZipTool.BundledExe) && !row(first).NeedsSevenZip && row(first).Detection == row(Path.Combine(lib, "Third.zip")).Detection && row(second).DisplayName == "Second", "after the install: banner " + banner.Visible + ", " + row(first).Detection + ", " + row(second).DisplayName);
+                    var open = (ModPackage)field("package"); Require(open != null && String.Equals(open.SourcePath, first, StringComparison.OrdinalIgnoreCase), "the mod that waited must open: " + (open == null ? "none" : open.SourcePath));
+                    picture("5-installed");
+                    // A ZIP-only library never sees the banner; a 7-Zip installed meanwhile is noticed when the window is back.
+                    Directory.Delete(Path.Combine(app, SevenZipTool.BundleFolder), true); SevenZipTool.ClearCache(); Require(SevenZipTool.NeedsFetch(""), "fixture: 7-Zip is still there");
+                    config.Libraries[0] = zips; scan(); Require(!banner.Visible && form.SevenZipNotice() == null, "a banner over a ZIP-only library");
+                    config.Libraries[0] = lib; scan(); Require(banner.Visible && row(first).NeedsSevenZip, "the banner must come back with RAR/7Z mods");
+                    candidates.Add(real); form.CheckToolStamp(); idle("the read after 7-Zip's own installer");
+                    Require(!banner.Visible && !row(first).NeedsSevenZip && SevenZipTool.Fetches == 3 && status() == "✓ Using your installed 7-Zip.", "7-Zip installed meanwhile: " + status());
+                }
+                // The banner, its button and the reason in the status strip fit in every built-in language at the usual window size.
+                candidates.Clear(); SevenZipTool.ClearCache(); config.Libraries[0] = lib;
+                foreach (string code in new[] { "en", "fr", "es", "ja", "zh-Hans" })
+                {
+                    Lang.UseForChecks(code);
+                    using (var form = new MainForm(config))
+                    {
+                        typeof(MainForm).GetField("firstLoad", Any).SetValue(form, false);
+                        form.ShowInTaskbar = false; form.Opacity = 0; form.MinimumSize = Size.Empty; form.Show(); form.ClientSize = new Size(DpiMetrics.Px(form, 1232), DpiMetrics.Px(form, 640)); Application.DoEvents();
+                        Action idle = delegate { DateTime end = DateTime.UtcNow.AddSeconds(15); int still = 0; while (still < 5 && DateTime.UtcNow < end) { Application.DoEvents(); Thread.Sleep(20); still = form.Working || form.Indexing || form.PackageLoading ? 0 : still + 1; } Require(still >= 5, code + ": the window did not settle"); };
+                        typeof(MainForm).GetMethod("RefreshLibrary", Any, null, new[] { typeof(bool) }, null).Invoke(form, new object[] { false }); idle();
+                        LibraryEntry one = ((List<LibraryEntry>)typeof(MainForm).GetField("library", Any).GetValue(form)).Single(e => String.Equals(e.SourcePath, first, StringComparison.OrdinalIgnoreCase));
+                        typeof(MainForm).GetMethod("LoadPackage", Any, null, new[] { typeof(LibraryEntry) }, null).Invoke(form, new object[] { one }); idle();
+                        var banner = (NoticeBanner)typeof(MainForm).GetField("sevenZipBanner", Any).GetValue(form); FlatButton click = banner.Actions.Controls.OfType<FlatButton>().Single(); var strip = (Label)typeof(MainForm).GetField("statusText", Any).GetValue(form);
+                        Func<Control, int> width = delegate(Control c) { return System.Windows.Forms.TextRenderer.MeasureText(c.Text, c.Font, Size.Empty, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine).Width; };
+                        Require(banner.Visible && (code == "en") == (click.Text == "Install 7-Zip") && (code == "en") == banner.Message.Text.StartsWith("RAR and 7Z mods need"), code + ": not translated: " + click.Text + " | " + banner.Message.Text);
+                        Require(width(click) <= click.Width && width(banner.Message) <= banner.Message.Width && width(strip) <= strip.Width, code + ": cut off: button " + width(click) + "/" + click.Width + ", banner " + width(banner.Message) + "/" + banner.Message.Width + ", status " + width(strip) + "/" + strip.Width);
+                        if (TestTier.Render) using (var b = new Bitmap(form.Width, form.Height)) { form.DrawToBitmap(b, new Rectangle(0, 0, b.Width, b.Height)); b.Save(Path.Combine(dir, "language-" + code + ".png")); }
+                    }
+                }
+            }
+            finally { Lang.UseForChecks("en"); SynchronizationContext.SetSynchronizationContext(previous); WindowsFormsSynchronizationContext.AutoInstall = previousAuto; GameProcesses.Probe = previousProbe; ThemedMessageBox.TestResponder = null; }
         }
 
         // A tiny DLL with the given file version (stands in for an installed 7z.dll of that version).
