@@ -269,6 +269,129 @@ std::string crash_clean(const std::string& in) {
     return o;
 }
 
+// ---- Steam's own crash at the game's exit (crash_report.hpp) ----
+namespace {
+template <class T> bool peek(const std::string& b, uint64_t at, T& v) {
+    if (at > b.size() || b.size() - at < sizeof(T)) return false;
+    memcpy(&v, b.data() + at, sizeof(T));
+    return true;
+}
+// Where an exported function starts and the next export begins (RVAs), and the file's time stamp, from a DLL's bytes on disk
+bool export_range(const std::string& f, const char* name, uint32_t& lo, uint32_t& hi, uint32_t& stamp) {
+    IMAGE_DOS_HEADER dos;
+    IMAGE_NT_HEADERS64 nt;
+    if (!peek(f, 0, dos) || dos.e_magic != IMAGE_DOS_SIGNATURE || dos.e_lfanew < 0 || !peek(f, (uint32_t)dos.e_lfanew, nt) ||
+        nt.Signature != IMAGE_NT_SIGNATURE || nt.OptionalHeader.Magic != IMAGE_NT_OPTIONAL_HDR64_MAGIC) return false;
+    stamp = nt.FileHeader.TimeDateStamp;
+    const uint64_t sections = (uint64_t)dos.e_lfanew + offsetof(IMAGE_NT_HEADERS64, OptionalHeader) + nt.FileHeader.SizeOfOptionalHeader;
+    auto at = [&](uint32_t rva) -> uint64_t {   // an RVA's place in the file; past the end: not found
+        for (uint32_t i = 0; i < nt.FileHeader.NumberOfSections; ++i) {
+            IMAGE_SECTION_HEADER s;
+            if (!peek(f, sections + i * sizeof s, s)) break;
+            if (rva >= s.VirtualAddress && rva - s.VirtualAddress < s.SizeOfRawData) return (uint64_t)s.PointerToRawData + (rva - s.VirtualAddress);
+        }
+        return f.size();
+    };
+    IMAGE_EXPORT_DIRECTORY ex;
+    if (!peek(f, at(nt.OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_EXPORT].VirtualAddress), ex) || ex.NumberOfNames > 65536 ||
+        ex.NumberOfFunctions > 65536) return false;
+    const uint64_t names = at(ex.AddressOfNames), ords = at(ex.AddressOfNameOrdinals), funcs = at(ex.AddressOfFunctions);
+    const size_t len = strlen(name) + 1;
+    lo = 0;
+    for (uint32_t i = 0; i < ex.NumberOfNames && !lo; ++i) {
+        uint32_t n = 0;
+        uint16_t o = 0;
+        if (!peek(f, names + i * 4ull, n) || !peek(f, ords + i * 2ull, o)) return false;
+        const uint64_t p = at(n);
+        if (p < f.size() && f.size() - p >= len && memcmp(f.data() + p, name, len) == 0 && !peek(f, funcs + o * 4ull, lo)) return false;
+    }
+    if (!lo) return false;
+    hi = UINT32_MAX;
+    for (uint32_t i = 0; i < ex.NumberOfFunctions; ++i) {
+        uint32_t v = 0;
+        if (!peek(f, funcs + i * 4ull, v)) return false;
+        if (v > lo && v < hi) hi = v;
+    }
+    return hi != UINT32_MAX;
+}
+}  // namespace
+
+bool crash_at_steam_exit(const std::string& d, const std::string& steam_api) {
+    // the few parts of a minidump used here, by their offsets (minidumpapiset.h: packed on 4 bytes)
+    uint32_t magic = 0, streams = 0, dir = 0;
+    if (!peek(d, 0, magic) || magic != 0x504D444D || !peek(d, 8, streams) || !peek(d, 12, dir) || streams > 256) return false;
+    uint32_t threads = 0, modules = 0, exception = 0;
+    for (uint32_t i = 0; i < streams; ++i) {
+        uint32_t type = 0, rva = 0;
+        if (!peek(d, dir + i * 12ull, type) || !peek(d, dir + i * 12ull + 8, rva)) return false;
+        if (type == 3) threads = rva;
+        else if (type == 4) modules = rva;
+        else if (type == 6) exception = rva;
+    }
+    uint32_t crashed = 0, ex_ctx = 0, n = 0;
+    uint64_t where = 0, ex_rsp = 0;
+    if (!threads || !modules || !exception || !peek(d, exception, crashed) || !peek(d, exception + 24ull, where) ||
+        !peek(d, exception + 164ull, ex_ctx) || !peek(d, ex_ctx + 0x98ull, ex_rsp)) return false;
+
+    struct Range { uint64_t lo, hi; };
+    std::vector<Range> plugins;
+    Range client{}, api{};
+    uint32_t api_stamp = 0;
+    if (!peek(d, modules, n) || n > 8192) return false;
+    for (uint32_t i = 0; i < n; ++i) {
+        const uint64_t m = modules + 4ull + i * 108ull;
+        uint64_t base = 0;
+        uint32_t size = 0, stamp = 0, name = 0, bytes = 0;
+        if (!peek(d, m, base) || !peek(d, m + 8, size) || !peek(d, m + 16, stamp) || !peek(d, m + 20, name) || !peek(d, name, bytes) ||
+            bytes > 65534 || (uint64_t)name + 4 + bytes > d.size()) return false;
+        std::string path;   // its ASCII letters are enough: lower case
+        for (uint32_t k = 0; k + 1 < bytes; k += 2) {
+            const unsigned char c = (unsigned char)d[name + 4 + k];
+            path += d[name + 5 + k] || c > 126 ? '?' : lower_ascii((char)c);
+        }
+        const Range r{base, base + size};
+        const std::string file = path.substr(path.find_last_of('\\') + 1);
+        if (file == "steamclient64.dll") client = r;
+        else if (file == "steam_api64.dll") { api = r; api_stamp = stamp; }
+        else if (path.find("\\reframework\\plugins\\") != std::string::npos) plugins.push_back(r);
+    }
+    if (!client.hi || where < client.lo || where >= client.hi || !api.hi) return false;
+    uint32_t lo = 0, hi = 0, stamp = 0;
+    if (!export_range(steam_api, "SteamAPI_Shutdown", lo, hi, stamp) || stamp != api_stamp) return false;
+    const Range shutdown{api.lo + lo, api.lo + hi};
+
+    bool seen = false, closing = false;
+    if (!peek(d, threads, n) || n > 8192) return false;
+    for (uint32_t i = 0; i < n; ++i) {
+        const uint64_t t = threads + 4ull + i * 48ull;
+        uint32_t id = 0, bytes = 0, rva = 0, ctx = 0;
+        uint64_t start = 0, rsp = 0;
+        if (!peek(d, t, id) || !peek(d, t + 24, start) || !peek(d, t + 32, bytes) || !peek(d, t + 36, rva) || !peek(d, t + 44, ctx)) return false;
+        if (id == crashed) rsp = ex_rsp;   // where it was at the crash, not in the dump's writer
+        else if (!peek(d, ctx + 0x98ull, rsp)) return false;
+        if (rsp < start || rsp - start >= bytes) {
+            if (id == crashed) return false;
+            continue;
+        }
+        seen = seen || id == crashed;
+        for (uint64_t o = (rsp - start + 7) & ~7ull; o + 8 <= bytes; o += 8) {
+            uint64_t v = 0;
+            if (!peek(d, rva + o, v)) return false;
+            if (id != crashed) closing = closing || (v > shutdown.lo && v < shutdown.hi);
+            else for (const Range& p : plugins) if (v >= p.lo && v < p.hi) return false;
+        }
+    }
+    return seen && closing;
+}
+
+namespace {
+bool dump_at_steam_exit(const std::wstring& game, uint64_t dump_size) {
+    std::string d, api;
+    return dump_size < (64u << 20) && read_bytes(game + L"\\reframework_crash.dmp", d) && read_bytes(game + L"\\steam_api64.dll", api) &&
+           crash_at_steam_exit(d, api);
+}
+}  // namespace
+
 CrashLook crash_look(const std::wstring& game) {
     CrashLook c;
     WIN32_FILE_ATTRIBUTE_DATA fa{};
@@ -288,6 +411,7 @@ CrashLook crash_look(const std::wstring& game) {
         c.dump_age_h = a > b ? double(a - b) / 36e9 : 0;
         c.dump_size = size_of(fa);
         c.dump_time = local_time(fa.ftLastWriteTime, "M");
+        c.steam_exit = dump_at_steam_exit(game, c.dump_size);
     }
     return c;
 }
@@ -380,6 +504,7 @@ CrashReport crash_make(const std::wstring& game, bool with_dump_asked, const std
     r.stage_tail = stage_tail;
     r.has_dump = has_dmp;
     r.with_dump = with_dmp;
+    r.steam_exit = has_dmp && dump_at_steam_exit(game, size_of(dfa));
     r.dump_path = dmp;
     const WIN32_FILE_ATTRIBUTE_DATA& ref = has_dmp ? dfa : lfa;   // the crash's identity: its dump, else the log
     r.ref_time = (uint64_t(ref.ftLastWriteTime.dwHighDateTime) << 32) | ref.ftLastWriteTime.dwLowDateTime;

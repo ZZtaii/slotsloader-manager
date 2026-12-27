@@ -743,7 +743,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         for (char ch : zip) { if (ch == '\\' || ch == '"') esc += '\\'; esc += ch; }
         out_line(std::string("{\"ok\": ") + (r.ok ? "true" : "false") + ", \"zip\": \"" + esc + "\", \"size\": " + std::to_string(r.zip_size) +
                  ", \"files\": [" + files + "], \"log_has_crash\": " + (r.log_has_crash ? "true" : "false") +
-                 ", \"error\": \"" + (r.ok ? std::string() : tr_en(r.error)) + "\"}");
+                 ", \"steam_exit\": " + (r.steam_exit ? "true" : "false") + ", \"error\": \"" + (r.ok ? std::string() : tr_en(r.error)) + "\"}");
         rc = r.ok ? 0 : 1;
         if (r.ok && crash_send_too) {   // --send: then sent, as the tab's Send the report (tests: SF6CR_API / SF6CR_TOKEN)
             const CrashSent s = crash_send(r, crash_signin(o.game_dir));

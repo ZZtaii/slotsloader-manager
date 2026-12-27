@@ -204,6 +204,8 @@ std::vector<Installed> detect_installed(const std::wstring& root, const VersionR
         i.present = is_file(join(root, k.proof));
         if (i.present && version_of) i.version = version_of(k);
         i.managed = i.present && manager_lists(root, k.proof);
+        // another program's proxy there is left alone: it may load the loader's itself
+        if (i.present && i.id == "slots_loader") i.loader_gone = file_ags_kind(join(root, kAgsSlot)) == AgsKind::Amd;
         out.push_back(i);
     }
     return out;

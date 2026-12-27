@@ -88,9 +88,7 @@ set CORE=%PAK% %O%\core\archive.obj %O%\core\fighter_names.obj %O%\core\patch.ob
 echo === amd_ags_x64.dll (costume slots + stage slots) ===
 cl %CF% /c /Fo%O%\proxy\ proxy\slots_proxy.cpp
 if errorlevel 1 goto :failed
-rc /nologo /fo %O%\proxy\slots_proxy.res proxy\slots_proxy.rc
-if errorlevel 1 goto :failed
-link /nologo /DLL /INCREMENTAL:NO /MACHINE:X64 /OUT:%B%\amd_ags_x64.dll %O%\proxy\slots_proxy.obj %O%\proxy\slots_proxy.res %CORE% %O%\stage\stage_log.obj %O%\stage\stage_loader.obj %O%\stage\stage_classify.obj %O%\stage\preview_tex.obj %O%\stage\stage_redirect.obj %O%\stage\music_wem.obj %O%\stage\music_slots.obj %O%\stage\title_audio.obj %O%\stage\sound_mods.obj %O%\stage\vfx_mods.obj %B%\archive_deps.lib %SYSLIBS%
+link /nologo /DLL /INCREMENTAL:NO /MACHINE:X64 /OUT:%B%\amd_ags_x64.dll %O%\proxy\slots_proxy.obj %CORE% %O%\stage\stage_log.obj %O%\stage\stage_loader.obj %O%\stage\stage_classify.obj %O%\stage\preview_tex.obj %O%\stage\stage_redirect.obj %O%\stage\music_wem.obj %O%\stage\music_slots.obj %O%\stage\title_audio.obj %O%\stage\sound_mods.obj %O%\stage\vfx_mods.obj %B%\archive_deps.lib %SYSLIBS%
 if errorlevel 1 goto :failed
 
 echo === costumes_only\amd_ags_x64.dll ===

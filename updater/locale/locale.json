@@ -58,6 +58,10 @@
       "where": "One line of update.offer for a package the player does not have yet: the update adds it. Slots: the package's name (SF6 Training Lab), its version.",
       "max": 60
     },
+    "update.line_repair": {
+      "where": "One line of update.offer for a package whose installed version is put in again: Steam's file check replaced its loader by the game's own file. Slots: the package's name (SF6 Slots Loader), its version.",
+      "max": 60
+    },
     "update.details": {
       "where": "The update.offer box's guide bar (bottom right, beside the game's Confirm and Cancel): the key (T, the pad's top button) that opens the release's changelog. The game's own guide word for Details (InputGuideMessage16).",
       "max": 16
@@ -79,6 +83,7 @@
     "update.downloading": "Downloading SF6 OVERDRIVE EDITION %s: %s %%",
     "update.installing": "Installing SF6 OVERDRIVE EDITION %s...",
     "update.line_new": "%s %s (new)",
+    "update.line_repair": "%s %s (repair)",
     "update.details": "Details"
   },
   "fr": {
@@ -97,6 +102,7 @@
     "update.downloading": "Téléchargement de SF6 OVERDRIVE EDITION %s : %s %%",
     "update.installing": "Installation de SF6 OVERDRIVE EDITION %s...",
     "update.line_new": "%s %s (nouveau)",
+    "update.line_repair": "%s %s (réparation)",
     "update.details": "Détails"
   },
   "ja": {
@@ -115,6 +121,7 @@
     "update.downloading": "SF6 OVERDRIVE EDITION %s をダウンロード中：%s%%",
     "update.installing": "SF6 OVERDRIVE EDITION %s をインストール中...",
     "update.line_new": "%s %s（新規）",
+    "update.line_repair": "%s %s（修復）",
     "update.details": "詳細"
   },
   "zh-Hans": {
@@ -133,6 +140,7 @@
     "update.downloading": "正在下载 SF6 OVERDRIVE EDITION %s：%s%%",
     "update.installing": "正在安装 SF6 OVERDRIVE EDITION %s...",
     "update.line_new": "%s %s（新）",
+    "update.line_repair": "%s %s（修复）",
     "update.details": "详情"
   },
   "it": {
@@ -151,6 +159,7 @@
     "update.downloading": "Download di SF6 OVERDRIVE EDITION %s: %s %%",
     "update.installing": "Installazione di SF6 OVERDRIVE EDITION %s...",
     "update.line_new": "%s %s (nuovo)",
+    "update.line_repair": "%s %s (ripristino)",
     "update.details": "Dettagli"
   },
   "de": {
@@ -169,6 +178,7 @@
     "update.downloading": "SF6 OVERDRIVE EDITION %s wird heruntergeladen: %s %%",
     "update.installing": "SF6 OVERDRIVE EDITION %s wird installiert...",
     "update.line_new": "%s %s (neu)",
+    "update.line_repair": "%s %s (Reparatur)",
     "update.details": "Details"
   },
   "es": {
@@ -187,6 +197,7 @@
     "update.downloading": "Descargando SF6 OVERDRIVE EDITION %s: %s %%",
     "update.installing": "Instalando SF6 OVERDRIVE EDITION %s...",
     "update.line_new": "%s %s (nuevo)",
+    "update.line_repair": "%s %s (reparación)",
     "update.details": "Detalles"
   },
   "es-419": {
@@ -205,6 +216,7 @@
     "update.downloading": "Descargando SF6 OVERDRIVE EDITION %s: %s %%",
     "update.installing": "Instalando SF6 OVERDRIVE EDITION %s...",
     "update.line_new": "%s %s (nuevo)",
+    "update.line_repair": "%s %s (reparación)",
     "update.details": "Detalles"
   },
   "ru": {
@@ -223,6 +235,7 @@
     "update.downloading": "Загрузка SF6 OVERDRIVE EDITION %s: %s %%",
     "update.installing": "Установка SF6 OVERDRIVE EDITION %s...",
     "update.line_new": "%s %s (новый)",
+    "update.line_repair": "%s %s (восстановление)",
     "update.details": "Подробно"
   },
   "pl": {
@@ -241,6 +254,7 @@
     "update.downloading": "Pobieranie SF6 OVERDRIVE EDITION %s: %s%%",
     "update.installing": "Instalowanie SF6 OVERDRIVE EDITION %s...",
     "update.line_new": "%s %s (nowy)",
+    "update.line_repair": "%s %s (naprawa)",
     "update.details": "Szczegóły"
   },
   "pt": {
@@ -259,6 +273,7 @@
     "update.downloading": "Baixando o SF6 OVERDRIVE EDITION %s: %s%%",
     "update.installing": "Instalando o SF6 OVERDRIVE EDITION %s...",
     "update.line_new": "%s %s (novo)",
+    "update.line_repair": "%s %s (reparo)",
     "update.details": "Detalhes"
   },
   "ko": {
@@ -277,6 +292,7 @@
     "update.downloading": "SF6 OVERDRIVE EDITION %s 다운로드 중: %s%%",
     "update.installing": "SF6 OVERDRIVE EDITION %s 설치 중...",
     "update.line_new": "%s %s (신규)",
+    "update.line_repair": "%s %s (복구)",
     "update.details": "상세 표시"
   },
   "zh-Hant": {
@@ -295,6 +311,7 @@
     "update.downloading": "正在下載 SF6 OVERDRIVE EDITION %s：%s%%",
     "update.installing": "正在安裝 SF6 OVERDRIVE EDITION %s...",
     "update.line_new": "%s %s（新）",
+    "update.line_repair": "%s %s（修復）",
     "update.details": "詳細"
   },
   "ar": {
@@ -313,6 +330,7 @@
     "update.downloading": "جارٍ تنزيل SF6 OVERDRIVE EDITION %s: %s%%",
     "update.installing": "جارٍ تثبيت SF6 OVERDRIVE EDITION %s...",
     "update.line_new": "%s %s (جديد)",
+    "update.line_repair": "%s %s (إصلاح)",
     "update.details": "التفاصيل"
   }
 }
