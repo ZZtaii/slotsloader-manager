@@ -222,11 +222,15 @@ namespace SlotsInstaller
             return line;
         }
 
-        internal static void Rollback(string appDir, string dataDir)
+        // 26 Dec 2026: a Manager from before linked outfits can't read emptied textures (OutfitLinks.cs), and would let an older
+        // Slotsloader build them as zeros. Going back to one puts every texture back first, or goes no further. Returns what was
+        // put back, or null.
+        internal static string Rollback(string appDir, string dataDir, string costumeRoot = null, string sevenZip = null)
         {
             string previous = PreviousDir(dataDir);
             if (!Directory.Exists(previous) || ReleaseFiles.Any(f => !File.Exists(Path.Combine(previous, f)))) throw new IOException("No previous version is kept in " + previous + ".");
             string version = FileVersionInfo.GetVersionInfo(Path.Combine(previous, "Slotsloader Manager.exe")).FileVersion;
+            string textures = OutfitLinks.BeforeOlderManager(Path.Combine(previous, "Slotsloader Manager.exe"), costumeRoot, sevenZip, dataDir);
             string temp = Path.Combine(UpdatesDir(dataDir), "rollback-" + Guid.NewGuid().ToString("N").Substring(0, 8));
             Directory.CreateDirectory(temp);
             try
@@ -237,6 +241,14 @@ namespace SlotsInstaller
                 Apply(appDir, temp, null, SafeHttp.AppVersion(), version + " (rollback)", dataDir);
             }
             finally { try { Directory.Delete(temp, true); } catch (IOException) { } }
+            return textures;
+        }
+        // The command, for the settings of this app folder: what was done, as text.
+        internal static string RollbackCommand()
+        {
+            AppConfig config = File.Exists(Path.Combine(AppConfig.DataDir, "settings.json")) ? AppConfig.Load() : AppConfig.Detected();
+            string textures = Rollback(MainForm.AppDir, AppConfig.DataDir, String.IsNullOrWhiteSpace(config.GameRoot) ? null : config.CostumeRoot, config.SevenZipPath);
+            return "The previous Slotsloader Manager is back." + (textures == null ? "" : " " + textures);
         }
     }
 }

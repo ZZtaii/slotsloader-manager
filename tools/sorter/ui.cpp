@@ -2740,7 +2740,7 @@ void crash_done(App& a, CrashReport& r) {
 }
 // S on the Crash report tab: the report made last, to the mods' server (never by itself)
 void send_crash_report(App& a) {
-    if (!a.hwnd || a.send_busy || a.crash_busy || !a.crash_last.ok) return;
+    if (!a.hwnd || a.send_busy || a.crash_busy || !a.crash_last.ok || a.crash_last.steam_exit) return;
     const CrashSignin s = crash_signin(a.game_dir);
     a.crash_signed = s.ok;
     a.sent_tried = true;
@@ -2907,7 +2907,8 @@ void update_action(App& a) {
 void home_done_check(App& a) {
     if (!a.home_done) return;
     const SuiteCheck& c = a.up_check;
-    if (c.state == SuiteCheck::Available || c.state == SuiteCheck::NotInstalled || (c.state == SuiteCheck::Current && c.latest != a.home_version)) {
+    if (c.state == SuiteCheck::Available || c.state == SuiteCheck::NotInstalled || (c.state == SuiteCheck::Current && c.latest != a.home_version) ||
+        (a.home_left.empty() && !suite_missing(c).empty())) {   // a mod gone right after the install (an antivirus)
         a.home_done = false;
         a.home_left.clear();
     }
@@ -2921,7 +2922,7 @@ void select_option(App& a, int row);
 void check_answered(App& a) {
     a.check_asked = false;
     const SuiteCheck& c = a.up_check;
-    if (c.state == SuiteCheck::Available || c.state == SuiteCheck::NotInstalled) { set_page(a, 4); return; }
+    if (c.state == SuiteCheck::Available || c.state == SuiteCheck::NotInstalled || !suite_missing(c).empty()) { set_page(a, 4); return; }
     if (a.self_check.state == SelfCheck::Available) { set_page(a, 2); select_option(a, OPT_SELF); return; }
     if (c.state == SuiteCheck::Failed || a.self_check.state == SelfCheck::Failed) { a.more_msg = Msg{T_HOME_FAILED, {}}; a.more_err = true; return; }
     if (c.state == SuiteCheck::NoGame) { a.more_msg = Msg{T_HOME_GAME_MISSING, {}}; a.more_err = true; return; }
@@ -3575,13 +3576,24 @@ void hb_focus(App& a, int row) {
 
 // ---- the Home: SF6 OVERDRIVE EDITION installed in one press, or chosen from its list ----
 
-// A package of the release on in the list: the player's choice, else on when nothing of the suite is installed (INSTALL
-// EVERYTHING), else on when it is installed
+// A package of the release on in the list: the player's choice, else on unless an earlier choice left it out (settings.ini
+// left_out; with nothing of the suite installed everything is on again: INSTALL EVERYTHING)
 bool home_is_on(const App& a, const SuitePackage& p) {
     auto it = a.home_on.find(p.id);
     if (it != a.home_on.end()) return it->second;
-    return a.up_check.state == SuiteCheck::NotInstalled || p.present;
+    return a.up_check.state == SuiteCheck::NotInstalled || p.present || !suite_left_out(p.id);
 }
+
+// The names of the mods suite_missing gives, "SF6 Color Mod, SF6 Profile Mod"
+std::string home_names(const App& a, const std::vector<std::string>& ids) {
+    std::string s;
+    for (auto& p : a.up_check.packages)
+        if (std::find(ids.begin(), ids.end(), p.id) != ids.end()) s += (s.empty() ? "" : ", ") + p.name;
+    return s;
+}
+
+// Mods missing that the big button can add (never to a Slotsloader Manager's install)
+bool home_can_add(const App& a) { return !a.up_check.manager && !suite_missing(a.up_check).empty(); }
 
 // What the list's choice installs: the ids on, REFramework, the Native Core, what they need
 std::vector<std::string> home_chosen(const App& a) {
@@ -3723,6 +3735,9 @@ void home_install(App& a, bool choice, int ref) {
     j.assets = a.opt.assets;
     j.home = choice;
     if (choice) j.chosen = home_chosen(a);
+    // the big button's install of missing mods or an update: a REFramework already there is not in question (the list's install asks)
+    if (choice && !a.home_list && a.up_check.state != SuiteCheck::NotInstalled && a.up_check.base_present)
+        j.chosen.erase(std::remove(j.chosen.begin(), j.chosen.end(), std::string(kBaseId)), j.chosen.end());
     j.ref = ref;
     a.up_self = false;
     a.up_home = true;
@@ -3741,8 +3756,8 @@ void home_main(App& a) {
     if (a.up_busy == 1) return;
     switch (c.state) {
         case SuiteCheck::NotInstalled: home_install(a, true); break;
-        case SuiteCheck::Available: home_install(a, false); break;
-        case SuiteCheck::Current: launch_game(a); break;
+        case SuiteCheck::Available: home_install(a, home_can_add(a)); break;   // the missing mods with the update
+        case SuiteCheck::Current: if (home_can_add(a)) home_install(a, true); else launch_game(a); break;
         default: queue_update_check(a, true); break;   // not read (no connection), turned off, no game folder yet
     }
 }
@@ -3779,7 +3794,9 @@ void home_toggle(App& a, int row, bool activate) {
     if (rows[row].pkg < 0 || activate) return;   // Enter / a click on a mod's row: selected (its arrows, Space change it)
     const RowState st = home_row_state(a, rows[row], home_chosen(a));
     if (st != RowState::On && st != RowState::Off) return;
-    a.home_on[a.up_check.packages[rows[row].pkg].id] = st == RowState::Off;
+    const std::string& id = a.up_check.packages[rows[row].pkg].id;
+    a.home_on[id] = st == RowState::Off;
+    if (a.up_check.state != SuiteCheck::NotInstalled) suite_set_left_out(id, st != RowState::Off);   // there may be nothing to install after it
     invalidate(a);
 }
 
@@ -4187,7 +4204,7 @@ struct Painter {
             rt->FillRectangle(D2D1::RectF(cx - 2.2f, cy - 9.8f, cx + 2.2f, cy - 5.6f), B(gc));
         }
         rt->SetTransform(D2D1::Matrix3x2F::Identity());
-        const bool crash = a.crash.has_dump && a.crash.dump_age_h < 24, self = a.self_check.state == SelfCheck::Available;
+        const bool crash = a.crash.has_dump && !a.crash.steam_exit && a.crash.dump_age_h < 24, self = a.self_check.state == SelfCheck::Available;
         if (crash || self) fill(D2D1::RectF(r.right - 11.f, r.top + 3.f, r.right - 5.f, r.top + 9.f), crash ? kRed : kYellow);
         a.hits.push_back({r, A_MORE});
     }
@@ -4878,7 +4895,12 @@ struct Painter {
                 case SuiteCheck::NotInstalled: v = T(T_UP_NOT_INSTALLED); break;
                 case SuiteCheck::Failed: v = T(T_UP_FAILED); break;
                 // packages older than 1.32.0 report nothing and are never offered: "up to date" would be a guess
-                case SuiteCheck::Current: v = c.unversioned > 0 ? T(T_UP_BY_HAND) : T(T_UP_CURRENT, {c.latest}); break;
+                case SuiteCheck::Current: {
+                    const size_t gone = c.manager ? 0 : suite_missing(c).size();
+                    v = c.unversioned > 0 ? T(T_UP_BY_HAND) : gone ? T(T_HOME_MISSING, {std::to_string(gone)}) : T(T_UP_CURRENT, {c.latest});
+                    if (gone && !c.unversioned) vc = kYellow;
+                    break;
+                }
                 case SuiteCheck::Available: v = T(T_UP_AVAILABLE, {c.latest}); vc = kYellow; break;
             }
             const bool off = suite_shows_off(a);
@@ -5154,8 +5176,9 @@ struct Painter {
             } else if (k.has_log) v = T(T_CR_STATE_LOG);
             else { v = T(T_CR_NONE); c = kTextDim; }
             para(v, c, g_f.row, x0 + 18.f, rw - 36.f);
-            if (k.has_dump && k.dump_age_h > 24) para(T(T_CR_OLD_DUMP), kYellow, g_f.value_wrap, x0 + 18.f, rw - 36.f);
-            if (k.has_log && !k.log_has_crash) para(T(T_CR_NO_CRASH_LOG), kYellow, g_f.value_wrap, x0 + 18.f, rw - 36.f);
+            if (k.steam_exit) para(T(T_CR_STEAM_EXIT), kYellow, g_f.value_wrap, x0 + 18.f, rw - 36.f);
+            else if (k.has_dump && k.dump_age_h > 24) para(T(T_CR_OLD_DUMP), kYellow, g_f.value_wrap, x0 + 18.f, rw - 36.f);
+            if (!k.steam_exit && k.has_log && !k.log_has_crash) para(T(T_CR_NO_CRASH_LOG), kYellow, g_f.value_wrap, x0 + 18.f, rw - 36.f);
         }
         y += 10.f;
         {   // the dump in the report: Yes / No
@@ -5180,7 +5203,7 @@ struct Painter {
             y += rh + 6.f;
         }
         {   // the send: only once a report is made, and only when pressed
-            const bool sel = a.crash_sel == CR_SEND, can = a.crash_last.ok && !a.send_busy && !a.crash_busy;
+            const bool sel = a.crash_sel == CR_SEND, can = a.crash_last.ok && !a.crash_last.steam_exit && !a.send_busy && !a.crash_busy;
             const D2D1_RECT_F r = D2D1::RectF(x0, y, x1, y + rh);
             row_shell(r, sel, !sel && can && a.mouse.x >= 0 && hit_at(r));
             if (can || sel) a.hits.push_back({r, A_ROW, CR_SEND, false});
@@ -5202,10 +5225,10 @@ struct Painter {
                 para(sr.ok ? T(sr.replaced ? T_CR_SENT_REPLACED : T_CR_SENT, {kb}) : T(T_CR_NOT_SENT, {tr(sr.why)}),
                      sr.ok ? kYellow : kRed, g_f.value_wrap, x0 + 14.f, rw - 18.f);
                 if (sr.ok && sr.dump_left_out) para(T(T_CR_SENT_NO_DUMP), kYellow, g_f.value_wrap, x0 + 14.f, rw - 18.f);
-            } else {
+            } else if (!a.crash_last.steam_exit) {
                 para(T(T_CR_THEN_TEXT), kTextSoft, g_f.value_wrap, x0 + 14.f, rw - 18.f);
             }
-        } else {
+        } else if (!k.steam_exit) {
             text(T(T_CR_THEN), g_f.label, x0 + 4.f, y, rw, 24.f, kBlue);
             y += 26.f;
             para(T(T_CR_THEN_TEXT), kTextSoft, g_f.value_wrap, x0 + 14.f, rw - 18.f);
@@ -5750,6 +5773,12 @@ struct Painter {
         std::vector<std::pair<std::wstring, uint32_t>> more;   // wrapped paragraphs under it
         const bool can_start = !a.game_running && !game_starting(a);
         const std::wstring play = T(a.game_running ? T_GAME_RUNNING : game_starting(a) ? T_GAME_STARTING : T_HOME_PLAY);
+        const std::vector<std::string> gone = suite_missing(c);
+        auto say_missing = [&] {
+            if (gone.empty()) return;
+            more.push_back({T(T_HOME_LEFT_OUT, {home_names(a, gone)}), kYellow});
+            if (c.manager) more.push_back({T(T_HOME_MANAGER_MISSING), kTextSoft});
+        };
         if (a.home_wait) {
             state = T(T_HOME_CLOSE_GAME); sc = kYellow; button = T(T_HOME_WAITING); busy = true;
         } else if (a.up_busy == 2) {
@@ -5778,7 +5807,15 @@ struct Painter {
                     break;
                 }
                 case SuiteCheck::Current:
-                    state = T(T_HOME_CURRENT, {c.latest}); sc = kText; mark = true; button = play; enabled = can_start;
+                    if (home_can_add(a)) {
+                        state = T(T_HOME_MISSING, {std::to_string(gone.size())}); sc = kYellow; button = T(T_HOME_BTN_INSTALL); enabled = !a.installing;
+                        l_play = can_start;
+                    } else {
+                        state = T(T_HOME_CURRENT, {c.latest}); sc = kText; mark = true; button = play; enabled = can_start;
+                    }
+                    say_missing();
+                    l_choose = !c.manager && ((c.has_base && !c.base_present) ||   // something the list can add, left out before or not
+                                              std::any_of(c.packages.begin(), c.packages.end(), [](const SuitePackage& p) { return !p.present; }));
                     if (c.unversioned > 0) more.push_back({T(T_UP_OLD), kTextSoft});
                     if (c.has_base && !c.base_present) more.push_back({T(T_HOME_REF_MISSING), kYellow});
                     break;
@@ -5786,6 +5823,7 @@ struct Painter {
                     state = T(T_HOME_AVAILABLE, {c.latest}); sc = kYellow; button = T(T_HOME_UPDATE); enabled = !a.installing;
                     l_new = !c.lines.empty();
                     l_play = can_start;
+                    say_missing();
                     if (c.unversioned > 0) more.push_back({T(T_UP_OLD), kTextSoft});
                     if (c.has_base && !c.base_present) more.push_back({T(T_HOME_REF_MISSING), kYellow});
                     break;
@@ -6034,7 +6072,7 @@ struct Painter {
             if (busy) { spinner(rtl ? r.left + 30.f : r.right - 30.f, r.top + h / 2, tc); a.animating = true; }
             else chevron(rtl ? r.left + 26.f : r.right - 26.f, r.top + h / 2, rtl, tc, 0.8f);
             // a crash of today waits to be reported; a version of the Manager itself waits in Options
-            if ((i == MORE_CRASH && a.crash.has_dump && a.crash.dump_age_h < 24) || (i == MORE_OPTIONS && a.self_check.state == SelfCheck::Available))
+            if ((i == MORE_CRASH && a.crash.has_dump && !a.crash.steam_exit && a.crash.dump_age_h < 24) || (i == MORE_OPTIONS && a.self_check.state == SelfCheck::Available))
                 fill(D2D1::RectF(rtl ? r.left + 56.f : r.right - 66.f, r.top + h / 2 - 3.f, (rtl ? r.left + 56.f : r.right - 66.f) + 7.f, r.top + h / 2 + 4.f),
                      i == MORE_CRASH ? kRed : kYellow);
             a.hits.push_back({r, A_MORE_ROW, i});
@@ -7308,8 +7346,8 @@ struct Painter {
         const bool suite_off = suite_shows_off(a), self_off = self_shows_off(a);   // the rows' switches
         const bool crash_row = a.page == 3;
         std::wstring note = T(a.page == 1 ? (is_music(a) ? T_NOTE_MUSIC : fluffy_page(a) ? T_NOTE_FLUFFY : show_page(a) ? (a.show_file ? T_NOTE_SHOW : T_NOTE_SHOW_NOFILE) : T_NOTE_INSTALLED)
-                              : a.page == 3 ? (a.crash_sel == CR_DUMP ? T_NOTE_CRASH_DUMP : T_NOTE_CRASH)
-                              : a.page == 4 ? (a.home_list ? T_NOTE_HOME_LIST : a.home_done || a.up_check.state == SuiteCheck::Current ? T_NOTE_HOME_DONE : T_NOTE_HOME)
+                              : a.page == 3 ? (a.crash_sel == CR_DUMP ? T_NOTE_CRASH_DUMP : a.crash.steam_exit ? T_CR_STEAM_EXIT : T_NOTE_CRASH)
+                              : a.page == 4 ? (a.home_list ? T_NOTE_HOME_LIST : a.home_done || (a.up_check.state == SuiteCheck::Current && !home_can_add(a)) ? T_NOTE_HOME_DONE : T_NOTE_HOME)
                               : a.page == 8 ? (a.un_stage == 1 ? T_UNINSTALL_RUNNING : T_UN_NOTE_PAGE)
                               : a.page == 9 ? T_HB_NOTE
                               : a.page != 2 ? T_NOTE : up_row ? (suite_off ? T_HOME_OFF : T_NOTE_UPDATES) : self_row ? (self_off ? T_HOME_OFF : T_NOTE_SELF_UPDATES)
@@ -7391,7 +7429,7 @@ struct Painter {
             x = esc_hint(x, cy);
         } else if (a.page == 3) {
             x = hint(x, cy, L"F", T(T_H_MAKE_REPORT), A_CRASH, !a.crash_busy && !a.game_dir.empty() && (a.crash.has_log || a.crash.has_dump));
-            if (a.crash_last.ok) x = hint(x, cy, L"S", T(T_H_SEND), A_SEND, !a.send_busy && !a.crash_busy);
+            if (a.crash_last.ok && !a.crash_last.steam_exit) x = hint(x, cy, L"S", T(T_H_SEND), A_SEND, !a.send_busy && !a.crash_busy);
             if (a.crash_last.ok) x = hint(x, cy, L"O", T(T_H_OPEN_FOLDER), A_CRASH_SHOW);
             x = game_hint(x, cy, !a.crash_busy);
             x = esc_hint(x, cy);
@@ -7408,8 +7446,8 @@ struct Painter {
                 bool on = a.up_busy == 0 || a.home_wait;
                 if (a.home_wait) f = T_H_CANCEL;
                 else if (a.game_dir.empty()) f = T_H_GAME;
-                else if (a.home_done || (c.state == SuiteCheck::Current && a.up_busy == 0)) { f = T_H_LAUNCH; on = !a.game_running && !game_starting(a) && a.up_busy != 2; }
-                else if (c.state == SuiteCheck::NotInstalled) f = T_H_INSTALL;
+                else if (a.home_done || (c.state == SuiteCheck::Current && a.up_busy == 0 && !home_can_add(a))) { f = T_H_LAUNCH; on = !a.game_running && !game_starting(a) && a.up_busy != 2; }
+                else if (c.state == SuiteCheck::NotInstalled || (c.state == SuiteCheck::Current && home_can_add(a))) f = T_H_INSTALL;
                 else if (c.state == SuiteCheck::Available) f = T_H_UPDATE;
                 x = hint(x, cy, L"F", T(f), A_HOME_MAIN, on && !a.installing);
                 if (a.home_done) x = hint(x, cy, L"S", T(T_H_STARTUP), A_STARTUP);
@@ -9022,7 +9060,7 @@ int run_shot(const UiOptions& o) {
     if (!bmp || FAILED(g_d2d->CreateWicBitmapRenderTarget(bmp, p, &rt))) { release(bmp); release(wic); return 3; }
     a.sel_t0 = now_s() - o.marquee;   // --marquee S: as S seconds after the cursor came (a long name scrolled)
     // twice: the first pass lays the list out (its height, the hit list); the selected row is then scrolled into view, as on screen
-    if (a.page == 3) { a.crash = crash_look(a.game_dir); a.crash_signed = crash_signin(a.game_dir).ok; }
+    if (a.page == 3 || a.page == 5) { a.crash = crash_look(a.game_dir); a.crash_signed = crash_signin(a.game_dir).ok; }
     if (!o.crop.empty() && a.page == 1) open_crop(a, o.crop);
     if (!o.edit.empty()) { begin_edit(a, 1, L""); a.edit_text = o.edit; }
     render(a, rt);

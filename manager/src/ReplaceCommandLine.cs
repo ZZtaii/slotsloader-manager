@@ -20,7 +20,7 @@ namespace SlotsInstaller
             internal string Command, Source, Game, Name, Method, Set, Json, Target, Root, SevenZip = @"C:\Program Files\7-Zip\7z.exe", SelectionFile, Mod;
             internal bool All, CheckAgain;   // 1.0.22: replace-keep-changes
             internal List<string> Selected = new List<string>(), Libraries = new List<string>();
-            internal bool HasSelection, Yes, Permanent, NoLoader, RestoreOriginals, KeepCurrent, NoDownload, IncludePrereleases;
+            internal bool HasSelection, SavedSelection, Yes, Permanent, NoLoader, RestoreOriginals, KeepCurrent, NoDownload, IncludePrereleases;
             // 27 Nov 2026: replace-install --update, replace-enable/-disable (several targets), replace-move, replace-list --character.
             internal string Update, Above, Below, Character;
             internal int To, Up, Down;
@@ -132,7 +132,7 @@ namespace SlotsInstaller
             if (a.Command == "preset-map") return PresetMap(a);
             if (a.Command == "loader-fetch") return LoaderFetch(a);
             if (a.Command == "update-check") return UpdateCheckCommand(a);
-            if (a.Command == "update-rollback") { AppUpdater.Rollback(MainForm.AppDir, AppConfig.DataDir); Console.WriteLine("Rolled back to the previous Slotsloader Manager (" + MainForm.AppDir + "). Data was not changed."); return 0; }
+            if (a.Command == "update-rollback") { Console.WriteLine(AppUpdater.RollbackCommand() + " (" + MainForm.AppDir + ")"); return 0; }
             if (a.Command == "update-install" && !String.Equals(a.Target, "loader", StringComparison.OrdinalIgnoreCase)) return UpdateInstallManager(a);
             ReplaceEngine engine = Engine(a, out config);
             // A moved app folder: corrected Data paths are saved before a change (replace-status stays read-only).
@@ -148,7 +148,7 @@ namespace SlotsInstaller
                 case "uninstall-tools": return UninstallTools(a, engine);
                 case "replace-plan":
                 {
-                    CompositionPlan composition = Compose(a);
+                    CompositionPlan composition = Compose(a, engine);
                     ReplacePlan plan = ReplacePlanner.Check(composition, a.SevenZip, engine);
                     Console.WriteLine(ReplacePlanner.Report(plan));
                     Console.WriteLine("PAK entries that would be invalidated (PAK method):");
@@ -167,11 +167,11 @@ namespace SlotsInstaller
                         if (old.OnlyParts != null && old.OnlyParts.Count > 0) throw new IOException("'" + old.Name + "' keeps only some parts of its options; update it in the window, which keeps those parts.");
                         if (a.Source == null) { if (String.IsNullOrEmpty(old.SourcePath)) throw new IOException("'" + old.Name + "' has no source recorded; give the archive or folder."); a.Source = old.SourcePath; }
                         // Without --select, the options it has now.
-                        if (!a.HasSelection && a.SelectionFile == null && old.SelectedIds.Count > 0) { a.HasSelection = true; a.Selected.AddRange(old.SelectedIds); }
+                        if (!a.HasSelection && a.SelectionFile == null && old.SelectedIds.Count > 0) { a.HasSelection = a.SavedSelection = true; a.Selected.AddRange(old.SelectedIds); }
                     }
                     string method = engine.CurrentMethod(state);
                     if (a.Yes && a.NoLoader) throw new ArgumentException("Use either --yes (turn the loose file loader on) or --no-loader (install with it off), not both.");
-                    CompositionPlan composition = Compose(a);
+                    CompositionPlan composition = Compose(a, engine);
                     // 2.1.0: only natives files need the loose file loader; tool-only installs never ask.
                     bool natives = composition.Files.Keys.Any(k => k.StartsWith("natives/", StringComparison.OrdinalIgnoreCase));
                     if (method == ReplaceMethods.Loose && natives)
@@ -449,12 +449,12 @@ namespace SlotsInstaller
             Console.WriteLine("Turned on REFramework's loose file loader (backup in " + engine.ConfigBackupDir + ").");
         }
 
-        private static CompositionPlan Compose(Args a)
+        private static CompositionPlan Compose(Args a, ReplaceEngine engine = null)
         {
-            ModPackage package = PackageReader.Load(a.Source, a.SevenZip);
+            ModPackage package = ModSuite.Offer(PackageReader.Load(a.Source, a.SevenZip), engine);
             List<string> selection;
             if (a.SelectionFile != null) selection = Json.Serializer().Deserialize<List<string>>(File.ReadAllText(a.SelectionFile, Encoding.UTF8));
-            else selection = a.HasSelection ? a.Selected : Composer.DefaultSelection(package, true);
+            else selection = !a.HasSelection ? Composer.DefaultSelection(package, true) : a.SavedSelection && package.Suite != null ? ModSuite.Restored(package, a.Selected) : a.Selected;
             CompositionPlan plan = Composer.Plan(package, selection, true);
             if (!plan.CanInstall) throw new IOException("The selection cannot be installed: " + String.Join(" ", plan.Errors) + " Run list-options to choose --select options.");
             return plan;
@@ -638,7 +638,7 @@ namespace SlotsInstaller
             if (!a.Yes) { Console.WriteLine("Nothing changed: add --yes to install."); return 1; }
             LoaderFile file = LoaderRelease.FindLocal(pin, new string[0], LoaderRelease.DownloadDir) ?? LoaderRelease.Download(pin, LoaderRelease.DownloadDir);
             a.Source = file.Path;
-            CompositionPlan composition = Compose(a);
+            CompositionPlan composition = Compose(a, engine);
             ReplacePlan plan;
             ReplaceMod mod = ReplacePlanner.PrepareAndInstall(composition, a.SevenZip, engine, composition.Package.Name, false, record == null ? null : record.Id, true, out plan);   // 1.0.18: an update keeps its place
             UnownedSlotsFlag.Ensure(engine.GameRoot);

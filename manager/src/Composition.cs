@@ -15,7 +15,7 @@ namespace SlotsInstaller
         public Dictionary<string,PlannedFile> Files=new Dictionary<string,PlannedFile>(StringComparer.OrdinalIgnoreCase);
         public List<FileOverride> Overrides=new List<FileOverride>();
         public bool ReplaceMode;
-        internal List<string> BaseTextures=new List<string>();   // 22 Dec 2026: base texture packs the outfit needs that are not installed (BaseTextures.cs)
+        internal List<string> Unfit=new List<string>();   // 28 Dec 2026: models and material files of the outfit that don't fit together (FitCheck.cs)
         public List<string> Errors=new List<string>(),Warnings=new List<string>();
         public long TotalBytes { get { return Files.Values.Sum(x=>x.Asset.Size); } }
         public bool CanInstall { get { return Errors.Count==0 && Files.Count>0; } }
@@ -79,6 +79,7 @@ namespace SlotsInstaller
         // replaceMode also counts files outside natives (Fluffy-style game-root files).
         public static List<string> DefaultSelection(ModPackage package,bool replaceMode)
         {
+            if (package.Suite!=null) return replaceMode ? ModSuite.Defaults(package) : new List<string>();
             var real=package.Components.Where(c=>!c.IsDummy && c.HasFiles(replaceMode)).ToList();
             if (package.HasBundleLayout)
             {
@@ -195,7 +196,9 @@ namespace SlotsInstaller
             var p=new CompositionPlan {Package=package,ReplaceMode=replaceMode};
             p.Warnings.AddRange(replaceMode ? package.Warnings.Where(w=>!w.Contains("outside natives and will not be installed") && !w.Contains("no loose natives files")) : package.Warnings);
             var selected=selectedIds.Distinct(StringComparer.OrdinalIgnoreCase).Select(id=>package.Find(id)).ToList();
-            if (selected.Any(c=>c==null)) p.Errors.Add("An option no longer exists in this mod. Reload it.");
+            // 25 Dec 2026: the Mod Suite's own Slotsloader or Native Core is an option only while it is newer (ModSuite.Offer).
+            if (package.Suite!=null && selectedIds.Any(id=>ModSuite.IsTool(id) && package.Find(id)==null)) p.Errors.Add("This suite's Slotsloader or Native Core isn't newer than yours, so yours stays.");
+            else if (selected.Any(c=>c==null)) p.Errors.Add("An option no longer exists in this mod. Reload it.");
             p.Layers=RequirementsFirst(package,selected.Where(c=>c!=null && !c.IsDummy && c.HasFiles(replaceMode)).OrderBy(c=>IsBase(c) ? 0 : 1).ToList());
             if (package.HasBundleLayout)
             {
@@ -222,10 +225,11 @@ namespace SlotsInstaller
                 foreach (NativeAsset f in replaceMode ? c.Assets.Concat(c.RootAssets) : c.Assets)
                 {
                     PlannedFile old;
-                    if (p.Files.TryGetValue(f.DestinationPath,out old)) p.Overrides.Add(new FileOverride {Path=f.DestinationPath,Previous=old.Component.Name,Winner=c.Name});
+                    if (p.Files.TryGetValue(f.DestinationPath,out old) && old.Asset.EntryPath!=f.EntryPath) p.Overrides.Add(new FileOverride {Path=f.DestinationPath,Previous=old.Component.Name,Winner=c.Name});
                     p.Files[f.DestinationPath]=new PlannedFile {Asset=f,Component=c};
                 }
             }
+            if (package.Suite!=null && p.Files.Count==0) p.Errors.Add("Tick at least one feature.");   // Offline only or a smaller part alone has no files
             FindNeeds(p);
             foreach (MissingNeed need in p.Needs) if (!p.Warnings.Contains(need.Text)) p.Warnings.Add(need.Text);
             foreach (ModComponent group in package.Components.Where(package.IsChoice))
@@ -257,18 +261,16 @@ namespace SlotsInstaller
             }
             // Use the loader's actual body-part directory, not a guessed mesh filename.
             var bodies=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            var materials=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (string path in p.Files.Keys)
             {
                 Match m=Regex.Match(path,@"^natives/stm/product/model/esf/esf(\d{3})/(\d{3})/01/[^/]+\.mesh\.230110883$",RegexOptions.IgnoreCase);
                 if (m.Success && m.Groups[2].Value!="000") bodies.Add(m.Groups[1].Value+"/"+m.Groups[2].Value);
-                m=Regex.Match(path,@"^natives/stm/product/model/esf/esf(\d{3})/(\d{3})/01/[^/]+\.mdf2\.\d+$",RegexOptions.IgnoreCase);
-                if (m.Success) materials.Add(m.Groups[1].Value+"/"+m.Groups[2].Value);
             }
             if (bodies.Count==0)
             {
                 if (p.Files.Keys.Any(x=>Regex.IsMatch(x,@"/esf/esf\d{3}/\d{3}/\d{2}/[^/]+\.mesh\.230110883$",RegexOptions.IgnoreCase))) p.Warnings.Add("Partial outfit with no body mesh: Slotsloader may combine it with vanilla parts. Check it in game.");
                 else if (SharedTexturesOnly(p.Files.Keys)) p.Errors.Add(SharedTexturesHint);
+                else if (EffectsOnly(package)) p.Errors.Add(EffectsHint);
                 else if (NoOutfit(package)) p.Errors.Add(NoOutfitHint);
                 else
                 {
@@ -278,9 +280,9 @@ namespace SlotsInstaller
                     else p.Errors.Add("The selection has no outfit mesh. Add the main mesh option; textures alone don't make an outfit.");
                 }
             }
-            foreach (string body in bodies) if (!materials.Contains(body) && !p.MaterialModels.Any(m=>m.IndexOf("/esf"+body+"/01/",StringComparison.OrdinalIgnoreCase)>=0)) p.Warnings.Add("The mod has no body material for esf"+body+": Slotsloader may use the vanilla one. Check it in game after restarting SF6.");
             if (bodies.Count>1) p.Warnings.Add("The selection has several body meshes: Slotsloader may show more than one outfit. Review the files.");
-            int ignored=p.Files.Keys.Count(x=>!KnownLoaderRoute(x));
+            bool effects=Installer.EffectCodes(p).Count>0;   // 28 Dec 2026: a fighter's effects, and what they use, are shown by the outfit (OutfitEffects)
+            int ignored=p.Files.Keys.Count(x=>!KnownLoaderRoute(x) && !(effects && Installer.ForEffects(x)));
             if (ignored>0) p.Warnings.Add(ignored==1 ? "1 file is outside outfit folders: installed, but Slotsloader may ignore it." : String.Format("{0} files are outside outfit folders: installed, but Slotsloader may ignore them.", ignored));
             if (p.Overrides.Count>0) p.Warnings.Add(p.Overrides.Count+" file overrides: main files go first, then options in selection order; the last one wins.");
             return p;
@@ -474,6 +476,14 @@ namespace SlotsInstaller
         // Replace original copies its files where the mod puts them. MainForm opens such a mod in Replace original
         // (the toggle stays free and the remembered mode is unchanged) and an Extra queue installs it that way.
         internal const string NoOutfitHint = "No outfit in this mod: install it with Replace original. It changes game files (shared parts, sounds or game data), not an outfit of its own.";
+        // 28 Dec 2026: a mod of a fighter's effects alone goes onto an extra outfit with Add to outfit
+        internal const string EffectsHint = "VFX only, no outfit. Put them on one extra outfit with Add to outfit, or install with Replace original.";
+        internal static bool EffectsOnly(ModPackage package)
+        {
+            if (package == null) return false;
+            var paths = package.Components.SelectMany(c => c.Assets).Select(a => a.DestinationPath).ToList();
+            return paths.Count > 0 && paths.All(Installer.ForEffects) && paths.Any(p => Regex.IsMatch(p, @"/product/vfx/character/fgm/esf\d{3}/", RegexOptions.IgnoreCase));
+        }
         private static readonly Regex ModelFolder = new Regex(@"/product/model/esf/esf\d{3}/(\d{3})/", RegexOptions.IgnoreCase);
         private static readonly Regex OutfitFileName = new Regex(@"esf\d{3}_(\d{3})_", RegexOptions.IgnoreCase);
         internal static bool OutfitFile(string path)
@@ -495,6 +505,7 @@ namespace SlotsInstaller
         private static bool KnownLoaderRoute(string path)
         {
             string n=path.ToLowerInvariant();
+            if (n.StartsWith("natives/stm/") && n.Contains(".tex.")) return true;   // 28 Dec 2026: taken for the materials that name it (loader: g_free_tex, take_loose_textures)
             if (n.Contains("/product/model/esf/") || Regex.IsMatch(n,@"^natives/stm/product/model/[^/]+$") || Regex.IsMatch(n,@"^natives/stm/product/charparam/esf/esf\d{3}/esf\d{3}v\d+\.scn\.\d+$")) return true;
             return Regex.IsMatch(Path.GetFileName(n),@"esf\d{3}_\d{3}_");
         }

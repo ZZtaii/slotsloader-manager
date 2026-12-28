@@ -1098,7 +1098,7 @@ namespace SlotsInstaller
             try
             {
                 // Reinspect before writing: source options and asset sizes must still match the plan.
-                ModPackage fresh; CompositionPlan current; Dictionary<string,string> hashes; Dictionary<string,string> ownHashes;
+                ModPackage fresh; CompositionPlan current; Dictionary<string,string> hashes; Dictionary<string,string> ownHashes; Dictionary<string,uint> sums; string sourceStamp;
                 using (InstallMetrics.Measure("outfit reinspect and copy"))
                 using (var r=new SourceReader(plan.Package.SourcePath,sevenZipPath))
                 {
@@ -1107,6 +1107,7 @@ namespace SlotsInstaller
                 if (!current.CanInstall || current.Files.Count!=plan.Files.Count || current.Files.Any(k=>!plan.Files.ContainsKey(k.Key) || plan.Files[k.Key].Asset.Size!=k.Value.Asset.Size || plan.Files[k.Key].Asset.EntryPath!=k.Value.Asset.EntryPath)) throw new IOException("The mod changed after preview. Reload it and review again.");
                 hashes=r.CopyFiles(current.Files.Values,stage,transaction);
                 ownHashes=new Dictionary<string,string>(hashes,StringComparer.OrdinalIgnoreCase);   // 7 Dec 2026: the own mod's files before parts go over them (FixMaterials)
+                sums=OutfitLinks.Checksums(r,current); sourceStamp=MainForm.SourceStamp(fresh.SourcePath);
                 }
                 // 1.0.6: parts added from other mods (InstallerParts.cs) stay when the same mod is reinstalled (Edit options,
                 // a changed source); another mod in this outfit's place starts without them.
@@ -1138,6 +1139,7 @@ namespace SlotsInstaller
                 if (oldManifest!=null && !String.IsNullOrWhiteSpace(oldManifest.GameName)) manifest.GameName=oldManifest.GameName;   // 3 Dec 2026 (InGameNames.cs)
                 File.WriteAllText(Path.Combine(stage,"modinfo.ini"),"name="+(manifest.GameName==null ? outfitName : CleanMetadata(manifest.GameName))+"\r\nauthor="+CleanMetadata(String.Join(", ",current.Layers.Select(c=>c.Author).Where(s=>!String.IsNullOrWhiteSpace(s)).Distinct()))+"\r\ndescription="+CleanMetadata("Composed with Slotsloader Manager. "+String.Join(" + ",current.Layers.Select(c=>c.Name)))+"\r\nversion=1.0\r\n",new UTF8Encoding(false));
                 Json.Write(Path.Combine(stage,ManifestName),manifest);
+                OutfitLinks.Installed(stage,manifest,sums,sourceStamp,root);   // 25 Dec 2026: its big textures are the library's, so they are kept once
                 OperationContext.ThrowIfCancellationRequested();
                 using (OperationContext.NonCancellable())
                 {
@@ -1256,6 +1258,9 @@ namespace SlotsInstaller
         {
             string root=ValidateRoot(costumeRoot); InstallManifest m=ValidateOutfit(outfit,root);
             if (outfit.Enabled==enabled) return outfit.Folder;
+            using (enabled ? null : OutfitLinks.PaksLock.For(outfit.Folder))
+            {
+            if (!enabled) OutfitLinks.MakeWhole(outfit.Folder);   // away from costume_mods, Slotsloader's pak no longer keeps its textures
             string dst;
             if (enabled) { string ch=Safety.Under(root,m.Character); Directory.CreateDirectory(ch); dst=Safety.Under(ch,m.Name); }
             else { string disabled=Path.Combine(Path.GetDirectoryName(root),".slotsloader-installer-disabled"); Safety.NoReparseChain(disabled); Directory.CreateDirectory(disabled); dst=Safety.Under(disabled,m.Id); }
@@ -1264,6 +1269,7 @@ namespace SlotsInstaller
             MoveDirectory(outfit.Folder,dst);
             OutfitHistory.Changed(enabled ? HistoryKinds.Enable : HistoryKinds.Disable,outfit,null);   // 2.4.1 history
             return dst;
+            }
         }
         public static string Uninstall(InstalledOutfit outfit,string costumeRoot)
         {
@@ -1272,6 +1278,7 @@ namespace SlotsInstaller
         private static string UninstallLocked(InstalledOutfit outfit,string costumeRoot)
         {
             string root=ValidateRoot(costumeRoot); InstallManifest m=ValidateOutfit(outfit,root);
+            try { OutfitLinks.MakeWhole(outfit.Folder); } catch (OutfitLinks.LostException ex) { Program.Log(ex); }   // what nothing can give back never keeps an outfit installed
             string trash=Path.Combine(Path.GetDirectoryName(root),".slotsloader-installer-trash"); Safety.NoReparseChain(trash); Directory.CreateDirectory(trash);
             string dst=Safety.Under(trash,m.Id+"-"+DateTime.UtcNow.ToString("yyyyMMddHHmmss")+"-"+Guid.NewGuid().ToString("N").Substring(0,6));
             MoveDirectory(outfit.Folder,dst);
@@ -1284,6 +1291,7 @@ namespace SlotsInstaller
             var health = OutfitPatchReport.Installed(outfit, manifest, Path.GetDirectoryName(Path.GetDirectoryName(costumeRoot)));
             var issues = new List<string>();
             int checkedCount = 0;
+            HashSet<string> keptOnce = OutfitLinks.Kept(outfit.Folder);   // emptied here: the library and Slotsloader's pak have them
             foreach (var file in manifest.Sha256)
             {
                 OperationContext.ThrowIfCancellationRequested();
@@ -1291,7 +1299,7 @@ namespace SlotsInstaller
                 try
                 {
                     Safety.NoReparseChain(path);
-                    string actual = ReplaceEngine.Sha(path), recorded;
+                    string actual = keptOnce.Contains(file.Key) && File.Exists(path) ? file.Value : ReplaceEngine.Sha(path), recorded;
                     if (!String.Equals(actual, file.Value, StringComparison.OrdinalIgnoreCase))
                         issues.Add("Changed · " + file.Key);
                     else if (manifest.RebuiltSwatches != null && manifest.RebuiltSwatches.TryGetValue(file.Key, out recorded) && actual == recorded)
@@ -1312,6 +1320,7 @@ namespace SlotsInstaller
                 OperationContext.Report("Checking installed files", ++checkedCount, manifest.Sha256.Count);
             }
             string summary = "Files matching the install record · " + (checkedCount - issues.Count) + " of " + checkedCount;
+            if (keptOnce.Count > 0) summary += " · " + String.Format(keptOnce.Count == 1 ? "{0} big texture kept only in the library and Slotsloader's pak" : "{0} big textures kept only in the library and Slotsloader's pak", keptOnce.Count);
             health.Integrity = summary;
             health.Errors.AddRange(issues);
             return health;
@@ -1350,6 +1359,7 @@ namespace SlotsInstaller
             }
             catch { return null; }
         }
+        internal static InstallManifest ReadManaged(string folder) { return ManagedManifest(folder,null); }
         private static bool ValidManagedManifest(InstallManifest m, string character)
         {
             if (m == null || m.Format != "sf6-slotsloader-installer-v1" || !Regex.IsMatch(m.Id ?? "", @"^[0-9a-f]{32}$") || m.SelectedIds == null || m.Sha256 == null || m.Sha256.Count == 0) return false;

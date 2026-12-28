@@ -21,7 +21,9 @@ namespace SlotsInstaller
         // Files outside natives that Fluffy copies to the game root (reframework\..., dlls).
         // Only Replace-original installs use them; DestinationPath is game-root relative.
         public List<NativeAsset> RootAssets = new List<NativeAsset>();
-        internal bool HasFiles(bool includeRoot) { return Assets.Count > 0 || (includeRoot && RootAssets.Count > 0); }
+        internal bool Setting;   // 25 Dec 2026: an option without files, a switch of the feature it sits under (ModSuite.cs)
+        internal bool HasFiles(bool includeRoot) { return Assets.Count > 0 || (includeRoot && (RootAssets.Count > 0 || Setting)); }
+        internal ModComponent Named(string name) { var c = (ModComponent)MemberwiseClone(); c.Name = name; return c; }
         // A choose-one set in the bundle layout (Reorder bundle). 2026-11-25 (the user: "remove choose one from guesses
         // entirely"): description wording ("Choose one outfit.") no longer makes a choose-one group, a required pick or a
         // default tick. Only this explicit kind blocks an install when two of its options are ticked.
@@ -47,6 +49,15 @@ namespace SlotsInstaller
         // 1.0.16: a main mod shown with its addon archives (LibraryAddons.cs). MergedFrom is the main's own package (it
         // reads files and plans installs); AddonParts are the addons, their options here under "addon:<n>:" ids.
         internal ModPackage MergedFrom;
+        internal SuiteInfo Suite;   // 25 Dec 2026: Wael's all-in-one zip, its parts as options (ModSuite.cs)
+        // The same source with these options. The package someone else is reading stays as it is.
+        internal ModPackage With(List<ModComponent> components, SuiteInfo suite)
+        {
+            var p = new ModPackage { SourcePath = SourcePath, Name = Name, Character = Character, CharacterCodes = CharacterCodes, Components = components, Warnings = Warnings, RootFilesIgnored = RootFilesIgnored, PreviewEntries = PreviewEntries, PreviewSourceStamp = PreviewSourceStamp, Suite = suite };
+            foreach (var kept in PreloadedPreviews) p.PreloadedPreviews[kept.Key] = kept.Value;
+            p.PrepareChoices();
+            return p;
+        }
         internal List<AddonPart> AddonParts;
         private readonly object previewLock = new object();
         private sealed class ComponentIndex

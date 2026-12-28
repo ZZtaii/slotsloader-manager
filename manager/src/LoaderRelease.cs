@@ -15,7 +15,7 @@ namespace SlotsInstaller
     // upstream releases (LoaderPin.Source); a download is allowed only from there (DownloadRefusal).
     internal sealed class LoaderPin
     {
-        internal string Tag, Version, Asset, Sha256, Url, ReleasePage, Origin, Name = "";
+        internal string Tag, Version, Asset, Sha256, Url, ReleasePage, Origin, Name = "", Note = "";   // Note: 28 Dec 2026, what the update brings, one line for the update notice
         internal long Size;
         // 26 Nov 2026: the short name the status lines and errors use ("Downloading Native Core 0.9.32…").
         internal string Label = "Slotsloader";
@@ -129,11 +129,12 @@ namespace SlotsInstaller
             object sizeValue; long size = 0;
             if (e.TryGetValue("size", out sizeValue) && (sizeValue is int || sizeValue is long)) size = Convert.ToInt64(sizeValue, System.Globalization.CultureInfo.InvariantCulture);
             if (size <= 0 || size > 512L * 1024 * 1024) throw Bad(p + "size is not a size in bytes");
+            object noteValue; string note = e.TryGetValue("note", out noteValue) ? UpdateNews.Line(noteValue as string) : "";   // never a reason to refuse an entry
             object nameValue; string name = e.TryGetValue("name", out nameValue) && nameValue is string ? ((string)nameValue).Trim() : "";
             string escaped = Uri.EscapeDataString(release) + "/" + Uri.EscapeDataString(file);
             return new LoaderPin
             {
-                Name = name.Length > 0 ? name : defaultName, Label = label, Tag = release, Version = version, Asset = file, Size = size, Sha256 = sha,
+                Name = name.Length > 0 ? name : defaultName, Note = note, Label = label, Tag = release, Version = version, Asset = file, Size = size, Sha256 = sha,
                 Url = (TestDownloadBase != null ? TestDownloadBase.TrimEnd('/') + "/" : LoaderPin.DownloadPrefix) + escaped,
                 ReleasePage = "https://github.com/" + LoaderPin.Source + "/releases/tag/" + Uri.EscapeDataString(release),
                 Origin = "github.com/" + LoaderPin.Source

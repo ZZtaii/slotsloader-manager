@@ -121,6 +121,28 @@ namespace SlotsInstaller
             return m;
         }
 
+        // Every file link of the materials with where the file keeps it: textures, then GPU buffers (28 Dec 2026, FitCheck.cs and TextureLinks.cs).
+        // Names and links only: a file with a fault elsewhere, which Parse refuses whole, is read. A material without textures gives one entry
+        // with an empty path. A buffer's path has no hash to keep in step (0 and 1 in the game's own files). Null: not readable.
+        internal static List<MdfLink> Links(byte[] b)
+        {
+            if (b == null || b.Length < 16 || BitConverter.ToUInt32(b, 0) != Magic) return null;
+            try
+            {
+                var links = new List<MdfLink>();
+                for (int i = 0; i < BitConverter.ToUInt16(b, 6); i++)
+                {
+                    int at = 16 + i * MaterialEntry, count = BitConverter.ToInt32(b, at + 20), buffers = BitConverter.ToInt32(b, at + 24); if (count < 0 || count > 4096 || buffers < 0 || buffers > 4096) return null;
+                    string material = Str(b, Off(b, at)); long table = BitConverter.ToInt64(b, at + 60), bufferTable = BitConverter.ToInt64(b, at + 68);
+                    if (count == 0) links.Add(new MdfLink { Material = material });
+                    for (int k = 0; k < count; k++) { int entry = checked((int)table + k * TextureEntry + 16); links.Add(new MdfLink { Material = material, At = entry, Path = Str(b, Off(b, entry)) }); }
+                    for (int k = 0; k < buffers; k++) { int entry = checked((int)bufferTable + (2 * k + 1) * BufferEntry); links.Add(new MdfLink { Material = material, At = entry, Path = Str(b, Off(b, entry)) }); }
+                }
+                return links;
+            }
+            catch (Exception ex) { if (ex is ArgumentException || ex is InvalidDataException || ex is OverflowException) return null; throw; }
+        }
+
         // ---- writing (file_re_mdf.py recalculateHashesAndOffsets + write)
         internal static uint Hash8(string s) { return PakHash.Murmur3(Encoding.UTF8.GetBytes(s), 0xFFFFFFFF); }
         internal static uint Hash16(string s) { return PakHash.Murmur3(Encoding.Unicode.GetBytes(s), 0xFFFFFFFF); }

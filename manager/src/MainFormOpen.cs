@@ -145,7 +145,10 @@ namespace SlotsInstaller
         private long packageCacheClock;
 
         // Worker thread: the kept package, the one being read ahead (waited for), else a new read.
-        private ModPackage ReadOpenPackage(string path, string stamp, string sevenZip)
+        // 25 Dec 2026: the Mod Suite's zip with the options this game is offered (ModSuite.cs), read again at every open.
+        private ModPackage ReadOpenPackage(string path, string stamp, string sevenZip) { return Offered(ReadKeptPackage(path, stamp, sevenZip)); }
+        private ModPackage Offered(ModPackage p) { return ModSuite.Offer(p, config); }
+        private ModPackage ReadKeptPackage(string path, string stamp, string sevenZip)
         {
             Task ahead = null;
             long layouts = BundleStore.Version;

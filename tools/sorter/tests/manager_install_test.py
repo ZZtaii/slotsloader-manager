@@ -277,6 +277,31 @@ def main():
     got = {k: v for k, v in tree(g).items() if ".old-" not in k}
     check(got == fresh_tree, "the files end as INSTALL EVERYTHING's")
 
+    print("5b. mods gone from an install (an antivirus, an install cut short): said missing, put back; those left out on the list are not")
+    dll = lambda g, i: os.path.join(g, *dict(KNOWN)[i].split("/"))
+    g = new_game(a.work, "missing")
+    rc, out = run(a, g, "--choose", "all", *src)
+    rc, out = run(a, g, "--check", *src)
+    check(out[0]["state"] == "current" and out[0]["missing"] == [], "everything there: nothing missing")
+    for i in ("color_mod", "profile_mod"):
+        os.remove(dll(g, i))
+    rc, out = run(a, g, "--check", *src)
+    check(out[0]["state"] == "current" and sorted(out[0]["missing"]) == ["color_mod", "profile_mod"], "two DLLs gone: %s" % out[0]["missing"])
+    rc, out = run(a, g, "--choose", "color_mod,profile_mod", *src)
+    check(rc == 0 and out[-1]["installed"] and out[-1]["count"] == 2, "the two installed again (%d zips)" % out[-1]["count"])
+    check({k: v for k, v in tree(g).items() if ".old-" not in k} == fresh_tree, "the files end as INSTALL EVERYTHING's")
+    g = new_game(a.work, "left_out")
+    rc, out = run(a, g, "--choose", "slots_loader,training_lab", *src)
+    rc, out = run(a, g, "--check", *src)
+    check(out[0]["missing"] == [], "a part chosen on the list: what was left out is not missing")
+    os.remove(dll(g, "training_lab"))
+    rc, out = run(a, g, "--check", *src)
+    check(out[0]["missing"] == ["training_lab"], "a chosen one gone: missing (%s)" % out[0]["missing"])
+    rc, out = run(a, g, "--choose", "all", *src)
+    os.remove(dll(g, "color_mod"))
+    rc, out = run(a, g, "--check", *src)
+    check(out[0]["missing"] == ["color_mod"], "chosen since: no longer left out (%s)" % out[0]["missing"])
+
     print("6. the game running: refused, nothing written")
     g = new_game(a.work, "running")
     p = subprocess.run([a.exe, "--install-update", "--game", g, "--running", "1", "--choose", "all"] + src, capture_output=True, text=True,
@@ -299,6 +324,7 @@ def main():
     plugin_before = open(plugin, "rb").read()
     rc, out = run(a, g, "--check", *src)
     check(out[0]["manager_mode"], "Manager mode seen")
+    check(len(out[0]["missing"]) == len(m["packages"]) - 2, "the mods it does not have are named (%s)" % ", ".join(out[0]["missing"]))
     rc, out = run(a, g, "--choose", "all", *src)
     r = out[-1]
     check(rc == 0 and r["installed"], "installed: %d zip(s); left out: %s" % (r["count"], "; ".join(r["left_out"])))

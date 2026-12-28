@@ -121,7 +121,8 @@ namespace SlotsInstaller
                         report.Add("    " + realAddons);
                         check("Options on the Installed page for a replacement (4 Dec 2026, the user: \"we can't do that for the replacement mods. It just takes you to the library instead\"): Save reinstalls the record with the ticked options at the top of the list; Undo puts the earlier options back in the earlier place", delegate { OptionsOnInstalled(form, f); });
                         check("cleanup: Restore original game files leaves no replacement installed (the next suites share Data)", delegate { var e = new ReplaceEngine(f.Game, AppConfig.DataDir, ReplaceSettings.Load()); e.RestoreAll(); Require(e.LoadState().Mods.Count == 0 && !Directory.Exists(Path.Combine(f.Game, "natives")), "cleanup"); });
-                        check("a swap mod's missing base textures (22 Dec 2026): the footer and the Report name the pack, Install stays available, and the pack installed with Replace original ends the note", delegate { BaseTexturesNote(form, f); });
+                        check("a swap mod without its texture pack (28 Dec 2026): Replace original uses the game's own files and says so; with the pack installed its links stay; without it again the installed check says to install the mod again; an extra outfit names the textures only for an older Slotsloader", delegate { SwapWithoutPack(form, f); });
+                        check("parts that don't fit together (28 Dec 2026): the footer and the Report say so in both install modes, and Install stays available", delegate { FitNote(form, f); });
                         check("Uninstall dependencies (22 Dec 2026): Settings → Game files & replacements shows it only while the Manager's Slotsloader or Native Core is installed, inside the row at 1110 wide, without the greyed Install button; one click takes both out with no dialog, REFramework stays and Install dependencies is back; the command line lists first and needs --yes", delegate { UninstallDependencies(form, f); });
                         full("multi-select Uninstall in Mod library and Installed removes both replacements and keeps both sources", delegate { UninstallSelections(form, f, root); });
                         full("game entries left invalidated and Fluffy PAK installs (2.4.2): the banner says \"2 game entries left invalidated by another tool.\" with Repair (compact row, rendered at the device DPI); SF6 or Fluffy running refuses inline; Repair restores both (the Fluffy-owned entry stays) with the result inline and no popup; both Fluffy instances are watched, also with an unreadable Manager record; an invalidate install uninstalls from the Installed page (entry restored) and Undo zeroes it again", delegate { FluffyPakUiChecks.Run(root, probe); });
@@ -1924,41 +1925,62 @@ namespace SlotsInstaller
             }
         }
 
-        // 22 Dec 2026 (BaseTextures.cs): a swap mod names its missing base pack in the footer, the Report and the result;
-        // Install stays available, and installing the pack with Replace original ends the note.
-        private static void BaseTexturesNote(MainForm form, ReplaceChecks.Fixture f)
+        // 28 Dec 2026 (TextureLinks.cs)
+        private static void SwapWithoutPack(MainForm form, ReplaceChecks.Fixture f)
         {
-            const string T = "Product/Model/esf/esf028/C01/01/esf028_000_01_Body_ALBD.tex";
-            ReplaceChecks.Put(f.Mods, "swap/modinfo.ini", System.Text.Encoding.UTF8.GetBytes("name=Mai swap to Ryu\r\n"));
-            ReplaceChecks.Put(f.Mods, "swap/natives/stm/product/model/esf/esf001/001/01/esf001_001_01.mesh.230110883", System.Text.Encoding.UTF8.GetBytes("MESH"));
-            ReplaceChecks.Put(f.Mods, "swap/natives/stm/product/model/esf/esf001/001/01/esf001_001_01.mdf2.40", System.Text.Encoding.Unicode.GetBytes("MDF\0Body\0" + T + "\0"));
-            ReplaceChecks.Put(f.Mods, "swapbase/modinfo.ini", System.Text.Encoding.UTF8.GetBytes("name=!BASE: Mai C1 ORIGINAL TEXTURE FILES\r\n"));
-            ReplaceChecks.Put(f.Mods, "swapbase/natives/stm/" + T + "." + GameReference.Tables(f.Game).TexVersion, ReplaceChecks.Tex(128));
-            var engine = new ReplaceEngine(f.Game, AppConfig.DataDir, ReplaceSettings.Load()); string id = null;
+            const string M = "natives/stm/product/model/esf/esf001/001/01/esf001_001_01", T = "Product/Model/esf/esf028/C01/01/esf028_000_01_Body_ALBD.tex", Own = "Product/Model/esf/esf028/000/01/esf028_000_01_Body_ALBD.tex";
+            string suffix = "." + GameReference.Tables(f.Game).TexVersion, own = "natives/stm/" + Own.ToLowerInvariant() + suffix; Func<string, byte[]> text = System.Text.Encoding.UTF8.GetBytes;
+            ReplaceChecks.Put(f.Mods, "swap/modinfo.ini", text("name=Mai swap to Ryu\r\n")); ReplaceChecks.Put(f.Mods, "swap/" + M + ".mesh.230110883", FitNoteChecks.Mesh("Body")); ReplaceChecks.Put(f.Mods, "swap/" + M + "_v00.mdf2.31", FitNoteChecks.Mdf("Body=" + T));
+            ReplaceChecks.Put(f.Mods, "swapbase/modinfo.ini", text("name=!BASE: Mai C1 ORIGINAL TEXTURE FILES\r\n")); ReplaceChecks.Put(f.Mods, "swapbase/natives/stm/" + T + suffix, ReplaceChecks.Tex(128));
+            ReplaceChecks.Put(f.Game, own, ReplaceChecks.Tex(128));   // the game's own texture
+            var engine = new ReplaceEngine(f.Game, AppConfig.DataDir, ReplaceSettings.Load());
             Func<Control, string> allText = null; allText = c => c.Text + "\n" + String.Concat(c.Controls.Cast<Control>().Select(allText));
             Action open = delegate { ShowLibrary(form); Call(form, "LoadPackage", new LibraryEntry { SourcePath = f.Mod("swap"), Name = "swap" }); WaitIdle(form); };
+            Func<string> link = () => Mdf2File.Links(File.ReadAllBytes(Path.Combine(f.Game, (M + "_v00.mdf2.31").Replace('/', '\\')))).Single().Path; Func<ReplaceMod> record = () => engine.LoadState().Mods.Single(m => ReplacePlanner.SameSource(m.SourcePath, f.Mod("swap")));
+            Action install = delegate { Call(form, "InstallReplacement"); WaitIdle(form); Application.DoEvents(); };
+            string dll = Path.Combine(f.Game, OutfitLinks.LoaderDll), real = Path.Combine(f.Game, "amd_ags_x64_real.dll"); byte[] was = File.ReadAllBytes(dll); bool hadReal = File.Exists(real);
             try
             {
-                Call(form, "SetInstallMode", InstallModes.Slot, true); open(); Label details = Get<Label>(form, "planDetails"); CompositionPlan plan = Get<CompositionPlan>(form, "plan");
-                Require(!form.IsReplaceMode && plan.CanInstall && plan.BaseTextures.SequenceEqual(new[] { "Mai C1" }) && details.Text == "Base textures missing: Mai C1 · see Report" && Get<FlatButton>(form, "installButton").Enabled, "without the pack: " + details.Text + " / " + String.Join(" | ", plan.Errors.Concat(plan.BaseTextures)));
-                using (var report = (Form)Call(form, "CreateOutfitHealthReport", new object[] { null })) Require(allText(report).Contains("!BASE: Mai C1 ORIGINAL TEXTURE FILES"), "the Report must name the pack");
-                // The same swap with Replace original: footer, Report, result, the installed check; then the pack ends it
-                Call(form, "SetInstallMode", InstallModes.Replace, true); WaitIdle(form); ReplacePlan replacing = Get<ReplacePlan>(form, "replacePlan");
-                Require(form.IsReplaceMode && replacing.CanInstall && replacing.BaseTextures.SequenceEqual(new[] { "Mai C1" }) && details.Text.EndsWith("Base textures missing: Mai C1 · see Report") && Get<FlatButton>(form, "installButton").Enabled, "Replace original without the pack: " + details.Text);
-                using (var report = (Form)Call(form, "CreateHealthReport", replacing)) Require(allText(report).Contains("!BASE: Mai C1 ORIGINAL TEXTURE FILES"), "the Replace original Report must name the pack");
-                Call(form, "InstallReplacement"); WaitIdle(form); Application.DoEvents();
-                ReplaceMod swapped = engine.LoadState().Mods.Single(m => ReplacePlanner.SameSource(m.SourcePath, f.Mod("swap"))); id = swapped.Id;
-                Require(Get<Label>(form, "statusText").Text.EndsWith("Base textures missing: Mai C1 · see Report"), "result: " + Get<Label>(form, "statusText").Text);
-                Require(engine.CheckInstalledFiles(swapped.Id).Count(i => i.Level == "warn" && i.Text.Contains("!BASE: Mai C1")) == 1, "the check of the installed replacement must name the pack");
-                ModPackage pack = PackageReader.Load(f.Mod("swapbase"), ""); ReplacePlan prepared;
-                id = ReplacePlanner.PrepareAndInstall(Composer.Plan(pack, Composer.DefaultSelection(pack, true), true), "", engine, pack.Name, false, null, out prepared).Id;
-                open(); plan = Get<CompositionPlan>(form, "plan");
-                Require(!engine.CheckInstalledFiles(swapped.Id).Any(i => i.Text.Contains("Base textures")), "the installed replacement with the pack");
-                Require(Get<ReplacePlan>(form, "replacePlan").BaseTextures.Count == 0 && !details.Text.Contains("Base textures"), "Replace original with the pack: " + details.Text);
-                Call(form, "SetInstallMode", InstallModes.Slot, true); WaitIdle(form); plan = Get<CompositionPlan>(form, "plan");
-                Require(plan.CanInstall && plan.BaseTextures.Count == 0 && !details.Text.Contains("Base textures"), "with the pack: " + details.Text);
+                Call(form, "SetInstallMode", InstallModes.Slot, true); open(); Label details = Get<Label>(form, "planDetails");
+                Require(Get<CompositionPlan>(form, "plan").CanInstall && details.Text == "Textures missing · see Report" && Get<FlatButton>(form, "installButton").Enabled, "extra outfit, an older Slotsloader: " + details.Text);
+                File.WriteAllText(dll, "a loader with " + OutfitEffects.FillsMark + " in it"); if (!hadReal) File.WriteAllText(real, "x");
+                open(); Require(!details.Text.Contains("missing"), "extra outfit, a Slotsloader that fills textures in: " + details.Text);
+                File.WriteAllBytes(dll, was); if (!hadReal) File.Delete(real);
+                Call(form, "SetInstallMode", InstallModes.Replace, true); WaitIdle(form); ReplacePlan plan = Get<ReplacePlan>(form, "replacePlan");
+                Require(plan.CanInstall && plan.Fixed == 1 && !details.Text.Contains("missing") && details.Text.Contains("1 auto-fixed"), "Replace original without the pack: " + details.Text);
+                using (var report = (Form)Call(form, "CreateHealthReport", plan)) Require(allText(report).Contains("1 link of the mod's materials led nowhere (its texture pack isn't installed): it uses the game's own file now."), "the Report: " + allText(report));
+                install(); Require(link() == Own && !engine.CheckInstalledFiles(record().Id).Any(i => i.Level == "warn"), "installed without the pack: " + link());
+                // The pack: the swap's own link stays, now and after a check from the cache
+                ModPackage pack = PackageReader.Load(f.Mod("swapbase"), ""); ReplacePlan prepared; string packId = ReplacePlanner.PrepareAndInstall(Composer.Plan(pack, Composer.DefaultSelection(pack, true), true), "", engine, pack.Name, false, null, out prepared).Id;
+                open(); plan = Get<ReplacePlan>(form, "replacePlan"); Require(plan.Fixed == 0, "with the pack nothing is repaired: " + details.Text);
+                install(); Require(link() == T && !engine.CheckInstalledFiles(record().Id).Any(i => i.Level == "warn"), "installed with the pack: " + link());
+                engine.Uninstall(packId); Require(engine.CheckInstalledFiles(record().Id).Count(i => i.Level == "warn" && i.Text.EndsWith("Install the mod again: it uses the game's own textures then.")) == 1, "the pack is gone: " + String.Join(" | ", engine.CheckInstalledFiles(record().Id).Select(i => i.Text)));
+                open(); install(); Require(link() == Own && !engine.CheckInstalledFiles(record().Id).Any(i => i.Level == "warn"), "installed again: " + link());
+                // Another installed mod replaced the texture the swap now uses: said in the footer and the Report, Install stays available; not once that mod is gone, nor with the pack
+                ReplaceChecks.Put(f.Mods, "goth/modinfo.ini", text("name=Mai Goth\r\n")); ReplaceChecks.Put(f.Mods, "goth/" + own, ReplaceChecks.Tex(256));
+                ModPackage goth = PackageReader.Load(f.Mod("goth"), ""); string gothId = ReplacePlanner.PrepareAndInstall(Composer.Plan(goth, Composer.DefaultSelection(goth, true), true), "", engine, goth.Name, false, null, out prepared).Id;
+                const string Said = "This swap uses Mai Outfit 1's textures, which 'Mai Goth' has replaced. Install the Mai C1 texture pack first to keep the original look.";
+                open(); plan = Get<ReplacePlan>(form, "replacePlan"); Require(plan.CanInstall && Get<FlatButton>(form, "installButton").Enabled && plan.Items.Count(i => i.Level == "warn" && i.Text == Said) == 1 && details.Text == "Another mod replaced textures it uses · View report", "replaced by another mod: " + details.Text + " | " + String.Join(" | ", plan.Items.Where(i => i.Level == "warn").Select(i => i.Text)));
+                using (var report = (Form)Call(form, "CreateHealthReport", plan)) Require(allText(report).Contains(Said), "the Report names the mod and the pack: " + allText(report));
+                install(); Require(link() == Own && !record().Notes.Any(TextureLinks.IsNote), "installed with the warning: " + link() + " " + String.Join(" | ", record().Notes));
+                packId = ReplacePlanner.PrepareAndInstall(Composer.Plan(pack, Composer.DefaultSelection(pack, true), true), "", engine, pack.Name, false, null, out prepared).Id; open(); Require(!Get<ReplacePlan>(form, "replacePlan").Items.Any(i => TextureLinks.IsNote(i.Text)), "warned with the pack installed: " + details.Text);
+                engine.Uninstall(packId); engine.SetEnabled(gothId, false); open(); Require(!Get<ReplacePlan>(form, "replacePlan").Items.Any(i => TextureLinks.IsNote(i.Text)), "warned about a mod that is switched off: " + details.Text);
+                engine.Uninstall(gothId);
             }
-            finally { if (id != null) engine.RestoreAll(); Call(form, "SetInstallMode", InstallModes.Replace, true); ShowLibrary(form); WaitIdle(form); }
+            finally { File.WriteAllBytes(dll, was); if (!hadReal && File.Exists(real)) File.Delete(real); engine.RestoreAll(); File.Delete(Path.Combine(f.Game, own.Replace('/', '\\'))); Call(form, "SetInstallMode", InstallModes.Replace, true); ShowLibrary(form); WaitIdle(form); }
+        }
+
+        private static void FitNote(MainForm form, ReplaceChecks.Fixture f)
+        {
+            Func<Control, string> allText = null; allText = c => c.Text + "\n" + String.Concat(c.Controls.Cast<Control>().Select(allText));
+            try
+            {
+                FitNoteChecks.Window(f, () => Get<Label>(form, "planDetails").Text,
+                    delegate { using (var report = (Form)(form.IsReplaceMode ? Call(form, "CreateHealthReport", Get<ReplacePlan>(form, "replacePlan")) : Call(form, "CreateOutfitHealthReport", new object[] { null }))) return allText(report); },
+                    delegate(bool replace) { Call(form, "SetInstallMode", replace ? InstallModes.Replace : InstallModes.Slot, true); ShowLibrary(form); Call(form, "LoadPackage", new LibraryEntry { SourcePath = f.Mod("fit"), Name = "fit" }); WaitIdle(form); },
+                    () => Get<FlatButton>(form, "installButton").Enabled);
+            }
+            finally { Call(form, "SetInstallMode", InstallModes.Replace, true); ShowLibrary(form); WaitIdle(form); }
         }
 
         private static void UninstallDependencies(MainForm form, ReplaceChecks.Fixture f)

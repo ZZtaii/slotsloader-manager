@@ -6,12 +6,12 @@ using System.Windows.Forms;
 namespace SlotsInstaller
 {
     // 2.5.9: icons at the right end of the status bar (the user's request, with a short hover each), left to right:
-    // Discord (opens the invite), bug (hover only: where to report), coffee (opens the Patreon post).
+    // Patreon (the page), coffee (the Patreon post), Discord (the invite). 28 Dec 2026 (the user): Patreon in place of the bug icon, this order.
     internal sealed partial class MainForm
     {
         internal const string DiscordUrl = "https://discord.gg/9Vr2SJ3";
         internal const string PatreonUrl = "https://www.patreon.com/ZZtai/posts/buy-me-coffee-167011360";
-        internal const string DiscordHint = "Join the Discord", BugHint = "Found a bug? Report it on Discord or Nexus", CoffeeHint = "Love it? Support me";
+        internal const string DiscordHint = "Modding Haven, @zain37", PatreonHint = "Mods, polls, WIPs", CoffeeHint = "Love it? Support me";
         private ToolTip supportTip;
         private readonly List<IconLink> supportIcons = new List<IconLink>();
 
@@ -19,9 +19,9 @@ namespace SlotsInstaller
         {
             var host = new Panel { Dock = DockStyle.Right, BackColor = Palette.Sidebar, Name = "supportLinks", Margin = Padding.Empty };
             if (supportTip == null) { supportTip = new ToolTip { InitialDelay = 250, ShowAlways = true }; Disposed += delegate { supportTip.Dispose(); }; }
-            AddSupportIcon(ButtonGlyph.Chat, "discordLink", DiscordHint, DiscordUrl);
-            AddSupportIcon(ButtonGlyph.Bug, "bugHint", BugHint, null);
+            AddSupportIcon(ButtonGlyph.Patreon, "patreonLink", PatreonHint, AuthorUrl);
             AddSupportIcon(ButtonGlyph.Coffee, "coffeeLink", CoffeeHint, PatreonUrl);
+            AddSupportIcon(ButtonGlyph.Chat, "discordLink", DiscordHint, DiscordUrl);
             for (int i = supportIcons.Count - 1; i >= 0; i--) host.Controls.Add(supportIcons[i]);   // Dock=Left: the last added is leftmost
             Action size = delegate
             {
@@ -125,8 +125,7 @@ namespace SlotsInstaller
         private void AddSupportIcon(ButtonGlyph glyph, string name, string hint, string url)
         {
             var icon = new IconLink { Glyph = glyph, Dock = DockStyle.Left, BackColor = Palette.Sidebar, Name = name, AccessibleName = hint, Tag = url };
-            if (url != null) icon.Click += delegate { OpenReleasePage(url); };
-            else { icon.Cursor = Cursors.Default; icon.AccessibleRole = AccessibleRole.StaticText; }
+            icon.Click += delegate { OpenReleasePage(url); };
             supportTip.SetToolTip(icon, hint);
             supportIcons.Add(icon);
         }

@@ -164,7 +164,7 @@ namespace SlotsInstaller
             Assembly app = typeof(UiAudit).Assembly;
             foreach (Type type in app.GetTypes())
             {
-                if (type == typeof(UiAudit)) continue;
+                if (type == typeof(UiAudit) || type == typeof(ToolTip)) continue;   // the hover class itself (LangControls.cs) puts no hover anywhere
                 foreach (MethodBase method in type.GetMethods(All).Cast<MethodBase>().Concat(type.GetConstructors(All)))
                 {
                     MethodBody body; try { body = method.GetMethodBody(); } catch (Exception) { continue; }

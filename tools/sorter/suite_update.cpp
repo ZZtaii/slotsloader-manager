@@ -39,6 +39,8 @@ namespace {
 // settings.ini: the highest suite of a signed manifest this Manager read; a lower one (an older signed manifest replayed) is refused,
 // with or without a game folder (the game folder's state.json keeps its own, run_check)
 constexpr const char* kSeenSuiteSetting = "highest_verified_suite";
+// settings.ini: the packages the player left out on the Home's list (ids, commas): never said to be missing
+constexpr const char* kLeftOutSetting = "left_out";
 
 constexpr const char* kSelfId = "mod_sorter";   // the Manager's entry in the manifest's "tools" (the Mod Sorter's id, kept)
 constexpr const char* kBaseProof = "dinput8.dll";                 // REFramework is there: any build, never touched
@@ -195,9 +197,11 @@ Plan manager_plan(const Manifest& m, const ManifestPackage* base, const std::wst
                 if (in->version.empty() || !parse_version(in->version) || newer(p.version, in->version)) left->push_back(p.id + ": " + no);
                 continue;
             }
-            if (!newer(p.version, in->version)) continue;
+            const bool repair = needs_repair(*in, p.version);
+            if (!newer(p.version, in->version) && !repair) continue;
             if (!p.requires_bad.empty()) { left->push_back(p.id + " " + p.version + ": " + p.requires_bad); continue; }
             plan.items.push_back({ p, in->version });
+            plan.items.back().repair = repair;
             continue;
         }
         if (!listed(chosen, p.id)) continue;
@@ -474,6 +478,53 @@ std::vector<std::string> suite_choice_closure(const SuiteCheck& c, const std::ve
     return out;
 }
 
+namespace {
+
+std::vector<std::string> left_out_ids() {
+    std::vector<std::string> v;
+    const std::string s = settings_value(kLeftOutSetting);
+    for (size_t a = 0; a < s.size();) {
+        const size_t b = std::min(s.find(',', a), s.size());
+        if (b > a) v.push_back(s.substr(a, b - a));
+        a = b + 1;
+    }
+    return v;
+}
+
+void save_left_out(const std::vector<std::string>& v) {
+    std::string s;
+    for (auto& id : v) s += (s.empty() ? "" : ",") + id;
+    if (s != settings_value(kLeftOutSetting)) save_settings_value(kLeftOutSetting, s);
+}
+
+// The list's choice was installed: what it left out is the player's word, what it took no longer is
+void choice_kept(const SuiteCheck& c, const std::vector<std::string>& chosen) {
+    std::vector<std::string> v;
+    for (auto& p : c.packages)
+        if (!p.present && !p.managed && !listed(chosen, p.id)) v.push_back(p.id);
+    save_left_out(v);
+}
+
+}  // namespace
+
+bool suite_left_out(const std::string& id) { return listed(left_out_ids(), id); }
+
+void suite_set_left_out(const std::string& id, bool out) {
+    std::vector<std::string> v = left_out_ids();
+    v.erase(std::remove(v.begin(), v.end(), id), v.end());
+    if (out) v.push_back(id);
+    save_left_out(v);
+}
+
+std::vector<std::string> suite_missing(const SuiteCheck& c) {
+    std::vector<std::string> v;
+    if (c.state != SuiteCheck::Current && c.state != SuiteCheck::Available) return v;
+    const std::vector<std::string> out = left_out_ids();
+    for (auto& p : c.packages)
+        if (!p.present && !listed(out, p.id)) v.push_back(p.id);
+    return v;
+}
+
 SuiteInstall suite_install(const std::wstring& game_dir, const SuiteCheck& c, const std::string& lang, bool game_running,
                            Progress* progress, const std::vector<std::string>* chosen, const std::wstring& assets, bool replace_ref) {
     SuiteInstall out;
@@ -523,6 +574,7 @@ SuiteInstall suite_install(const std::wstring& game_dir, const SuiteCheck& c, co
     out.version = plan.suite;
     if (plan.items.empty()) {
         out.ok = out.nothing = true;
+        if (chosen) choice_kept(c, *chosen);
         cleanup(p, log);
         return out;
     }
@@ -577,6 +629,7 @@ SuiteInstall suite_install(const std::wstring& game_dir, const SuiteCheck& c, co
     cleanup(p, log);                                   // the game is closed: the old copies go now
     out.ok = true;
     out.count = (int)plan.items.size();
+    if (chosen) choice_kept(c, *chosen);
     return out;
 }
 
@@ -740,6 +793,7 @@ void suite_log(const std::wstring& game_dir, const std::string& line) {
 }
 
 std::string suite_line_text(const SuiteLine& l, const std::string& lang) {
+    if (!l.from.empty() && l.from == l.to) return text::format(text::tr(lang, text::Word::LineRepair), {l.name, l.to});   // PlanItem::repair
     return text::format(text::tr(lang, text::Word::Line), {l.name, l.from, l.to});
 }
 
@@ -763,6 +817,9 @@ std::string suite_check_json(const SuiteCheck& c) {
         j += std::string(k ? "," : "") + "{\"id\":" + json_text(p.id) + ",\"version\":" + json_text(p.version) + ",\"installed\":" +
              (p.present ? json_text(p.installed) : std::string("null")) + (p.managed ? ",\"managed\":true" : "") + "}";
     }
+    j += "],\"missing\":[";
+    const std::vector<std::string> miss = suite_missing(c);
+    for (size_t k = 0; k < miss.size(); ++k) j += std::string(k ? "," : "") + json_text(miss[k]);
     return j + "]}";
 }
 

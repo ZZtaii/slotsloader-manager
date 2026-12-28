@@ -222,7 +222,7 @@ size_t patch_scene_minimal(std::vector<uint8_t>& data,
         // chain settings (a mod's own were left behind: sleeves held by them stayed in bind pose)
         bool is_chain_user = low.find("chain.user") != std::string::npos
                           || low.find("havok.user") != std::string::npos
-                          || low.find("_jcs.user") != std::string::npos
+                          || low.find("jcs.user") != std::string::npos   // (Dee Jay's Outfit 1: esf011_001_01jcs.user, no "_")
                           || low.find("_shape.user") != std::string::npos
                           || low.find("_aogeo.user") != std::string::npos;
         bool is_userdata = is_ccvd || is_chain_user;
@@ -1194,6 +1194,12 @@ int texture_mip_check(std::vector<uint8_t>& b, bool repair, int* repaired) {
         const uint64_t row = block ? ((mw + 3) / 4) * unit : uint64_t(mw) * unit;
         off += row * (block ? (mh + 3) / 4 : mh);
     }
+    // ...or fills it but for the levels after the last one the table names, down to 1x1: a tool that wrote them and left them
+    // out of the table (Cow girl Mai C2, itsB00, 4000x4000 BC7: ten levels named, twelve written; its body was left out).
+    for (int i = n; off < b.size() && i < 16 && (std::max(w, h) >> i) > 0; i++) {
+        const uint32_t mw = std::max(1, w >> i), mh = std::max(1, h >> i);
+        off += uint64_t(block ? ((mw + 3) / 4) * unit : mw * unit) * (block ? (mh + 3) / 4 : mh);
+    }
     if (off != b.size()) return bad;
     off = rd<uint64_t>(b, 40);
     for (int i = 0; i < n; i++) {
@@ -1351,21 +1357,29 @@ bool modernize_mdf2(const std::vector<uint8_t>& mod, const std::vector<uint8_t>&
     return true;
 }
 
+static std::string mdf_texture_key(std::string s) {
+    size_t a = s.find_first_not_of("@ ");
+    s = a == std::string::npos ? std::string() : s.substr(a);
+    for (auto& c : s) c = c == '\\' ? '/' : char(std::tolower((unsigned char)c));
+    for (size_t q; (q = s.find("//")) != std::string::npos; ) s.erase(q, 1);
+    return s;
+}
+std::vector<MdfBinding> mdf2_texture_bindings(const std::vector<uint8_t>& data) {
+    std::vector<MdfBinding> out;
+    std::vector<MdfMat> mats;
+    if (!mdf_read(data, mats)) return out;
+    for (auto& m : mats) for (auto& t : m.tex) out.push_back({m.name, t.param, t.path, mdf_texture_key(t.path)});
+    return out;
+}
+
 size_t mdf2_rebind_textures(std::vector<uint8_t>& data,
                             const std::unordered_map<std::string, std::string>& to) {
     std::vector<MdfMat> mats;
     if (!mdf_read(data, mats)) return 0;
-    auto norm = [](std::string s) {
-        size_t a = s.find_first_not_of("@ ");
-        s = a == std::string::npos ? std::string() : s.substr(a);
-        for (auto& c : s) c = c == '\\' ? '/' : char(std::tolower((unsigned char)c));
-        for (size_t q; (q = s.find("//")) != std::string::npos; ) s.erase(q, 1);
-        return s;
-    };
     size_t n = 0;
     for (auto& m : mats)
         for (auto& t : m.tex) {
-            auto it = to.find(norm(t.path));
+            auto it = to.find(mdf_texture_key(t.path));
             if (it == to.end()) continue;
             // the new path goes to the end of the file, the binding points at it (as modernize_mdf2)
             const uint64_t at = data.size();

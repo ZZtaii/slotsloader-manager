@@ -284,6 +284,10 @@ std::string manifest_json(const Manifest& m) {
 }
 
 // ---- the plan ----------------------------------------------------------------------------------------------------------------------
+bool needs_repair(const Installed& in, const std::string& release) {
+    return in.loader_gone && !newer(release, in.version) && !newer(in.version, release);
+}
+
 Plan make_plan(const Manifest& m, const std::vector<Installed>& installed, bool manager_mode, const std::string& ignored,
                const NewRules& rules) {
     Plan plan;
@@ -318,9 +322,11 @@ Plan make_plan(const Manifest& m, const std::vector<Installed>& installed, bool 
                 if (in->version.empty() || !parse_version(in->version) || newer(p.version, in->version)) plan.notes.push_back(p.id + ": " + no);
                 continue;
             }
-            if (!newer(p.version, in->version)) continue;
+            const bool repair = needs_repair(*in, p.version);
+            if (!newer(p.version, in->version) && !repair) continue;
             if (!p.requires_bad.empty()) { blocked[p.id] = p.requires_bad; plan.notes.push_back(p.id + " " + p.version + ": not offered (" + p.requires_bad + ")"); continue; }
             plan.items.push_back({ p, in->version });
+            plan.items.back().repair = repair;
             continue;
         }
         if (!p.offer_new) continue;                  // a package not installed and not offered as new: left out, as always
@@ -403,7 +409,7 @@ Plan make_plan(const Manifest& m, const std::vector<Installed>& installed, bool 
 }
 
 std::string plan_item_text(const PlanItem& it) {
-    std::string s = it.pkg.id + (it.fresh ? " new " + it.pkg.version : " " + it.from + " -> " + it.pkg.version);
+    std::string s = it.pkg.id + (it.repair ? " " + it.pkg.version + " again (the game's own amd_ags_x64.dll took the loader's place)" : it.fresh ? " new " + it.pkg.version : " " + it.from + " -> " + it.pkg.version);
     if (!it.needed_by.empty()) s += ", for " + it.needed_by;
     return s;
 }

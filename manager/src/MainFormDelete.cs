@@ -338,7 +338,7 @@ namespace SlotsInstaller
             bool keepFiles;
             if (!ArchiveDeleteChoice(new[] { source }, out keepFiles)) return;
             DeleteRuns++;
-            Work("Moving " + label + " to the Recycle Bin\u2026", delegate { if (keepFiles) Engine().KeepArchivePayloads(new[] { source }); return LibraryDelete.Run(source, libraries, kept, bin, false); },
+            Work("Moving " + label + " to the Recycle Bin\u2026", delegate { if (keepFiles) Engine().KeepArchivePayloads(new[] { source }); OutfitLinks.BeforeSourceGoes(new[] { source }, config.CostumeRoot, config.SevenZipPath); return LibraryDelete.Run(source, libraries, kept, bin, false); },
                 delegate(LibraryDelete.Outcome outcome) { LibraryDeleteDone(group, label, source, libraries, kept, bin, outcome); });
         }
         private static bool SamePath(string a, string b)
@@ -352,7 +352,7 @@ namespace SlotsInstaller
             {
                 // Never a silent permanent delete: the one question of this feature (PolishChecks.PopupAllowList).
                 if (!AskPermanentDelete(label, outcome.Unavailable)) { SetPageStatus(libraryPage, "Kept " + label + ": the Recycle Bin can't take it (" + outcome.Unavailable + ").", Palette.Muted); return; }
-                Work("Deleting " + label + "\u2026", delegate { return LibraryDelete.Run(source, libraries, kept, bin, true); },
+                Work("Deleting " + label + "\u2026", delegate { OutfitLinks.BeforeSourceGoes(new[] { source }, config.CostumeRoot, config.SevenZipPath); return LibraryDelete.Run(source, libraries, kept, bin, true); },
                     delegate(LibraryDelete.Outcome again) { LibraryDeleteDone(group, label, source, libraries, kept, bin, again); });
                 return;
             }

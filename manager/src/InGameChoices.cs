@@ -47,7 +47,9 @@ namespace SlotsInstaller
         {
             var menu = new Menu();
             if (plan == null || plan.ReplaceMode || plan.Errors.Count > 0 || plan.Layers.Count < 2) return menu;
-            List<ModComponent> free = plan.Layers.Where(c => !Composer.IsBase(c) && c.Assets.Count > 0).ToList();
+            // 28 Dec 2026: options with effects alone are no choice (the outfit's scene names its effects, no option switches them): worn, the last one wins
+            Func<ModComponent, bool> costume = c => c.Assets.Any(a => !Installer.ForEffects(a.DestinationPath));
+            List<ModComponent> free = plan.Layers.Where(c => !Composer.IsBase(c) && costume(c)).ToList();
             var paths = free.ToDictionary(c => c, Paths);
             // 3 Dec 2026 (release review): options meant to stack are never one choice. When one of two options sharing a
             // file requires the other (Requirement=) or ships only some of its files (a recolor over a jacket), both stay
@@ -68,7 +70,7 @@ namespace SlotsInstaller
                 for (int k = i + 1; k < free.Count && !overlap; k++) overlap = paths[free[i]].Overlaps(paths[free[k]]);
             if (!overlap && !every) return menu;
             var options = free.ToList();
-            if (options.Count == plan.Layers.Count) { menu.KeptOwn = options[0]; options.RemoveAt(0); }
+            if (options.Count == plan.Layers.Count(costume)) { menu.KeptOwn = options[0]; options.RemoveAt(0); }
             // The folder must be the own files with the choices laid over them in order
             foreach (var kv in plan.Files)
             {

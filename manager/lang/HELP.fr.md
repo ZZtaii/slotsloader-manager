@@ -113,6 +113,15 @@ Dans l'onglet Installés, **Rapport** vérifie les fichiers déployés du rempla
 
 Après une mise à jour de SF6 ou une vérification des fichiers dans Steam, l'avertissement sur les fichiers du jeu propose **Réappliquer**. Vous pouvez aussi utiliser **Réglages → Fichiers du jeu et remplacements → Tout réappliquer**. La désinstallation restaure exactement les fichiers d'origine et ne garde aucune copie : réinstallez depuis la Bibliothèque pour retrouver le mod.
 
+### SF6 Mod Suite
+
+Le ZIP tout-en-un de Wael a une case pour chaque fonction : Recording Manager, Color Mod, Custom Combos, Training Lab et Zen Mode, avec leurs éléments plus petits un peu en retrait. Cochez ce que vous voulez et appuyez sur **Installer**. Pour changer plus tard, modifiez les cases et installez à nouveau.
+
+- Votre REFramework reste tel quel. La copie de la suite n'est jamais installée.
+- Slotsloader et Native Core n'ont une case que si la copie de la suite est plus récente que la vôtre, ou si vous n'en avez pas. Chacun est installé à part, et Slotsloader reste en mode Manager.
+- **Hors ligne uniquement** arrête tout ce que la suite fait en ligne. Le jeu en ligne de SF6 reste tel quel. Dans le jeu, c'est **Désactiver les fonctions en ligne**, dans Options > Interface > Autres réglages. Il reste tel que vous l'avez réglé quand vous désinstallez la suite.
+- Un ZIP plus récent de la suite met à jour celle qui est installée et garde vos cases.
+
 ## Corrections automatiques
 > Ce que le Manager répare dans les anciens mods pendant leur installation.
 
@@ -122,6 +131,7 @@ Les mods sont faits pour le jeu tel qu'il était le jour de leur publication. Ch
 - Les fichiers de couleurs à la structure de 2023 sont convertis à la structure actuelle.
 - Les textures à l'ancien suffixe `.tex.143230113`, et les meshes à un suffixe plus ancien, sont renommés à la version actuelle.
 - Les tables de mips de texture au pas de ligne erroné, ou dont des niveaux sont dimensionnés d'après une hauteur arrondie au-dessus, sont réparées. Les installations en stage ajouté reçoivent la même correction.
+- Une texture qui est l'image d'origine de SF6 en plus basse résolution est remplacée par la version plus nette de SF6. Les images propres au mod restent telles quelles.
 - Les fichiers de pastilles de couleur obsolètes de l'écran de sélection sont reconstruits à partir du fichier actuel du jeu, en gardant les couleurs du mod.
 - Les fichiers de stage et de scène dont la signature de type date d'avant une mise à jour du jeu reçoivent la signature actuelle, y compris dans le `.pak` du mod, quand les fichiers du jeu montrent que la structure n'a pas changé. Les installations en stage ajouté reçoivent la même correction.
 
@@ -178,6 +188,8 @@ Un mod de stage s'ouvre avec **MODE** proposant **Stage ajouté** (nécessite le
 ### Ajouter à la tenue
 **Ajouter à la tenue** copie uniquement les options cochées (une coiffure d'un pack, par exemple) dans une tenue ajoutée déjà installée par le Manager. Les fichiers de même nom sont remplacés et rien d'autre ne change. Les fichiers faits pour un autre emplacement de tenue ne peuvent pas y aller : ces tenues ne peuvent donc pas être choisies. La page Installés montre ce qui a été ajouté ; **Pièces ajoutées** les réordonne ou les retire (celle du haut l'emporte).
 
+Un mod de VFX d'un personnage, par exemple de nouveaux projectiles, peut ainsi aller sur une seule tenue ajoutée : ouvrez-le, choisissez **Tenue ajoutée**, puis **Ajouter à la tenue**. Seule cette tenue les montre. Les mods de tenue qui ont leurs propres VFX les apportent aussi. Les VFX communs à tous les personnages, comme les étincelles des coups, restent ceux du jeu : utilisez **Remplacer l'original** pour ceux-là.
+
 ### Modifier les options
 Sur la page Installés, sélectionnez une tenue ou un remplacement et cliquez sur **Options**. Toutes les options de son mod sont listées, celles installées marquées « installée » ; cochez-en d'autres et cliquez sur **Utiliser**. Annuler remet les précédentes. Shift+clic ouvre plutôt la Bibliothèque. Deux emplacements ou plus issus d'un même mod apparaissent sur une seule ligne « N emplacements » ; cliquez sur sa flèche pour voir chaque emplacement.
 
@@ -189,6 +201,16 @@ L'icône de dé (**Liste aléatoire**) définit ce que choisit Aléatoire : **D
 
 ### Recettes de tenue
 Une recette décrit une tenue : son mod, ses options et les pièces ajoutées par-dessus, dans l'ordre. Sur la page Installés, l'icône **Recettes** (ou **Recettes** sur une tenue) les liste : **Installer en tenue ajoutée** crée une nouvelle tenue à partir de l'une d'elles, et **Nouvelle recette** ouvre l'éditeur, rempli avec la tenue sélectionnée et ses pièces ajoutées. Une recherche « recettes » ou « rc » trouve les tenues qui correspondent à une recette.
+
+### Gagner de la place sur le disque
+
+Slotsloader copie vos tenues ajoutées dans son propre PAK de tenues : leurs fichiers prennent donc deux fois la place. **Réglages → Slotsloader → Gagner de la place : ne pas garder les grandes textures en double** vide les grandes textures de `reframework\costume_mods` une fois qu'elles sont dans ce PAK. Les tenues ont le même aspect en jeu, et le PAK reste le même.
+
+- Gardez vos mods dans la Bibliothèque de mods. Le Manager remet une texture depuis le PAK ou depuis son mod dès qu'elle est nécessaire : quand vous désactivez une tenue, enregistrez un préréglage, ajoutez des pièces ou supprimez son mod.
+- Une tenue avec des pièces ajoutées, ou dont le mod n'est pas dans la bibliothèque, garde tous ses fichiers.
+- La place est libérée au prochain démarrage du jeu qui crée le PAK. Décochez la case pour tout remettre. Il faut un Slotsloader récent ; une ligne sous la case l'indique si le vôtre est plus ancien. Dans un nouveau Slotsloader Manager, elle est cochée dès le début ; après la mise à jour d'un ancien, un avis le propose une fois.
+- **Désactiver les mods de tenue** supprime ce PAK : le Manager remet donc d'abord toutes les textures. Cela prend un moment et demande tout l'espace sur le disque du jeu.
+- Un Slotsloader Manager plus ancien ne connaît pas les textures vidées. `update-rollback` les remet d'abord et désactive cette option. Décochez vous-même la case avant d'y revenir autrement.
 
 ### Jouer sans mods un moment
 Réglages → Fichiers du jeu et remplacements → **Désactiver les mods de tenue** désactive les remplacements et les tenues ajoutées. Les mods utilitaires restent actifs. Le même bouton, ou le bandeau, les réactive.
@@ -241,14 +263,14 @@ Les tenues ajoutées installées et leurs pièces ajoutées, les remplacements, 
 ## Mises à jour
 > Comment le Manager et Slotsloader restent à jour.
 
-Au démarrage et une fois par jour, le Manager vérifie sur GitHub s'il existe un nouveau Manager ou un Slotsloader approuvé. Si c'est le cas, un avis apparaît en bas à droite avec **Mettre à jour**, **Nouveautés**, **Ignorer cette version** et ✕. Rien ne s'installe avant que vous cliquiez sur **Mettre à jour**.
+Au démarrage et une fois par jour, le Manager vérifie sur GitHub s'il existe un nouveau Manager ou un Slotsloader approuvé. Si c'est le cas, un avis en bas à droite indique ce qu'elle apporte, avec **Mettre à jour**, **Nouveautés**, **Ignorer cette version** et ✕. Rien ne s'installe avant que vous cliquiez sur **Mettre à jour**.
 
 - **Mise à jour du Manager :** télécharge la version, vérifie son SHA-256, remplace les fichiers du programme et redémarre. Vos réglages et données dans `Data` sont conservés. La version précédente est gardée : Manager fermé, lancez `& '.\Slotsloader Manager.exe' update-rollback` dans PowerShell depuis son dossier pour la rétablir.
-- **Mise à jour de Slotsloader :** proposée pour un Slotsloader installé par le Manager. Elle passe par la vérification et s'installe par-dessus l'ancienne version, à la même priorité. Fermez d'abord SF6. Si une approbation est retirée, **Revenir** est proposé.
+- **Mise à jour de Slotsloader :** proposée pour un Slotsloader installé par le Manager. Elle passe par la vérification et s'installe par-dessus l'ancienne version, à la même priorité. Fermez d'abord SF6. Si une approbation est retirée, **Revenir** est proposé ; ✕ ou **Ignorer cette version** ferme cette proposition jusqu'à ce qu'une autre version soit approuvée.
 - **Mise à jour de Native Core :** proposée pour un Native Core installé par le Manager, quand une version plus récente est approuvée.
 - **Slotsloader installé hors du Manager :** **Installer** dans l'avis permet d'appliquer les réglages du Manager. Avec un autre gestionnaire de mods, désactivez d'abord son entrée Slotsloader.
 
-**Réglages → Slotsloader** propose **Vérifier automatiquement (chaque jour)**, **Inclure les versions de test** (préversions du Manager) et **Vérifier**.
+**Réglages → Slotsloader** propose **Vérifier chaque jour**, **Inclure les versions de test** (préversions du Manager) et **Vérifier**, qui affiche aussi une version que vous avez ignorée ou une proposition **Revenir** que vous avez fermée.
 
 # En cas de problème
 
@@ -273,7 +295,8 @@ Sélectionnez la tenue. Sa ligne indique ce que Slotsloader en a fait :
 - Une variante est désactivée. Une archive à plusieurs variantes déposée dans `costume_mods` a une liste **VARIANTES** dans ses détails sur la page Installés.
 - Un combattant a plus de 100 tenues. Celles au-delà de la 100e sont laissées de côté et nommées dans le journal.
 - Les mods de couleurs seules, et les mods faits uniquement de textures sans modèle, ne donnent aucune tenue. Ils modifient une tenue d'origine, ce que fait **Remplacer l'original**.
-- Elle ne fonctionne pas dans le jeu, et le Manager indique « Textures de base manquantes : Mai C1 » : installez le pack indiqué (de robhal) avec **Remplacer l'original** et gardez-le installé.
+- « Textures manquantes » : suivez le Rapport : cochez une option, installez son mod principal ou réinstallez le mod.
+- Le Manager indique « Les pièces ne vont pas ensemble » : le modèle et son fichier de matériau ne viennent pas de la même tenue. Le Rapport dit quelle pièce et quoi faire : cochez une option qu'il nomme, ou désinstallez d'abord l'autre mod de cette tenue.
 
 ## Le jeu ne démarre pas ou écran noir
 > Commencez par la plus petite correction annulable, et n'allez plus loin que si nécessaire.

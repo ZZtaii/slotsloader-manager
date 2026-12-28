@@ -114,6 +114,7 @@ namespace SlotsInstaller
                         ancestor=ancestor.ParentId==null ? null : p.Find(ancestor.ParentId);
                     }
                 }
+                if (!ModSuite.Unsplit && ModSuite.Apply(p,r)) return p;   // 25 Dec 2026: the SF6 Mod Suite's all-in-one: its parts are the options
                 int extras=r.Entries.Keys.Count(x=>!x.Split('/').Any(s=>s.Equals("natives",StringComparison.OrdinalIgnoreCase)) && Regex.IsMatch(x,@"\.(lua|dll|pak|exe)$",RegexOptions.IgnoreCase));
                 if (extras>0) p.Warnings.Add(extras+" script/plugin/archive files are outside natives and will not be installed; install them separately if the mod needs them.");
             }

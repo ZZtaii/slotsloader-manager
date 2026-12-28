@@ -1437,6 +1437,36 @@ static void test_ags_chain() {
               !file_is_other_proxy(g_work + L"\\ags_amd.dll") && !file_is_other_proxy(g_work + L"\\ags_none.dll"),
           "another program's proxy: a DLL, neither ours nor AMD's (a text file, AMD's, no file: not one)");
     check(file_ags_kind(g_work + L"\\ags_none.dll") == AgsKind::Missing && file_ags_kind(g_work + L"\\ags_amd.dll") == AgsKind::Amd, "read from a file");
+    // Steam's file check put the game's own file back (27/12): the same version is offered again, as a repair
+    {
+        const std::wstring g = g_work + L"\\ags_repair";
+        remove_tree(g);
+        put(join(g, "reframework/plugins/SF6_CostumeSlotsNative.dll"), "plugin");
+        std::string has = "1.26.0";
+        auto reader = [&](const KnownPackage& k) { return std::string(k.id) == "slots_loader" ? has : std::string(); };
+        Manifest m = good_manifest();
+        for (auto& p : m.packages) if (p.id == "slots_loader") p.version = "1.26.0";
+        auto slots = [&](const std::string& in_slot, bool manager, const std::string& ignored) {
+            put(join(g, "amd_ags_x64.dll"), in_slot);
+            const Plan plan = make_plan(m, detect_installed(g, reader), manager, ignored);
+            for (auto& it : plan.items) if (it.pkg.id == "slots_loader") return std::string(it.repair ? "repair" : "update");
+            return std::string("nothing");
+        };
+        check(slots(amd, false, "") == "repair", "AMD's file in the loader's place, same version: a repair");
+        check(slots(ours_old, false, "") == "nothing", "the loader in place, same version: nothing");
+        check(slots(other, false, "") == "nothing", "another program's proxy: left alone");
+        check(slots(amd, true, "") == "nothing", "the Slotsloader Manager's install: left to it");
+        check(slots(amd, false, m.suite) == "nothing", "the release ignored: not asked again");
+        has = "1.27.0";
+        check(slots(amd, false, "") == "nothing", "a newer build than the release: never put back");
+        has = "1.25.0";
+        check(slots(amd, false, "") == "update", "an older version: its update, no repair");
+        has = "1.26.0";
+        put(join(g, "amd_ags_x64.dll"), amd);
+        const Plan plan = make_plan(m, detect_installed(g, reader), false, "");
+        const std::string box = text::offer("en", plan);
+        check(box.find("1.26.0 (repair)") != std::string::npos && box.find("->") == std::string::npos, "the box says (repair): " + box);
+    }
     // a game folder with `in_slot` in amd_ags_x64.dll (and `in_chain` as amd_ags_x64_chain.dll), AMD's as amd_ags_x64_real.dll; the
     // package's proxy and a plugin staged
     auto setup = [&](const std::string& in_slot, const std::string& in_chain) {

@@ -128,6 +128,7 @@ namespace SlotsInstaller
                 if (String.Equals(row.Type,"pakcopy_reengine_invalidate",StringComparison.OrdinalIgnoreCase) || row.Files.Any(ReplaceEngine.IsModPak))
                     row.Problem = "Installed as a numbered patch PAK, which can't be moved safely. Uninstall it in your other mod manager first, then install it here yourself.";
                 else if (!Supports(row.Type)) row.Problem = "Installed with a method this Manager doesn't use (" + row.Type + "). Uninstall it in your other mod manager first, then install it here yourself.";
+                else if (matches[i].IsSuite) row.Problem = SuiteProblem;
                 else if (matches[i].Package != null) Match(row,matches[i].Package,entries[i].ExplicitIds);
                 else if (matches[i].Ambiguous) MatchOneOf(row,matches[i].Choices);
                 else row.Problem = "Not found in your mod libraries.";
@@ -151,9 +152,11 @@ namespace SlotsInstaller
             row.Problem = "Several downloads in your mod libraries match it.";
         }
 
+        private const string SuiteProblem = "The SF6 Mod Suite can't be moved: here each feature has a box. Uninstall it in your other mod manager first, then install REFramework and the suite here yourself.";
         internal static void Match(MigrationRow row, ModPackage package, List<string> suggested)
         {
             if (!Supports(row.Type) || row.Files.Any(ReplaceEngine.IsModPak)) return;
+            if (package.Suite != null) { row.Source = null; row.Problem = SuiteProblem; return; }
             var recorded = RecordedNames(row.Files);
             var choices = package.Components.Where(c => !c.IsDummy && c.HasFiles(true) &&
                 recorded.SetEquals(RecordedNames(c.Assets.Concat(c.RootAssets).Select(a => a.DestinationPath)))).ToList();
