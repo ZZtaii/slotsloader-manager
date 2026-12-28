@@ -12,7 +12,7 @@ namespace SlotsInstaller
     // Vector glyphs drawn with anti-aliased GDI+ at the control's device DPI.
     // Font glyphs such as "⌄" fall back to a plain letter in Segoe UI.
     // 4 Dec 2026: Folder ... Parts are the Installed page's action tiles (MainForm.LayoutInstalledActions).
-    internal enum ButtonGlyph { None, Gear, Coffee, Bug, Chat, GitHub, Patreon, Nexus, ColorSync, History, Presets, Refresh, Recipes, Dice, Folder, Sliders, Report, Pause, Play, Order, Tag, Trash, Parts }
+    internal enum ButtonGlyph { None, Gear, Coffee, Chat, GitHub, Patreon, Nexus, ColorSync, History, Presets, Refresh, Recipes, Dice, Folder, Sliders, Report, Pause, Play, Order, Tag, Trash, Parts }
     internal enum ChevronDirection { Right, Down, Up }
 
     internal static class Glyphs
@@ -75,27 +75,6 @@ namespace SlotsInstaller
                     path.AddPolygon(points.ToArray());
                     path.AddEllipse(center.X - hole, center.Y - hole, hole * 2, hole * 2);
                     graphics.FillPath(brush, path);
-                }
-                graphics.SmoothingMode = previous;
-            }
-            else if (glyph == ButtonGlyph.Bug)
-            {
-                // 2.5.9 status-bar bug icon, outlined like the other glyphs (about 16 px at 100 %).
-                SmoothingMode previous = graphics.SmoothingMode; graphics.SmoothingMode = SmoothingMode.AntiAlias;
-                float s = scale, x = center.X, y = center.Y;
-                using (var pen = new Pen(color, 1.4F * s) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
-                {
-                    y += 0.75F * s;
-                    graphics.DrawEllipse(pen, x - 4F * s, y - 3F * s, 8F * s, 10F * s);
-                    graphics.DrawLine(pen, x, y - 1F * s, x, y + 6.5F * s);
-                    graphics.DrawArc(pen, x - 2.5F * s, y - 6.5F * s, 5F * s, 5F * s, 180, 180);
-                    foreach (int side in new[] { -1, 1 })
-                    {
-                        graphics.DrawLine(pen, x + side * 4F * s, y, x + side * 7F * s, y - 1.5F * s);
-                        graphics.DrawLine(pen, x + side * 4F * s, y + 2.5F * s, x + side * 7.5F * s, y + 2.5F * s);
-                        graphics.DrawLine(pen, x + side * 3.5F * s, y + 5F * s, x + side * 6.5F * s, y + 7F * s);
-                        graphics.DrawLine(pen, x + side * 1.5F * s, y - 6F * s, x + side * 3F * s, y - 8.5F * s);
-                    }
                 }
                 graphics.SmoothingMode = previous;
             }
@@ -299,7 +278,7 @@ namespace SlotsInstaller
         }
     }
 
-    // 2.5.9: a clickable glyph (status-bar support/bug icons): muted, the accent colour while hovered.
+    // 2.5.9: a clickable glyph (status-bar support icons): muted, the accent colour while hovered.
     internal sealed class IconLink : Control
     {
         internal ButtonGlyph Glyph;

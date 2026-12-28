@@ -15,6 +15,7 @@ namespace SlotsInstaller
         {
             try
             {
+                if (args.Length == 1 && args[0].TrimStart('-') == "update-rollback" && Console.OpenStandardOutput() == Stream.Null) return ShowRollback();
                 if (args.Length > 0 && CommandLine.Handles(args[0])) { Headless = true; return CommandLine.Run(args); }
                 Headless = args.Length > 0 && args[0].StartsWith("--") && args[0] != "--open";
                 // 1.0.1: the checks never use the real Recycle Bin (uninstall recycles source-less mods); --delete-check has its own stub.
@@ -36,6 +37,7 @@ namespace SlotsInstaller
                 // rewritten by .NET as the app runs). Building the window took about 40% less time in tests.
                 if (!Headless)
                 {
+                    OutfitLinks.FirstStart();   // before anything is written to Data
                     try { Directory.CreateDirectory(AppConfig.DataDir); ProfileOptimization.SetProfileRoot(AppConfig.DataDir); ProfileOptimization.StartProfile("startup.jitprofile"); }
                     catch (Exception profileError) { Log(profileError); }
                 }
@@ -224,6 +226,20 @@ namespace SlotsInstaller
                     if (args.Length < 2) throw new ArgumentException("--queue-check requires a fixture output directory.");
                     return QueueChecks.Run(args[1]);
                 }
+                if (args.Length > 0 && args[0] == "--links-check")
+                {
+                    // 25 Dec 2026: outfits whose big textures are kept once (OutfitLinks.cs), on a generated game (hidden window).
+                    Headless = true;
+                    if (args.Length < 2) throw new ArgumentException("--links-check requires a fixture output directory.");
+                    return OutfitLinkChecks.Run(args[1]);
+                }
+                if (args.Length > 0 && args[0] == "--suite-check")
+                {
+                    // 25 Dec 2026: the SF6 Mod Suite's all-in-one as options (ModSuite.cs), on generated games (hidden window).
+                    Headless = true;
+                    if (args.Length < 2) throw new ArgumentException("--suite-check requires a fixture output directory.");
+                    return ModSuiteChecks.Run(args[1]);
+                }
                 if (args.Length > 0 && args[0] == "--slots-check")
                 {
                     // 2.5.0 several variants of one mod as extra slots: suggested names, hint, Reset options, Installed grouping (hidden window).
@@ -258,7 +274,9 @@ namespace SlotsInstaller
                     return TextFieldChecks.Run(args[1]);
                 }
 #endif
-                MainForm main = new MainForm(AppConfig.Load());
+                AppConfig config = AppConfig.Load();
+                OutfitLinks.Settle(config.GameRoot);
+                MainForm main = new MainForm(config);
                 if (args.Length > 1 && args[0] == "--open") main.ConfigureOpeningSource(args[1]);
 #if CHECKS
                 if (args.Length > 0 && (args[0] == "--screenshot" || args[0] == "--screenshot-available"))
@@ -300,6 +318,17 @@ namespace SlotsInstaller
             catch { }
         }
 
+        // 26 Dec 2026: the Help has people run it in PowerShell, where a windowed program's text goes nowhere: a refusal (textures
+        // that can't be put back) must be seen, and so must the end, which can take a while.
+        private static int ShowRollback()
+        {
+            string done;
+            try { done = AppUpdater.RollbackCommand(); }
+            catch (Exception ex) { if (ex is OutOfMemoryException) throw; ShowError(ex); return 1; }
+            LogLine("update-rollback: " + done);
+            ThemedMessageBox.Show(done, "Slotsloader Manager", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return 0;
+        }
         internal static void ShowError(Exception exception)
         {
             Log(exception);

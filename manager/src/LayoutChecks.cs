@@ -496,18 +496,18 @@ namespace SlotsInstaller
             filterPanel.Kinds.Activate(0, false);
             Require(MainForm.LibraryRowLabel(plugin, null) == "REFramework plugin" && MainForm.LibraryRowLabel(colors, null) == "C1", context + ": library row labels for tool/costume mods are wrong.");
             Require(UiAudit.ToolTipFindings(form).Count == 0 && search.PlaceholderText == "Search or is:bundle", context + ": a tooltip is set (2.4.0: none) or the search placeholder changed: " + String.Join("; ", UiAudit.ToolTipFindings(form)));
-            // 2.5.9: Discord, bug, coffee at the right end of the status bar; each has its hover; Discord and coffee open their page, the bug is hover only.
+            // 2.5.9, 28 Dec 2026: Patreon, coffee, Discord at the right end of the status bar; each has its hover and opens its page.
             // The hover text is also each icon's accessible name (set together in AddSupportIcon); no tooltip call here (ui-polish scans for them).
             var icons = (List<IconLink>)Field("supportIcons").GetValue(form);
             Panel statusBar = (Panel)Field("statusPanel").GetValue(form);
-            Require(icons.Count == 3 && icons.Select(i => i.Name).SequenceEqual(new[] { "discordLink", "bugHint", "coffeeLink" }) && icons[0].Left < icons[1].Left && icons[1].Left < icons[2].Left, context + ": support icons missing or out of order.");
-            Require(Field("supportTip").GetValue(form) != null && icons[0].AccessibleName == MainForm.DiscordHint && icons[1].AccessibleName == "Found a bug? Report it on Discord or Nexus" && icons[2].AccessibleName == "Love it? Support me", context + ": support icon hovers wrong.");
+            Require(icons.Count == 3 && icons.Select(i => i.Name).SequenceEqual(new[] { "patreonLink", "coffeeLink", "discordLink" }) && icons[0].Left < icons[1].Left && icons[1].Left < icons[2].Left, context + ": support icons missing or out of order.");
+            Require(Field("supportTip").GetValue(form) != null && icons[0].AccessibleName == "Mods, polls, WIPs" && icons[1].AccessibleName == "Love it? Support me" && icons[2].AccessibleName == "Modding Haven, @zain37", context + ": support icon hovers wrong.");
             Rectangle hostBounds = icons[2].Parent.Bounds;
             Require(icons.All(i => i.Visible && i.Width > 0 && i.Parent.ClientRectangle.Contains(i.Bounds)) && hostBounds.Right == statusBar.ClientSize.Width - statusBar.Padding.Right, context + ": support icons not at the status bar's right end: " + hostBounds + " in " + statusBar.ClientSize);
             var opened = new List<string>(); Func<string, bool> previousHook = MainForm.OpenUrlHook; MainForm.OpenUrlHook = delegate(string url) { opened.Add(url); return true; };
             try { foreach (IconLink icon in icons) typeof(Control).GetMethod("OnClick", PrivateInstance).Invoke(icon, new object[] { EventArgs.Empty }); }
             finally { MainForm.OpenUrlHook = previousHook; }
-            Require(opened.SequenceEqual(new[] { "https://discord.gg/9Vr2SJ3", "https://www.patreon.com/ZZtai/posts/buy-me-coffee-167011360" }) && icons[1].Cursor == Cursors.Default && icons[2].Cursor == Cursors.Hand, context + ": support icon clicks: " + String.Join(", ", opened));
+            Require(opened.SequenceEqual(new[] { "https://www.patreon.com/cw/ZZtai", "https://www.patreon.com/ZZtai/posts/buy-me-coffee-167011360", "https://discord.gg/9Vr2SJ3" }) && icons.All(i => i.Cursor == Cursors.Hand), context + ": support icon clicks: " + String.Join(", ", opened));
             Field("library").SetValue(form, new List<LibraryEntry> { first, second, third, fourth });
             typeof(MainForm).GetMethod("ApplyFilters", PrivateInstance).Invoke(form, null);
             MethodInfo setBusy = typeof(MainForm).GetMethod("SetBusy", PrivateInstance);

@@ -529,6 +529,7 @@ namespace SlotsInstaller
             "MainForm.BuildGameBanner",     // the banner's details: a viewer the user opens by clicking the banner text
             "MainForm.InspectOrToggleInstalled", // Health on an installed extra outfit opens its file and loader report
             "MainForm.RemoveApiKey",        // the saved API key is deleted for good (no Undo)
+            "Program.ShowRollback",         // update-rollback from PowerShell, which shows no text of a windowed program
             "Program.ShowError",            // an error the app cannot continue after (start-up, unhandled)
             "RecoveryForm.DeleteSelected",  // a recoverable copy is deleted for good (no Undo)
             "MainForm.ConfirmVanilla",      // 1.0.1: Restore game to vanilla removes every mod for good (no Undo)
@@ -777,6 +778,29 @@ namespace SlotsInstaller
         {
             int scanned; List<string> code = UiAudit.ToolTipCode(out scanned);
             Require(scanned > 500 && code.Count == 0, "tooltip code remains: " + String.Join("; ", code));
+            // 28 Dec 2026: the few hovers there are wear the app's theme (HoverText): a dark box with light text that fits, at 100 % and 150 %
+            foreach (string text in new[] { MainForm.DiscordHint, MainForm.PatreonHint, "Adds a new slot. Keeps: " + String.Join(", ", Enumerable.Repeat("An outfit with a long name", 6)) + " +3 more." })
+                foreach (int dpi in new[] { 96, 144 })
+                {
+                    Size size = HoverText.Measure(text, dpi);
+                    using (var picture = new Bitmap(size.Width, size.Height)) using (Graphics g = Graphics.FromImage(picture))
+                    {
+                        HoverText.Paint(g, new Rectangle(Point.Empty, size), text, dpi); int light = 0, edge = 0;
+                        for (int y = 1; y < size.Height - 1; y++) for (int x = 1; x < size.Width - 1; x++) if (picture.GetPixel(x, y).GetBrightness() > 0.7F) { light++; if (x < 4 || x > size.Width - 5 || y < 3 || y > size.Height - 4) edge++; }
+                        Require(picture.GetPixel(3, 3).ToArgb() == Palette.Raised.ToArgb() && picture.GetPixel(0, 0).ToArgb() == HoverText.Outline.ToArgb() && light > text.Length * 3 && edge == 0 && size.Width <= 401 * dpi / 96, "a hover's look at " + dpi + " dpi: " + size + ", light " + light + ", at the edge " + edge);
+                    }
+                }
+            // The user's picture, same day: the box stood on the status bar's icons, see-through. Beside what it names, inside the window, at once
+            var themed = (ToolTip)Activator.CreateInstance(typeof(ToolTip)); Require(!themed.UseFading && !themed.UseAnimation, "a hover fades in"); themed.Dispose();
+            Rectangle desk = new Rectangle(0, 0, 1920, 1040); Size hover = new Size(300, 34);
+            foreach (Rectangle window in new[] { new Rectangle(-8, -8, 1936, 1056), new Rectangle(200, 100, 1200, 700), new Rectangle(900, 500, 1200, 700) })
+                foreach (int right in new[] { 30, 60, 90 })
+                {
+                    Rectangle seen = Rectangle.Intersect(window, desk), icon = new Rectangle(seen.Right - right - 10, seen.Bottom - 30, 30, 24), button = new Rectangle(seen.Left + 20, seen.Top + 80, 120, 32);
+                    Rectangle over = new Rectangle(HoverText.Place(icon, hover, window, desk, 6), hover), under = new Rectangle(HoverText.Place(button, hover, window, desk, 6), hover);
+                    Require(over.Bottom <= icon.Top && over.Bottom > icon.Top - 20 && seen.Contains(over), "a hover of the status bar at " + over + ", icon " + icon + ", window " + window);
+                    Require(under.Top >= button.Bottom && under.Left == button.Left && seen.Contains(under), "a hover at " + under + ", button " + button);
+                }
             var found = new List<string>();
             foreach (string page in new[] { "libraryPage", "installedPage", "settingsPage", "assistantPagePanel" })
             {
@@ -789,7 +813,7 @@ namespace SlotsInstaller
             Call(form, "ShowLoaderTab"); Application.DoEvents(); found.AddRange(UiAudit.ToolTipFindings(form));
             Call(form, "ShowSettingsTab", false); Call(form, "ShowPage", typeof(MainForm).GetField("libraryPage", PrivateInstance).GetValue(form)); Application.DoEvents();
             Require(found.Count == 0, "tooltips in the window: " + String.Join("; ", found.Distinct()));
-            report.Add("PASS: no tooltips (2.4.0): " + scanned + " method bodies scanned for ToolTip / ToolTipText; every page and Settings tab of the window has no ToolTip, list, tree or menu tooltip.");
+            report.Add("PASS: no tooltips (2.4.0), the few hovers in the app's theme: " + scanned + " method bodies scanned for ToolTip / ToolTipText; every page and Settings tab of the window has no ToolTip, list, tree or menu tooltip.");
         }
 
         private static T Get<T>(object o, string name) { FieldInfo field = o.GetType().GetField(name, PrivateInstance); if (field == null) throw new MissingFieldException(name); return (T)field.GetValue(o); }

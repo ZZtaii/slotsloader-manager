@@ -287,7 +287,7 @@ namespace SlotsInstaller
                     CompositionPlan composition = Composer.Plan(current.MergedFrom ?? current, split == null ? selection : split.MainIds.ToArray(), replace);
                     if (split != null) AddAddonReview(composition, current, selection, split, replace);
                     if (missing.Length > 0) composition.Errors.Add("Saved options are missing: " + String.Join(", ", missing) + ". Click " + "Report" + " to review the changed selection.");
-                    if (!replace && composition.CanInstall) composition.BaseTextures = BaseTextures.Missing(composition, sevenZip, gameRoot);   // 22 Dec 2026
+                    if (!replace && composition.CanInstall && (split == null || split.Parts.All(p => p.Value.Count == 0))) composition.Unfit = FitCheck.Notes(composition, sevenZip, gameRoot);   // an addon's files are not in this plan
                     ReplacePlan health = null;
                     if (replace && composition.CanInstall && !choicesOpen)
                     {

@@ -2,6 +2,24 @@
   "format": "sf6suite-notes-1",
   "releases": [
     {
+      "version": "1.78.7",
+      "date": "2026-12-27",
+      "new": [
+        "SF6 OVERDRIVE Manager: when some of the mods are not in the game folder, the Home page names them and a button puts them back. The mods you chose to leave out stay out."
+      ],
+      "fixed": [
+        "After Steam verified the game's files, mod outfits and stages stopped being updated, and the game still said everything was up to date. The game and the Manager now offer the repair.",
+        "SF6 OVERDRIVE Manager: it no longer asks for a crash report when Steam itself crashed while the game was closing."
+      ]
+    },
+    {
+      "version": "1.78.6",
+      "date": "2026-12-26",
+      "new": [
+        "Combo trials: \"Take Over From This Point\". Pause an example at any moment, choose it, and after a countdown you play the rest of the combo yourself. With Auto Reset On Fail on, a dropped combo brings you back to the same point. In Custom Combos and in the game's own Combo Trials."
+      ]
+    },
+    {
       "version": "1.78.5",
       "date": "2026-12-24",
       "new": [

@@ -84,6 +84,31 @@ namespace SlotsInstaller
         {
             return new HashSet<string>(plan.Files.Keys.SelectMany(p => Regex.Matches(p, @"/esf/esf(\d{3})/", RegexOptions.IgnoreCase).Cast<Match>().Select(m => m.Groups[1].Value)), StringComparer.Ordinal);
         }
+        // 28 Dec 2026 (the user: VFX mods with Add to outfit): the fighters' effects, natives/stm/product/vfx/character/fgm/esfNNN/. An outfit's
+        // own effects are shown by a Slotsloader with OutfitEffects.LoaderMark: its costume scene names private copies of them.
+        internal static bool IsEffect(string path) { return (path ?? "").Replace('\\', '/').IndexOf("/product/vfx/", StringComparison.OrdinalIgnoreCase) >= 0; }
+        // An effect, or a file only effects can use here: a texture, material, mesh or curve outside the models (Sauron as JP's reflection map,
+        // product/light/localcubemap/) that is not named for an outfit. As vfx_mods::is_resource_path.
+        private static readonly Regex EffectResource = new Regex(@"^natives/stm/product/(?!model/).*\.(?:tex|mdf2|mesh|uvs|ucurve)\.\d+$", RegexOptions.IgnoreCase);
+        internal static bool ForEffects(string path) { return IsEffect(path) || (EffectResource.IsMatch((path ?? "").Replace('\\', '/')) && !Composer.OutfitFile(path)); }
+        internal static HashSet<string> EffectCodes(CompositionPlan plan)
+        {
+            return new HashSet<string>(plan.Files.Keys.Select(p => Regex.Match(p.Replace('\\', '/'), @"/product/vfx/character/fgm/esf(\d{3})/", RegexOptions.IgnoreCase)).Where(m => m.Success).Select(m => m.Groups[1].Value), StringComparer.Ordinal);
+        }
+        // The fighters these files are for: the models' and colours', else (effects alone) the effects'.
+        internal static HashSet<string> FighterCodes(CompositionPlan plan) { HashSet<string> codes = SelectionCodes(plan); return codes.Count > 0 ? codes : EffectCodes(plan); }
+        // Those that keep the files off this fighter's outfit. Effects may hold another fighter's too (a shared fireball): only a
+        // mod with none of this fighter's is refused.
+        private static List<string> WrongFighters(CompositionPlan plan, string code)
+        {
+            HashSet<string> codes = SelectionCodes(plan);
+            if (codes.Count > 0) return codes.Where(c => c != code).ToList();
+            codes = EffectCodes(plan);
+            return codes.Contains(code) ? new List<string>() : codes.ToList();
+        }
+        // Effects every fighter shares (hit sparks) belong to no outfit: only the game's own copy is ever shown.
+        internal const string SharedEffectsHint = "These VFX are shared by all fighters, so one outfit can't have its own. Use Replace original instead.";
+        internal static bool SharedEffectsOnly(CompositionPlan plan) { return plan.Files.Count > 0 && plan.Files.Keys.All(IsEffect) && EffectCodes(plan).Count == 0; }
         internal static HashSet<string> SelectionFolders(CompositionPlan plan)
         {
             return new HashSet<string>(plan.Files.Keys.Select(p => ModelFolder.Match(p)).Where(m => m.Success).Select(m => m.Groups[2].Value), StringComparer.Ordinal);
@@ -315,8 +340,9 @@ namespace SlotsInstaller
             if (selection == null || selection.Files.Count == 0 || selection.Errors.Count > 0) throw new IOException(selection == null ? "Open a mod first." : String.Join(" ", selection.Errors.DefaultIfEmpty("Tick the options to add.")));
             string root = ValidateRoot(costumeRoot); InstallManifest m = ValidateOutfit(outfit, root);
             string code = Characters.ByCode.First(k => k.Value == m.Character).Key;
-            var codes = SelectionCodes(selection);
-            if (codes.Any(c => c != code)) throw new IOException("These files belong to " + String.Join(", ", codes.Where(c => c != code).Select(c => Characters.ByCode.ContainsKey(c) ? Characters.ByCode[c] : "esf" + c)) + ", not " + m.Character + "; the Manager can't retarget mods.");
+            if (SharedEffectsOnly(selection)) throw new IOException(SharedEffectsHint);
+            List<string> wrong = WrongFighters(selection, code);
+            if (wrong.Count > 0) throw new IOException("These files belong to " + String.Join(", ", wrong.Select(c => Characters.ByCode.ContainsKey(c) ? Characters.ByCode[c] : "esf" + c)) + ", not " + m.Character + "; the Manager can't retarget mods.");
             List<string> folders = OutfitFolders(outfit);
             Func<string, IEnumerable<string>> textures = ReadTextures(selection, sevenZipPath);
             string leftOut; CompositionPlan fitted = FitToOutfit(selection, folders, SceneOn(outfit.Folder), textures, out leftOut);
@@ -339,7 +365,11 @@ namespace SlotsInstaller
             {
                 // The outfit as installed (its own source may be gone), then the selection on top.
                 var hashes = new Dictionary<string, string>(m.Sha256, StringComparer.OrdinalIgnoreCase);
-                CopyTree(outfit.Folder, stage);
+                using (OutfitLinks.PaksLock.For(outfit.Folder))   // 25 Dec 2026: an outfit with added parts keeps all its files
+                {
+                    OutfitLinks.MakeWhole(outfit.Folder, sevenZipPath);
+                    CopyTree(outfit.Folder, stage);
+                }
                 // 3 Dec 2026: options that ship a same file go on as one part each (SplitOverlaps), so the game offers them as
                 // one choice of the outfit's costume options (ManagerParts); the last one ticked is the one worn.
                 var whole = new PartGraft { SourcePath = selection.Package.SourcePath, SelectedIds = selection.Layers.Select(c => c.Id).ToList(), Parts = (selection.OnlyParts ?? new List<string>()).ToList() };
@@ -371,7 +401,7 @@ namespace SlotsInstaller
                 }
                 OutfitHistory.Changed(HistoryKinds.Update, outfit, "Added " + OptionText(selection) + " from " + graft.Mod);
                 if (backup != null) { try { Safety.DeleteGenerated(backup, Path.GetDirectoryName(backup)); backup = null; } catch (Exception ex) { if (ex is OutOfMemoryException) throw; Program.Log(ex); } }
-                return new InstallResult { Folder = outfit.Folder, FileCount = fileCount, Message = "Added " + OptionText(selection) + " from " + graft.Mod + " to " + m.Name + " · " + ReplacePlanner.N(fileCount, "file") + ". Restart SF6 to load it." };
+                return new InstallResult { Folder = outfit.Folder, FileCount = fileCount, Message = "Added " + OptionText(selection) + " from " + graft.Mod + " to " + m.Name + " · " + ReplacePlanner.N(fileCount, "file") + ". Restart SF6 to load it." + (selection.Files.Keys.Any(IsEffect) ? OutfitEffects.Note(costumeRoot) : "") };
             }
             finally
             {
@@ -393,8 +423,9 @@ namespace SlotsInstaller
                 OperationContext.ThrowIfCancellationRequested();
                 string from = Path.GetFileName(selection.Package.SourcePath ?? "");
                 if (selection.Files.Count == 0 || selection.Errors.Count > 0) throw new IOException(from + ": " + String.Join(" ", selection.Errors.DefaultIfEmpty("Tick the options to add.")));
-                var codes = SelectionCodes(selection);
-                if (codes.Any(c => c != code)) throw new IOException(from + ": these files belong to " + String.Join(", ", codes.Where(c => c != code).Select(c => Characters.ByCode.ContainsKey(c) ? Characters.ByCode[c] : "esf" + c)) + "; the Manager can't retarget mods.");
+                if (SharedEffectsOnly(selection)) throw new IOException(from + ": " + SharedEffectsHint);
+                List<string> wrong = WrongFighters(selection, code);
+                if (wrong.Count > 0) throw new IOException(from + ": these files belong to " + String.Join(", ", wrong.Select(c => Characters.ByCode.ContainsKey(c) ? Characters.ByCode[c] : "esf" + c)) + "; the Manager can't retarget mods.");
                 string mismatch = SlotMismatch(selection.Files.Keys, folders, SceneOn(stage));
                 if (mismatch != null) throw new IOException("Can't add " + OptionText(selection) + " from " + from + ": these files are made for " + mismatch + (folders.Count == 0 ? "" : " and the outfit is built on " + SlotText(folders)) + ". Materials point at their own outfit slot's files.");
                 foreach (CompositionPlan piece in SplitOverlaps(selection))   // 3 Dec 2026: one part per option that ships a same file
@@ -538,7 +569,9 @@ namespace SlotsInstaller
             foreach (string file in Directory.EnumerateFiles(from, "*", SearchOption.AllDirectories))
             {
                 OperationContext.ThrowIfCancellationRequested();
-                File.Copy(file, Path.Combine(to, file.Substring(from.Length).TrimStart('\\')));
+                string relative = file.Substring(from.Length).TrimStart('\\');
+                if (OutfitLinks.IsList(relative)) continue;
+                File.Copy(file, Path.Combine(to, relative));
             }
         }
     }

@@ -2,6 +2,140 @@
 
 ## Next
 
+### Effects on extra outfits, More, Slotsloader 1.47.1 (28 Dec 2026)
+
+- The user: VFX mods should go onto extra outfits with Add to outfit, and mods with effects of their own should install fine as extra. The
+  loader ignored effect files in an outfit's folder. Now the outfit's scene names private copies of them (`outfit_vfx`, loader_core.cpp;
+  docs/MANAGER_CONTRACT.md). Manager: `OutfitEffects.cs` (does the installed Slotsloader show them), `Installer.EffectCodes`, `ForEffects`,
+  `SharedEffectsHint`; `Composer.EffectsOnly`; effects alone are no in-game choice and are not in manager_parts.json (`ManagerParts.Offered`).
+- Mods from 2023 (the user, with Zero Suit Samus for Cammy, Nexus 1315). As an extra outfit its suit lost a map: the mod keeps it in a folder of
+  its own outside `product/`, and the loader only took textures inside. It takes them now.
+- Whole textures over the game's two halves: built twice on an old note that said the game shows its sharp half whatever the mod's texture says.
+  A test mod in the game showed otherwise (28 Dec 2026, checkers on Chun-Li's Outfit 2: a whole texture stays up close, a small half alone does
+  not). So Replace original installs no second copy, and its warning about a missing high-res copy names small halves only. What can be made
+  sharper is a texture that is the game's own picture at a lower resolution, byte for byte (5 of 991 in the user's libraries): it becomes the
+  game's pair, for extra outfits and Replace original (`TextureHalves.GameCopy`, `game_own_texture`). An edited copy always stays the mod's.
+- itsB00's mods as extra outfits (the user: Chic, Mini dress, Agent, Cow girl, "especially the swaps"). Of 72, three real faults. Two outfits
+  of one mod with other options showed the first one's pictures, since the mod's own folder (`tfd`, `mini`, `cow`, `vin`) was in the pak once:
+  each slot now has its own copy where the names meet. Cow girl Mai C2 showed the original body: a texture named ten levels and held
+  twelve; it is repaired. The command line refused swaps whose files keep the other fighter's name: the folder decides now, as in the window.
+- Textures a mod names and nobody has (the user, on Cow girl Juri Thicc C2 and Agent Cammy C2 "battle damage": "keeps the mod's body and
+  fills in only the missing textures"). As an extra outfit the whole part became the original costume's for one mask the ZIP left out. Now each
+  gets a stand-in (`fill_missing_textures`): the mod's own file of that name or of that picture, the game's file of that name, the game's of
+  another costume, another installed mod's when it has two or more of them, last what the game binds there to show nothing. 60 of the user's 819 ZIPs name such textures; 45 of them are robhal's swaps,
+  whose names are the game's own, so as extra outfits they need no OriginalTextureFiles pack any more.
+- robhal's swaps with Replace original (the user: "Build the swaps"; `TextureLinks.cs`, in the repair step `ModFixes.UpgradeModFile`): a material's
+  link into a pack folder (`esf028/C01/`) that leads nowhere goes to the game's own file of that name (`esf028/000/01/`). A link that finds its
+  file, the mod's own or an installed pack's, is never touched, so "never repointed" below still holds for a swap that works. The path is added at
+  the end of the file, every other byte stays. Also the face's `FacialBlend_UV.gpbf`. The user's 824 mods: 51 change, 263 files, 7,608 links, none
+  left dead. 862 of 864 textures and all 16 `.gpbf` of 20 packs are the game's own files byte for byte. One difference to a pack: a mod
+  installed over the fighter's own textures shows on the swap too. `BaseTextures.cs`, its notes and their uses in 12 files are gone:
+  `FitCheck` names what is still missing, also for an older Slotsloader (`OutfitEffects.FillsMark`), and the installed check says when a pack was removed.
+  And a warning, Install stays available, when an installed mod replaced the game's textures such a link now uses (`ReplacedNotes`; the user:
+  "only when an installed mod replaced the textures"): it names the mod and the pack to install first. Not for a mod that ships the game's own
+  picture, nor when the swap is installed before that mod. In the user's library 10 of the 51 swaps get it.
+- The update notice (the user: "a new design that allows more info that we can hand type so user gets quick glimpse on what update is about"):
+  a card with the name and version, what you have, and the `## In short` section of the release's notes on GitHub (`UpdateNews.cs`), ✕ in its
+  corner. Slotsloader and Native Core get one line each (the user: "since we manually approve slotsloader and native core updates now, i think a
+  single line description should be good from now on"): the `note` of their entry in `dependencies.json`; the sync script keeps it for the same
+  version and asks for one in a new version's pull request. Nothing is made up when there is none. How to write both: DEVELOPMENT.md,
+  "Publishing a release".
+- README's "What changed" keeps the three newest versions (the user).
+- Manager 1.7 goes out together with Slotsloader 1.47.1.4 (UPSTREAM.md): saving space, VFX and filled-in textures on extra outfits need it.
+- Save space, offered once (the user: "for people who aren't using the space saving texture thing, i would like to show a one time popup with a
+  click to do it"; `MainFormSpaceOffer.cs`): the same kind of card, for whoever updated and never chose. Its button does what the box in Settings
+  does. Shown only when a click helps (a Slotsloader that reads emptied textures, 100 MB or more to free, NTFS or ReFS), so after 1.7's Slotsloader
+  is in; showing it writes the setting as off, which is what makes it once. Its short text says why there were two copies (the user's choice).
+- "VFX mods", never "effect mods", in every text people read (the user).
+- Swaps onto Dee Jay's Outfit 1 were left out: the game spells that costume's joint file `esf011_001_01jcs.user`, without the `_` the loader
+  looked for. Both spellings are the outfit's now.
+- Status bar: Patreon ("Mods, polls, WIPs"), coffee, Discord ("Modding Haven, @zain37"), in that order; the bug icon is gone (the user).
+- Hover text wears the app's theme (the user: "kinda hard to see and its white"): `HoverText` in LangControls.cs draws every one, dark with light text. It opens at
+  once and beside what it names, never on it (the user's picture: over the status bar's icons, see-through while it faded in), at 9 pt.
+- "Parts don't fit together" (`FitCheck.cs`) instead of the guess "The mod has no body material", which was wrong for 177 of the 183 mods it was
+  shown for (a model made for the game's own material file). The model's material names are compared with its material file's; the half the mod
+  does not bring is read from the game: Replace original takes an installed mod's file first, an extra outfit never does (as the loader). The
+  note names the options that fit, or the installed mod in the way. A texture nobody has gets a note too (Replace original, or a Slotsloader
+  without `FillsMark`). Checked on 824 mods against a separate study: no wrong note, every mismatch found. Notes only: no file, no refusal.
+  Left alone on purpose: materials the model does not use (8 mods), and `Composer.FindMaterialGroups`, which speaks for 45 mods the names miss.
+- Settings > Slotsloader: four menu options, then More with the other five. Title Screen Selection and Interface Packs are back;
+  Drive Impact Sonar stays hidden for good (the user: "don't bring it back again in option"). Closed, More counts the options that are on. In the smallest window the options scroll while it is open.
+- Slotsloader source at v1.78.7 (1.47.1) with our changes kept. Between v1.78.5 and v1.78.7 the loader itself did not change, only the updater
+  inside the game (off in Manager mode) and Wael's own manager.
+
+### Before the release of 1.7: a bug hunt (26 Dec 2026)
+
+- "Go back" could stay hidden: its ✕ was never forgotten, and "Skip this version" said to an update also hid going back to that version later.
+  Another approved version now clears the ✕ (`RememberApproved`); a skip only hides updates (`KeepsLoaderQuiet`); Skip on "Go back" is its ✕.
+- `update-rollback` to a Manager from before linked outfits puts every texture back first and turns the setting off, or rolls nothing back
+  (`OutfitLinks.BeforeOlderManager`; 65 of 65 emptied textures were built as zeros before). The windowed exe shows the result in a message:
+  PowerShell shows none of its text.
+- The note under Save space says why it does nothing: an older Slotsloader, or none.
+- Battle Damage adds no menu: it stands beside Save space, under Other settings. Labels cut off in French, Japanese and Spanish are shorter; a check measures the tab's labels in
+  every language. The install page's footer was partly English in French: its parts are whole texts now.
+
+### The SF6 Mod Suite, feature by feature (25 Dec 2026)
+
+- Wael's all-in-one zip is eight packages in one root folder. Installed as one option it put its Slotsloader, Native Core and REFramework
+  over the user's. `ModSuite.cs` knows it by its files and makes its parts options: five features, eight smaller parts, Offline only.
+  A plugin of a later suite gets a box under its file name; REFramework, the programs and the notes are in no option at all.
+- Slotsloader and Native Core are options only when the suite's copy is newer than the installed one, or none is there (`ModSuite.Offer`, by
+  what the game has now; asked again at the install). Ticked, each goes in from a zip of its own in `Data\downloads`, so it is the same kind of
+  entry as before: Manager mode, updates and uninstalling are unchanged. The features are one entry; a newer suite zip updates it in place.
+- An all-in-one entry made by a Manager up to 1.6 holds all of it. At the next install its tools move into entries of their own, as the files the
+  game has at that moment, before the features take its place.
+- A smaller part without files is a switch (`ModComponent.Setting`): `profile_mod.ini` and Custom Combos' `config.json`, only our keys, only while the
+  entry is on (`ApplySwitches`, called by `LoaderFlags.Apply`). Offline only is the suite's own `sf6core\online.json`: read when the mod
+  opens, written once by an install, since the game's Options have the same row.
+- Settings > Slotsloader: Battle Damage (the loader's Character Damage Online, set directly: its row in the game comes only with the throw rows), Volume per
+  music track and Training Music Volume. Title Screen Selection, Interface Packs and Drive Impact Sonar are hidden for now (`LoaderMenu.Hidden`): no box,
+  no row in the game, an earlier choice kept.
+- A separate session reviewed it the same day; fixed: Offline only is written only when its box was changed (Reinstall, `--update` and presets
+  leave it as the game has it); the community server's address comes with Custom Combos too; an all-in-one entry of a Manager up to 1.6 gets no
+  Slotsloader update over all of it, keeps its tools while it is off, and gives back the player's REFramework; when it is split, the player's own
+  Native Core and REFramework above it keep their entries. The suite is known by its bundle name too. Versions are read from the plugins when no zip
+  tells them. The Recording Manager's settings are in no entry: written once, then the player's. An import from another mod manager leaves the suite
+  out and says so.
+- The checks: `--suite-check` (test.ps1 group `suite`).
+
+### Check now shows skipped versions, and 1.7 is newer than 1.61 (25 Dec 2026)
+
+- Check now in Settings also shows a version the user skipped, for the Manager, Slotsloader and Native Core. The skip stays: the
+  daily check and the next start keep quiet about it (`MainForm.askedFor`, only in memory). It brings back a "Go back" offer closed with ✕ in the same way.
+- The updater compared the Manager's versions by their numbers, so 1.61 counted as newer than 1.7. A version with two digits after
+  the first dot now stands right after the highest one that was out when it was published (GitHub's `published_at`); once a 1.9 is
+  out its number counts, so 1.10 comes after 1.9 (`ManagerOrder`). All others go by number as before: a late 1.5.1 is no
+  update of 1.6. Slotsloader's versions (1.42, 1.47) still compare by number. Managers up to 1.6 keep the old rule.
+- The check keeps which Manager version it compared with (`ComparedWith`, `ManagerIsNewer`), for the notices between two checks.
+
+### Big textures kept once, and faster builds (25 Dec 2026)
+
+- The user's extra outfits took 13.9 GB in `costume_mods` and again about as much in Slotsloader's pak. New: Settings →
+  Slotsloader → Save space: don't keep big textures twice, CLI `linked-outfits`. Ticked from the start in a new Manager (nothing in `Data`, no
+  extra outfits in the game: `OutfitLinks.FirstStart`, `Settle`); whoever updates keeps it off until ticked. With settings that were never saved the
+  libraries the Manager found by itself count too; without that nothing was linked. The Manager lists the
+  big textures of an installed outfit that its mod in the library gives back byte for byte (`OutfitLinks.cs`, `.slots-linked`
+  in the outfit's folder); the loader empties them once they are in its pak and reads them from the pak after that. The
+  paks stay where they are, with the same content. The contract: `docs/MANAGER_CONTRACT.md`, "Linked outfits".
+- The Manager puts files back, size and dates included, before anything needs them: disabling, presets, Add to outfit,
+  options switched in the game, a mod deleted from the library, the costume pak removed, an older Slotsloader installed.
+  First from the pak (checked by SHA-256), then from the library. Too little free space stops it before the first file.
+- On a copy of the user's game: 57 outfits linked, 8.6 GB of 13.9 GB back; 21 left as they are.
+- Outfits with added parts, and outfits whose mod is not inside a library folder, keep all their files. Slotsloader's pak is
+  not removed while it has the only copy of a texture. An older Slotsloader goes in only after every texture is back.
+- Builds are faster, in the loader. A build kept unpacking the same meshes (17 GB read, 13 GB of it again, for the user's 118
+  outfits): the last 256 MB of unpacked files are kept while it runs. In Manager mode the colour squares of an outfit are
+  read again only when one of the files they come from changed (`slot_swatches_reads.tsv`, `game_swatches_reads.tsv`), and a Replace
+  original install no longer makes the next build read every outfit again (its list of the pak no longer names the
+  base pak's date). One outfit added or removed: 18 to 20 s before, 6 s now.
+- Compared on a copy of the user's outfits with the loader before the change: the same 9,787 pak entries, `outfits.json`,
+  `variants.json`, `registry.json` and `game_swatches.json` after each build. The checks: `--links-check` (test.ps1 group `links`).
+### ✕ on "Go back" is for good (25 Dec 2026)
+
+- The offer to go back to the approved Slotsloader came back with the next daily check after ✕, for people who had chosen the
+  newer one themselves. ✕ now closes it until another version is approved (`UpdateSettings.DismissedBack`, `ClosedGoingBack`). The
+  line in Settings still says it. Update offers come back with the next check as before.
+
 ### Slotsloader 1.47.0.1 (25 Dec 2026, 1.6 rebuild)
 
 - The suite's v1.78.5 (sync pull request #115): the source of Slots Loader 1.47.0. Its zip does not have the borrowed

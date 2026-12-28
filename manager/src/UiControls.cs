@@ -43,6 +43,7 @@ namespace SlotsInstaller
         internal bool Active;
         internal bool Navigation;
         internal bool Danger;
+        internal bool OnCard;   // on a raised card, whose colour is a plain button's own: a lighter face
         // 3 Dec 2026: two buttons drawn as one split button (Install all variants + its arrow): the side joined to the
         // other half has square corners; the arrow half (JoinLeft) draws the thin divider.
         internal bool JoinRight, JoinLeft;
@@ -129,6 +130,7 @@ namespace SlotsInstaller
                 if (Danger && (hovering || pressed)) return pressed ? Color.FromArgb(58, 34, 37) : Color.FromArgb(70, 40, 43);
                 if (pressed) return Color.FromArgb(34, 37, 43);
                 if (Active) return hovering ? Palette.Border : Palette.Selected;
+                if (OnCard) return hovering ? Color.FromArgb(68, 73, 83) : Palette.Border;
                 return hovering ? Palette.Border : Palette.Raised;
             }
         }

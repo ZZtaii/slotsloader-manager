@@ -88,40 +88,40 @@ namespace SlotsInstaller
             ReplaceMod suite = ReplaceChecks.Install(f, "tool", "Suite loader");
             // the six switches that are a choice; the seventh (the costume options, first in the table) is always on and
             // always written true (3 Dec 2026, CostumeOptions below)
-            LoaderMenu[] six = LoaderMenu.All.Where(m => !m.Always).ToArray();
+            LoaderMenu[] six = LoaderMenu.All.Where(m => m.IsRow).Take(7).Where(m => !m.Always).ToArray(), rows = LoaderMenu.All.Where(m => m.IsRow).ToArray();   // (25 Dec 2026: and three rows and a setting, NewRows below)
             Func<LoaderMenu, string> keyValue = m => m.Always ? "true" : "false";
             // the game folder's menu keys, one character each in LoaderMenu.All's order: 1 on, 0 off, - not set
-            Func<string> menus = delegate { return String.Concat(LoaderMenu.All.Select(m => { bool? v = LoaderFlags.Read(settings, m.Key); return v == null ? "-" : v.Value ? "1" : "0"; })); };
-            Require(LoaderMenu.All.Length == 7 && LoaderMenu.All.Select(m => m.Key).Distinct().Count() == 7 && LoaderMenu.All.Select(m => m.Id).Distinct().Count() == 7
-                && LoaderMenu.All.Select(m => m.Label).Distinct().Count() == 7 && LoaderMenu.All.All(m => m.Key.StartsWith("menu_") && m.Key != LoaderFlags.MenuKey), "seven additions, each with its own name, key and words");
+            Func<string> menus = delegate { return String.Concat(LoaderMenu.All.Where(m => m.IsRow).Take(7).Select(m => { bool? v = LoaderFlags.Read(settings, m.Key); return v == null ? "-" : v.Value ? "1" : "0"; })); };
+            Require(LoaderMenu.All.Length == 11 && rows.Length == 10 && LoaderMenu.All.Single(m => m.Hidden).Id == "di-sonar" && LoaderMenu.Shown.Length == 10 && String.Join(",", LoaderMenu.Shown.Where(m => m.InMore).Select(m => m.Id)) == "online-outfit,title-screen,interface-packs,music-volume,training-music" && LoaderMenu.All.Select(m => m.Key).Distinct().Count() == 11 && LoaderMenu.All.Select(m => m.Id).Distinct().Count() == 11
+                && LoaderMenu.All.Select(m => m.Label).Distinct().Count() == 11 && rows.All(m => m.Key.StartsWith("menu_") && m.Key != LoaderFlags.MenuKey), "ten additions and a setting, each with its own name, key and words");
             // 13 Nov 2026: the Display NSFW Outfits row has no switch (nothing is NSFW in Manager mode, the loader leaves the row out)
             Require(LoaderMenu.ById("nsfw") == null && !LoaderMenu.All.Any(m => m.Key == "menu_nsfw_row" || m.Label.IndexOf("NSFW", StringComparison.OrdinalIgnoreCase) >= 0) && LoaderFlags.RetiredMenuKeys.Contains("menu_nsfw_row"), "no switch for the NSFW row");
             Require(LoaderFlags.SuiteLoaderInstalled && LoaderFlags.Read(state, LoaderFlags.UpdateKey) == false && LoaderFlags.Read(state, LoaderFlags.UpdateManagedKey) == false
                 && LoaderFlags.Read(settings, LoaderFlags.MenuKey) == false && menus() == "1000000", "suite loader installed: no update check, nothing added to the menus but the costume options: " + menus());
             // 13 Nov 2026 (the user: "by default, let the outfits others see as drive tech"): a settings.json without the
             // "online_outfit" key gets DriveTech from the Manager, first in the file
-            Require(File.ReadAllText(settings) == "{\n  \"online_outfit\": \"DriveTech\",\n  \"menu_additions\": false,\n" + String.Join(",\n", LoaderMenu.All.Select(m => "  \"" + m.Key + "\": " + keyValue(m))) + "\n}\n", "a new settings.json: the outfit others see, then the table's order: " + File.ReadAllText(settings));
+            Require(File.ReadAllText(settings) == "{\n  \"online_outfit\": \"DriveTech\",\n  \"menu_additions\": false,\n" + String.Join(",\n", LoaderMenu.All.Where(m => m.IsRow).Select(m => "  \"" + m.Key + "\": " + keyValue(m))) + "\n}\n", "a new settings.json: the outfit others see, then the table's order: " + File.ReadAllText(settings));
             Require(LoaderFlags.OthersSeeDefault == "DriveTech" && LoaderFlags.OthersSee(f.Game, f.Data) == "DriveTech" && LoaderFlags.HasKey(settings, "online_outfit") && !LoaderFlags.HasKey(settings, "display_nsfw"), "DriveTech is the Manager's default");
             DateTime written = File.GetLastWriteTimeUtc(settings);
             Require(!LoaderFlags.Sync(f.Engine) && File.GetLastWriteTimeUtc(settings) == written, "a second sync writes nothing");
 
             // the plugin wrote its own settings since: its keys stay, ours come back
             File.WriteAllText(settings, plugin);
-            Require(LoaderFlags.Sync(f.Engine) && File.ReadAllText(settings) == "{\n    \"menu_additions\": false," + String.Concat(LoaderMenu.All.Select(m => "\n    \"" + m.Key + "\": " + keyValue(m) + ",")) + plugin.Substring(1),
+            Require(LoaderFlags.Sync(f.Engine) && File.ReadAllText(settings) == "{\n    \"menu_additions\": false," + String.Concat(LoaderMenu.All.Where(m => m.IsRow).Select(m => "\n    \"" + m.Key + "\": " + keyValue(m) + ",")) + plugin.Substring(1),
                 "the plugin's own file gets the keys and keeps the rest: " + File.ReadAllText(settings));
             // the user picks two of them: only those reach the game, the update check inside the game stays off (not a choice)
             LoaderFlags.Save(f.Data, new LoaderFlagChoices { OutfitNames = false, FighterSettingsName = false, OnlineOutfitRow = true, ReplaySettings = true });
             Require(LoaderFlags.Sync(f.Engine) && menus() == "1100100" && LoaderFlags.Read(settings, LoaderFlags.MenuKey) == false && LoaderFlags.Read(state, LoaderFlags.UpdateKey) == false
                 && LoaderFlags.Read(state, LoaderFlags.UpdateManagedKey) == false && File.ReadAllText(settings).EndsWith(plugin.Substring(1)), "two additions chosen: " + menus());
             LoaderFlags.Save(f.Data, new LoaderFlagChoices { OutfitNames = true, FighterSettingsName = true, TitleScreen = true, InterfacePacks = true, ReplaySettings = false });
-            Require(LoaderFlags.Sync(f.Engine) && menus() == "1011011" && LoaderFlags.Read(settings, LoaderFlags.MenuKey) == false, "the other four: " + menus());
+            Require(LoaderFlags.Sync(f.Engine) && menus() == "1011011" && LoaderFlags.Load(f.Data).TitleScreen && LoaderFlags.Load(f.Data).InterfacePacks && LoaderFlags.Read(settings, LoaderFlags.MenuKey) == false, "the others, those under More too: " + menus());
             // the game folder still holds only the first trial build's single key: the six are added beside it
             File.WriteAllText(settings, "{ \"display_nsfw\": false, \"menu_additions\": false }");
             Require(LoaderFlags.Sync(f.Engine) && menus() == "1011011" && LoaderFlags.Read(settings, LoaderFlags.MenuKey) == false && LoaderFlags.Read(settings, "display_nsfw") == false,
                 "a settings.json of the first trial build gets the six keys: " + File.ReadAllText(settings));
             // the game folder holds the seven keys of the trial build of 12 Nov 2026: the NSFW row's key is taken out again, on
             // its own line, as the last key and in a compact file; the plugin's own keys and the layout stay
-            string sixLines = String.Concat(LoaderMenu.All.Select(m => "    \"" + m.Key + "\": " + (m.Get(LoaderFlags.Load(f.Data)) ? "true" : "false") + ",\n"));
+            string sixLines = String.Concat(LoaderMenu.All.Where(m => m.IsRow).Select(m => "    \"" + m.Key + "\": " + (m.Value(LoaderFlags.Load(f.Data)) ? "true" : "false") + ",\n"));
             File.WriteAllText(settings, "{\n    \"menu_additions\": false,\n    \"menu_nsfw_row\": true,\n" + sixLines + plugin.Substring(2));
             Require(LoaderFlags.Sync(f.Engine) && File.ReadAllText(settings) == "{\n    \"menu_additions\": false,\n" + sixLines + plugin.Substring(2) && LoaderFlags.Read(settings, "menu_nsfw_row") == null,
                 "the retired NSFW key goes, its line with it: " + File.ReadAllText(settings));
@@ -142,8 +142,9 @@ namespace SlotsInstaller
                 "the first trial build's choices: every addition of that build on (the costume options always), its update check ignored: " + menus());
             LoaderFlags.Save(f.Data, Off());
             Require(LoaderFlags.Sync(f.Engine) && menus() == "1000000" && LoaderFlags.Read(state, LoaderFlags.UpdateKey) == false, "and all off again but the costume options");
-            Require(LoaderMenu.ById("Online-Outfit") == LoaderMenu.All[4] && LoaderMenu.ById("replays") == LoaderMenu.All[1] && LoaderMenu.ById("options") == LoaderMenu.All[0] && LoaderMenu.All[0].Key == "menu_outfit_options" && LoaderMenu.ById("stage-select") == null, "a menu by its name on the command line");
+            Require(LoaderMenu.ById("Online-Outfit") == LoaderMenu.All[5] && LoaderMenu.ById("battle-damage") == LoaderMenu.All[4] && LoaderMenu.All[4].Label == "Battle Damage" && LoaderMenu.ById("replays") == LoaderMenu.All[1] && LoaderMenu.ById("options") == LoaderMenu.All[0] && LoaderMenu.All[0].Key == "menu_outfit_options" && LoaderMenu.ById("stage-select") == null, "a menu by its name on the command line");
             CostumeOptions(f, settings, plugin, menus);
+            NewRows(f, settings, plugin);
             // 13 Nov 2026: "Outfit Others See" set from the Manager (the plugin's "online_outfit", a text)
             Require(LoaderFlags.WithText(null, "online_outfit", "DriveTech") == "{\n  \"online_outfit\": \"DriveTech\"\n}\n", "a new file: " + LoaderFlags.WithText(null, "online_outfit", "DriveTech"));
             Require(LoaderFlags.WithText(plugin, "online_outfit", "DriveTech") == plugin.Replace("\"Outfit 1\"", "\"DriveTech\"") && LoaderFlags.WithText(plugin, "online_outfit", "Outfit 1") == plugin,
@@ -309,6 +310,23 @@ namespace SlotsInstaller
             ReplaceChecks.SameSnapshot(original, ReplaceChecks.Snapshot(f.Game), "My Own checks leave nothing behind");
         }
 
+        // 25 Dec 2026: the rows of Slots Loader 1.38 to 1.45, and Character Damage Online ("Battle Damage" here): a setting of the game folder's file, not a
+        // row (its row comes only with the throw rows). It is written once when chosen, then the file is the truth; and nothing about throws or
+        // the Drive Rush is ever written (the user: "but it wouldn't enable the throw stuff right").
+        private static void NewRows(ReplaceChecks.Fixture f, string settings, string plugin)
+        {
+            Func<string, bool?> read = key => LoaderFlags.Read(settings, key); LoaderMenu damage = LoaderMenu.ById("battle-damage"); Func<bool> on = () => LoaderFlags.IsOn(damage, LoaderFlags.Load(f.Data), f.Game);
+            Action<Action<LoaderFlagChoices>> choose = delegate(Action<LoaderFlagChoices> set) { LoaderFlagChoices c = LoaderFlags.Load(f.Data); set(c); LoaderFlags.Save(f.Data, c); LoaderFlags.Sync(f.Engine); };
+            Require(new[] { "menu_music_volume", "menu_training_music" }.All(k => read(k) == false) && read("menu_di_sonar") == false && read("online_damage") == null && !on(), "the new rows are left out and the damage is not touched until chosen: " + File.ReadAllText(settings));
+            Dictionary<string, object> before = Obj(File.ReadAllText(settings)); choose(c => damage.Set(c, true)); Dictionary<string, object> after = Obj(File.ReadAllText(settings));
+            Require(on() && read("online_damage") == true && LoaderFlags.Load(f.Data).OnlineDamage == null, "chosen: written once, then the file is the truth");
+            Require(after.Count == before.Count + 1 && before.All(k => Object.Equals(after[k.Key], k.Value)) && !after.Keys.Any(k => k.StartsWith("throw") || k.StartsWith("raw_dr")), "only the damage setting may change: " + File.ReadAllText(settings));
+            File.WriteAllText(settings, File.ReadAllText(settings).Replace("\"online_damage\": true", "\"online_damage\": false")); choose(c => { c.MusicVolume = true; });
+            Require(!on() && read("online_damage") == false && read("menu_music_volume") == true && read("menu_training_music") == false, "changed in the game: another choice leaves it alone: " + File.ReadAllText(settings));
+            choose(c => damage.Set(c, true)); choose(c => damage.Set(c, false)); Require(!on() && read("online_damage") == false, "and off again");
+            LoaderFlags.Save(f.Data, Off()); File.WriteAllText(settings, plugin); LoaderFlags.Sync(f.Engine);
+        }
+
         // The seventh switch, the in-game costume options ("menu_outfit_options"). 13 Nov 2026 it was a choice that a game
         // folder's true written by hand decided until made here; 3 Dec 2026 (the user: "make it unable to unselect costume
         // options in the game actually since functionality depends on it now") it is always on: true is written whatever
@@ -334,7 +352,7 @@ namespace SlotsInstaller
             File.WriteAllText(settings, plugin);
             Require(LoaderFlags.Sync(f.Engine) && LoaderFlags.Read(settings, options.Key) == true && !LoaderFlags.Sync(f.Engine), "no key: written true");
             File.Delete(settings);
-            Require(LoaderFlags.Sync(f.Engine) && File.ReadAllText(settings) == "{\n  \"online_outfit\": \"DriveTech\",\n  \"menu_additions\": false,\n" + String.Join(",\n", LoaderMenu.All.Select(m => "  \"" + m.Key + "\": " + (m.Get(chosen) ? "true" : "false"))) + "\n}\n"
+            Require(LoaderFlags.Sync(f.Engine) && File.ReadAllText(settings) == "{\n  \"online_outfit\": \"DriveTech\",\n  \"menu_additions\": false,\n" + String.Join(",\n", LoaderMenu.All.Where(m => m.IsRow).Select(m => "  \"" + m.Key + "\": " + (m.Value(chosen) ? "true" : "false"))) + "\n}\n"
                 && File.ReadAllText(settings).Contains("\"menu_additions\": false,\n  \"menu_outfit_options\": true,\n"), "a new settings.json: seven keys in the table's order, the costume options on: " + File.ReadAllText(settings));
             LoaderFlags.Save(f.Data, Off());
             File.WriteAllText(settings, plugin); LoaderFlags.Sync(f.Engine);

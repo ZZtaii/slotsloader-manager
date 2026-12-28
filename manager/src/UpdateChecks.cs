@@ -242,6 +242,9 @@ namespace SlotsInstaller
             catch (Exception ex) { if (ex is OutOfMemoryException) throw; Program.Log(ex); try { File.Delete(ReplaceEngine.ForConfig(config).StatePath); } catch (IOException) { } }
         }
 
+        // Update, What's new, Skip this version, ✕ (the last one stands in the card's corner)
+        private static List<FlatButton> ToastButtons(Panel toast) { return toast.Controls.OfType<FlowLayoutPanel>().Single().Controls.OfType<FlatButton>().Concat(toast.Controls.OfType<FlatButton>()).ToList(); }
+
         private sealed class Asset { internal string Name; internal byte[] Body; internal bool Digest = true; }
         private static Dictionary<string, object> Release(LoaderChecks.LoopbackServer server, string tag, bool pre, bool draft, params Asset[] assets)
         {
@@ -266,6 +269,65 @@ namespace SlotsInstaller
         private static void Publish(LoaderChecks.LoopbackServer server, params Dictionary<string, object>[] releases)
         {
             server.Routes["/releases"] = new LoaderChecks.LoopbackServer.Route { Body = B(new JavaScriptSerializer().Serialize(releases)) };
+        }
+
+        // 25 Dec 2026: the offer to a Manager of this version when these releases are out: "1.6 2026-12-20", a test build "1.7 2027-01-05 pre".
+        private static string Offered(LoaderChecks.LoopbackServer server, string running, bool pre, params string[] releases)
+        {
+            var list = new List<Dictionary<string, object>>();
+            foreach (string[] p in releases.Select(r => r.Split(' ')))
+            {
+                Dictionary<string, object> r = Release(server, "manager-v" + p[0], p.Contains("pre"), p.Contains("draft"), new Asset { Name = "Slotsloader-Manager-" + p[0] + "-portable.zip", Body = B("zip " + p[0]) });
+                if (p[1] != "-") r["published_at"] = p[1] + "T12:00:00Z";
+                list.Add(r);
+            }
+            var got = new List<string>();
+            for (int i = 0; i < 2; i++, list.Reverse())   // the order GitHub lists them in must not matter
+            {
+                Publish(server, list.ToArray());
+                UpdateCheckResult result = UpdateCheck.Check(pre, UpdateCheck.ParseVersion(running));
+                result = new JavaScriptSerializer().Deserialize<UpdateCheckResult>(new JavaScriptSerializer().Serialize(result));   // as kept in Data
+                ReleaseOffer offer = UpdateCheck.ManagerUpdate(result, UpdateCheck.ParseVersion(running));
+                got.Add(offer == null ? "none" : offer.Version);
+            }
+            return got[0] == got[1] ? got[0] : got[0] + " or " + got[1];
+        }
+        private static void VersionOrder(LoaderChecks.LoopbackServer server, List<string> report)
+        {
+            string[] small = { "1.5 2026-12-19", "1.6 2026-12-20", "1.61 2026-12-28" }, next = small.Concat(new[] { "1.7 2027-01-05" }).ToArray();
+            string[] nine = next.Concat(new[] { "1.8 2027-02-01", "1.9 2027-03-01" }).ToArray(), ten = nine.Concat(new[] { "1.10 2027-04-01" }).ToArray(), eleven = ten.Concat(new[] { "1.11 2027-05-01" }).ToArray();
+            string[] skipped = { "1.7 2027-01-05", "1.8 2027-02-01", "1.10 2027-04-01" };
+            int cases = 0;
+            Action<string, string, string[]> expect = delegate(string running, string offer, string[] releases) { cases++; string got = Offered(server, running, false, releases); Require(got == offer, "a Manager " + running + " is offered " + got + ", not " + offer + " (out: " + String.Join(", ", releases) + ")"); };
+            // 1.61 is a small update of 1.6: offered to it, and 1.7 is newer than both
+            expect("1.6", "1.61", small); expect("1.61", "none", small); expect("1.5", "1.61", small);
+            expect("1.5", "1.7", next); expect("1.6", "1.7", next); expect("1.61", "1.7", next); expect("1.7", "none", next);
+            expect("1.7", "none", small);   // a test build of 1.7, not published yet
+            expect("1.61", "1.62", small.Concat(new[] { "1.62 2026-12-30" }).ToArray()); expect("1.61", "1.6.2", small.Concat(new[] { "1.6.2 2026-12-30" }).ToArray()); expect("1.6.2", "1.7", next.Concat(new[] { "1.6.2 2026-12-30" }).ToArray());
+            // 1.10 comes after 1.9, and the ones after it go by number
+            expect("1.61", "1.9", nine); expect("1.9", "1.10", ten); expect("1.7", "1.10", ten); expect("1.61", "1.10", ten); expect("1.10", "none", ten); expect("1.11", "none", ten);
+            expect("1.10", "1.11", eleven); expect("1.9", "1.11", eleven); expect("1.11", "none", eleven); expect("1.11", "none", eleven.Concat(new[] { "1.10.1 2027-05-20" }).ToArray());
+            expect("1.8", "1.10", skipped); expect("1.10", "none", skipped); expect("1.10", "1.11", skipped.Concat(new[] { "1.11 2027-05-01" }).ToArray());   // no 1.9 was ever out
+            // a late fix of an older version is no update of a newer one
+            expect("1.6", "none", new[] { "1.5 2026-12-19", "1.6 2026-12-20", "1.5.1 2026-12-28" }); expect("1.5", "1.6", new[] { "1.5 2026-12-19", "1.6 2026-12-20", "1.5.1 2026-12-28" });
+            expect("1.10", "none", ten.Concat(new[] { "1.9.1 2027-04-20" }).ToArray()); expect("1.61", "none", small.Concat(new[] { "1.5.1 2026-12-30" }).ToArray());
+            // the older numbering, another first number, releases without a date (by number, as before)
+            expect("1.0.9", "1.1", new[] { "1.0.9 2026-10-20", "1.0.29 2026-12-07", "1.1 2026-12-08" }); expect("1.0.9", "1.0.29", new[] { "1.0.9 2026-10-20", "1.0.29 2026-12-07" }); expect("1.0.29", "1.1", new[] { "1.0.29 2026-12-07", "1.1 2026-12-08" });
+            expect("1.61", "2.0", eleven.Concat(new[] { "2.0 2027-06-01" }).ToArray()); expect("1.11", "2.0", eleven.Concat(new[] { "2.0 2027-06-01" }).ToArray()); expect("2.0", "none", eleven.Concat(new[] { "2.0 2027-06-01" }).ToArray());
+            expect("1.9", "1.10", new[] { "1.9 -", "1.10 -" }); expect("1.6", "1.7", new[] { "1.6 -", "1.7 -" });
+            // a test build is offered only with the setting, a draft never
+            string[] test = small.Concat(new[] { "1.7 2027-01-05 pre", "1.8 2027-01-06 draft" }).ToArray();
+            expect("1.61", "none", test); Require(Offered(server, "1.61", true, test) == "1.7", "test builds on: 1.61 must be offered the 1.7 test build");
+            // a kept check of another Manager version (after an update or a rollback)
+            Publish(server, next.Select(x => x.Split(' ')).Select(p => { var r = Release(server, "manager-v" + p[0], false, false, new Asset { Name = "Slotsloader-Manager-" + p[0] + "-portable.zip", Body = B("zip " + p[0]) }); r["published_at"] = p[1] + "T12:00:00Z"; return r; }).ToArray());
+            UpdateCheckResult kept = UpdateCheck.Check(false, UpdateCheck.ParseVersion("1.61"));
+            Require(kept.Manager.Version == "1.7" && UpdateCheck.ManagerUpdate(kept, UpdateCheck.ParseVersion("1.61")) != null && UpdateCheck.ManagerUpdate(kept, UpdateCheck.ParseVersion("1.7")) == null && UpdateCheck.ManagerUpdate(kept, UpdateCheck.ParseVersion("1.6")) != null, "a kept check after the update to 1.7, and after going back to 1.6");
+            var old = new UpdateCheckResult { Ok = true, Manager = new ReleaseOffer { Product = UpdateProducts.Manager, Version = "1.61" } };   // kept by a Manager without this
+            Require(UpdateCheck.ManagerUpdate(old, UpdateCheck.ParseVersion("1.7")) == null, "1.61 from an older Manager's kept check is offered to 1.7");
+            // Slotsloader's own versions stay numbers
+            ReleaseOffer loader = ReleaseOffer.Approved(LoaderPin.FromList(LoaderChecks.ListJson("1.47.0.1", "v1.47.0.1", "SF6_SlotsLoader_v1.47.0.1.zip", 1234, new string('c', 64), "", "")));
+            Require(UpdateCheck.LoaderUpdate(loader, "1.9.8", false) == loader && UpdateCheck.LoaderUpdate(loader, "1.42.0.2", false) == loader && UpdateCheck.GoesBack(loader, "1.48") && !UpdateCheck.GoesBack(loader, "1.7"), "Slotsloader's versions compare by number");
+            report.Add("  " + cases + " cases, each with the releases listed both ways");
         }
 
         internal static int Run(string root)
@@ -310,6 +372,8 @@ namespace SlotsInstaller
                 Publish(server, catalogue());
                 Approve(server, "1.9.8", l198);
 
+                check("28 Dec 2026, the text of the update notice: the hand-written 'In short' section of the release notes, plain text, whole lines, short; notes without one give none", NewsText);
+                check("28 Dec 2026, its way: the Manager's from its release, Slotsloader's and Native Core's one line from the approved list, read with it at a start and with a check; without one, or with a wrong one, the update is offered as before", delegate { NewsRead(server, l198); Publish(server, catalogue()); Approve(server, "1.9.8", l198); });
                 check("1.0.19: the Slotsloader offer is the approved entry of dependencies.json (the loader-v* releases are not read); the Manager's releases as before: highest tagged version, drafts skipped, pre-releases only with the setting, a release without a verifiable checksum refused and logged, the *-portable.zip verified through SHA256SUMS.txt", delegate
                 {
                     UpdateCheckResult off = UpdateCheck.Check(false), on = UpdateCheck.Check(true);
@@ -400,6 +464,10 @@ namespace SlotsInstaller
                     }
                     report.Add("  1.10.9, 1.27.3.14 and 1.27.4 are each offered 1.27.7 directly");
                 });
+                check("25 Dec 2026 the Manager's own versions: 1.7 is newer than 1.61 and 1.10 newer than 1.9 (two digits after the first dot go by the publish date), a late 1.5.1 is no update of 1.6, test builds and drafts as before, a check kept by another version offers nothing wrong; Slotsloader's versions stay numbers", delegate
+                {
+                    try { VersionOrder(server, report); } finally { Publish(server, catalogue()); }
+                });
                 check("a 404 (private repository) and an offline server give a reason and no exception; the 24 h throttle", delegate
                 {
                     UpdateCheck.ApiUrl = server.Base + "/missing";
@@ -429,7 +497,7 @@ namespace SlotsInstaller
                 check("1.0.11 bundled 7-Zip in a self-update: the 7-Zip folder is accepted only complete (7z.exe, 7z.dll, License.txt); apply replaces the app's copy (old files as .old, kept in previous); a failure after it puts the old copy back; .old removed at the next start; rollback restores it; a release without 7-Zip leaves the app's copy alone", delegate { SelfUpdateSevenZip(root); });
                 check("1.0.11 which 7-Zip runs: an existing Settings path first, else an installed 7-Zip (with its 7z.dll), else the Manager's own copy beside the exe; with none usable (or only one too old for RAR5) a RAR/7Z read never downloads and names Install 7-Zip; the click fetches the pinned 7-Zip (a failed fetch says why there and in Settings, the next click tries again at once; a good one replaces a broken 7-Zip folder and a real 7Z archive is listed through it); an installed 7-Zip older than the Manager's copy gives way to it (same, newer or unknown version keeps its place)", delegate { SevenZipChoice(root, server); });
                 check("25 Dec 2026 7-Zip by a click: without one the library's read downloads nothing, the RAR/7Z rows say Needs 7-Zip and the banner counts them; opening one names the button; Install 7-Zip fails with the reason and tries again at the next click, then the library reads the mods and the waiting one opens; Install dependencies takes 7-Zip along; the Convert question says so; a ZIP-only library shows no banner; a 7-Zip installed meanwhile is noticed", delegate { SevenZipClick(root, server); });
-                if (TestTier.Full) check("window: toasts for both products (bottom-right above the status strip, stacked), keyboard reachable with accessible names, no tooltips; Skip this version is remembered; ✕ comes back at the next check; a 404 background check is silent and logged; Settings → Updates reports up to date and the 404 reason", delegate { Window(root, server, catalogue, l197, l198); });
+                if (TestTier.Full) check("window: toasts for both products (bottom-right above the status strip, stacked), keyboard reachable with accessible names, no tooltips; Skip this version is remembered, and only Check now shows it again; ✕ comes back at the next check; a 404 background check is silent and logged; Settings → Updates reports up to date and the 404 reason", delegate { Window(root, server, catalogue, l197, l198); });
                 check("CLI update-check prints both products with source, asset, size and digest", delegate
                 {
                     string text = ReplaceChecks.Cli("update-check", "--include-prereleases");
@@ -789,6 +857,58 @@ namespace SlotsInstaller
             }
         }
 
+        private const string NewsNotes = "Thanks for waiting!\r\n\r\n## In short\r\n<!-- shown in the Manager -->\r\nOld mods look right again, and effects work on **extra outfits**.\r\n\r\n- Mods with their own effects install as an extra outfit.\r\n* See the [guide](https://zztaii.com/x) for `swaps`.\r\n![picture](https://x/y.png)\r\n\r\n## What changed\r\n- Not shown\r\n";
+        private const string NewsShown = "Old mods look right again, and effects work on extra outfits.\n- Mods with their own effects install as an extra outfit.\n- See the guide for swaps.";
+        private static void NewsText()
+        {
+            Require(UpdateNews.From(NewsNotes) == NewsShown, "the section: " + UpdateNews.From(NewsNotes));
+            foreach (string none in new[] { null, "", "## What changed\n- One", "In short\n- no heading", "## In short\n\n## What changed\n- One", "## In short term\n- One" }) Require(UpdateNews.From(none) == "", "no section: " + none + " gave " + UpdateNews.From(none));
+            Require(UpdateNews.From("### In Short: ###\nOne *small* fix\n---\nnot this") == "One small fix" && UpdateNews.From("# in short\n2 * 3 \\* 4\u0007") == "2 * 3 * 4", "headings and marks: " + UpdateNews.From("### In Short: ###\nOne *small* fix\n---\nnot this") + " / " + UpdateNews.From("# in short\n2 * 3 \\* 4\u0007"));
+            string[] many = UpdateNews.From("## In short\n" + String.Join("\n", Enumerable.Range(1, 20).Select(i => "- " + i + String.Concat(Enumerable.Repeat(" words", 60))))).Split('\n');
+            Require(many.Length == UpdateNews.MaxLines && many.All(l => l.Length <= UpdateNews.MaxChars + 2 && l.EndsWith("words…")), "long notes: " + many.Length + " lines, " + many[0]);
+        }
+        private static void NewsRead(LoaderChecks.LoopbackServer server, byte[] zip)
+        {
+            const string File = "SF6_SlotsLoader_v1.9.8.zip"; string sha = Sha(zip).ToLowerInvariant(), core = ",\"native_core\":{\"version\":\"0.9.94\",\"release\":\"v1.9.8\",\"file\":\"SF6_NativeCore_0.9.94.zip\",\"size\":5,\"sha256\":\"" + sha + "\"NOTE}";
+            Action<string, string> list = delegate(string loaderNote, string coreNote) { server.Routes["/dependencies.json"] = new LoaderChecks.LoopbackServer.Route { Body = B(LoaderChecks.ListJson("1.9.8", "v1.9.8", File, zip.Length, sha + (loaderNote == null ? "" : "\",\"note\":" + loaderNote + ",\"x\":\""), core.Replace("NOTE", coreNote == null ? "" : ",\"note\":" + coreNote), "")) }; };
+            Dictionary<string, object> manager = Release(server, "manager-v" + Next, false, false, new Asset { Name = "Slotsloader-Manager-" + Next + "-portable.zip", Body = B("not a real zip") }); manager["body"] = NewsNotes; Publish(server, manager);
+            list("\"Hair moves **again**.\\nTwo lines become one.\"", "\"Smaller fixes.\""); UpdateCheckResult r = UpdateCheck.Check(false);
+            Require(r.Ok && r.Manager.News == NewsShown && r.Loader.News == "Hair moves again. Two lines become one." && r.Core.News == "Smaller fixes.", "with a check: " + r.Reason + r.ListReason + " / " + (r.Loader == null ? "no Slotsloader" : r.Loader.News) + " / " + (r.Core == null ? "no Native Core" : r.Core.News));
+            // The list alone, as at a start; the settings file keeps it and a changed line replaces it
+            string why; ReleaseOffer nc, read = UpdateCheck.ReadList(out why, out nc); var s = new UpdateSettings(); s.RememberApproved(read, "x"); s.RememberApprovedCore(nc); s.Save(); s = UpdateSettings.Load();
+            Require(s.ApprovedLoader().News == r.Loader.News && s.ApprovedCore().News == "Smaller fixes.", "at a start"); list("\"Other words.\"", null); s.RememberApproved(UpdateCheck.ReadList(out why, out nc), "y"); s.RememberApprovedCore(nc); Require(s.ApprovedLoader().News == "Other words." && s.ApprovedCore().News == "", "changed later");
+            foreach (string wrong in new[] { "5", "null", "[\"a\"]", "\"\"" }) { list(wrong, wrong); read = UpdateCheck.ReadList(out why, out nc); Require(read != null && nc != null && read.News == "" && nc.News == "", "a note that is no text: " + wrong + " " + why); }
+            list("\"" + String.Concat(Enumerable.Repeat("words ", 90)) + "\"", null); read = UpdateCheck.ReadList(out why, out nc); Require(read.News.Length <= UpdateNews.MaxChars && read.News.EndsWith("words…"), "a long note: " + read.News.Length);
+            new UpdateSettings().Save();
+        }
+        // The two cards with a text: laid out, inside the window, the text giving way when the window is small.
+        private static void NewsCards(MainForm form, string root)
+        {
+            UpdateSettings s = UpdateSettings.Load(); string loaderNews = s.Approved.News, managerNews = s.Last.Manager.News; Size size = form.ClientSize;
+            Action<string, string> show = delegate(string loader, string manager) { UpdateSettings n = UpdateSettings.Load(); n.Approved.News = loader; n.Last.Manager.News = manager; n.Save(); form.ShowUpdateToasts(); Application.DoEvents(); };
+            Func<string, UpdateNewsView> view = p => form.UpdateToast(p).Controls.OfType<UpdateNewsView>().SingleOrDefault(); Panel status = (Panel)typeof(MainForm).GetField("statusPanel", Any).GetValue(form);
+            Action<string> sound = delegate(string what)
+            {
+                foreach (string p in new[] { UpdateProducts.Loader, UpdateProducts.Manager })
+                {
+                    Panel card = form.UpdateToast(p); Rectangle at = form.RectangleToClient(card.RectangleToScreen(card.ClientRectangle)); var shown = card.Controls.Cast<Control>().Where(c => c.Visible).ToList();
+                    Require(at.Top >= 0 && at.Bottom <= status.Top && at.Right <= form.ClientSize.Width, what + ": " + p + " stands at " + at);
+                    foreach (Control c in shown) Require(card.ClientRectangle.Contains(c.Bounds) && shown.Where(o => o != c).All(o => !o.Bounds.IntersectsWith(c.Bounds)), what + ": " + p + " " + c.Name + c.GetType().Name + " at " + c.Bounds);
+                    foreach (Label l in shown.OfType<Label>()) Require(TextRenderer.MeasureText(l.Text, l.Font).Width <= l.Width, what + ": cut text " + l.Text);
+                }
+            };
+            int plain = form.UpdateToast(UpdateProducts.Manager).Height; Require(view(UpdateProducts.Manager) == null && view(UpdateProducts.Loader) == null, "a card without a text shows one"); sound("no text");
+            string five = "Old mods look right again, and mods with their own effects work on extra outfits.\n- Add to outfit takes effect mods, such as a new Drive Impact.\n- Robhal's swaps no longer need a texture pack.\n- A warning when a mod's parts don't fit together.\n- Slotsloader options: the rarely used ones moved under More.";
+            show("- Extra outfits with missing textures use the game's own.\n- Smaller fixes.", five);
+            UpdateNewsView m = view(UpdateProducts.Manager), l2 = view(UpdateProducts.Loader); Require(m.Shown == 5 && !m.Cut && l2.Shown == 2 && !l2.Cut && form.UpdateToast(UpdateProducts.Manager).Height > plain + m.Height && form.UpdateToast(UpdateProducts.Manager).AccessibleDescription.Contains("texture pack"), "both texts: " + m.Shown + ", " + l2.Shown); sound("two texts");
+            Render(form, Path.Combine(root, "toasts-news.png"));
+            form.ClientSize = new Size(size.Width, DpiMetrics.Px(form, 470)); Application.DoEvents(); Require(m.Cut && m.Shown < 5, "a small window: " + m.Shown + " of 5 lines, height " + form.ClientSize.Height); sound("a small window");
+            Render(form, Path.Combine(root, "toasts-news-small.png"));
+            form.ClientSize = new Size(size.Width, DpiMetrics.Px(form, 300)); Application.DoEvents(); sound("no room for the text");
+            form.ClientSize = size; Application.DoEvents(); Require(m.Shown == 5 && !m.Cut && m.Visible, "the text did not come back with the room");
+            show(loaderNews, managerNews); Require(view(UpdateProducts.Manager) == null && form.UpdateToast(UpdateProducts.Manager).Height == plain, "the text did not go");
+        }
+
         private static void Window(string root, LoaderChecks.LoopbackServer server, Func<Dictionary<string, object>[]> catalogue, byte[] l197, byte[] l198)
         {
             ReplaceChecks.Fixture f = ReplaceChecks.Create(Path.Combine(root, "window"), true, ReplaceMethods.Loose);
@@ -823,7 +943,7 @@ namespace SlotsInstaller
                     int runs = form.UpdateChecksRun; form.RunUpdateCheck(false); wait(() => form.UpdateChecksRun > runs && !form.Working, "the background check");
                     Panel loaderToast = form.UpdateToast(UpdateProducts.Loader), managerToast = form.UpdateToast(UpdateProducts.Manager);
                     Require(loaderToast != null && managerToast != null && loaderToast.AccessibleName == "Slotsloader 1.9.8 is available (you have 1.9.7)" && managerToast.AccessibleName.StartsWith("Slotsloader Manager " + Next + " is available"), "toasts: " + (loaderToast == null ? "no loader toast" : loaderToast.AccessibleName) + " / " + (managerToast == null ? "no manager toast" : managerToast.AccessibleName));
-                    var buttons = loaderToast.Controls.OfType<FlowLayoutPanel>().Single().Controls.OfType<FlatButton>().ToList();
+                    var buttons = ToastButtons(loaderToast);
                     Require(buttons.Select(b => b.Text).SequenceEqual(new[] { "Update", "What's new", "Skip this version", "✕" }) && buttons.All(b => b.TabStop && b.CanFocus && !String.IsNullOrEmpty(b.AccessibleName)) && buttons[3].AccessibleName.StartsWith("Dismiss"), "toast buttons: " + String.Join(", ", buttons.Select(b => b.Text + "=" + b.AccessibleName)));
                     Panel host = (Panel)loaderToast.Parent; Panel status = (Panel)typeof(MainForm).GetField("statusPanel", Any).GetValue(form);
                     Rectangle hb = host.Bounds;
@@ -832,6 +952,8 @@ namespace SlotsInstaller
                     buttons[0].Focus(); Application.DoEvents(); Require(buttons[0].Focused, "the Update button cannot take the keyboard focus");
                     buttons[1].PerformClick(); Require(opened == "https://github.com/Wael3rd/SF6-ModSuite/releases/tag/v1.9.8", "What's new: " + opened);
                     Render(form, Path.Combine(root, "toasts-stacked.png"));
+                    NewsCards(form, root);
+                    loaderToast = form.UpdateToast(UpdateProducts.Loader); managerToast = form.UpdateToast(UpdateProducts.Manager); buttons = ToastButtons(loaderToast);
                     // SF6 running: the update waits and says so.
                     probe.Game = true; typeof(MainForm).GetMethod("PollGame", Any).Invoke(form, null); Application.DoEvents();
                     int requests = server.Requests; buttons[0].PerformClick(); Application.DoEvents();
@@ -858,11 +980,48 @@ namespace SlotsInstaller
                     int reads = form.ListReadsRun; form.RunListRead(); wait(() => form.ListReadsRun > reads, "the list read");
                     Panel back = form.UpdateToast(UpdateProducts.Loader);
                     Require(back != null && back.AccessibleName == "Go back to Slotsloader 1.9.7, the approved version (you have 1.9.8)", "going back: " + (back == null ? "no toast" : back.AccessibleName));
-                    var backButtons = back.Controls.OfType<FlowLayoutPanel>().Single().Controls.OfType<FlatButton>().ToList();
+                    var backButtons = ToastButtons(back);
                     Label backText = back.Controls.Find("toastText", true).OfType<Label>().First();
                     Require(backButtons[0].Text == "Go back" && backButtons[0].AccessibleName == "Go back to Slotsloader 1.9.7" && TextRenderer.MeasureText(backText.Text, backText.Font).Width <= backText.Width, "the going-back toast: " + backButtons[0].Text + ", text " + TextRenderer.MeasureText(backText.Text, backText.Font).Width + " of " + backText.Width + " px");
                     Require(form.UpdateSummary(new UpdateCheckResult { Ok = true, CheckedUtc = DateTime.UtcNow.ToString("o") }).Contains("back to Slotsloader 1.9.7 (you have 1.9.8)"), "summary: " + form.UpdateSummary(new UpdateCheckResult { Ok = true, CheckedUtc = DateTime.UtcNow.ToString("o") }));
                     Render(form, Path.Combine(root, "toast-go-back.png"));
+                    Action<string, int> press = delegate(string product, int button) { ToastButtons(form.UpdateToast(product))[button].PerformClick(); Application.DoEvents(); };
+                    Action<bool, string> checkAgain = delegate(bool byHand, string what) { int before = form.UpdateChecksRun; form.RunUpdateCheck(byHand); wait(() => form.UpdateChecksRun > before, what); };
+                    // 25 Dec 2026: ✕ on the going-back offer closes it for good: not back with the list read, the next full check or
+                    // another Manager version; the Settings line still says it. Another approved version offers it again, and the
+                    // closed version stays offered to someone who has an older one.
+                    Require(backButtons[3].Text == "✕" && backButtons[3].AccessibleName == "Close this offer until another Slotsloader version is approved", "the going-back ✕: " + backButtons[3].AccessibleName);
+                    backButtons[3].PerformClick(); Application.DoEvents();
+                    UpdateSettings closed = UpdateSettings.Load();
+                    Require(form.UpdateToast(UpdateProducts.Loader) == null && closed.DismissedBack == "1.9.7" && closed.DismissedLoader == "", "going back closed");
+                    closed.ApprovedBy = "0.0"; closed.Save();
+                    reads = form.ListReadsRun; form.RunListRead(); wait(() => form.ListReadsRun > reads, "the list read (going back closed)");
+                    Require(form.UpdateToast(UpdateProducts.Loader) == null && UpdateSettings.Load().ApprovedLoader().Version == "1.9.7", "a closed going-back offer came back with the list");
+                    runs = form.UpdateChecksRun; form.RunUpdateCheck(false); wait(() => form.UpdateChecksRun > runs, "the check (going back closed)");
+                    Require(form.UpdateToast(UpdateProducts.Loader) == null && form.UpdateSummary(form.LastUpdateResult).Contains("back to Slotsloader 1.9.7 (you have 1.9.8)"), "a closed going-back offer came back with the next check: " + form.UpdateSummary(form.LastUpdateResult));
+                    // The user, the same day: Check now brings a closed going-back offer too, as it does a skipped version; the daily check
+                    // and the list read leave that notice up, ✕ closes it again, and the daily check stays quiet.
+                    checkAgain(true, "Check now (going back closed)");
+                    Require(form.UpdateToast(UpdateProducts.Loader) != null && form.UpdateToast(UpdateProducts.Loader).AccessibleName == "Go back to Slotsloader 1.9.7, the approved version (you have 1.9.8)" && UpdateSettings.Load().DismissedBack == "1.9.7", "Check now does not bring back a closed going-back offer");
+                    checkAgain(false, "the daily check with the going-back notice open"); reads = form.ListReadsRun; form.RunListRead(); wait(() => form.ListReadsRun > reads, "the list read with the going-back notice open");
+                    Require(form.UpdateToast(UpdateProducts.Loader) != null, "the going-back notice that Check now had brought is gone");
+                    press(UpdateProducts.Loader, 3); checkAgain(false, "the daily check after the second ✕");
+                    Require(form.UpdateToast(UpdateProducts.Loader) == null && UpdateSettings.Load().DismissedBack == "1.9.7" && UpdateSettings.Load().DismissedLoader == "", "the second ✕ on going back");
+                    ReleaseOffer closedOffer = UpdateSettings.Load().ApprovedLoader();
+                    Require(UpdateSettings.Load().ClosedGoingBack(closedOffer, "1.9.8") && !UpdateSettings.Load().ClosedGoingBack(closedOffer, "1.9.6"), "a closed going-back offer hides the update from an older version");
+                    Approve(server, "1.9.6", l197);
+                    reads = form.ListReadsRun; form.RunListRead(); wait(() => form.ListReadsRun > reads, "the list read (another version)");
+                    Require(form.UpdateToast(UpdateProducts.Loader) != null && form.UpdateToast(UpdateProducts.Loader).AccessibleName.StartsWith("Go back to Slotsloader 1.9.6"), "another approved version must be offered again");
+                    Approve(server, "1.9.7", l197);
+                    reads = form.ListReadsRun; form.RunListRead(); wait(() => form.ListReadsRun > reads, "the list read (1.9.7 again)");
+                    // 26 Dec 2026: 1.9.6 was approved in between, so the ✕ of before is forgotten and 1.9.7 is offered again. Skip on that
+                    // offer is the same as ✕; "Skip this version" said earlier to 1.9.7 as an update doesn't hide going back to it.
+                    Require(form.UpdateToast(UpdateProducts.Loader) != null && form.UpdateToast(UpdateProducts.Loader).AccessibleName.StartsWith("Go back to Slotsloader 1.9.7") && UpdateSettings.Load().DismissedBack == "", "an approval taken back after another one: a ✕ of before still hides it");
+                    press(UpdateProducts.Loader, 2); checkAgain(false, "the check after Skip on going back");
+                    Require(form.UpdateToast(UpdateProducts.Loader) == null && UpdateSettings.Load().DismissedBack == "1.9.7" && UpdateSettings.Load().SkipLoader == "", "Skip on going back");
+                    UpdateSettings skippedOnce = UpdateSettings.Load(); skippedOnce.DismissedBack = ""; skippedOnce.SkipLoader = "1.9.7"; skippedOnce.Save(); form.ShowUpdateToasts(); Application.DoEvents();
+                    Require(form.UpdateToast(UpdateProducts.Loader) != null && skippedOnce.KeepsLoaderQuiet(skippedOnce.ApprovedLoader(), "1.9.6") && !skippedOnce.KeepsLoaderQuiet(skippedOnce.ApprovedLoader(), "1.9.8"), "a version skipped as an update hides going back to it");
+                    skippedOnce.SkipLoader = ""; skippedOnce.Save();
                     // The same 1.9.8 installed by the user (not from an approved zip): no downgrade offered; the line says it is newer.
                     UpdateSettings manual = UpdateSettings.Load(); List<string> seenBefore = manual.ApprovedSeen.ToList(); manual.ApprovedSeen = manual.ApprovedSeen.Where(x => !x.Equals(Sha(l198), StringComparison.OrdinalIgnoreCase)).ToList(); manual.Save();
                     form.ShowUpdateToasts(); Application.DoEvents();
@@ -882,14 +1041,33 @@ namespace SlotsInstaller
                     Require(form.UpdateChecksRun == startRuns && asked.Count == 0 && UpdateSettings.Load().ApprovedLoader().Version == "1.9.8" && File.ReadAllText(Path.Combine(AppConfig.DataDir, "log.txt")).Contains("the approved Slotsloader list could not be read: could not connect to 127.0.0.1"),
                         "at start: the list alone, quiet when offline, the last approval kept");
                     // Skip this version / dismiss on the Manager toast.
-                    var mbuttons = managerToast.Controls.OfType<FlowLayoutPanel>().Single().Controls.OfType<FlatButton>().ToList();
+                    var mbuttons = ToastButtons(managerToast);
                     mbuttons[3].PerformClick(); Application.DoEvents();
                     Require(form.UpdateToast(UpdateProducts.Manager) == null && UpdateSettings.Load().DismissedManager == Next, "dismiss");
                     runs = form.UpdateChecksRun; form.RunUpdateCheck(false); wait(() => form.UpdateChecksRun > runs, "the next check");
                     Require(form.UpdateToast(UpdateProducts.Manager) != null, "a dismissed update must come back at the next check");
-                    form.UpdateToast(UpdateProducts.Manager).Controls.OfType<FlowLayoutPanel>().Single().Controls.OfType<FlatButton>().ToList()[2].PerformClick(); Application.DoEvents();
+                    ToastButtons(form.UpdateToast(UpdateProducts.Manager))[2].PerformClick(); Application.DoEvents();
                     runs = form.UpdateChecksRun; form.RunUpdateCheck(false); wait(() => form.UpdateChecksRun > runs, "the check after Skip");
                     Require(form.UpdateToast(UpdateProducts.Manager) == null && UpdateSettings.Load().SkipManager == Next, "Skip this version is not remembered");
+                    // 25 Dec 2026: Check now shows a skipped version again and keeps the skip: the daily check stays quiet about it, also
+                    // after ✕; Skip hides it again. The same for Slotsloader.
+                    checkAgain(true, "Check now with a skipped version");
+                    Require(form.UpdateToast(UpdateProducts.Manager) != null && form.UpdateToast(UpdateProducts.Manager).AccessibleName.StartsWith("Slotsloader Manager " + Next + " is available") && UpdateSettings.Load().SkipManager == Next, "Check now does not show a skipped version");
+                    checkAgain(false, "the daily check with the notice open");
+                    Require(form.UpdateToast(UpdateProducts.Manager) != null, "the daily check took the notice away that Check now had brought");
+                    press(UpdateProducts.Manager, 3); Require(form.UpdateToast(UpdateProducts.Manager) == null, "✕ on a skipped version");
+                    checkAgain(false, "the daily check after ✕");
+                    Require(form.UpdateToast(UpdateProducts.Manager) == null && UpdateSettings.Load().SkipManager == Next, "the daily check shows a skipped version");
+                    checkAgain(true, "Check now once more"); Require(form.UpdateToast(UpdateProducts.Manager) != null, "Check now after ✕");
+                    press(UpdateProducts.Manager, 2); checkAgain(false, "the daily check after the second Skip");
+                    Require(form.UpdateToast(UpdateProducts.Manager) == null && UpdateSettings.Load().SkipManager == Next, "the second Skip");
+                    Approve(server, "1.9.9", l197); checkAgain(false, "the check with a newer Slotsloader"); press(UpdateProducts.Loader, 2);
+                    checkAgain(false, "the daily check with Slotsloader skipped"); Require(form.UpdateToast(UpdateProducts.Loader) == null && UpdateSettings.Load().SkipLoader == "1.9.9", "Skip on Slotsloader is not remembered");
+                    checkAgain(true, "Check now with Slotsloader skipped");
+                    Require(form.UpdateToast(UpdateProducts.Loader) != null && form.UpdateToast(UpdateProducts.Loader).AccessibleName == "Slotsloader 1.9.9 is available (you have 1.9.8)" && UpdateSettings.Load().SkipLoader == "1.9.9", "Check now does not show a skipped Slotsloader");
+                    Render(form, Path.Combine(root, "toasts-after-check-now.png"));
+                    press(UpdateProducts.Loader, 3); press(UpdateProducts.Manager, 3); Approve(server, "1.9.8", l198); checkAgain(false, "the check with 1.9.8 approved again");
+                    Require(form.UpdateToast(UpdateProducts.Loader) == null && form.UpdateToast(UpdateProducts.Manager) == null, "no notice may be left");
                     // Background 404: silent, logged.
                     UpdateCheck.ApiUrl = server.Base + "/missing"; asked.Clear();
                     runs = form.UpdateChecksRun; form.RunUpdateCheck(false); wait(() => form.UpdateChecksRun > runs, "the 404 check");
@@ -905,6 +1083,7 @@ namespace SlotsInstaller
                         && !AllControls(form).OfType<FlatButton>().Any(b => b.Text == "Updates"), "the Slotsloader tab must open its page, and there must be no Updates tab");
                     runs = form.UpdateChecksRun; form.RunUpdateCheck(true); wait(() => form.UpdateChecksRun > runs, "the manual 404 check");
                     Require(form.LastUpdateMessage.StartsWith("Couldn't check for updates: HTTP 404"), "manual 404: " + form.LastUpdateMessage);
+                    Require(form.UpdateToast(UpdateProducts.Manager) == null, "a Check now that could not read the releases must not show the skipped version of an earlier check");
                     UpdateCheck.ApiUrl = server.Base + "/releases";
                     Publish(server, catalogue().Where(r => !((string)r["tag_name"]).StartsWith("manager-v" + Next)).ToArray());
                     runs = form.UpdateChecksRun; form.RunUpdateCheck(true); wait(() => form.UpdateChecksRun > runs, "the manual check");
@@ -927,28 +1106,61 @@ namespace SlotsInstaller
                     // 1.0.19: the in-game menus switches (LoaderFlags.cs). The fixture's Slotsloader (1.9.8) adds no menus: the boxes
                     // are shown unticked and not offered, and a choice is saved the moment a box changes. The update check inside
                     // the game is not offered at all (the user: not even as an option).
-                    // One box per addition since the split (the user: "so i can pick and choose"), in LoaderMenu.All's order.
+                    // One box per addition since the split (the user: "so i can pick and choose"), in LoaderMenu.Shown's order.
                     CheckBox[] gameMenus = (CheckBox[])typeof(MainForm).GetField("settingsGameMenus", Any).GetValue(form);
                     Label gameNote = (Label)typeof(MainForm).GetField("settingsGameNote", Any).GetValue(form);
-                    Func<string> chosen = delegate { LoaderFlagChoices c = LoaderFlags.Load(AppConfig.DataDir); return String.Concat(LoaderMenu.All.Select(m => m.Get(c) ? "1" : "0")); };
+                    Func<string> chosen = delegate { LoaderFlagChoices c = LoaderFlags.Load(AppConfig.DataDir); return String.Concat(LoaderMenu.Shown.Select(m => m.Get(c) ? "1" : "0")); };
                     Require(typeof(MainForm).GetField("settingsGameUpdates", Any) == null && !AllControls(loaderPanel).OfType<CheckBox>().Any(c => c.Text.IndexOf("inside the game", StringComparison.OrdinalIgnoreCase) >= 0),
                         "the update check inside the game must not be an option");
-                    Require(gameMenus.Length == LoaderMenu.All.Length && gameMenus.Select((b, i) => b.Text == LoaderMenu.All[i].Label).All(same => same)
+                    Require(gameMenus.Length == LoaderMenu.Shown.Length && gameMenus.Select((b, i) => b.Text == LoaderMenu.Shown[i].Label).All(same => same)
                         && !AllControls(loaderPanel).OfType<CheckBox>().Any(c => c.Text.IndexOf("Show the menus", StringComparison.OrdinalIgnoreCase) >= 0), "one box per addition, no single switch for all of them");
+                    // 28 Dec 2026 (the user: ">more after first 4 entries and list them there"): closed at first, the four switches a new setup has on in view
+                    Control moreGrid = (Control)typeof(MainForm).GetField("settingsGameMoreGrid", Any).GetValue(form); FlatButton moreButton = (FlatButton)typeof(MainForm).GetField("settingsGameMore", Any).GetValue(form);
+                    Require(!moreGrid.Visible && moreButton.Visible && moreButton.Text == "▸  More" && String.Join(",", LoaderMenu.Shown.Where((m, i) => gameMenus[i].Visible && m.IsRow).Select(m => m.Id)) == "options,replays,names,fighter-settings",
+                        "More starts closed: " + moreButton.Text);
+                    Require(gameNote.PointToScreen(new Point(0, gameNote.Height)).Y <= loaderPanel.PointToScreen(new Point(0, loaderPanel.Height)).Y, "the options and their note must fit the tab with More closed");
+                    Render(form, Path.Combine(root, "settings-loader-more-closed.png"));
+                    typeof(Control).GetMethod("OnClick", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(moreButton, new object[] { EventArgs.Empty }); Application.DoEvents();
+                    Require(moreGrid.Visible && moreButton.Text == "▾  Less" && gameMenus.All(b => b.Visible), "More opens: " + moreButton.Text);
+                    Render(form, Path.Combine(root, "settings-loader-more-open.png"));
                     // 1.1: a new setup starts with three switches on (LoaderFlagChoices); they show ticked, muted, until offered.
                     LoaderFlagChoices fresh = new LoaderFlagChoices();
-                    string defaults = String.Concat(LoaderMenu.All.Select(m => m.Always || m.Get(fresh) ? "1" : "0"));
-                    Require(gameMenus.Select((b, i) => b.Visible && b.Checked == (defaults[i] == '1') && !b.AutoCheck).All(ok => ok) && gameNote.Text == "The installed Slotsloader adds no menus.", "in-game switches with a Slotsloader that adds no menus: " + String.Concat(gameMenus.Select(b => b.Checked ? "1" : "0")) + " (new setup " + defaults + "), " + gameNote.Text);
+                    string defaults = String.Concat(LoaderMenu.Shown.Select(m => m.Always || m.Get(fresh) ? "1" : "0"));
+                    Require(gameMenus.Select((b, i) => b.Visible && b.Checked == (defaults[i] == '1') && !b.AutoCheck).All(ok => ok) && gameNote.Text == "Save space needs a newer Slotsloader than yours.", "in-game switches with a Slotsloader that adds no menus: " + String.Concat(gameMenus.Select(b => b.Checked ? "1" : "0")) + " (new setup " + defaults + "), " + gameNote.Text);
                     // Not offered is muted text that stays readable, never a disabled control (Windows' own dark grey on this background).
                     Require(gameMenus.All(b => b.Enabled && b.ForeColor == Palette.Muted && !b.TabStop), "a switch not offered must be muted, not disabled");
                     typeof(CheckBox).GetMethod("OnClick", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(gameMenus[0], new object[] { EventArgs.Empty }); Application.DoEvents();   // a click, without touching the keyboard or the mouse
                     typeof(CheckBox).GetMethod("OnClick", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(gameMenus[2], new object[] { EventArgs.Empty }); Application.DoEvents();
                     Require(gameMenus[0].Checked && gameMenus[2].Checked == (defaults[2] == '1') && chosen() == defaults, "a box that is not offered must not change (the always-on costume options stay ticked): " + chosen());
                     int noteTop = gameNote.PointToScreen(Point.Empty).Y;
-                    Require(gameMenus.All(b => b.PointToScreen(new Point(0, b.Height)).Y <= noteTop && b.Height >= b.PreferredSize.Height - DpiMetrics.Px(form, 2) && b.Width >= b.PreferredSize.Width)
-                        && gameNote.PointToScreen(new Point(0, gameNote.Height)).Y <= loaderPanel.PointToScreen(new Point(0, loaderPanel.Height)).Y,
-                        "the in-game switches must show their words whole and fit the tab with their note: " + String.Join(", ", gameMenus.Select(b => b.Width + "x" + b.Height + " for " + b.PreferredSize.Width + "x" + b.PreferredSize.Height)));
-                    Require(gameMenus.Select(b => b.Bounds).Distinct().Count() == gameMenus.Length && gameMenus[0].Top == gameMenus[1].Top && gameMenus[0].Left < gameMenus[1].Left && gameMenus[2].Top > gameMenus[0].Top, "the switches stand in two columns, none over another");
+                    Require(gameMenus.All(b => b.PointToScreen(new Point(0, b.Height)).Y <= noteTop && b.Height >= b.PreferredSize.Height - DpiMetrics.Px(form, 2) && b.Width >= b.PreferredSize.Width),
+                        "the in-game switches must show their words whole, above their note (bottom " + gameNote.PointToScreen(new Point(0, gameNote.Height)).Y + " of " + loaderPanel.PointToScreen(new Point(0, loaderPanel.Height)).Y + ", scale " + DpiMetrics.Px(form, 100) + "%): " + String.Join(", ", gameMenus.Select(b => b.Width + "x" + b.Height + " for " + b.PreferredSize.Width + "x" + b.PreferredSize.Height)));
+                    Require(gameMenus.Select(b => b.PointToScreen(Point.Empty)).Distinct().Count() == gameMenus.Length && gameMenus[0].Top == gameMenus[1].Top && gameMenus[0].Left < gameMenus[1].Left && gameMenus[2].Top > gameMenus[0].Top, "the switches stand in two columns, none over another");
+                    // 26 Dec 2026: Battle Damage adds no menu: it stands beside Save space, under a caption of their own.
+                    Func<string, Control> named = n => AllControls(loaderPanel).First(c => c.Name == n); Func<Control, int> top = c => c.PointToScreen(Point.Empty).Y;
+                    CheckBox damageBox = gameMenus[LoaderMenu.Shown.ToList().FindIndex(m => !m.IsRow)];
+                    Require(gameMenus.Count(b => b.Parent == named("settingsGameMenusGrid")) == LoaderMenu.AlwaysShown && gameMenus.Count(b => b.Parent == moreGrid) == gameMenus.Length - 1 - LoaderMenu.AlwaysShown && top(named("settingsGameMenusGrid")) < top(moreButton) && top(moreButton) < top(moreGrid) && damageBox.Parent != named("settingsGameMenusGrid") && damageBox.Text == "Battle Damage" && named("settingsOtherCaption").Text == "OTHER SETTINGS"
+                        && top(named("settingsGameMenusGrid")) < top(named("settingsOthersSeeCaption")) && top(named("settingsOthersSeeCaption")) < top(named("settingsOtherCaption")) && top(named("settingsOtherCaption")) < top(damageBox) && top(damageBox) == top(named("settingsKeepOnce")), "Battle Damage and Save space under a caption of their own");
+                    // Every label of the tab whole in every built-in language (French and Japanese had some cut off).
+                    var whole = new List<string>();
+                    try
+                    {
+                        foreach (Lang.Language l in Lang.Available)
+                        {
+                            Lang.UseForChecks(l.Id);
+                            foreach (CheckBox b in gameMenus.Concat(new[] { autoUpdate, prereleases, (CheckBox)named("settingsKeepOnce") }))
+                            {
+                                string words = b == autoUpdate ? "Check automatically (daily)" : b == prereleases ? "Include test builds" : b == named("settingsKeepOnce") ? MainForm.LinkedOutfitsLabel : LoaderMenu.Shown[Array.IndexOf(gameMenus, b)].Label;
+                                using (var font = new Font(Lang.UiFont, b.Font.Size)) using (var other = new CheckBox { Text = words, Font = font, Padding = b.Padding, Visible = false })
+                                {
+                                    form.Controls.Add(other); other.Font = font; int needs = other.PreferredSize.Width; form.Controls.Remove(other);
+                                    if (needs > b.Width) whole.Add(l.Code + " '" + Lang.T(words) + "' " + needs + " of " + b.Width);
+                                }
+                            }
+                        }
+                    }
+                    finally { Lang.UseForChecks("en"); }
+                    Require(whole.Count == 0, "labels cut off: " + String.Join(", ", whole));
                     // The update settings stand above the options, with a clear gap before the options' caption (the user: "so
                     // the ... options have some breathing space and don't immediately start on the tab").
                     Control privacy = AllControls(loaderPanel).First(c => c.Name == "settingsUpdatePrivacy"), gameCaption = AllControls(loaderPanel).First(c => c.Name == "settingsGameCaption");
@@ -960,7 +1172,7 @@ namespace SlotsInstaller
                     RadioButton[] othersSee = (RadioButton[])typeof(MainForm).GetField("settingsOthersSee", Any).GetValue(form);
                     Require(othersSee.Length == 2 && othersSee[0].Text == "Outfit 1" && othersSee[1].Text == "DriveTech" && othersSee.All(r => r.Visible && r.Enabled && !r.Checked && !r.AutoCheck && r.ForeColor == Palette.Muted),
                         "the outfit others see, not offered: " + String.Join(", ", othersSee.Select(r => r.Text + " " + r.Checked + "/" + r.AutoCheck)));
-                    int menusBottom = gameMenus.Max(b => b.PointToScreen(new Point(0, b.Height)).Y);
+                    int menusBottom = gameMenus.Where(b => b != damageBox).Max(b => b.PointToScreen(new Point(0, b.Height)).Y);
                     Require(othersSee[0].Top == othersSee[1].Top && othersSee[0].Left < othersSee[1].Left && othersSee[0].PointToScreen(Point.Empty).X == gameMenus[0].PointToScreen(Point.Empty).X
                         && othersSee.All(r => r.PointToScreen(Point.Empty).Y >= menusBottom && r.PointToScreen(new Point(0, r.Height)).Y <= noteTop && r.Width >= r.PreferredSize.Width && r.Height >= r.PreferredSize.Height - DpiMetrics.Px(form, 2)),
                         "the two choices stand under the boxes, side by side, above the note, their words whole");
@@ -973,44 +1185,54 @@ namespace SlotsInstaller
                     // 3 Dec 2026: the pictures are JPEG; every option has its own (the user: one was shown twice), the others-see choice uses the Outfit Others See row's (LoaderPreviewPanel.SameAs)
                     Require(new[] { "names", "fighter-settings", "options", "online-outfit", "replays", LoaderMenu.OthersSeeId }.All(id => preview.Count(id) > 0) && preview.Count("names") == 1 && preview.Count("fighter-settings") == 1 && LoaderPreviewPanel.ResourceName("names", ".jpg") != LoaderPreviewPanel.ResourceName("fighter-settings", ".jpg") && preview.Count("others-see") == 1 && preview.Count("title-screen") == 0,
                         "every picture there loads, shared ones once: names " + preview.Count("names") + ", fighter-settings " + preview.Count("fighter-settings"));
-                    Require(preview.Visible && preview.OptionId == LoaderMenu.All[0].Id && preview.Title == LoaderMenu.All[0].Label && preview.About == LoaderMenu.All[0].About, "the first option is shown when the tab opens: " + preview.OptionId);
+                    Require(preview.Visible && preview.OptionId == LoaderMenu.Shown[0].Id && preview.Title == LoaderMenu.Shown[0].Label && preview.About == LoaderMenu.Shown[0].About, "the first option is shown when the tab opens: " + preview.OptionId);
                     Require(preview.PointToScreen(Point.Empty).X >= gameMenus[1].PointToScreen(new Point(gameMenus[1].Width, 0)).X && picture.Width >= DpiMetrics.Px(form, 120) && picture.Height == picture.Width * 9 / 16
                         && picture.Right <= preview.ClientSize.Width && picture.Bottom + DpiMetrics.Px(form, 60) <= preview.ClientSize.Height && preview.BackColor != Palette.Background,
                         "the picture stands beside the options, 16:9, inside its panel with room for its words: " + picture + " in " + preview.ClientSize);
                     // The whole tab fits the smallest window the app allows (1110 x 650): the note under the options and the
                     // picture with its words.
-                    Size usual = form.Size;
+                    // With More open the options scroll there: the note and every box are reached, and nothing scrolls sideways.
+                    Size usual = form.Size; form.ShowMoreMenus(false);
                     form.Size = new Size(DpiMetrics.Px(form, 1110), DpiMetrics.Px(form, 650)); Application.DoEvents();
                     Rectangle small = preview.PictureBounds;
                     Require(gameNote.PointToScreen(new Point(0, gameNote.Height)).Y <= loaderPanel.PointToScreen(new Point(0, loaderPanel.Height)).Y && small.Width >= DpiMetrics.Px(form, 240)
                         && small.Bottom + DpiMetrics.Px(form, 60) <= preview.ClientSize.Height && small.Right <= preview.ClientSize.Width,
                         "the tab must fit the smallest window: note bottom " + gameNote.PointToScreen(new Point(0, gameNote.Height)).Y + " in " + loaderPanel.PointToScreen(new Point(0, loaderPanel.Height)).Y + ", picture " + small + " in " + preview.ClientSize);
+                    ScrollableControl column = (ScrollableControl)named("settingsLoaderColumn");
+                    Require(!column.VerticalScroll.Visible && !column.HorizontalScroll.Visible, "the options scroll with More closed");
+                    form.ShowMoreMenus(true); Application.DoEvents();
+                    column.ScrollControlIntoView(gameNote); Application.DoEvents();
+                    Require(gameNote.PointToScreen(new Point(0, gameNote.Height)).Y <= loaderPanel.PointToScreen(new Point(0, loaderPanel.Height)).Y && !column.HorizontalScroll.Visible && gameMenus.All(b => b.Width >= b.PreferredSize.Width),
+                        "More open in the smallest window: the note is out of reach or words are cut");
+                    Render(form, Path.Combine(root, "settings-loader-more-open-smallest.png"));
                     form.Size = usual; Application.DoEvents();
                     typeof(Control).GetMethod("OnMouseEnter", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(gameMenus[3], new object[] { EventArgs.Empty });
-                    Require(preview.OptionId == LoaderMenu.All[3].Id && preview.Title == LoaderMenu.All[3].Label && preview.About == LoaderMenu.All[3].About, "the pointer on an option shows that option: " + preview.OptionId);
+                    Require(preview.OptionId == LoaderMenu.Shown[3].Id && preview.Title == LoaderMenu.Shown[3].Label && preview.About == LoaderMenu.Shown[3].About, "the pointer on an option shows that option: " + preview.OptionId);
                     typeof(Control).GetMethod("OnEnter", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(othersSee[0], new object[] { EventArgs.Empty });
                     Require(preview.OptionId == LoaderMenu.OthersSeeId && preview.Title == LoaderMenu.OthersSeeLabel && preview.About == LoaderMenu.OthersSeeAbout, "the keyboard on a choice shows that choice: " + preview.OptionId);
-                    Require(LoaderMenu.All.All(m => m.About.Length > 20 && m.About.EndsWith(".") && m.About.IndexOf('—') < 0) && LoaderMenu.All.Select(m => m.About).Distinct().Count() == LoaderMenu.All.Length
-                        && gameMenus.Select((b, i) => b.AccessibleDescription == LoaderMenu.All[i].About).All(same => same), "every addition says what it is, to a screen reader too");
+                    Require(LoaderMenu.Shown.All(m => m.About.Length > 20 && m.About.EndsWith(".") && m.About.IndexOf('—') < 0) && LoaderMenu.Shown.Select(m => m.About).Distinct().Count() == LoaderMenu.Shown.Length
+                        && gameMenus.Select((b, i) => b.AccessibleDescription == LoaderMenu.Shown[i].About).All(same => same), "every addition says what it is, to a screen reader too");
                     // 1.1: the steps below count from all off; untick the switches a new setup starts with.
-                    for (int i = 0; i < gameMenus.Length; i++) if (!LoaderMenu.All[i].Always && gameMenus[i].Checked) gameMenus[i].Checked = false;
+                    for (int i = 0; i < gameMenus.Length; i++) if (!LoaderMenu.Shown[i].Always && gameMenus[i].Checked) gameMenus[i].Checked = false;
                     Application.DoEvents();
-                    Require(chosen() == "1000000", "the new-setup switches untick: " + chosen());
+                    Require(chosen() == "1000000000", "the new-setup switches untick: " + chosen());
                     gameMenus[2].Checked = true; Application.DoEvents();
-                    Require(chosen() == "1010000" && gameMenus[2].Checked && gameMenus.Count(b => b.Checked) == 2 && LoaderFlags.Load(AppConfig.DataDir).OutfitOptions == null, "ticking one box saves that choice alone, and does not choose the costume options: " + chosen());
+                    Require(chosen() == "1010000000" && gameMenus[2].Checked && gameMenus.Count(b => b.Checked) == 2 && LoaderFlags.Load(AppConfig.DataDir).OutfitOptions == null, "ticking one box saves that choice alone, and does not choose the costume options: " + chosen());
                     gameMenus[5].Checked = true; gameMenus[2].Checked = false; Application.DoEvents();
-                    Require(chosen() == "1000010" && gameMenus.Count(b => b.Checked) == 2, "each box is its own choice: " + chosen());
+                    Require(chosen() == "1000010000" && gameMenus.Count(b => b.Checked) == 2, "each box is its own choice: " + chosen());
+                    // closed, More says that one of its options is on
+                    form.ShowMoreMenus(false); Require(moreButton.Text == "▸  More (1 on)", "More closed with an option on: " + moreButton.Text); form.ShowMoreMenus(true);
                     gameMenus[5].Checked = false; Application.DoEvents();
-                    Require(chosen() == "1000000" && !File.Exists(Path.Combine(engine.GameRoot, LoaderFlags.UpdateStateRelative)) && !File.Exists(Path.Combine(engine.GameRoot, LoaderFlags.PluginSettingsRelative)),
+                    Require(chosen() == "1000000000" && !File.Exists(Path.Combine(engine.GameRoot, LoaderFlags.UpdateStateRelative)) && !File.Exists(Path.Combine(engine.GameRoot, LoaderFlags.PluginSettingsRelative)),
                         "unticked again, and with a Slotsloader that reads none of this nothing is written to the game folder");
                     // The seventh switch, the in-game costume options, stands first and is always on (3 Dec 2026, the user: "make it
                     // unable to unselect costume options in the game actually since functionality depends on it now"): ticked,
                     // no response to a click, and unticked by code it is ticked again.
                     CheckBox optionsBox = gameMenus[0];
-                    Require(LoaderMenu.All[0].Id == "options" && optionsBox.Text == "Costume options in the game" && optionsBox.Checked && !optionsBox.AutoCheck,
+                    Require(LoaderMenu.Shown[0].Id == "options" && optionsBox.Text == "Costume options in the game" && optionsBox.Checked && !optionsBox.AutoCheck,
                         "the costume options box stands first, ticked and locked: " + optionsBox.Text);
                     optionsBox.Checked = false; Application.DoEvents();
-                    Require(optionsBox.Checked && chosen() == "1000000", "the costume options can't be unticked: " + chosen());
+                    Require(optionsBox.Checked && chosen() == "1000000000", "the costume options can't be unticked: " + chosen());
                     Render(form, Path.Combine(root, "settings-loader-not-offered.png"));
                     Publish(server, catalogue());
                     form.Close();

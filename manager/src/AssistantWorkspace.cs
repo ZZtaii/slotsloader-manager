@@ -101,7 +101,7 @@ namespace SlotsInstaller
             lock (sync)
             {
                 CachedPackage cached;
-                if (stamp != null && packages.TryGetValue(id, out cached) && cached.Stamp == stamp) return cached.Package;
+                if (stamp != null && packages.TryGetValue(id, out cached) && cached.Stamp == stamp) return ModSuite.Offer(cached.Package, Config);
             }
             ModPackage package = PackageReader.Load(entry.SourcePath, SevenZip);
             if (stamp != null) lock (sync)
@@ -109,7 +109,7 @@ namespace SlotsInstaller
                 if (packages.Count >= 24) packages.Remove(packages.Keys.First());
                 packages[id] = new CachedPackage { Stamp = stamp, Package = package };
             }
-            return package;
+            return ModSuite.Offer(package, Config);   // 25 Dec 2026: the Mod Suite's options as this game is offered them, with the installed ones ticked
         }
 
         internal string LoaderResultFile { get { return Path.Combine(Path.GetDirectoryName(Path.GetFullPath(CostumeRoot)), "data", "SF6_Costumes_Data", "outfits.json"); } }

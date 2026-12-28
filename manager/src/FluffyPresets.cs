@@ -22,6 +22,7 @@ namespace SlotsInstaller
         internal List<FluffyPresetEntry> Sections = new List<FluffyPresetEntry>();
         internal LibraryEntry Entry;
         internal ModPackage Package;
+        internal bool IsSuite;            // the SF6 Mod Suite: never part of an import (Resolve)
         internal List<string> OptionIds = new List<string>();
         internal string Kind = "";        // Costume, Tool, Mixed
         internal string Mode = InstallModes.Replace;
@@ -138,6 +139,12 @@ namespace SlotsInstaller
         internal static void Resolve(PresetMapping mapping, PresetMapping match, Dictionary<string, string> stamps = null)
         {
             FluffyPresetEntry entry = mapping.Sections[0];
+            if (match.Package.Suite != null)   // 25 Dec 2026: its features are boxes here, and its tools never go in unasked: installed by hand, the preset's other mods go in
+            {
+                mapping.Entry = null; mapping.Package = null; mapping.IsSuite = true; mapping.Ambiguous = false; mapping.Choices = null; mapping.Include = false;
+                mapping.Message = "The SF6 Mod Suite isn't imported. Install it from the Mod library, where each feature has a box.";
+                return;
+            }
             mapping.Entry = match.Entry; mapping.Package = match.Package;
             entry.ExplicitIds = match.OptionIds.ToList();
             entry.RequiredIds = Complete(mapping.Package, entry.ExplicitIds);

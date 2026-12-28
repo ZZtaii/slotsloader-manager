@@ -19,6 +19,7 @@ namespace SlotsInstaller
             GameProcesses.RequireIdle("restore the game to vanilla");
             if (GameProcesses.Probe.IsFluffyRunning()) throw new IOException(FluffyRunningReason);
             var done = new List<string>();
+            OutfitLinks.BeforePakGoes(GameRoot);   // 25 Dec 2026: step 3 takes Slotsloader's pak too; nothing is changed yet when it can't go
 
             // 1. The external mod manager's installs, the way it uninstalls them; its record ends empty.
             List<FluffyMod> fluffyMods = Fluffy().Mods.OrderByDescending(m => m.Index).ToList();

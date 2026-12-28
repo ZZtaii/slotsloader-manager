@@ -24,6 +24,8 @@ namespace SlotsInstaller
         private Panel settingsLoaderPanel;
         private LoaderPreviewPanel settingsLoaderPreview;
 
+        // The whole tab fits the smallest window (UpdateChecks): a row of options is this high there and everywhere.
+        private const int OptionRow = 26;
         private Panel BuildLoaderSettings()
         {
             var panel = new Panel { Dock = DockStyle.Fill, Visible = false, Padding = new Padding(0, 8, 0, 0), Name = "settingsLoaderPanel" };
@@ -33,33 +35,48 @@ namespace SlotsInstaller
             AddUpdateSettings(addRow);
             addRow(Rhythm.Gap(Rhythm.Group));
             var lower = new Panel { Dock = DockStyle.Fill, Name = "settingsLoaderLower" };
-            var column = new Panel { Dock = DockStyle.Left, Width = 520, Name = "settingsLoaderColumn" };
+            var column = new Panel { Dock = DockStyle.Left, Width = 538, AutoScroll = true, Name = "settingsLoaderColumn" };   // (scrolls only with More open in a low window)
             Action<Control> add = delegate(Control c) { c.Dock = DockStyle.Top; column.Controls.Add(c); c.BringToFront(); };
             // Off unless ticked (the user: no added menus in the game unless asked for). The update check inside the game
             // is no option: the user did not want it even as a choice, the Manager always keeps it off.
             Label inGame = Caption("ADDED TO THE GAME'S MENUS"); inGame.Name = "settingsGameCaption"; add(inGame);
             // One box per addition (the user: "split in different options so i can pick and choose"), in two columns: with
             // the update settings above them, one column would not fit the smallest window.
-            int menuRows = (LoaderMenu.All.Length + 1) / 2;
-            var grid = new TableLayoutPanel { Height = 30 * menuRows, ColumnCount = 2, RowCount = menuRows, Margin = Padding.Empty, Padding = Padding.Empty, Name = "settingsGameMenusGrid" };
-            grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50)); grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
-            for (int r = 0; r < menuRows; r++) grid.RowStyles.Add(new RowStyle(SizeType.Percent, 100f / menuRows));
-            settingsGameMenus = new CheckBox[LoaderMenu.All.Length];
+            // 26 Dec 2026: Battle Damage is no menu but the setting itself: it stands with Save space under OTHER SETTINGS.
+            // 28 Dec 2026 (the user: ">more after first 4 entries and list them there"): the first four, then the others under More.
+            var settings = new List<CheckBox>();
+            Func<int, string, TableLayoutPanel> menuGrid = delegate(int count, string name)
+            {
+                int rows = (count + 1) / 2;
+                var made = new TableLayoutPanel { Height = OptionRow * rows, ColumnCount = 2, RowCount = rows, Margin = Padding.Empty, Padding = Padding.Empty, Name = name };
+                made.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50)); made.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+                for (int r = 0; r < rows; r++) made.RowStyles.Add(new RowStyle(SizeType.Percent, 100f / rows));
+                return made;
+            };
+            TableLayoutPanel grid = menuGrid(LoaderMenu.Shown.Count(m => m.IsRow && !m.InMore), "settingsGameMenusGrid"), more = menuGrid(LoaderMenu.Shown.Count(m => m.InMore), "settingsGameMoreGrid");
+            settingsGameMenus = new CheckBox[LoaderMenu.Shown.Length];
             for (int i = 0; i < settingsGameMenus.Length; i++)
             {
-                LoaderMenu menu = LoaderMenu.All[i];
-                var box = new CheckBox { Text = menu.Label, Dock = DockStyle.Fill, Margin = Padding.Empty, ForeColor = Palette.Text, Font = Palette.Small, Padding = new Padding(2, 0, 0, 0), Name = "settingsGameMenu_" + menu.Id, AccessibleName = "Show in the game: " + menu.Label, AccessibleDescription = menu.About };
+                LoaderMenu menu = LoaderMenu.Shown[i];
+                var box = new CheckBox { Text = menu.Label, Dock = DockStyle.Fill, Margin = Padding.Empty, ForeColor = Palette.Text, Font = Palette.Small, Padding = new Padding(2, 0, 0, 0), Name = "settingsGameMenu_" + menu.Id, AccessibleName = menu.IsRow ? "Show in the game: " + menu.Label : menu.Label, AccessibleDescription = menu.About };
                 box.CheckedChanged += delegate { SaveLoaderFlags(menu); };
                 box.MouseEnter += delegate { ShowLoaderPreview(menu.Id); };
                 box.Enter += delegate { ShowLoaderPreview(menu.Id); };
-                settingsGameMenus[i] = box; grid.Controls.Add(box, i % 2, i / 2);
+                settingsGameMenus[i] = box;
+                TableLayoutPanel into = menu.InMore ? more : grid;
+                if (menu.IsRow) into.Controls.Add(box, into.Controls.Count % 2, into.Controls.Count / 2); else settings.Add(box);
             }
             add(grid);
-            add(Rhythm.Gap(Rhythm.Group));
+            settingsGameMore = Button("More", false, 140, delegate { ShowMoreMenus(!settingsGameMoreGrid.Visible); });
+            settingsGameMore.Height = OptionRow; settingsGameMore.Font = Palette.Small; settingsGameMore.TextAlign = ContentAlignment.MiddleLeft; settingsGameMore.Name = "settingsGameMore"; settingsGameMore.Margin = Padding.Empty;
+            var moreRow = new Panel { Height = OptionRow + 6, Padding = new Padding(0, 4, 0, 2), Name = "settingsGameMoreRow" };
+            settingsGameMore.Dock = DockStyle.Left; moreRow.Controls.Add(settingsGameMore); add(moreRow);
+            more.Visible = false; settingsGameMoreGrid = more; add(more);
+            add(Rhythm.Gap(Rhythm.AfterAction));
             // The loader's own game setting "Outfit Others See", set here so its row need not be added to the game's menus.
             // The change is written to the game folder once (LoaderFlags.WriteOthersSee).
             Label othersCaption = Caption("OTHER PLAYERS SEE YOUR EXTRA OUTFITS AS"); othersCaption.Name = "settingsOthersSeeCaption"; add(othersCaption);
-            var others = new TableLayoutPanel { Height = 30, ColumnCount = 2, RowCount = 1, Margin = Padding.Empty, Padding = Padding.Empty, Name = "settingsOthersSeeRow" };
+            var others = new TableLayoutPanel { Height = OptionRow, ColumnCount = 2, RowCount = 1, Margin = Padding.Empty, Padding = Padding.Empty, Name = "settingsOthersSeeRow" };
             others.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50)); others.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
             others.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
             string[] seen = { LoaderFlags.OthersSeeOutfit1, LoaderFlags.OthersSeeDriveTech };
@@ -73,14 +90,36 @@ namespace SlotsInstaller
                 radio.Enter += delegate { ShowLoaderPreview(LoaderMenu.OthersSeeId); };
                 settingsOthersSee[i] = radio; others.Controls.Add(radio, i, 0);
             }
-            add(others); add(Rhythm.Gap(Rhythm.Related));
+            add(others); add(Rhythm.Gap(Rhythm.AfterAction));
+            Label otherCaption = Caption("OTHER SETTINGS"); otherCaption.Name = "settingsOtherCaption"; add(otherCaption);
+            // 25 Dec 2026 (OutfitLinks.cs): saves about as much space as the installed extra outfits' big textures take
+            settingsKeepOnce = new CheckBox { Text = LinkedOutfitsLabel, Dock = DockStyle.Fill, Margin = Padding.Empty, ForeColor = Palette.Text, Font = Palette.Small, Padding = new Padding(2, 0, 0, 0), Name = "settingsKeepOnce", AccessibleName = LinkedOutfitsLabel, AccessibleDescription = LinkedOutfitsAbout };
+            settingsKeepOnce.CheckedChanged += delegate { SaveLinkedOutfits(); };
+            settingsKeepOnce.MouseEnter += delegate { ShowLoaderPreview(LinkedOutfitsId); };
+            settingsKeepOnce.Enter += delegate { ShowLoaderPreview(LinkedOutfitsId); };
+            var otherRow = new TableLayoutPanel { Height = OptionRow, ColumnCount = 2, RowCount = 1, Margin = Padding.Empty, Padding = Padding.Empty, Name = "settingsOtherRow" };
+            otherRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 27)); otherRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 73)); otherRow.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
+            otherRow.Controls.Add(settings[0], 0, 0); otherRow.Controls.Add(settingsKeepOnce, 1, 0); add(otherRow);
             settingsGameNote = new NoteLabel { Height = 26, ForeColor = Palette.Muted, Font = Palette.Small, Name = "settingsGameNote" };
             add(settingsGameNote);
             settingsLoaderPreview = new LoaderPreviewPanel { Dock = DockStyle.Fill, Name = "settingsLoaderPreview" };
             lower.Controls.Add(column); lower.Controls.Add(settingsLoaderPreview); settingsLoaderPreview.BringToFront();
             panel.Controls.Add(lower); lower.BringToFront();
-            ShowLoaderPreview(LoaderMenu.All[0].Id);
+            ShowLoaderPreview(LoaderMenu.Shown[0].Id);
             return panel;
+        }
+
+        // More: closed at every start. Closed, it says how many of its options are on, so none is on unseen.
+        private FlatButton settingsGameMore;
+        private Control settingsGameMoreGrid;
+        internal void ShowMoreMenus(bool open) { settingsGameMoreGrid.Visible = open; UpdateMoreMenus(); }
+        private void UpdateMoreMenus()
+        {
+            if (settingsGameMore == null) return;
+            int on = 0; for (int i = 0; i < settingsGameMenus.Length; i++) if (LoaderMenu.Shown[i].InMore && settingsGameMenus[i].Checked) on++;
+            bool open = settingsGameMoreGrid.Visible;
+            settingsGameMore.Text = open ? "▾  Less" : on == 0 ? "▸  More" : "▸  More (" + on + " on)";
+            settingsGameMore.AccessibleName = open ? "Hide the other options" : "Show the other options";
         }
 
         // The picture and words of one option: a LoaderMenu id, or LoaderMenu.OthersSeeId.
@@ -90,6 +129,36 @@ namespace SlotsInstaller
             LoaderMenu menu = LoaderMenu.ById(id);
             if (menu != null) settingsLoaderPreview.Show(menu.Id, menu.Label, menu.About);
             else if (id == LoaderMenu.OthersSeeId) settingsLoaderPreview.Show(id, LoaderMenu.OthersSeeLabel, LoaderMenu.OthersSeeAbout);
+            else if (id == LinkedOutfitsId) settingsLoaderPreview.Show(id, LinkedOutfitsLabel, LinkedOutfitsAbout);
+        }
+
+        // 25 Dec 2026: the extra outfits' big textures kept once (OutfitLinks.cs). Off until ticked. Ticking compares every
+        // installed outfit with its mod; unticking puts all files back first.
+        internal const string LinkedOutfitsId = "keep-once", LinkedOutfitsLabel = "Save space: don't keep big textures twice";
+        internal const string LinkedOutfitsAbout = "Slotsloader already copies your extra outfits into its own costume pak. With this on, the big textures in the costume_mods folder are emptied once they are in that pak. Outfits look the same in the game. The Manager puts the files back from the pak or your mod library whenever they are needed, so keep your mods in the library. Outfits with added parts, or whose mod is not in the library, keep all their files. Untick to put everything back.";
+        private CheckBox settingsKeepOnce;
+        private void SaveLinkedOutfits()
+        {
+            if (!loadingUpdateFields) SetLinkedOutfits(settingsKeepOnce.Checked, settingsPage);
+        }
+        // The box, or the one-time notice (MainFormSpaceOffer.cs)
+        private void SetLinkedOutfits(bool on, Panel page)
+        {
+            string root = config.CostumeRoot, sevenZip = config.SevenZipPath;
+            if (busy || GameReadOnly || String.IsNullOrWhiteSpace(config.GameRoot) || !Directory.Exists(config.GameRoot)) { LoadLoaderFlagFields(); return; }
+            Exception failed = null; bool cancelled = false;   // the box shows the setting as it is, whatever happened
+            Work(on ? "Comparing your outfits with the library…" : "Putting textures back…", delegate
+            {
+                try { return on ? OutfitLinks.TurnOn(root, sevenZip) : OutfitLinks.TurnOff(root, sevenZip); }
+                catch (OperationCanceledException) { cancelled = true; return on ? "Cancelled. Nothing was changed." : "Cancelled. The setting stays on."; }
+                catch (Exception ex) { if (ex is OutOfMemoryException) throw; failed = ex; return ""; }
+            }, delegate(string done)
+            {
+                LoadLoaderFlagFields();
+                if (OutfitLinks.On()) RemoveSpaceOffer();
+                if (failed != null) Error(failed); else SetPageStatus(page, done, cancelled ? Palette.Muted : Palette.Green);
+            });
+            if (!busy) LoadLoaderFlagFields();
         }
 
         private void ShowLoaderTab()
@@ -189,6 +258,15 @@ namespace SlotsInstaller
             g.Clear(BackColor);
             if (String.IsNullOrEmpty(OptionId)) return;
             Rectangle box = PictureBounds;
+            if (OptionId == MainForm.LinkedOutfitsId)   // nothing to picture: its words alone
+            {
+                const TextFormatFlags words = TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding;
+                Size head = TextRenderer.MeasureText(g, Title, Palette.Strong, new Size(box.Width, Int32.MaxValue), words);
+                TextRenderer.DrawText(g, Title, Palette.Strong, new Rectangle(box.Left, box.Top, box.Width, head.Height), Palette.Text, words);
+                int under = box.Top + head.Height + DpiMetrics.Px(this, 6);
+                TextRenderer.DrawText(g, About, Palette.Small, new Rectangle(box.Left, under, box.Width, Math.Max(0, ClientSize.Height - under)), Palette.Muted, words);
+                return;
+            }
             using (var back = new SolidBrush(Palette.Raised)) g.FillRectangle(back, box);
             int pictureCount = Count(OptionId);
             Image picture = Picture(Shown > 0 && Shown < pictureCount ? OptionId + "." + (Shown + 1) : OptionId);

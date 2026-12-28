@@ -1673,7 +1673,9 @@ namespace SlotsInstaller
             return true;
         }
 
-        private sealed class ScanResult { internal List<LibraryEntry> Entries, Pending, NamesPending; internal List<InstalledOutfit> Installed; internal GameRowsResult Game; internal List<UsageRecord> Removed; internal HashSet<string> Changed; }
+        private sealed class ScanResult { internal List<LibraryEntry> Entries, Pending, NamesPending; internal List<InstalledOutfit> Installed; internal GameRowsResult Game; internal List<UsageRecord> Removed; internal HashSet<string> Changed; internal string Linked; }
+        // 25 Dec 2026: the outfits whose textures are kept once (OutfitLinks.cs), looked after with every scan, before the list is read
+        private static string RefreshLinked(string root, string sevenZip) { return GameReadOnly ? null : OutfitLinks.Refresh(root, sevenZip); }
         private static ScanResult WithChangedSources(ScanResult s) { s.Changed = ChangedSources(s.Installed, s.Game == null ? null : s.Game.Rows); return s; }   // 2.4.1
 
         // 2.5.2: toTop (F5, the ↻ button, gear → Refresh libraries) scrolls the list back to the top when it is sorted by Added ↓, so the newest mods show.
@@ -1682,7 +1684,7 @@ namespace SlotsInstaller
             string[] libraries = config.Libraries.ToArray(); string root = config.CostumeRoot; string sevenZip = config.SevenZipPath;
             // 1.0.6: the quick listing (what the index knows); the rest is read in the background (MainFormIndexing.cs).
             StopIndexing();
-            Work("Scanning libraries and installed outfits…", delegate { List<LibraryEntry> pending, names; List<LibraryEntry> entries = Library.ScanQuick(libraries, sevenZip, out pending, out names); return WithChangedSources(new ScanResult { Entries = entries, Pending = pending, NamesPending = names, Installed = Installer.ListInstalled(root), Game = LoadGameRows(true), Removed = ReadRemovedUsage(root) }); }, delegate(ScanResult result)
+            Work("Scanning libraries and installed outfits…", delegate { string linked = RefreshLinked(root, sevenZip); List<LibraryEntry> pending, names; List<LibraryEntry> entries = Library.ScanQuick(libraries, sevenZip, out pending, out names); return WithChangedSources(new ScanResult { Linked = linked, Entries = entries, Pending = pending, NamesPending = names, Installed = Installer.ListInstalled(root), Game = LoadGameRows(true), Removed = ReadRemovedUsage(root) }); }, delegate(ScanResult result)
             {
                 // 1.0.6: LibraryNames.Apply gives the entries the names typed in the Name view.
                 library = result.Entries; LibraryNames.Apply(library); installed = result.Installed; KeepModWords(); UseRemovedUsage(result.Removed); changedSources = result.Changed ?? changedSources; ApplyGameRows(result.Game); UpdateModeUi();
@@ -1698,6 +1700,7 @@ namespace SlotsInstaller
                 if (String.IsNullOrWhiteSpace(config.GameRoot)) SetPageStatus(libraryPage, "SF6 game folder not found. Choose it in gear → Settings → Game folder.", Palette.Accent);
                 ClearPageStatus(installedPage);
                 if (statusAfterScan != null) { SetPageStatus(libraryPage, statusAfterScan, Palette.Green); statusAfterScan = null; }
+                if (result.Linked != null) SetSharedStatus(result.Linked, Palette.Accent);
                 UpdateSevenZipBanner();   // 25 Dec 2026 (MainFormSevenZip.cs)
                 RefreshLibraryFolderStatus();
                 if (assistantPage != null) assistantPage.LibraryChanged();
@@ -2447,7 +2450,7 @@ namespace SlotsInstaller
             foreach (ModComponent c in package.Components)
             {
                 OptionNode node = componentNodes[c.Id]; OptionNode parent;
-                if (c.ParentId != null && componentNodes.TryGetValue(c.ParentId, out parent) && !Object.ReferenceEquals(node, parent) && !WouldCycle(node, parent)) parent.Nodes.Add(node);
+                if (c.ParentId != null && componentNodes.TryGetValue(c.ParentId, out parent) && !Object.ReferenceEquals(node, parent) && !WouldCycle(node, parent)) { parent.Nodes.Add(node); if (package.Suite != null && !((ModComponent)parent.Tag).IsDummy) node.Inset = 20; }
                 else roots.Add(node);
             }
             // The user, 13 Nov 2026, of a bundle whose first row was an option with files and with options under it (so a
@@ -2804,9 +2807,8 @@ namespace SlotsInstaller
                 planDetails.Text = !named ? "Choose a character and outfit name to install." : duplicate != null ? DuplicateText(duplicate) + (String.Equals(duplicate.Name, outfitName.Text.Trim(), StringComparison.OrdinalIgnoreCase) ? " · Install updates it" : " · installing again adds another extra outfit") : (needs.Count > 0 ? NeedsText() + " · " : Utilities.FriendlyBytes(plan.TotalBytes) + " · " + (inGameText ?? plan.Overrides.Count + " overrides") + " · ") + (plan.Warnings.Count > 0 ? "View notes" : "Selection reviewed");
                 // What the ticks leave out no longer blocks Install (1.0.19), so it is said where it is seen.
                 if (named && (duplicate != null || needs.Count > 0)) detailColor = Palette.Accent;
-                bool baseMissing = plan.BaseTextures.Count > 0;   // 22 Dec 2026: said first; Install stays available
-                if (named && baseMissing) { planDetails.Text = duplicate != null || needs.Count > 0 ? BaseTextures.Short(plan.BaseTextures) + " · " + planDetails.Text : BaseTextures.SeeReport(plan.BaseTextures); detailColor = Palette.Accent; }
-                tip = String.Join(Environment.NewLine, (baseMissing ? new[] { BaseTextures.Note(plan.BaseTextures) } : new string[0]).Concat(duplicate == null ? new string[0] : new[] { DuplicateText(duplicate) + "." }).Concat(inGameTip == null ? new string[0] : new[] { inGameTip }).Concat(plan.Warnings).Concat(plan.Overrides.Select(o => o.Path + ": " + o.Previous + " → " + o.Winner)));
+                if (named && duplicate == null && needs.Count == 0 && plan.Unfit.Count > 0) { planDetails.Text = FitCheck.SeeReport(plan.Unfit); detailColor = Palette.Accent; }
+                tip = String.Join(Environment.NewLine, plan.Unfit.Concat(duplicate == null ? new string[0] : new[] { DuplicateText(duplicate) + "." }).Concat(inGameTip == null ? new string[0] : new[] { inGameTip }).Concat(plan.Warnings).Concat(plan.Overrides.Select(o => o.Path + ": " + o.Previous + " → " + o.Winner)));
             }
             planDetails.ForeColor = detailColor;
             
@@ -2931,7 +2933,7 @@ namespace SlotsInstaller
             }, delegate(InstallResult result)
             {
                 string inGame = InGameChoices.Summary(InGameChoices.Of(current, everyOptionInGame));   // 3 Dec 2026
-                RefreshInstalled("✓ Installed " + name + " · " + ReplacePlanner.N(result.FileCount, "file") + (inGame == null ? "" : " · " + inGame) + result.PartsNote + ". Restart SF6 to see changes." + (current.BaseTextures.Count > 0 ? " " + BaseTextures.SeeReport(current.BaseTextures) : ""));   // 1.0.6: added parts kept/removed
+                RefreshInstalled("✓ Installed " + name + " · " + ReplacePlanner.N(result.FileCount, "file") + (inGame == null ? "" : " · " + inGame) + result.PartsNote + ". Restart SF6 to see changes.");   // 1.0.6: added parts kept/removed
             });
         }
 
@@ -2939,7 +2941,7 @@ namespace SlotsInstaller
         {
             string root = config.CostumeRoot, gameRoot = config.GameRoot, sevenZip = config.SevenZipPath;
             keepUndo = true;   // the refresh reports a result; it is not a new change
-            try { Work("Reading installed outfits…", delegate { SyncGameNameDefaults(gameRoot, root, sevenZip); using (InstallMetrics.Measure("installed refresh")) return WithChangedSources(new ScanResult { Installed = Installer.ListInstalled(root), Game = LoadGameRows(true), Removed = ReadRemovedUsage(root) }); }, RefreshInstalledDone(completionStatus)); }
+            try { Work("Reading installed outfits…", delegate { SyncGameNameDefaults(gameRoot, root, sevenZip); string linked = RefreshLinked(root, sevenZip); using (InstallMetrics.Measure("installed refresh")) return WithChangedSources(new ScanResult { Linked = linked, Installed = Installer.ListInstalled(root), Game = LoadGameRows(true), Removed = ReadRemovedUsage(root) }); }, RefreshInstalledDone(completionStatus)); }
             finally { keepUndo = false; }
         }
         private Action<ScanResult> RefreshInstalledDone(string completionStatus)
@@ -2949,11 +2951,12 @@ namespace SlotsInstaller
                 installed = scan.Installed; KeepModWords(); ApplySuggestedName(); UseRemovedUsage(scan.Removed); changedSources = scan.Changed ?? changedSources; ApplyGameRows(scan.Game); FillInstalled(); ApplyFilters(); UpdateLibraryUninstall(); modList.Invalidate();
                 if (completionStatus != null)
                 {
-                    Color shown = completionStatus.Contains("wasn't saved") || completionStatus.Contains("Not restored") || completionStatus.Contains("was not installed:") || completionStatus.Contains("The game files are not clean yet") || completionStatus.Contains(BaseTextures.Marker) ? Palette.Accent : Palette.Green;   // 2.4.2: a warning is not a green success
+                    Color shown = completionStatus.Contains("wasn't saved") || completionStatus.Contains("Not restored") || completionStatus.Contains("was not installed:") || completionStatus.Contains("The game files are not clean yet") ? Palette.Accent : Palette.Green;   // 2.4.2: a warning is not a green success
                     SetSharedStatus(completionStatus, shown);
                     if (currentPage == settingsPage) SetPageStatus(settingsPage, completionStatus, shown);   // 22 Dec 2026: started from a Settings button: the result shows there too
                 }
                 else SetPageStatus(installedPage, ReplacePlanner.N(installed.Count, "extra outfit"));
+                if (scan.Linked != null) SetSharedStatus((completionStatus == null ? "" : completionStatus + " · ") + scan.Linked, Palette.Accent);
                 ShowInstalledSelection();
                 if (BatchVisible) UpdateBatchUi();
             };
@@ -3650,7 +3653,7 @@ namespace SlotsInstaller
                 List<string> paths = settingsLibraries.Items.Cast<string>().Select(Path.GetFullPath).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
                 string missing = paths.FirstOrDefault(p => !Directory.Exists(p));
                 if (missing != null) throw new InvalidOperationException("Library folder not found: " + missing);
-                config.GameRoot = Path.GetFullPath(game); config.SevenZipPath = seven; config.Libraries = paths; config.Save(); SevenZipTool.ClearCache();
+                config.GameRoot = Path.GetFullPath(game); config.SevenZipPath = seven; config.Libraries = paths; config.Save(); SevenZipTool.ClearCache(); OutfitLinks.Settle(config.GameRoot);
                 UpdateLocation(); UpdateDestination(); settingsStatus.Text = paths.Count == 1 ? "Saved · 1 library" : String.Format("Saved · {0} libraries", paths.Count); settingsStatus.ForeColor = Palette.Green;
                 RefreshLibrary();
             }
@@ -3873,7 +3876,7 @@ namespace SlotsInstaller
             if (Lang.IsEnglish) return;
             Lang.Keep(library.SelectMany(e => new[] { e.Name, e.DisplayName, e.CustomName, Path.GetFileNameWithoutExtension(e.SourcePath ?? "") }.Concat(e.OptionNames).Concat(e.Authors)));
             Lang.Keep(installed.SelectMany(o => new[] { o.Name, o.LoaderOutfitName }));
-            if (shown != null) Lang.Keep(new[] { shown.Name }.Concat(shown.Components.SelectMany(c => new[] { c.Name, c.Description, c.Author })));
+            if (shown != null) Lang.Keep(new[] { shown.Name }.Concat(shown.Components.Where(c => shown.Suite == null).SelectMany(c => new[] { c.Name, c.Description, c.Author })));   // the Mod Suite's option names are the Manager's own
         }
 
         private void Error(Exception exception)

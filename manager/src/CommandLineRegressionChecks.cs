@@ -122,6 +122,10 @@ namespace SlotsInstaller
             Require(!missing.CanInstall && !missing.IntegrityVerified && missing.Errors.Any(e=>e.Contains("no longer exists")),"Missing option did not produce a composition error.");
             ModCheckReport target=Report(Invoke("test-mod",source,"--character","Juri","--json","-"),1);
             Require(!target.CanInstall && !target.IntegrityVerified && target.Errors.Any(e=>e.Contains("another character")),"Cross-character target was accepted.");
+            // a swap keeps the name of the fighter its files came from: the folder says whose they are (Chic Juri C2 swap, 28 Dec 2026)
+            string swap=Path.Combine(root,"swap"); foreach(string f in Directory.GetFiles(source,"*",SearchOption.AllDirectories)) { string to=Path.Combine(swap,f.Substring(source.Length+1)); Directory.CreateDirectory(Path.GetDirectoryName(to)); File.Copy(f,to); }
+            string kept=Path.Combine(swap,"natives/stm/product/model/esf/esf032/008/01/esf009_004_01_clotha_albd.tex.241101895"); Directory.CreateDirectory(Path.GetDirectoryName(kept)); File.WriteAllText(kept,"tex");
+            Require(!Report(Invoke("test-mod",swap,"--character","esf032","--json","-"),0).Errors.Any(),"A file named after another fighter in this fighter's folder was refused.");
             ModCheckReport absent=Report(Invoke("test-mod",Path.Combine(root,"missing.zip"),"--json","-"),1);
             Require(!absent.CanInstall && absent.Errors.Count>0,"Missing archive did not return structured failure."); Unchanged(source,before);
         }

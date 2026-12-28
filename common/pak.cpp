@@ -2,6 +2,7 @@
 #include <cstring>
 #include <cctype>
 #include <cstdlib>
+#include <atomic>
 #include <algorithm>
 #include <stdexcept>
 #include <io.h>
@@ -900,8 +901,11 @@ bool PakWriter::stored_equal(const RawEntry& a, const RawEntry& b) const {
     return true;
 }
 
+static uint64_t new_data_id() { static std::atomic<uint64_t> last{0}; return ++last; }
+
 void PakWriter::push(RawEntry e) {
     mutations_++;
+    e.data_id = new_data_id();
     by_hash_[e.hash] = entries_.size();
     e.size = e.blob.size();
     e.sig = blob_signature(e.blob, e.attributes);
@@ -925,6 +929,7 @@ void PakWriter::push(RawEntry e) {
 
 void PakWriter::push_stored(RawEntry e) {
     mutations_++;
+    e.data_id = new_data_id();
     by_hash_[e.hash] = entries_.size();
     auto& same = by_sig_[e.sig];
     for (size_t idx : same) {
@@ -1037,6 +1042,7 @@ bool PakWriter::replace(uint64_t hash, std::vector<uint8_t> data) {
                 h.spill_at = e.spill_at;
                 h.prev_at = e.prev_at;
                 h.size = e.size;
+                h.data_id = e.data_id;
                 h.alias = -1;
                 same.push_back(j);
             } else {
@@ -1047,6 +1053,7 @@ bool PakWriter::replace(uint64_t hash, std::vector<uint8_t> data) {
     }
     mutations_++;
     e.token.clear();
+    e.data_id = new_data_id();
     e.blob = std::move(data);
     e.attributes = 0;
     e.decompressed_size = int64_t(e.blob.size());

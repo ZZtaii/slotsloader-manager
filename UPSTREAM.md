@@ -10,33 +10,38 @@ the public repository and the source from the same tag in the private one.
 
 ## Copied from
 
-Synced to: `ca92c2728843c2c2513a0462c3d94d819e0a8572` (release `v1.78.5`).
+Synced to: `2f6b00a2bbfa999b495b870645f33208a191e8aa` (release `v1.78.7`).
 
-**The Manager's loader (25 Dec 2026).** `dependencies.json` offers Managers the carried pre-release `slotsloader-v1.47.0.1-fixes`
-(Slots Loader 1.47.0.1) and Native Core 0.9.92 of v1.78.5, after a game test of the pair (V-Rival included).
+**The Manager's loader (28 Dec 2026).** `dependencies.json` offers Managers the carried pre-release `slotsloader-v1.47.1.4-fixes`
+(Slots Loader 1.47.1.4) and Native Core 0.9.92 of v1.78.5.
 
-1.47.0.1 is Wael's 1.47.0 zip of v1.78.5, slimmed,
-with its own `amd_ags_x64.dll` and `modinfo.ini` saying 1.47.0.1. The Manager 1.6 zip of 25 Dec 2026 carries it too. The DLL is
-built from the source here, which is v1.78.5 plus two changes that are **not in the suite**:
+1.47.1.4 is Wael's 1.47.1 zip of v1.78.7, slimmed,
+with its own `amd_ags_x64.dll` and `modinfo.ini` saying 1.47.1.4. The Manager 1.7 zip carries it too. The DLL is
+built from the source here, which is v1.78.7 plus these changes that are **not in the suite** (how they work: docs/MANAGER_CONTRACT.md):
 
 - Borrowed physics, `costumes/loader/loader_core.cpp` (`borrow_parts`, `LOADER_PAK_ID`), carried since 1.42.0.2. An outfit that
   takes its hair from another outfit (most Outfit 5s) also gets the mod's physics for it: the `.chain` or `.jcns` file and the
   user file that names it. Without it such hair hangs stiff as an extra outfit.
+- Outfits linked to the Mod library (`SF6-LINKED-OUTFITS-1`): a big texture the Manager emptied is read from the loader's own pak.
+- VFX on extra outfits (`SF6-OUTFIT-EFFECTS-1`, `outfit_vfx`, `stages/loader/vfx_mods.*`).
+- Textures a mod names and does not bring are filled in (`SF6-FILLS-TEXTURES-1`); textures outside `product/`; each outfit its own copy
+  of the mod's private textures; broken texture size tables repaired.
 - File properties for `amd_ags_x64.dll`: `proxy/slots_proxy.rc` and its two lines in `build.bat`. They must never describe the
   file as AMD's library ("AMD GPU Services"): the Manager tells the game's own file apart by that text.
 
-**The zip of the next sync has neither**, and a sync pull request that changes `loader_core.cpp` or `build.bat` takes them out of
+**The zip of the next sync has none of them**, and a sync pull request that changes `loader_core.cpp` or `build.bat` takes them out of
 the source too (#115 did). Carry them again on that release, or merge it once the suite has them.
 
 "Delete old Slots Loader pre-releases" runs whenever `dependencies.json` changes on main and keeps only what it names, the Latest
-Manager's build and open sync pull requests. To go back to 1.42.0.2, publish `slotsloader-v1.42.0.2-fixes` again with the same
-zip first, then take `dependencies.json` of commit 3000bc3.
+Manager's build and open sync pull requests. To go back to 1.47.0.1, publish `slotsloader-v1.47.0.1-fixes` again with the same
+zip first, then take `dependencies.json` of commit e53ae9d.
 
-The sync treats v1.78.5 as done (a carried build: the approved pre-release's tag has a name after the version). The next suite
+The sync treats v1.78.7 as done (a carried build: the approved pre-release's tag has a name after the version). The next suite
 release is synced as always, with `dependencies.json` moving to it in its pull request.
 
 The paths in [.github/upstream-paths.txt](.github/upstream-paths.txt) are byte for byte that commit, except
-`costumes/loader/loader_core.cpp`, `build.bat` and the added `proxy/slots_proxy.rc` (above):
+`costumes/loader/loader_core.cpp`, `patch.cpp`, `patch.hpp`, `common/pak.cpp`, `pak.hpp`, `stages/loader/vfx_mods.cpp`, `vfx_mods.hpp`,
+`docs/MANAGER_CONTRACT.md`, `build.bat` and the added `proxy/slots_proxy.rc` (above):
 
 - the Slots Loader: `costumes/`, `plugin/`, `common/`, `proxy/`, `stages/`, `updater/`, `tools/`, `packaging/`,
   `build.bat`, `TESTING.md`, `THIRD_PARTY.md`;

@@ -15,7 +15,7 @@ $ErrorActionPreference = 'Stop'
 # rounded-up mip tables (113,032 characters then); to 29,450 for the Help and CLI of Leftover files and Clean up
 # game files (117,381 characters then); 25 Dec 2026: to 29,650 for the Help of Install 7-Zip (118,166 characters then).
 # Raise it here, on this one line.
-$maxPackTokens = 29650
+$maxPackTokens = 30200
 $utf8 = New-Object System.Text.UTF8Encoding($false)
 function Read-Doc([string]$path) { if (-not (Test-Path -LiteralPath $path)) { return $null }; return ([IO.File]::ReadAllText($path, $utf8)).Replace("`r`n", "`n").Replace("`r", "`n") }
 $versionBullet = '^- (\d+\.\d+(?:\.\d+)?)( |\(|:)'   # 1.1: two-part versions too. 1.0.11: the README writes "- 1.0.11:" (the colon wasn't matched, so no version was ever left out)

@@ -226,7 +226,10 @@ namespace SlotsInstaller
             if (busy || package == null) return;
             CompositionPlan selection = AddSelection();
             if (selection == null || selection.Errors.Count > 0 || selection.Files.Count == 0) { SetPageStatus(libraryPage, selection == null ? "Open a mod first." : String.Join(" ", selection.Errors.DefaultIfEmpty("Tick the options to add.")), Palette.Accent); return; }
-            HashSet<string> codes = Installer.SelectionCodes(selection);
+            if (Installer.SharedEffectsOnly(selection)) { SetPageStatus(libraryPage, Installer.SharedEffectsHint, Palette.Accent); return; }
+            HashSet<string> codes = Installer.FighterCodes(selection);
+            if (codes.Count > 1 && Installer.SelectionCodes(selection).Count == 0)   // effects of several fighters: the mod's own fighter, when it has one
+                codes.RemoveWhere(c => Characters.ByCode.ContainsKey(c) && !String.Equals(Characters.ByCode[c], package.Character, StringComparison.OrdinalIgnoreCase) && codes.Any(o => Characters.ByCode.ContainsKey(o) && String.Equals(Characters.ByCode[o], package.Character, StringComparison.OrdinalIgnoreCase)));
             string character = codes.Count == 1 && Characters.ByCode.ContainsKey(codes.First()) ? Characters.ByCode[codes.First()] : codes.Count == 0 ? package.Character : null;
             if (String.IsNullOrEmpty(character)) { SetPageStatus(libraryPage, codes.Count > 1 ? "These options change several fighters; tick one fighter's options." : "No fighter found in these options.", Palette.Accent); return; }
             // Outfits the Manager composed (enabled or disabled); manual drops and Install all variants copies are not rewritten.

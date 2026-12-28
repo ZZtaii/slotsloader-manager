@@ -35,7 +35,9 @@ namespace SlotsInstaller
             Check("'choose one variant' wording never makes main files an alternative or refuses an install",delegate { ChooseOneWording(Path.Combine(run,"choose-one-wording")); },ref failures);
             Check("a choose-one group in the branch not taken asks for nothing",delegate { BranchNotTaken(Path.Combine(run,"branch-not-taken")); },ref failures);
             Check("a model whose material is only in a left-out group of options names that group",delegate { MaterialGroup(Path.Combine(run,"material-group")); },ref failures);
-            Console.WriteLine("Composition regression checks: "+(13-failures)+" passed, "+failures+" failed.");
+            Check("a model and its material file that don't fit together are named with what to do; a mod that fits gets no note",delegate { FitNoteChecks.Run(Path.Combine(run,"fit")); },ref failures);
+            Check("links into a texture pack nobody installed go to the game's own files; every other link and byte stays",delegate { FitNoteChecks.Links(Path.Combine(run,"links")); },ref failures);
+            Console.WriteLine("Composition regression checks: "+(17-failures)+" passed, "+failures+" failed.");
             return failures;
         }
 
@@ -225,18 +227,6 @@ namespace SlotsInstaller
             CompositionPlan other=Composer.Plan(plain,Composer.DefaultSelection(plain));
             Require(other.Errors.Any(e=>e.StartsWith("The selection has no outfit mesh")) && !other.Errors.Contains(Composer.SharedTexturesHint),"Textures of an outfit folder: "+Errors(other));
             Require(!Composer.SharedTexturesOnly(new[]{"natives/stm/product/model/esf/esf028/C01/01/x.mdf2.31","natives/stm/product/model/esf/esf028/C01/01/x.tex.241101895"}),"A material counts as base textures.");
-            // 22 Dec 2026 (BaseTextures.cs): the packs a swap's materials need that nobody has
-            const string body="natives/stm/product/model/esf/esf028/c01/01/body_albd.tex", face="natives/stm/product/model/esf/esf028/c01/00/face_albd.tex", juri="natives/stm/product/model/esf/esf016/C02/01/x_albd.tex", stock="natives/stm/product/model/esf/esf028/001/01/y_albd.tex", loose="natives/stm/product/model/esf/esf016/swm/z_albd.tex";
-            Func<string[],string[],string[],string> missing=(named,brought,inGame)=>String.Join("|",BaseTextures.Missing(named,brought,()=>x=>inGame.Contains(x)));
-            Require(missing(new[]{body,face,juri,stock,loose},new string[0],new string[0])=="Juri C2|Mai C1","both packs, no stock or other folder");
-            Require(missing(new[]{body,face},new string[0],new[]{face})=="","one texture found: the pack is installed");
-            Require(missing(new[]{body},new[]{"natives/STM/Product/Model/esf/esf028/C01/01/Body_ALBD.tex.241101895"},new string[0])=="","textures the mod brings itself");
-            bool asked=false; BaseTextures.Missing(new[]{stock},new string[0],()=>{asked=true; return null;}); Require(!asked,"the game is read for a mod that needs no pack");
-            Require(BaseTextures.Missing(new[]{body},new string[0],()=>null).Count==0,"no verdict without a readable game");
-            // A note never stops an install, whatever fails while it is made (7-Zip blocked by Windows: Win32Exception); a cancel does.
-            Func<Exception,IEnumerable<string>> fails=ex=>new[]{"a.mdf2.40"}.Select<string,string>(x=>{throw ex;});
-            Require(BaseTextures.MissingIn(Path.GetTempPath(),fails(new System.ComponentModel.Win32Exception(5)),"").Count==0,"a failed read must give no note");
-            bool cancelled=false; try { BaseTextures.MissingIn(Path.GetTempPath(),fails(new OperationCanceledException()),""); } catch (OperationCanceledException) { cancelled=true; } Require(cancelled,"a cancel must stop the read");
         }
         // 19 Dec 2026 (player reports: Ingrid's Monoid colours in esf032/000, a SiRN Bison material in esf026/000, voice and
         // announcer banks, avatar battle data): no file of an outfit and no model = no outfit (Composer.NoOutfit). Extra
@@ -409,7 +399,6 @@ namespace SlotsInstaller
                 // Default holds only the body material, so the head model is not named (its stock material is the author's choice).
                 Require(!left.Warnings.Any(w=>w.Contains("esf032_001_00.mesh")),"The head model was named: "+String.Join(" / ",left.Warnings));
                 Require(left.StrictErrors().Any(e=>e.StartsWith("Choose an option in '2) Skin Options'") && e.Contains("'Default', 'Oily', 'Sweaty'")),"The Assistant was not stopped: "+String.Join(" | ",left.StrictErrors()));
-                Require(!left.Warnings.Any(w=>w.Contains("has no body material")),"The extra-outfit note says the mod has no material: "+String.Join(" / ",left.Warnings));
                 CompositionPlan full=Composer.Plan(package,new[]{main,bare,skin},replace);
                 Require(full.Needs.All(n=>n.Needed.Name!="2) Skin Options") && full.StrictErrors().Count==0,"A picked skin still asks: "+String.Join(" | ",full.StrictErrors()));
                 // A lone optional extra with the material (painted nails) gives the model its material and asks for nothing.

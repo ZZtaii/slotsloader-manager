@@ -49,7 +49,7 @@ namespace SlotsInstaller
         private static List<PresetMapping> Copies(List<PresetMapping> mappings)
         {
             return mappings.Select(m => new PresetMapping { Sections = m.Sections.ToList(), Entry = m.Entry, Package = m.Package, OptionIds = m.OptionIds.ToList(),
-                Kind = m.Kind, Mode = m.Mode, Character = m.Character, Message = m.Message, Stamp = m.Stamp, Include = m.Include }).ToList();
+                Kind = m.Kind, Mode = m.Mode, Character = m.Character, Message = m.Message, Stamp = m.Stamp, Include = m.Include, IsSuite = m.IsSuite }).ToList();
         }
 
         internal static string CleanName(string name)

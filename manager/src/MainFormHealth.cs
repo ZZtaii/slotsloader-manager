@@ -218,7 +218,7 @@ namespace SlotsInstaller
                 }
                 if (health != null) w.Rows(health.Errors, Palette.Red);
             }
-            w.Section(HealthWarnings, Palette.Accent, (selection.BaseTextures.Count > 0 ? new[] { BaseTextures.Note(selection.BaseTextures) } : new string[0]).Concat(health == null ? new List<string>() : health.Warnings).ToList(), Palette.Accent);
+            w.Section(HealthWarnings, Palette.Accent, selection.Unfit.Concat(health == null ? new List<string>() : health.Warnings).ToList(), Palette.Accent);
             if (health != null) PatchFolds(health, false, w);
             w.Section(HealthNotes, Palette.Text, selection.Warnings, Palette.Muted);
             bool details = selection.Layers.Count > 0 || (health != null && (health.Unchanged.Count > 0 || health.Other.Count > 0));

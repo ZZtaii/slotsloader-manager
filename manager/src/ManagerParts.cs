@@ -50,7 +50,7 @@ namespace SlotsInstaller
     internal static class ManagerParts
     {
         internal const string Format = "sf6-manager-parts-1", FileName = "manager_parts.json", FolderName = "manager_parts", BuiltName = "built.json", BaseName = "base";
-        private const string Builder = "1";   // raised when the rules below change: every outfit is then made again
+        private const string Builder = "2";   // raised when the rules below change: every outfit is then made again
         internal static string FilePath(string gameRoot) { return Path.Combine(ManagerInstalls.Folder(gameRoot), FileName); }
         internal static string FolderPath(string gameRoot) { return Path.Combine(ManagerInstalls.Folder(gameRoot), FolderName); }
         // Checks: outfits read from their mods again (not taken from built.json), and files copied, since the start.
@@ -117,6 +117,10 @@ namespace SlotsInstaller
             }
             return list;
         }
+
+        // 28 Dec 2026: a part the loader can offer in the game has a file of a model or its colours. One with effects alone is worn with the
+        // outfit and is not listed: the loader would find no costume file in its folder and offer none of the outfit's parts.
+        internal static bool Offered(PartGraft g) { return g.Files == null || g.Files.Count == 0 || g.Files.Any(f => !Installer.ForEffects(Norm(f))); }
 
         // 3 Dec 2026 (InGameChoices.cs): options of the outfit's own mod recorded to be switched in the game.
         internal static bool HasMenu(InstallManifest m) { return m != null && m.MenuIds != null && m.MenuIds.Count > 0; }
@@ -194,7 +198,7 @@ namespace SlotsInstaller
                 string dir = Path.GetDirectoryName(Path.GetFullPath(s.File));
                 if (!dir.StartsWith(root, StringComparison.OrdinalIgnoreCase)) continue;   // a disabled outfit is no folder of costume_mods
                 string rel = dir.Substring(root.Length).Replace('\\', '/');
-                if (rel.Split('/').Length != 2 || (Ordered(s.Manifest).Count == 0 && !HasMenu(s.Manifest))) continue;
+                if (rel.Split('/').Length != 2 || (!Ordered(s.Manifest).Any(p => Offered(p.Key)) && !HasMenu(s.Manifest))) continue;
                 outfits.Add(new KeyValuePair<Installer.ManagedManifestSnapshot, string>(s, rel));
             }
             // Short folder names keep deep texture paths under Windows' limit; two outfits with the same first 12 digits
@@ -405,12 +409,13 @@ namespace SlotsInstaller
                             || (m.RebuiltMaterials != null && m.RebuiltMaterials.Keys.Any(s => String.Equals(Norm(s), kv.Key, StringComparison.OrdinalIgnoreCase)));   // 7 Dec 2026
                         if (size < 0 || (size != kv.Value.Asset.Size && !rebuilt)) throw new IOException("the outfit's own mod changed since the install (" + Path.GetFileName(kv.Key) + ")");
                     }
-                    foreach (var kv in ownFiles.Where(f => owner.ContainsKey(f.Key))) { baseDir = BaseName; fromMod(BaseName, kv.Key, own, kv.Value); }
+                    foreach (var kv in ownFiles.Where(f => owner.ContainsKey(f.Key) && !Installer.ForEffects(f.Key))) { baseDir = BaseName; fromMod(BaseName, kv.Key, own, kv.Value); }
                 }
 
                 for (int k = 0; k < parts.Count; k++)
                 {
                     PartGraft g = parts[k].Key; bool on = parts[k].Value;
+                    if (!Offered(g)) continue;
                     string label = "the mod of the part " + Title(g);
                     Dictionary<string, PlannedFile> files = null;   // the part's files in its mod, read when one is needed
                     Func<Dictionary<string, PlannedFile>> read = delegate
@@ -425,10 +430,11 @@ namespace SlotsInstaller
                         foreach (var kv in selection.Files) files[Norm(kv.Key)] = kv.Value;
                         return files;
                     };
-                    if (!on) { foreach (var kv in read()) fromMod(ids[k], kv.Key, open[g.SourcePath], kv.Value); continue; }
+                    if (!on) { foreach (var kv in read().Where(f => !Installer.IsEffect(f.Key))) fromMod(ids[k], kv.Key, open[g.SourcePath], kv.Value); continue; }
                     foreach (string raw in g.Files)
                     {
                         string path = Norm(raw), r = ids[k] + "/" + path;
+                        if (Installer.IsEffect(path)) continue;   // the outfit's folder has it; no option switches it
                         if (owner[path] == k)
                         {
                             string inOutfit = Safety.Under(outfit, path), sha;
@@ -469,6 +475,10 @@ namespace SlotsInstaller
                     string stage = Safety.NewFolder(Path.GetDirectoryName(home), ".t");   // beside the outfits' folders: the shortest paths
                     try
                     {
+                        List<string> own = make.Where(x => x.Copy != null).Select(x => x.Copy.Substring(outfit.TrimEnd('\\').Length + 1)).ToList();
+                        using (own.Count > 0 ? OutfitLinks.PaksLock.For(outfit) : null)   // 25 Dec 2026: never a copy of an emptied texture
+                        {
+                        if (own.Count > 0) OutfitLinks.MakeWhole(outfit, null, own);
                         foreach (Want w in make.Where(x => x.Copy != null))
                         {
                             Directory.CreateDirectory(Path.GetDirectoryName(w.Target));
@@ -478,6 +488,7 @@ namespace SlotsInstaller
                             if (File.Exists(w.Target)) File.Delete(w.Target);
                             File.Move(temporary, w.Target);
                             Copies++;
+                        }
                         }
                         int n = 0;
                         foreach (var group in make.Where(x => x.Copy == null).GroupBy(x => x.Group, StringComparer.OrdinalIgnoreCase))
@@ -504,9 +515,10 @@ namespace SlotsInstaller
 
                 var entry = new StringBuilder();
                 entry.Append("    {\n      \"source\": ").Append(Quote(rel)).Append(",\n      \"base\": ").Append(baseDir == null ? "null" : Quote(FolderName + "/" + key + "/" + BaseName)).Append(",\n      \"parts\": [\n");
-                for (int k = 0; k < parts.Count; k++)
-                    entry.Append("        { \"id\": ").Append(Quote(ids[k])).Append(", \"name\": ").Append(Quote(menuParts.Contains(parts[k].Key) ? parts[k].Key.Options[0] : Title(parts[k].Key))).Append(", \"on\": ").Append(parts[k].Value ? "true" : "false")
-                         .Append(", \"dir\": ").Append(Quote(FolderName + "/" + key + "/" + ids[k])).Append(" }").Append(k < parts.Count - 1 ? ",\n" : "\n");
+                int last = parts.FindLastIndex(p => Offered(p.Key));
+                for (int k = 0; k <= last; k++)
+                    if (Offered(parts[k].Key)) entry.Append("        { \"id\": ").Append(Quote(ids[k])).Append(", \"name\": ").Append(Quote(menuParts.Contains(parts[k].Key) ? parts[k].Key.Options[0] : Title(parts[k].Key))).Append(", \"on\": ").Append(parts[k].Value ? "true" : "false")
+                         .Append(", \"dir\": ").Append(Quote(FolderName + "/" + key + "/" + ids[k])).Append(" }").Append(k < last ? ",\n" : "\n");
                 entry.Append("      ]\n    }");
                 var built = new ManagerPartsBuilt { Stamp = stamp, Entry = entry.ToString(), Sources = sources };
                 foreach (Want w in wants.Values) built.Files[w.Rel] = new ManagerPartsFile { Size = w.Size, From = w.From };

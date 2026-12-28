@@ -15,6 +15,7 @@ namespace SlotsInstaller
         internal static List<string> RestoreSelection(ModPackage package, IEnumerable<string> saved, out string note, bool keepPicks = false)
         {
             note = "";
+            if (package.Suite != null) return ModSuite.Restored(package, saved);
             var original = (saved ?? new string[0]).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             if (original.Any(id => package.Find(id) == null))
                 throw new IOException("Saved options changed. Review the selection before installing.");

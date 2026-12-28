@@ -65,13 +65,22 @@ namespace SlotsInstaller
         internal static Func<string, bool> GameLookup(string gameRoot)
         {
             if (String.IsNullOrWhiteSpace(gameRoot) || !File.Exists(Path.Combine(gameRoot, "re_chunk_000.pak"))) return null;
-            GamePaks paks = GamePaks.Load(gameRoot);
+            return GameLookup(gameRoot, GamePaks.Load(gameRoot));
+        }
+        // A bare path with the version the game's files of its kind have; 28 Dec 2026: a material's .gpbf too
+        internal static string GameFile(string bare, GameReference tables)
+        {
+            string kind = Path.GetExtension(bare).TrimStart('.'), other;
+            return bare + "." + (kind == "gpbf" ? (tables.Suffixes.TryGetValue(kind, out other) ? other : "2") : tables.TexVersion);
+        }
+        internal static Func<string, bool> GameLookup(string gameRoot, GamePaks paks)
+        {
             if (paks.Base == null) return null;
-            string version = GameReference.Tables(gameRoot).TexVersion;
+            GameReference tables = GameReference.Tables(gameRoot);
             List<PakIndex> all = paks.Writable.Concat(paks.Patches).ToList();
             return delegate(string texture)
             {
-                string full = texture + "." + version;
+                string full = GameFile(texture, tables);
                 ulong hash = PakHash.PathHash(full);
                 if (all.Any(p => p.Contains(hash))) return true;
                 try { return File.Exists(Path.Combine(gameRoot, full.Replace('/', Path.DirectorySeparatorChar))); }

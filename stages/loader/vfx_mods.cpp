@@ -590,7 +590,7 @@ Chain build_chain(const std::string& key, int fighter, const ModIndex& mod, cons
         }
         const Kind k = kind_of(l);
         private_ref(l, key, tmp);
-        if (n.mf && k == kOtherEfx && l.compare(0, strlen(kRefCmn), kRefCmn) == 0) {   // a common effect's words, readable on both sides
+        if (n.mf && !mod.plain_words && k == kOtherEfx && l.compare(0, strlen(kRefCmn), kRefCmn) == 0) {   // a common effect's words, readable on both sides
             const size_t made = vfx_words::both_ways(bytes, [&](const std::string& r) {
                 auto u = mod.used.find(r);
                 return u != mod.used.end() && mod.files[u->second].state == kAdded;

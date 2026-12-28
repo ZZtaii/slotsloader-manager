@@ -189,6 +189,7 @@ namespace SlotsInstaller
             // Asked before anything changes; checked again before the files go (below).
             if (plan.BinUnavailable != null && !allowPermanent) throw new IOException("The Recycle Bin can't take the files (" + plan.BinUnavailable + "), so nothing was changed.");
             var done = new List<string>();
+            OutfitLinks.BeforePakGoes(GameRoot);   // 25 Dec 2026
 
             // 1. Turn outfit mods off, wider: every record with files in natives or a patch PAK, and the Manager's Slotsloader.
             ReplaceState before = LoadState();

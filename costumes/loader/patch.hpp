@@ -188,3 +188,7 @@ bool texture_rebuild(std::vector<uint8_t>& tex);
 // Returns the number of bindings changed; 0 (data untouched) when the file is not a material file.
 size_t mdf2_rebind_textures(std::vector<uint8_t>& data,
                             const std::unordered_map<std::string, std::string>& to);
+// Every texture binding of a material file: its material, its parameter ("BaseDielectricMap"), its path as the file has it, and the
+// path as mdf2_rebind_textures looks it up (key). Empty when it is not a material file.
+struct MdfBinding { std::string material, param, path, key; };
+std::vector<MdfBinding> mdf2_texture_bindings(const std::vector<uint8_t>& data);

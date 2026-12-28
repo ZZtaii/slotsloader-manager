@@ -175,6 +175,8 @@ namespace SlotsInstaller
                 full("loose method allows natives-only changes while SF6 runs (Fluffy's re-copy); PAK edits and tool files still wait", delegate { LooseWhileRunning(Path.Combine(run, "loose-running"), probe); });
                 full("REFramework config edits change one key only, keep CRLF/BOM/order, back up first, refuse while the game runs", delegate { ConfigEdits(Path.Combine(run, "config"), probe); });
                 full("REFramework loose-file log parsing matches test files", LogParsing);
+                foreach (string method in new[] { ReplaceMethods.Loose, ReplaceMethods.Pak }) { string way = method;
+                    check("whole textures (28 Dec 2026, " + way + "): a mod's own picture stays as it is, without a warning; the game's own picture at a lower resolution becomes the game's small half; a small half alone is named; off, on, a renamed source and uninstall leave the game as it was", delegate { Halves(Path.Combine(run, "halves-" + way), way); }); }
                 full("health check: affected outfit, fixes, streaming twin, unknown folder, conflicts, outdated suffix", delegate { Health(Path.Combine(run, "health")); });
                 check("crash reporter is renamed while replacements are installed and restored after (PR #22 review: also when the exe came back beside its renamed copy; a crash during a change is CrashRecovery's)", delegate { CrashReporterRename(Path.Combine(run, "crashreporter")); });
                 check("TOC backup fallback restores only zeroed rows when the PAK layout still matches", delegate { TocFallback(Path.Combine(run, "tocfallback")); });
@@ -257,6 +259,7 @@ namespace SlotsInstaller
             for (int i = 56; i < b.Length; i++) b[i] = (byte)(i * 7);
             return b;
         }
+        private static byte[] LowHalf(byte[] tex) { tex[28] |= 1; return tex; }
         internal static byte[] ReferenceCmd() { return Usr(MaterialData, 0x66C86E7A, Cloth, 0x11111111); }
         private static byte[] Bytes(string text) { return Encoding.UTF8.GetBytes(text); }
 
@@ -292,7 +295,7 @@ namespace SlotsInstaller
             // Mods
             Put(f.Mods, "modA/modinfo.ini", Bytes("name=Cammy Colors\r\nauthor=Fixture\r\n"));
             Put(f.Mods, "modA/natives/STM/Product/Model/esf/esf009/002/esf009_002_cmd_000.user.2", Usr(MaterialData, 0x4D532A61, Cloth, 0x22222222));
-            Put(f.Mods, "modA/natives/stm/product/model/esf/esf009/002/01/esf009_002_01_albd.tex.143230113", Tex(100));
+            Put(f.Mods, "modA/natives/stm/product/model/esf/esf009/002/01/esf009_002_01_albd.tex.143230113", LowHalf(Tex(100)));   // 28 Dec 2026: a low-resolution half (TextureHalves.cs)
             Put(f.Mods, "modA/natives/stm/product/model/esf/esf009/002/01/custom_a.tex.241101895", Bytes("custom texture A"));
             Put(f.Mods, "modB/modinfo.ini", Bytes("name=Cammy Alt\r\n"));
             Put(f.Mods, "modB/natives/stm/product/model/esf/esf009/002/esf009_002_cmd_000.user.2", Usr(MaterialData, 0x66C86E7A, 0x12345678, 1));
@@ -1388,6 +1391,65 @@ namespace SlotsInstaller
             Require(w.Contains("esf009/099 is not a vanilla outfit folder") && w.Contains("from an older game version"), "mistake warnings: " + w);
             Require(weird.Files.Any(x => x.Path == V5), "outdated mesh suffix was not renamed onto the vanilla path");
             Require(!Directory.Exists(plan.StagingFolder), "health check left its scratch folder");
+        }
+
+        // 28 Dec 2026 (TextureHalves.cs): a mod's whole texture shows as it is; the game's own picture at a lower resolution becomes the game's small half.
+        private static byte[] Levels(int size, int first, int count, bool small, int seed)   // BC1; level n of every size is the same picture, as in the game's pairs
+        {
+            var data = new List<byte>(); var table = new List<byte>(); long at = 40 + 16 * count;
+            for (int n = 0; n < count; n++)
+            {
+                int blocks = (size >> n) / 4, pitch = Math.Max(blocks * 8, small ? 256 : 0); table.AddRange(BitConverter.GetBytes(at + data.Count)); table.AddRange(BitConverter.GetBytes(pitch)); table.AddRange(BitConverter.GetBytes(pitch * blocks));
+                for (int y = 0; y < blocks; y++) for (int x = 0; x < pitch; x++) data.Add(x < blocks * 8 ? (byte)(x * 31 + y * 17 + (first + n) * 5 + seed) : (byte)0);
+            }
+            var b = new byte[40]; Encoding.ASCII.GetBytes("TEX").CopyTo(b, 0); BitConverter.GetBytes((ushort)size).CopyTo(b, 8); BitConverter.GetBytes((ushort)size).CopyTo(b, 10); b[14] = 1; b[15] = (byte)(count << 4); BitConverter.GetBytes(71).CopyTo(b, 16);
+            if (small) { b[28] = 1; b[29] = 0x40; }
+            return b.Concat(table).Concat(data).ToArray();
+        }
+        private static void Halves(string root, string method)
+        {
+            Fixture f = Create(root, method == ReplaceMethods.Loose, method);
+            const string own = "natives/stm/product/model/esf/esf009/002/01/esf009_002_01_big_albd.tex.241101895", ownHigh = "natives/stm/streaming/product/model/esf/esf009/002/01/esf009_002_01_big_albd.tex.241101895";
+            string low = own.Replace("241101895", "143230113"), stream = ownHigh.Replace("241101895", "143230113");
+            byte[] small = Levels(256, 2, 2, true, 0), sharp = Levels(1024, 0, 4, false, 0);
+            File.Delete(Path.Combine(f.Game, "re_chunk_000.pak"));
+            PakWriter.WriteFixture(Path.Combine(f.Game, "re_chunk_000.pak"), new List<KeyValuePair<string, byte[]>> {
+                new KeyValuePair<string, byte[]>(V1, Usr(MaterialData, 0x66C86E7A)), new KeyValuePair<string, byte[]>(own, small), new KeyValuePair<string, byte[]>(ownHigh, sharp),
+                new KeyValuePair<string, byte[]>(ModFixes.ReferenceCmdPath, ReferenceCmd()), new KeyValuePair<string, byte[]>(V5, Bytes("vanilla mesh")) }.OrderBy(x => PakHash.PathHash(x.Key)).ToList(), 0x28376913, 0);
+            Action<string, string, byte[]> mod = delegate(string name, string path, byte[] data) { Put(f.Mods, name + "/modinfo.ini", Bytes("name=" + name + "\r\n")); Put(f.Mods, name + "/" + path, data); };
+            Func<byte[], int, byte[]> change = delegate(byte[] b, int at) { b[at < 0 ? b.Length + at : at] ^= 9; return b; };
+            Func<byte[]> copy = delegate { byte[] b = Levels(256, 2, 2, true, 0); b[28] = 0; return b; };
+            mod("copy", low, copy()); mod("middle", low, Levels(512, 1, 1, false, 0));   // the game's small half with its mark taken off; the sharp half's second level
+            byte[] first = copy(), last = copy(), format = copy(); change(first, 80); change(last, 40 + 32 + 512 * 64 - 1); format[16] = 72;
+            mod("edited", low, first); mod("edited at its end", low, last); mod("format", low, format); mod("full", low, Levels(1024, 0, 4, false, 0)); mod("other", low, Levels(512, 1, 1, false, 7)); mod("tiny", low, Levels(128, 3, 1, false, 0));
+            mod("low", low, LowHalf(copy())); mod("pair", low, copy()); mod("pair", stream, Levels(512, 1, 1, false, 3)); mod("private", own.Replace("big", "mine"), copy());
+            Func<string, bool> warned = name => ReplacePlanner.Report(Check(f, name)).Contains("streaming copy"), taken = name => ReplacePlanner.Report(Check(f, name)).Contains("own picture");
+            foreach (string name in new[] { "copy", "middle" }) Require(taken(name) && !warned(name) && Check(f, name).Files.Count == 1, name + ": " + ReplacePlanner.Report(Check(f, name)));
+            foreach (string name in new[] { "edited", "edited at its end", "format", "full", "other", "tiny", "pair", "private" }) Require(!taken(name) && !warned(name), name + ": " + ReplacePlanner.Report(Check(f, name)));
+            Require(!taken("low") && warned("low"), "low: " + ReplacePlanner.Report(Check(f, "low")));
+
+            string zip = Path.Combine(f.Mods, "Copied Suit.zip"), moved = Path.Combine(f.Mods, "Copied Suit - v2.zip");
+            Put(f.Mods, "copy/natives/stm/product/model/esf/esf009/002/01/esf009_002_01.mesh.230110883", Bytes("its mesh"));   // (a source is known again by a file the Manager did not change)
+            System.IO.Compression.ZipFile.CreateFromDirectory(f.Mod("copy"), zip);
+            var clean = Snapshot(f.Game);
+            foreach (string source in new[] { "copy", "Copied Suit.zip" })
+            {
+                ReplaceMod m = Install(f, source, "Copied Suit");
+                Action<string> there = delegate(string when)
+                {
+                    Require(File.ReadAllBytes(GameFile(f, own)).SequenceEqual(small) && !File.Exists(GameFile(f, ownHigh)), source + ", " + when + ": the game's small half stands there, its sharp one is not touched");
+                    if (method == ReplaceMethods.Pak) Require(Zeroed(Base(f), own) && !Zeroed(Base(f), ownHigh), source + ", " + when + ": only the small half is turned off");
+                };
+                Require(m.Files.Count == 2, "files of the record"); there("installed");
+                Require(taken(source) && !warned(source), source + ": checked again while it is installed: " + ReplacePlanner.Report(Check(f, source)));
+                f.Engine.SetEnabled(m.Id, false); SameSnapshot(clean, Snapshot(f.Game), source + " turned off");
+                f.Engine.SetEnabled(m.Id, true); there("turned on again");
+                string now = source == "copy" ? f.Mod("Copied Suit - v2") : moved;   // a folder is known by its files, an archive by its checksum
+                if (source == "copy") Directory.Move(f.Mod("copy"), now); else File.Move(zip, now);
+                int found = SourceRelink.Replacements(f.Engine, new List<LibraryMod> { new LibraryMod { Path = now, Name = "Copied Suit", Size = File.Exists(now) ? new FileInfo(now).Length : 0 } }, "");
+                Require(found == 1 && f.Engine.LoadState().Mods[0].SourcePath == now, source + " under a new name was not recognised");
+                f.Engine.Uninstall(m.Id); SameSnapshot(clean, Snapshot(f.Game), source + " uninstalled");
+            }
         }
 
         private static void Conflicts(string root)

@@ -252,7 +252,7 @@ namespace SlotsInstaller
             ReplaceEngine engine = Engine();
             Work("Reinstalling " + name + "…", delegate
             {
-                ModPackage source2 = PackageReader.Load(source, sevenZip, false);
+                ModPackage source2 = ModSuite.Again(PackageReader.Load(source, sevenZip, false), engine, ref selection);
                 List<string> dropped; List<string> ids = MapSelection(source2, selection.Select(s => new KeyValuePair<string, string>(s, "")).ToList(), out dropped);
                 if (dropped.Count > 0) throw new IOException("Saved options are missing: " + String.Join(", ", dropped) + ". Edit options before reinstalling.");
                 if (selection.Count == 0) ids = Composer.DefaultSelection(source2, true);

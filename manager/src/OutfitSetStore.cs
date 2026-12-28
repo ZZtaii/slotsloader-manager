@@ -396,7 +396,7 @@ namespace SlotsInstaller
                     {
                         string destination=Destination(root,item); Safety.NoReparseChain(destination);
                         if (!Exists(destination)) missing.Add(item);
-                        else if (Matches(Inventory(destination,item.Directory,true),item,true)) result.Skipped++;
+                        else if (WholeToCompare(destination,item) && Matches(Inventory(destination,item.Directory,true),item,true)) result.Skipped++;
                         else if (v3) { result.Notes.Add(item.RelativePath+": a different outfit is installed there; left as is."); taken.Add(item); }
                         else throw new IOException("A different outfit already exists at "+item.RelativePath+". Nothing was restored.");
                     }
@@ -524,6 +524,9 @@ namespace SlotsInstaller
                 if (!now.Enabled && (!now.Managed || !GuidName(now.Id))) throw new IOException("A disabled outfit can be uninstalled here only if the Manager installed it.");
                 string relative=now.Character+"/"+(now.Enabled ? System.IO.Path.GetFileName(path) : now.Name);
                 bool directory=System.IO.Directory.Exists(path);
+                // 25 Dec 2026: a saved copy (or one going to the Recycle Bin) holds the real textures. What nothing can give back never keeps an outfit installed.
+                if (directory && hash) OutfitLinks.MakeWhole(path);
+                else if (directory && !HasSource(now)) try { OutfitLinks.MakeWhole(path); } catch (OutfitLinks.LostException ex) { Program.Log(ex); }
                 var inventory=Inventory(path,directory,hash);
                 inventory.RelativePath=relative; inventory.Directory=directory; inventory.Enabled=now.Enabled;
                 inventory.Managed=now.Managed; inventory.ManagedId=now.Managed ? now.Id : ""; inventory.Storage=result.Count.ToString("D6",CultureInfo.InvariantCulture);
@@ -718,12 +721,15 @@ namespace SlotsInstaller
                 {
                     OperationContext.ThrowIfCancellationRequested(); Safety.NoReparse(child);
                     string relative=CanonicalRelative(child.Substring(path.Length+1).Replace('\\','/'));
+                    if (OutfitLinks.IsList(relative)) continue;   // what is emptied here (OutfitLinks.cs) is no part of the outfit
                     if (System.IO.Directory.Exists(child)) { result.Directories.Add(relative); pending.Push(child); }
                     else result.Files.Add(FileInventory(child,relative,hash));
                 }
             }
             return result;
         }
+        // An installed outfit compared with a saved one by its bytes: its emptied textures first (always true)
+        private static bool WholeToCompare(string destination,OutfitSetItem item) { if (item.Directory && System.IO.Directory.Exists(destination)) OutfitLinks.MakeWhole(destination); return true; }
         private static OutfitSetFile FileInventory(string path,string relative,bool hash)
         {
             OperationContext.ThrowIfCancellationRequested(); Safety.NoReparseChain(path);

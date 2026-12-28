@@ -252,7 +252,7 @@ namespace SlotsInstaller
             // 1.0.11 (the user): Extra outfit mode says up front that Replace original is off and why, so it isn't a surprise after switching.
             bool replaceOff = ReplaceEngine.IsExternalLock(locked);
             modeExternalLock = locked; modeMethodNow = ""; modeExternalMods = external == null ? 0 : external.Mods.Count;   // 26 Nov 2026: the banner (MainFormManagerNotice.cs)
-            modeLockHint.Text = forced ? "· locked for this mod" : IsReplaceMode && noOutfitOpened && package != null ? "· no outfit in this mod" : !IsReplaceMode && replaceOff ? "· Replace off: the external mod manager has " + ReplacePlanner.N(external.Mods.Count, "mod") : "";
+            modeLockHint.Text = forced ? "· locked for this mod" : IsReplaceMode && noOutfitOpened && package != null ? (Composer.EffectsOnly(package) ? "· VFX only: Extra outfit has Add to outfit" : "· no outfit in this mod") : !IsReplaceMode && replaceOff ? "· Replace off: the external mod manager has " + ReplacePlanner.N(external.Mods.Count, "mod") : "";
             modeLockHint.ForeColor = forced || (IsReplaceMode && noOutfitOpened) ? Palette.Muted : Palette.Accent;
             if (targetPanel != null) targetPanel.Visible = !IsReplaceMode && !StageMode;
             replacesPanel.Visible = IsReplaceMode;
@@ -372,10 +372,9 @@ namespace SlotsInstaller
                 string conflict = FooterConflictText(replacePlan);
                 ReplaceMod same = SameInstalledReplacement();
                 if (conflict != null) { planDetails.Text = blocked + conflict + " · View report"; detailColor = Palette.Accent; }
+                else if (replacePlan.Items.Any(i => TextureLinks.IsNote(i.Text))) { planDetails.Text = blocked + "Another mod replaced textures it uses · View report"; detailColor = Palette.Accent; }   // 28 Dec 2026
                 else if (same != null) { planDetails.Text = blocked + "Already installed as '" + same.Name + "' · Install updates it · View report"; detailColor = Palette.Accent; }
-                else planDetails.Text = blocked + (replacePlan.VanillaReplaced == 1 ? "1 replaces a game file · " : replacePlan.VanillaReplaced + " replace game files · ") + replacePlan.Fixed + " auto-fixed" + (warnings > 0 ? " · " + ReplacePlanner.N(warnings, "warning") : "") + " · View report";
-                // 22 Dec 2026: missing base textures come first, as in Extra outfit mode
-                if (replacePlan.BaseTextures.Count > 0) { planDetails.Text = conflict != null || same != null ? BaseTextures.Short(replacePlan.BaseTextures) + " · " + planDetails.Text : blocked + BaseTextures.SeeReport(replacePlan.BaseTextures); detailColor = Palette.Accent; }
+                else planDetails.Text = blocked + String.Join(" · ", new[] { replacePlan.VanillaReplaced == 1 ? "1 replaces a game file" : String.Format("{0} replace game files", replacePlan.VanillaReplaced), String.Format("{0} auto-fixed", replacePlan.Fixed), warnings > 0 ? ReplacePlanner.N(warnings, "warning") : null, "View report" }.Where(x => x != null));   // each part an entry of its own: joined with +, French kept two in English
                 tip = ReplacePlanner.Report(replacePlan);
             }
             planDetails.ForeColor = detailColor;
@@ -527,7 +526,6 @@ namespace SlotsInstaller
             AddonSplit split = package.MergedFrom == null || editingReplacement != null ? null : LibraryAddons.Split(package, selectedOrder, true);
             var shown = new HashSet<string>(shownAddonRecords, StringComparer.OrdinalIgnoreCase);
             FlashNeedsAtInstall();   // 13 Nov 2026: what the ticks leave out lights up now, and only now (MainFormNeeds.cs)
-            List<string> baseMissing = replacePlan.BaseTextures;   // 22 Dec 2026
             Work("Installing replacement…", delegate
             {
                 if (convert) engine.SwitchMethod(ReplaceMethods.Pak);
@@ -542,12 +540,25 @@ namespace SlotsInstaller
                 {
                     ReplaceMod mod = r.Main;
                     string method = usePak && mod.Files.Any(f => f.Path.StartsWith("natives/", StringComparison.OrdinalIgnoreCase)) ? (overridden ? " · PAK method used: loose file loader off" : " · PAK method (loose file loader off)") : "";
-                    RefreshInstalled((r.Failed.Count == 0 ? "✓ " : "") + "Installed " + mod.Name + " · " + ReplacePlanner.N(mod.Files.Count, "file") + AddonInstallText(r, false) + method + AddonInstallText(r, true) + ". " + (gameRunning ? "Restart SF6 to see it." : "Start SF6 to see it.") + (baseMissing.Count > 0 ? " " + BaseTextures.SeeReport(baseMissing) : ""));
+                    RefreshInstalled((r.Failed.Count == 0 ? "✓ " : "") + "Installed " + mod.Name + " · " + ReplacePlanner.N(mod.Files.Count, "file") + AddonInstallText(r, false) + method + AddonInstallText(r, true) + ". " + (gameRunning ? "Restart SF6 to see it." : "Start SF6 to see it."));
                 });
             });
         }
 
-        private static bool IsSlotsLoaderPackage(ModPackage p) { return p != null && p.Components.Any(c => c.RootAssets.Any(a => a.DestinationPath.EndsWith("SF6_CostumeSlotsNative.dll", StringComparison.OrdinalIgnoreCase) || a.DestinationPath.Equals("amd_ags_x64.dll", StringComparison.OrdinalIgnoreCase))); }
+        private static bool IsSlotsLoaderPackage(ModPackage p) { return p != null && p.Suite == null && p.Components.Any(c => c.RootAssets.Any(a => a.DestinationPath.EndsWith("SF6_CostumeSlotsNative.dll", StringComparison.OrdinalIgnoreCase) || a.DestinationPath.Equals("amd_ags_x64.dll", StringComparison.OrdinalIgnoreCase))); }
+
+        // 25 Dec 2026: the open Mod Suite after an install or uninstall: its Slotsloader or Native Core box goes once that one is
+        // installed (or comes back). The other ticks stay as they are.
+        private void OfferSuiteAgain()
+        {
+            if (package == null || package.Suite == null || busy || String.IsNullOrWhiteSpace(config.GameRoot)) return;
+            ModPackage now = Offered(package);
+            Func<ModPackage, string> tools = p => String.Join("|", p.Components.Where(c => ModSuite.IsTool(c.Id)).Select(c => c.Id + c.Name));
+            if (tools(now) == tools(package)) return;
+            List<string> ticks = selectedOrder.Where(id => now.Find(id) != null).ToList();
+            package = now; KeepModWords(package);
+            FillComponents(ticks); ResetPlan(); UpdateSelectedCount();
+        }
 
         // ---- SlotsLoader offer (Extra outfit mode needs the loader installed)
         // 2.3.1: always the pinned build (LoaderRelease.Pin): a library file with its SHA-256, else the verified copy in
@@ -696,6 +707,7 @@ namespace SlotsInstaller
                             var mods = state.Mods.Where(x => x.Enabled && slotSets[x.Id].Contains(area)).ToList();
                             if (mods.Count < 2) continue;
                             bool overlap = mods.Any(a => mods.Any(b => a != b && b.Files.Any(f => pathSets[a.Id].Contains(f.Path))));
+                            if (!overlap && area.StartsWith("reframework/", StringComparison.OrdinalIgnoreCase)) continue;   // tools side by side in one folder: no outfit, nothing to say
                             row.Stacks.Add(ReplacePlanner.ShortArea(ReplacePlanner.AreaLabel(area, reference)) + " · " + mods.Count + " mods · " + (overlap ? "'" + mods[0].Name + "' wins" : "no shared files"));
                         }
                     result.Rows.Add(row);
@@ -746,6 +758,7 @@ namespace SlotsInstaller
             UpdateBanner();
             // The installed set changed: the automatic check and duplicate notes are re-evaluated.
             if (package != null && IsReplaceMode) RequestReview(ReviewDelay);
+            OfferSuiteAgain();
             UpdateFooter();
             if (!String.IsNullOrEmpty(result.Recovery)) SetSharedStatus(result.Recovery, Palette.Accent);
         }
@@ -1214,10 +1227,11 @@ namespace SlotsInstaller
             string source = mod.SourcePath, sevenZip = config.SevenZipPath, name = mod.Name, id = mod.Id;
             ModPackage opened;
             Cursor previous = Cursor; Cursor = Cursors.WaitCursor;
-            try { opened = PackageReader.Load(source, sevenZip, false); }
+            try { opened = Offered(PackageReader.Load(source, sevenZip, false)); }
             catch (Exception ex) { if (ex is OutOfMemoryException) throw; Program.Log(ex); SetPageStatus(installedPage, "Couldn't read " + ModNameOf(source) + ": " + ex.Message, Palette.Red); return; }
             finally { Cursor = previous; }
             List<string> saved = (mod.SelectedIds ?? new List<string>()).ToList(), dropped;
+            if (opened.Suite != null) saved = ModSuite.Restored(opened, saved);
             List<string> before = saved.Count == 0 ? Composer.DefaultSelection(opened, true) : MapSelection(opened, saved.Select(s => new KeyValuePair<string, string>(s, "")).ToList(), out dropped);
             // Every option with files, also those that go to the game folder (a PAK mod's .pak, a tool's files). When the
             // window can't show all the record has (none listed, or a saved option it can't list), the Mod library opens
@@ -1250,7 +1264,7 @@ namespace SlotsInstaller
             List<string> order = engine.LoadState().Mods.Select(m => m.Id).ToList();
             Func<string, List<string>, ReplaceMod> put = delegate(string replaceId, List<string> ids)
             {
-                ModPackage fresh = PackageReader.Load(source, sevenZip, false);
+                ModPackage fresh = Offered(PackageReader.Load(source, sevenZip, false));
                 CompositionPlan composition = Composer.Plan(fresh, ids, true);
                 if (!composition.CanInstall) throw new IOException("Couldn't change the options of " + name + ": " + String.Join(" ", composition.Errors.DefaultIfEmpty("the selection has no files.")));
                 ReplacePlan prepared;
