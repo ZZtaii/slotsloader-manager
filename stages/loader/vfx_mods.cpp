@@ -1,4 +1,5 @@
 #include "vfx_mods.hpp"
+#include "vfx_words.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -13,7 +14,9 @@ namespace {
 constexpr const char* kStm = "natives/stm/";
 constexpr const char* kVfx = "natives/stm/product/vfx/";
 constexpr const char* kFgm = "natives/stm/product/vfx/character/fgm/";
-constexpr const char* kRefHead = "product/vfx/";                // 12 characters
+constexpr const char* kRefHead = "product/";
+constexpr const char* kRefVfx = "product/vfx/";
+constexpr const char* kRefCmn = "product/vfx/character/cmn/";
 constexpr size_t kKeyLen = 13;                                  // "x" + 12 hex digits
 constexpr size_t kSlotHead = 10 + kKeyLen + 1;                  // "_vfxslots/" + key + "/" = 24: a root takes 24 + code + "/"
 
@@ -93,9 +96,19 @@ std::string folder_code(const std::string& folder, size_t len) {
 uint32_t rd32(const std::vector<uint8_t>& d, size_t o) { uint32_t v = 0; if (o + 4 <= d.size()) memcpy(&v, &d[o], 4); return v; }
 uint64_t rd64(const std::vector<uint8_t>& d, size_t o) { uint64_t v = 0; if (o + 8 <= d.size()) memcpy(&v, &d[o], 8); return v; }
 
+bool resource_ref(const std::string& ref) {                     // the kinds an effect names outside its folder
+    const std::string e = ext_of(ref);
+    return e == "tex" || e == "mdf2" || e == "mesh" || e == "uvs" || e == "ucurve";
+}
+
 }  // namespace
 
 bool is_vfx_path(const std::string& natives_path) { return starts(norm(natives_path), kVfx); }
+
+bool is_resource_path(const std::string& natives_path) {
+    const std::string r = ref_of(natives_path);
+    return starts(r, kRefHead) && !starts(r, kRefVfx) && resource_ref(r);
+}
 
 int fighter_folder(const std::string& natives_path) {
     const std::string n = norm(natives_path);
@@ -143,6 +156,15 @@ std::string game_version(const std::string& ref) {
     return "";
 }
 
+bool convert_old_texture(const std::string& ref, std::string& version, const std::vector<uint8_t>& data, std::vector<uint8_t>& out) {
+    constexpr uint32_t kOld = 143230113, kNew = 241101895;
+    if (version != "143230113" || ext_of(ref) != "tex" || data.size() < 56 || memcmp(data.data(), "TEX\0", 4) != 0 || rd32(data, 4) != kOld) return false;
+    out = data;
+    memcpy(&out[4], &kNew, 4);
+    version = "241101895";
+    return true;
+}
+
 std::string natives_of(const std::string& ref, const std::string& version) { return kStm + norm(ref) + "." + version; }
 
 bool private_ref(const std::string& ref, const std::string& key, std::string& out) {
@@ -175,7 +197,8 @@ std::vector<Ref> refs_in(const std::vector<uint8_t>& d) {
             if (d[j + 1] != 0 || c <= 0x20 || c >= 0x7f) break;
             t += char(c);
         }
-        out.push_back({ i, std::move(t) });
+        const std::string l = norm(t);
+        if (starts(l, kRefVfx) || resource_ref(l)) out.push_back({ i, std::move(t) });
         i = j - 1;
     }
     return out;
@@ -257,7 +280,7 @@ Kind kind_of(const std::string& ref) {
 ModIndex index_mod(const std::map<std::string, std::vector<uint8_t>>& mod, const ReadFn& game) {
     ModIndex x;
     for (auto& [path, bytes] : mod) {
-        if (!is_vfx_path(path)) continue;
+        if (!is_vfx_path(path) && !is_resource_path(path)) continue;
         ModFile f;
         f.ref = ref_of(path, &f.version);
         if (f.ref.empty()) continue;
@@ -266,13 +289,72 @@ ModIndex index_mod(const std::map<std::string, std::vector<uint8_t>>& mod, const
         f.folder = fighter_folder(path);
         const std::string gv = game_version(f.ref);
         std::vector<uint8_t> g;
+        if (auto own = std::make_shared<std::vector<uint8_t>>(); convert_old_texture(f.ref, f.version, bytes, *own)) {
+            if (mod.count(natives_of(f.ref, gv))) continue;     // the mod has it at the game's version too: that one
+            f.own = own;
+            f.data = f.own.get();
+        }
         if (!gv.empty() && gv != f.version) f.state = kOtherVersion;
         else if (!game(natives_of(f.ref, f.version), g)) f.state = kAdded;
-        else f.state = g == bytes ? kIdentical : kChanged;
+        else f.state = g == *f.data ? kIdentical : kChanged;
         if (f.state == kChanged || f.state == kAdded) x.used[f.ref] = x.files.size();
         x.files.push_back(std::move(f));
     }
     return x;
+}
+
+namespace {
+// A texture's mip of at most 512 pixels as a file of its own (the words are judged on a small picture); the file itself when it has none
+std::vector<uint8_t> small_mip(const std::vector<uint8_t>& t) {
+    if (t.size() < 56) return t;
+    int w = t[8] | t[9] << 8, h = t[10] | t[11] << 8, k = 0;
+    const int mips = t[15] / 16;
+    while (k + 1 < mips && std::max(w >> k, h >> k) > 512) ++k;
+    const size_t e = 40 + size_t(k) * 16;
+    if (!k || e + 16 > t.size()) return t;
+    const uint64_t at = rd64(t, e);
+    const uint32_t size = rd32(t, e + 12);
+    if (at + size > t.size()) return t;
+    std::vector<uint8_t> o(t.begin(), t.begin() + 40);
+    w >>= k; h >>= k;
+    o[8] = uint8_t(w); o[9] = uint8_t(w >> 8); o[10] = uint8_t(h); o[11] = uint8_t(h >> 8);
+    o[14] = 1; o[15] = 16;
+    o.insert(o.end(), t.begin() + e, t.begin() + e + 16);
+    const uint64_t here = 56;
+    memcpy(&o[40], &here, 8);
+    o.insert(o.end(), t.begin() + at, t.begin() + at + size);
+    return o;
+}
+}  // namespace
+
+std::string find_backwards(ModIndex& mod, const DecodeFn& decode) {
+    mod.backwards.clear();
+    std::vector<std::string> uvs, names;
+    std::vector<double> scores;
+    for (const auto& [ref, i] : mod.used) {
+        const ModFile& f = mod.files[i];
+        if (f.kind != kUvs || f.state != kAdded) continue;
+        for (const Ref& r : refs_in(*f.data)) {
+            auto u = mod.used.find(norm(r.text));
+            if (u == mod.used.end() || mod.files[u->second].kind != kTexture) continue;
+            std::vector<uint8_t> rgba;
+            int w = 0, h = 0;
+            if (!decode(small_mip(*mod.files[u->second].data), rgba, w, h)) continue;
+            uvs.push_back(ref);
+            names.push_back(ref.substr(ref.rfind('/') + 1));
+            scores.push_back(vfx_words::reading_score(rgba, w, h));
+            break;
+        }
+    }
+    const std::vector<bool> back = vfx_words::backwards_of(scores);
+    std::string text;
+    for (size_t i = 0; i < uvs.size(); ++i) {
+        if (back[i]) mod.backwards.insert(uvs[i]);
+        char b[64];
+        snprintf(b, sizeof b, " %.2f%s", scores[i], back[i] ? " (backwards)" : "");
+        text += (text.empty() ? "" : ", ") + names[i] + b;
+    }
+    return text;
 }
 
 namespace {
@@ -291,11 +373,14 @@ bool has_scene(int fighter, const ReadFn& game) {
 
 std::vector<int> slot_fighters(const ModIndex& mod, const ReadFn& game) {
     std::set<int> folders;
-    for (auto& [ref, i] : mod.used)
+    bool any = false;                                           // a file of the VFX folder: resources alone make no slot
+    for (auto& [ref, i] : mod.used) {
+        any = any || mod.files[i].folder >= 0;
         if (mod.files[i].folder > 0) folders.insert(mod.files[i].folder);
+    }
     std::vector<int> out;
     for (int f : folders) if (has_scene(f, game)) out.push_back(f);
-    if (out.empty() && !mod.used.empty()) out.push_back(0);
+    if (out.empty() && any) out.push_back(0);
     return out;
 }
 
@@ -306,7 +391,7 @@ Chain build_chain(const std::string& key, int fighter, const ModIndex& mod, cons
     Chain c;
     // the slot's own files: its fighter's folder and every folder that is no fighter's (a common slot: all); the others are used
     // where the chain reaches them (an aura naming another fighter's prefab) but counted in their own slot
-    auto own = [&](const ModFile& f) { return fighter <= 0 || f.folder == fighter || f.folder == 0; };
+    auto own = [&](const ModFile& f) { return fighter <= 0 || f.folder == fighter || f.folder <= 0; };
 
     // 1. the mod's files
     bool need_mat = false;                                      // materials / UV sequences name textures and master materials
@@ -473,7 +558,8 @@ Chain build_chain(const std::string& key, int fighter, const ModIndex& mod, cons
         q.pop_front();
         auto it = namers.find(cur);
         if (it == namers.end()) continue;
-        for (const std::string& nm : it->second) make_private(nm);
+        for (const std::string& nm : it->second)
+            if (!mod.common_stays || nm.compare(0, strlen(kRefCmn), kRefCmn) != 0) make_private(nm);
     }
     {   // two private files at one path (two folders whose codes meet): the second stays the game's (never seen; said)
         std::map<std::string, std::string> at;
@@ -502,9 +588,18 @@ Chain build_chain(const std::string& key, int fighter, const ModIndex& mod, cons
             version = game_version(l);
             if (!game(natives_of(l, version), bytes)) continue;
         }
-        rewrite_refs(bytes, priv, key);
-        private_ref(l, key, tmp);
         const Kind k = kind_of(l);
+        private_ref(l, key, tmp);
+        if (n.mf && !mod.plain_words && k == kOtherEfx && l.compare(0, strlen(kRefCmn), kRefCmn) == 0) {   // a common effect's words, readable on both sides
+            const size_t made = vfx_words::both_ways(bytes, [&](const std::string& r) {
+                auto u = mod.used.find(r);
+                return u != mod.used.end() && mod.files[u->second].state == kAdded;
+            }, [&](const std::string& r) { return mod.backwards.count(r) != 0; });
+            if (made) { c.words.push_back(norm(tmp)); c.words_made += made; }
+        }
+        rewrite_refs(bytes, priv, key);
+        c.priv[l] = norm(tmp);
+        if (k == kFighterPrefab || k == kFighterContainer || k == kOtherPrefab || k == kOtherContainer) c.namers.push_back({ l, bytes });
         if (n.mf) {
             c.served.insert(l);
             if (own(*n.mf)) ++c.kinds[k].served;
@@ -547,9 +642,80 @@ std::string slots_text(const std::vector<Slot>& slots) {
         for (auto& x : v) s += (s.empty() ? "" : ";") + clean(x);
         return s;
     };
-    for (auto& s : slots)
-        out += s.key + "\t" + std::to_string(s.fighter) + "\t" + clean(s.name) + "\t" + join(s.containers) + "\t" + join(s.shapes) + "\n";
+    for (auto& s : slots) {
+        if (!s.with_common.empty()) continue;
+        out += s.key + "\t" + std::to_string(s.fighter) + "\t" + clean(s.name) + "\t" + join(s.containers) + "\t" + join(s.shapes);
+        if (!s.words.empty()) out += "\t" + join(s.words);
+        out += "\n";
+    }
     return out;
+}
+
+std::string merged_text(const std::vector<Slot>& slots) {
+    std::string out;
+    auto join = [&](const std::vector<std::string>& v) { std::string s; for (auto& x : v) s += (s.empty() ? "" : ";") + x; return s; };
+    for (auto& s : slots)
+        if (!s.with_common.empty())
+            out += s.key + "\t" + s.with_fighter + "\t" + s.with_common + "\t" + join(s.containers) + "\t" + join(s.shapes) + "\n";
+    return out;
+}
+
+bool merge_slots(const MergePart& f, const MergePart& c, std::vector<std::pair<std::string, std::vector<uint8_t>>>& files, Slot& out) {
+    files.clear();
+    out = Slot{};
+    out.key = vfx_key(f.key + "+" + c.key, f.fighter);
+    out.fighter = f.fighter;
+    out.with_fighter = f.key;
+    out.with_common = c.key;
+    out.name = f.key + "+" + c.key;
+    const std::string mine = "_vfxslots/" + f.key + "/", theirs = "_vfxslots/" + out.key + "/";
+    // the fighter slot's private files named in a copy: where, and the private reference (lower case)
+    auto own_refs = [&](const std::vector<uint8_t>& d) {
+        std::vector<std::pair<size_t, std::string>> r;
+        for (size_t i = 0; i + mine.size() * 2 <= d.size(); ++i) {
+            if (d[i] != '_' || !at16(d, i, mine.c_str())) continue;
+            std::string t;
+            for (size_t j = i; j + 1 < d.size() && !d[j + 1] && d[j] > 0x20 && d[j] < 0x7f; j += 2) t += char(d[j]);
+            r.push_back({ i, norm(t) });
+            i += t.size() * 2 - 1;
+        }
+        return r;
+    };
+    struct Node { std::vector<Ref> common; std::vector<std::pair<size_t, std::string>> own; bool in = false; };
+    std::vector<Node> nodes(f.namers.size());
+    std::set<std::string> in;                                   // private references (the fighter slot's) copied once more
+    for (size_t i = 0; i < nodes.size(); ++i) {
+        for (Ref& r : refs_in(f.namers[i].second)) if (c.priv.count(norm(r.text))) nodes[i].common.push_back(std::move(r));
+        nodes[i].own = own_refs(f.namers[i].second);
+        if (!nodes[i].common.empty()) { nodes[i].in = true; in.insert(f.priv.at(f.namers[i].first)); }
+    }
+    if (in.empty()) return false;
+    for (bool more = true; more;) {                             // ... and what names one of them
+        more = false;
+        for (size_t i = 0; i < nodes.size(); ++i) {
+            if (nodes[i].in) continue;
+            for (auto& [at, r] : nodes[i].own) if (in.count(r)) { nodes[i].in = true; break; }
+            if (nodes[i].in) { in.insert(f.priv.at(f.namers[i].first)); more = true; }
+        }
+    }
+    auto moved = [&](const std::string& p) { return theirs + p.substr(mine.size()); };      // same length
+    for (size_t i = 0; i < nodes.size(); ++i) {
+        if (!nodes[i].in) continue;
+        std::vector<uint8_t> d = f.namers[i].second;
+        std::string p;
+        for (const Ref& r : nodes[i].common) if (private_ref(r.text, c.key, p)) put16(d, r.at, p);
+        for (auto& [at, r] : nodes[i].own) if (in.count(r)) put16(d, at, theirs);
+        const std::string& ref = f.namers[i].first;
+        files.push_back({ natives_of(moved(f.priv.at(ref)), game_version(ref)), std::move(d) });
+    }
+    for (size_t i = 0; i < f.containers.size(); ++i) {
+        const size_t eq = f.containers[i].find('=');
+        const std::string p = f.containers[i].substr(0, eq);
+        if (!in.count(norm(p))) continue;
+        out.containers.push_back(theirs + p.substr(mine.size()) + f.containers[i].substr(eq));
+        out.shapes.push_back(i < f.shapes.size() ? f.shapes[i] : std::string());
+    }
+    return !out.containers.empty();
 }
 
 std::string container_pak_path(const std::string& entry) {

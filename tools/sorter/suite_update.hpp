@@ -169,6 +169,13 @@ std::string ref_compare_json(const RefCompare& r);
 // The ids a Home choice installs once its needs are added (the list's "required" rows): `on` plus what they need, REFramework
 // and the Native Core always. Only ids of c.packages (and kBaseId).
 std::vector<std::string> suite_choice_closure(const SuiteCheck& c, const std::vector<std::string>& on);
+// The packages of the release the game folder lacks although some of the suite is there, those the player left out on the list
+// apart (settings.ini left_out): an install cut short, a DLL an antivirus took away. "Up to date" alone would hide them. In a
+// Slotsloader Manager's install too (c.manager), where nothing can be added from here. Empty unless Current or Available.
+std::vector<std::string> suite_missing(const SuiteCheck& c);
+// The player's "Leave out" on the list, kept for the next starts; an install of the list's choice writes it whole (suite_install)
+bool suite_left_out(const std::string& id);
+void suite_set_left_out(const std::string& id, bool out);
 // Replaces `exe` (default: the running one) by the release's; refused without a manifest whose signature was checked. The zip is
 // read once: its size and sha256 checked on those bytes, the exe taken out of those bytes. Tests: `assets`, a folder holding the
 // release's zip, read instead of GitHub (the only way a manifest read from a file is installed; the checks are the same).

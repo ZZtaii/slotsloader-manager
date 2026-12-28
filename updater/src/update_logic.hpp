@@ -88,12 +88,15 @@ struct Installed {
     bool present = false;         // its proof file is in the game folder
     std::string version;          // what its main DLL reports ("" = it reports none)
     bool managed = false;         // the Slotsloader Manager's list holds its proof file at the size it has on disk: the Manager installed it
+    bool loader_gone = false;     // slots_loader: amd_ags_x64.dll is the game's own again (Steam's file check put it back, 27/12): the
+                                  // plugin still reports its version, but no pak is rebuilt and the removed mods stay in the old ones
 };
 struct PlanItem {
     ManifestPackage pkg;
     std::string from;             // the installed version ("" for a package not installed: fresh)
     bool fresh = false;           // not installed: the install adds it (its box line says "(new)")
     std::string needed_by;        // planned because that package needs it ("": on its own)
+    bool repair = false;          // the installed version put in again (Installed::loader_gone): its box line says "(repair)"
 };
 struct Plan {
     std::string suite, tag;
@@ -107,8 +110,11 @@ struct NewRules {
     std::vector<std::string> declined;       // "declined_new": offered as new, answered Ignore
     std::vector<std::string> seen;           // "seen_installed": once seen installed (a package gone since was removed by the player)
 };
+// The installed version is the release's, and its loader has to be put in again
+bool needs_repair(const Installed& in, const std::string& release);
 // A package installed whose manifest version is strictly newer than what its DLL reports. The Slots Loader is left out when the
-// Slotsloader Manager installed it (manager_mode): the Manager owns those files. In that mode any other package the Manager
+// Slotsloader Manager installed it (manager_mode): the Manager owns those files. The same version is planned too when the game's own
+// amd_ags_x64.dll took the loader's place (Installed::loader_gone). In that mode any other package the Manager
 // installed is left out too (Installed::managed: the Native Core, say): replacing its files would leave the Manager's record of
 // them wrong. Outside Manager mode nothing changes. Nothing when `ignored` is the manifest's suite.
 // Updater 10: a package not installed whose entry says "offer_new" is planned fresh, when some package of the suite is installed,
@@ -162,6 +168,14 @@ bool check_allowed(const State& s, bool manager_mode, std::string* why);
 // ---- the old copies kept by a swap: <name>.old-<version> ----
 std::string backup_name(const std::string& file_name, const std::string& version, int n);   // n > 0: ".1", ".2"... when taken
 bool is_backup_name(const std::string& file_name);
+
+// ---- amd_ags_x64.dll holding another program's proxy when a package's is written (swap_in): that file becomes amd_ags_x64_chain.dll,
+// which the loader's proxy loads (proxy/slots_proxy.cpp); a chain file there already stays, and the slot's file goes aside as
+// amd_ags_x64.dll.other-program (".1", ".2"... when taken). Neither is an old copy: never cleaned up.
+constexpr const char* kAgsSlot = "amd_ags_x64.dll";
+constexpr const char* kAgsChain = "amd_ags_x64_chain.dll";
+std::string ags_aside_name(int n);
+bool is_ags_moved_name(const std::string& rel);     // kAgsChain or an ags_aside_name, at the game's root
 
 // ---- the GitHub addresses: fixed, nothing in a file changes them ----
 constexpr const char* kRepo = "Wael3rd/SF6-ModSuite";

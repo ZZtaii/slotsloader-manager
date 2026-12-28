@@ -59,6 +59,13 @@ int main() {
     check(owned_carrier(all, false, Y) == O1, "Outfit 1 asked for, DriveTech owned: Outfit 1");
     check(owned_carrier({}, true, Y) == -1 && owned_carrier({1, 2}, false, U) == -1, "neither Outfit 1 nor DriveTech: no carrier");
 
+    // ---- 24/12/2026: the grounds of an ownership (a player's Mai in Outfit 1 colour 100, sent and refused) ----
+    check(own_of({}) == N, "no ground at all (a special colour never bought, given by no DLC): not owned, never sent");
+    check(own_of({.standard = true}) == Y, "a default one, or a colour that comes with its outfit: owned");
+    check(own_of({.saved = true}) == Y, "bought or won: owned");
+    check(own_of({.dlc_owned = true}) == Y && own_of({.dlc_owned = true, .dlc_unknown = true}) == Y, "a DLC the account owns gives it: owned");
+    check(own_of({.dlc_unknown = true}) == U, "only a DLC Steam cannot be asked about gives it: not known");
+    check(own_of({.saved = true, .dlc_unknown = true}) == Y, "bought, a DLC not known: owned");
     const std::set<int> o1_cols = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9}, no_c2 = {0, 2, 3};
     auto ask = [&](Kind k, int cos, int col, Own outfit = Own::Unknown, Own colour = Own::Unknown, int car = 0, const std::set<int>* cc = nullptr) {
         Ask a;

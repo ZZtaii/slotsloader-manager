@@ -43,7 +43,7 @@ namespace SlotsInstaller
             {
                 if (referenceRead) return reference;
                 referenceRead = true;
-                try { GamePaks paks = GamePaks.Load(engine.GameRoot); reference = GameReference.Load(engine.GameRoot, paks.Base, paks.Dlc); }
+                try { GamePaks paks = GamePaks.Load(engine.GameRoot); reference = GameReference.Load(engine.GameRoot, paks.Base, paks.Dlc); reference.UseLinks(engine.GameRoot, paks); }
                 catch (Exception ex) { if (Fatal(ex)) throw; Program.Log(ex); reference = null; }
                 return reference;
             };
@@ -162,7 +162,8 @@ namespace SlotsInstaller
         {
             using (var reader = new SourceReader(source, sevenZip))
             {
-                ModPackage package = PackageReader.Load(source, reader, false);
+                ModPackage package;
+                try { ModSuite.Unsplit = want.SelectedIds.Count == 1 && want.SelectedIds[0] == ""; package = PackageReader.Load(source, reader, false); } finally { ModSuite.Unsplit = false; }
                 List<string> ids;
                 if (want.SelectedIds.Count == 0) ids = Composer.DefaultSelection(package, want.Replace);
                 else

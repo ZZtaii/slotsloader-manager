@@ -121,7 +121,7 @@ namespace SlotsInstaller
                 if (File.Exists(r.Target) || Directory.Exists(r.Target)) throw new IOException(Path.GetFileName(r.Target) + " is already there.");
                 if (LongPaths.TooLong(new[] { r.Target }) != null) throw new IOException("the ZIP's path would be too long for Windows. Turn on long paths, or rename the mod first.");
                 string exe = SevenZipTool.ResolveOrFetch(sevenZipPath);
-                if (String.IsNullOrEmpty(exe) || !File.Exists(exe)) throw new IOException("RAR and 7Z archives need 7-Zip, and none was found.");
+                if (String.IsNullOrEmpty(exe) || !File.Exists(exe)) throw new IOException(SevenZipTool.FetchFailure ?? "RAR and 7Z archives need 7-Zip, and none was found.");
 
                 List<Item> items = List(exe, r.Source);
                 long total = items.Where(i => !i.Folder).Sum(i => i.Size);

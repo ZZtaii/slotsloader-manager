@@ -59,8 +59,18 @@ namespace SlotsInstaller
         {
             var clock = System.Diagnostics.Stopwatch.StartNew();
             if (composition == null) throw new ArgumentNullException("composition");
+            // 25 Dec 2026: the Mod Suite's all-in-one: its features alone; Slotsloader and Native Core are entries of their own (ModSuite.cs).
+            var suiteItems = new List<HealthItem>();
+            if (composition.Package.Suite != null)
+            {
+                ReplaceState now = presetState ?? engine.LoadState();
+                if (!String.IsNullOrEmpty(updateId) && ModSuite.IsOffWhole(now.Find(updateId))) updateId = null;
+                composition = ModSuite.Review(composition, now, engine, suiteItems);
+                if (String.IsNullOrEmpty(updateId)) { ReplaceMod had = ModSuite.Record(now); if (had != null) updateId = had.Id; }
+            }
             var plan = new ReplacePlan { ModName = composition.Package.Name, SourcePath = composition.Package.SourcePath, SelectedIds = composition.Layers.Select(c => c.Id).ToList(), OnlyParts = (composition.OnlyParts ?? new List<string>()).ToList(), StagingFolder = staging };
             foreach (string e in composition.Errors) plan.Items.Add(new HealthItem("error", e));
+            plan.Items.AddRange(suiteItems);
             foreach (string w in composition.Warnings) plan.Items.Add(new HealthItem("info", w));
             if (composition.Package.RootFilesIgnored > 0) plan.Items.Add(new HealthItem("info", "Skipped " + N(composition.Package.RootFilesIgnored, "file") + " outside the mod's option folders."));
             // Accept the fork or an upstream package declaring Manager contract 2 or later.
@@ -72,6 +82,8 @@ namespace SlotsInstaller
             {
                 string block = OrderedPresetBlock(state, composition, updateId);
                 if (block != null) plan.Items.Add(new HealthItem("error", block));
+                string takes = composition.Package.Suite == null ? ModSuite.TakesWhole(state, composition.Files.Keys) : null;
+                if (takes != null) plan.Items.Add(new HealthItem("warn", takes));
             }
             // This state is read-only throughout Prepare. Build the lookup once
             // per review, never retain it across an install or state mutation.
@@ -87,7 +99,7 @@ namespace SlotsInstaller
             using (InstallMetrics.Measure("prepare game reference"))
             {
                 paks = GamePaks.Load(engine.GameRoot);
-                reference = GameReference.Load(engine.GameRoot, paks.Base, paks.Dlc);
+                reference = GameReference.Load(engine.GameRoot, paks.Base, paks.Dlc); reference.UseLinks(engine.GameRoot, paks);
             }
             // The read-only handoff preview projects the verified external setup after uninstall.
             // Actual deployment always reads ownership again.
@@ -195,7 +207,7 @@ namespace SlotsInstaller
                         SourceEntry entry;
                         if (!reader.Entries.TryGetValue(f.Asset.EntryPath, out entry) || entry.Size != f.Asset.Size) throw new SourceChangedException();
                     }
-                    if (useCache) using (InstallMetrics.Measure("prepare copy (check cache)")) cached = cache.Stage(chosen, reader, reference, ReferenceKey(reference));
+                    if (useCache) using (InstallMetrics.Measure("prepare copy (check cache)")) cached = cache.Stage(chosen, reader, reference, ReferenceKey(reference) + "|" + TextureLinks.State(engine.GameRoot));
                     else using (InstallMetrics.Measure("prepare copy"))
                     {
                         Directory.CreateDirectory(staging);
@@ -230,7 +242,7 @@ namespace SlotsInstaller
                 var prepared = new PreparedFile { Path = pair.Key, Source = staged, EntryPath = pair.Value.Asset.EntryPath, Component = pair.Value.Component.Name, Size = new FileInfo(staged).Length, Sha256 = hashes[pair.Key] };
                 string low = pair.Key.ToLowerInvariant();
                 List<FixResult> quick;
-                if (prepared.Native && low.Contains(".tex.") && ModFixes.TextureFileOk(staged, out quick)) prepared.Fixes = quick;   // 1.0.1: header only
+                if (prepared.Native && low.Contains(".tex.") && !TextureHalves.MayBeGameCopy(staged, reference, pair.Key) && ModFixes.TextureFileOk(staged, out quick)) prepared.Fixes = quick;   // 1.0.1: header only
                 else if ((prepared.Native && (low.Contains(".user.") || low.Contains(".tex.") || (reference != null && (low.EndsWith(".scn.20") || low.EndsWith(".pfb.17") || MaterialUpdate.IsMaterial(pair.Key)))) && prepared.Size <= 256L * 1024 * 1024)   // 7 Dec 2026: materials
                     || (reference != null && ReplaceEngine.IsPatchPakPath(pair.Key) && prepared.Size <= PakModFixes.PakReadLimit))   // 25 Nov 2026: PakModFixes.cs
                 {
@@ -269,7 +281,9 @@ namespace SlotsInstaller
                     : group.Key == "swatch" ? N(group.Count(), "outdated colour swatch file") + " rebuilt for the current game (the mod's swatch colours kept)."   // 2.5.5
                     : group.Key == "swatch-stale" ? first.Fix.Message + " (" + Path.GetFileName(first.File.Path) + (group.Count() > 1 ? " …" : "") + ")."
                     // 7 Dec 2026 (MaterialUpdate.cs)
+                    : group.Key == "gamecopy" ? String.Format(group.Count() == 1 ? "{0} texture was SF6's own picture at a lower resolution: SF6's sharper one is shown." : "{0} textures were SF6's own pictures at a lower resolution: SF6's sharper ones are shown.", group.Count())   // 28 Dec 2026 (TextureHalves.cs)
                     : group.Key == "material" ? N(group.Count(), "outdated material file") + " updated for the current game (" + N(group.Sum(x => x.Fix.Count), "material") + " moved to the current shader layout, the mod's settings kept)."
+                    : group.Key == TextureLinks.Kind ? String.Format(group.Sum(x => x.Fix.Count) == 1 ? "{0} link of the mod's materials led nowhere (its texture pack isn't installed): it uses the game's own file now." : "{0} links of the mod's materials led nowhere (its texture pack isn't installed): they use the game's own files now.", group.Sum(x => x.Fix.Count))
                     : group.Key == "material-stale" ? first.Fix.Message + " (" + Path.GetFileName(first.File.Path) + (group.Count() > 1 ? " …" : "") + ")."
                     : first.Fix.Message;
                 plan.Items.Add(new HealthItem(level, text));
@@ -350,9 +364,9 @@ namespace SlotsInstaller
                     : new HealthItem("warn", also + " Until Slotsloader is updated to " + LoaderCostumePak.KeepsLooseFilesFrom + " or later, an extra outfit's copy there can win in game."));
             }
 
-            // Streaming twins: a replaced texture whose high-resolution copy the mod does not ship.
+            // Streaming twins: a small half (TextureHalves.cs) whose high-resolution copy the mod does not ship. A whole texture shows as it is (28 Dec 2026, seen in the game).
             var provided = new HashSet<string>(plan.Files.Select(f => f.Path), StringComparer.OrdinalIgnoreCase);
-            var twins = plan.Files.Where(f => f.Native && f.Path.StartsWith("natives/stm/product/", StringComparison.OrdinalIgnoreCase) && f.Path.Contains(".tex."))
+            var twins = plan.Files.Where(f => f.Native && f.Path.StartsWith("natives/stm/product/", StringComparison.OrdinalIgnoreCase) && f.Path.Contains(".tex.") && !f.Fixes.Any(x => x.Kind == "gamecopy") && TextureHalves.SmallHalf(f.Source))
                 .Select(f => "natives/stm/streaming/" + f.Path.Substring("natives/stm/".Length)).Where(t => !provided.Contains(t) && IsVanilla(paks, state, t)).ToList();
             if (twins.Count > 0) plan.Items.Add(new HealthItem("warn", String.Format(twins.Count == 1 ? "{0} replaced texture has a high-res streaming copy the mod doesn't ship (e.g. {1}); up close, SF6 may show the original texture." : "{0} replaced textures have a high-res streaming copy the mod doesn't ship (e.g. {1}); up close, SF6 may show the original texture.", twins.Count, Path.GetFileName(twins[0]))));
 
@@ -370,11 +384,12 @@ namespace SlotsInstaller
                     : String.Format("{0} files are already in the game folder, not installed by the Manager (e.g. {1}): backed up now, put back on uninstall.", plan.UnknownLoose.Count, Path.GetFileName(plan.UnknownLoose[0]))));
             // Other installed replacements: same files, same outfit or both.
             plan.ConflictList = AnalyzeConflicts(plan.Files.Select(f => f.Path), state, updateId, reference, plan.SourcePath, plan.SelectedIds);
+            if (composition.Package.Suite != null) plan.ConflictList.RemoveAll(c => c.Shared == 0);   // its plugins stand beside Slotsloader's and Native Core's in the same folders
             plan.Conflicts = plan.ConflictList.Where(x => x.Enabled).Sum(x => x.Shared);
             foreach (ReplaceConflict conflict in plan.ConflictList) plan.Items.Add(new HealthItem(conflict.Level, conflict.Text));
             // 2.4.1: one neutral line for the switch (another variant of this mod replaces the installed one in place).
             // The record being updated (Update, a SlotsLoader from another zip) is named too: the line says what happens.
-            List<ReplaceMod> sameSource = state.Mods.Where(m => !m.PresetLayer && SameSource(m.SourcePath, plan.SourcePath)).ToList();
+            List<ReplaceMod> sameSource = state.Mods.Where(m => !m.PresetLayer && SameSource(m.SourcePath, plan.SourcePath) && !(composition.Package.Suite != null && ModSuite.IsOffWhole(m))).ToList();
             ReplaceMod updating = String.IsNullOrEmpty(updateId) ? null : state.Find(updateId);
             if (updating != null && !sameSource.Contains(updating)) sameSource.Insert(0, updating);
             if (sameSource.Count > 0) plan.Items.Add(new HealthItem("info", "Replaces installed: " + String.Join(", ", sameSource.Select(m => m.Name)) + (sameSource.Count > 1 ? " (they become one)" : "")));
@@ -401,10 +416,38 @@ namespace SlotsInstaller
                 else plan.Items.Add(new HealthItem("info", plan.Method == ReplaceMethods.Pak ? "Method: PAK method · " + N(plan.RowsToInvalidate, "PAK entry") + " to invalidate (restored exactly on uninstall)." : "Method: REFramework loose file loader · no PAK changes."));
             }
             if (plan.Files.Count == 0) plan.Items.Add(new HealthItem("error", "The selection has no files to install."));
+            if (plan.CanInstall) plan.Items.AddRange(FitCheck.Notes(composition, sevenZip, engine.GameRoot, state, sameSource).Select(n => new HealthItem("warn", n)));
+            if (plan.CanInstall && plan.Files.Any(f => f.Fixes.Any(x => x.Moved != null)))
+            {
+                // 28 Dec 2026 (TextureLinks.cs): the installed mod whose picture stands where the game kept this texture; a mod that ships the game's own picture replaced nothing.
+                GameReference tables = GameReference.Tables(engine.GameRoot);
+                Func<string, string> replacedBy = delegate(string bare)
+                {
+                    string file = MaterialCheck.GameFile(bare, tables);
+                    foreach (string path in new[] { file, file.Replace("natives/stm/", "natives/stm/streaming/") })
+                    {
+                        PakIndex modPak = paks.ModPakContaining(path); DeployedFile there = modPak != null ? paks.ModPakOwner(modPak) : deployment(path);
+                        ReplaceMod owner = there == null ? null : onDisk.Find(there.Owner);
+                        if (owner != null && (owner.Id == updateId || sameSource.Any(m => m.Id == owner.Id))) continue;
+                        FluffyMod external = owner == null ? fluffy.Owner(path) : null;
+                        if (owner == null && external == null || modPak == null && IsGamePicture(engine.GamePath(path), path, reference)) continue;
+                        return owner != null ? owner.Name : external.Name;
+                    }
+                    return null;
+                };
+                FitCheck.Safely(delegate { plan.Items.AddRange(TextureLinks.ReplacedNotes(plan.Files.SelectMany(f => f.Fixes), chosen.Keys, replacedBy).Select(n => new HealthItem("warn", n))); return null; });
+            }
             plan.Milliseconds = clock.ElapsedMilliseconds;
             return plan;
         }
 
+        // The file in the game folder is the game's own, byte for byte (its row may be turned off for it)
+        internal static bool IsGamePicture(string file, string path, GameReference reference)
+        {
+            if (!File.Exists(file) || new FileInfo(file).Length > 64L * 1024 * 1024) return false;
+            byte[] own = File.ReadAllBytes(file), game = reference.GameFile == null ? null : reference.GameFile(path);
+            return game != null && game.SequenceEqual(own) || reference.TurnedOffGameFiles != null && reference.TurnedOffGameFiles(path).Any(b => b != null && b.SequenceEqual(own));
+        }
         // A background step's result, or its own exception (not wrapped).
         private static T Finished<T>(System.Threading.Tasks.Task<T> task)
         {
@@ -489,6 +532,7 @@ namespace SlotsInstaller
         internal static ReplaceMod PrepareAndInstall(CompositionPlan composition, string sevenZip, ReplaceEngine engine, string name, bool test, string replaceId, bool keepPlace, out ReplacePlan plan)
         {
             plan = null;
+            if (!test && ModSuite.InstallsTools(composition, engine)) return ModSuite.Install(composition, sevenZip, engine, name, replaceId, keepPlace, out plan);
             PreparedInstall prepared = PrepareInstall(composition, sevenZip, engine, test, replaceId);
             prepared.KeepPlace = keepPlace;
             try
@@ -504,7 +548,7 @@ namespace SlotsInstaller
         // 1.0.16 (PR #22 review, F2): PrepareAndInstall in its two steps, so a main mod's addon records are staged and
         // checked (a changed archive, a plan error, a refused health check) before the main record is written, and go in
         // afterwards. Others: the other records of that source the switch uninstalls (left to the caller). Discard always.
-        internal sealed class PreparedInstall { internal ReplacePlan Plan; internal string ReplaceId, Staging; internal bool KeepPlace; internal List<ReplaceMod> Others = new List<ReplaceMod>(); }
+        internal sealed class PreparedInstall { internal ReplacePlan Plan; internal string ReplaceId, Staging; internal bool KeepPlace; internal bool? SuiteOffline; internal byte[] SuiteSettings; internal List<ReplaceMod> Others = new List<ReplaceMod>(); }
         internal static void Discard(PreparedInstall prepared)
         {
             if (prepared == null) return;
@@ -515,6 +559,8 @@ namespace SlotsInstaller
             ReplaceMod installed;
             using (InstallMetrics.Measure("engine install")) installed = engine.Install(prepared.Plan, name, test, prepared.ReplaceId, aboveId, prepared.KeepPlace);
             if (LoaderCostumePak.IsLoaderMod(installed)) SwapRepairFlag.Ensure(engine.GameRoot);
+            ModSuite.WriteOffline(engine.GameRoot, prepared.SuiteOffline);
+            ModSuite.WriteFirstSettings(engine, installed, prepared.SuiteSettings);
             return installed;
         }
         internal static PreparedInstall PrepareInstall(CompositionPlan composition, string sevenZip, ReplaceEngine engine, bool test, string replaceId)
@@ -530,6 +576,11 @@ namespace SlotsInstaller
             {
                 ReplaceState current = engine.LoadState();
                 List<ReplaceMod> same = current.Mods.Where(m => SameSource(m.SourcePath, composition.Package.SourcePath)).ToList();
+                if (composition.Package.Suite != null)   // the same zip put in whole by a Manager up to 1.6, turned off: left alone
+                {
+                    same.RemoveAll(ModSuite.IsOffWhole);
+                    if (!String.IsNullOrEmpty(replaceId) && ModSuite.IsOffWhole(current.Find(replaceId))) replaceId = null;
+                }
                 string block = OrderedPresetBlock(current, composition, replaceId);
                 if (block != null) throw new IOException(block);
                 if (String.IsNullOrEmpty(replaceId) && same.Count > 0) replaceId = same[0].Id;
@@ -540,13 +591,19 @@ namespace SlotsInstaller
                     ReplaceMod loader = engine.LoadState().Mods.FirstOrDefault(LoaderCostumePak.IsLoaderMod);
                     if (loader != null) replaceId = loader.Id;
                 }
+                // 25 Dec 2026: a newer zip of the Mod Suite updates the installed features in place.
+                if (String.IsNullOrEmpty(replaceId) && composition.Package.Suite != null)
+                {
+                    ReplaceMod suite = ModSuite.Record(current);
+                    if (suite != null) replaceId = suite.Id;
+                }
                 // 1.0.8: another REFramework build (a newer pinned nightly) updates the REFramework this app installed in place.
                 if (String.IsNullOrEmpty(replaceId) && IsReFrameworkComposition(composition))
                     replaceId = ReFrameworkUpdateTarget(engine.LoadState().Mods, composition.Files.Keys);
                 string keep = replaceId;
                 others = same.Where(m => !String.Equals(m.Id, keep, StringComparison.OrdinalIgnoreCase)).ToList();
             }
-            var prepared = new PreparedInstall { ReplaceId = replaceId, Staging = staging, Others = others };
+            var prepared = new PreparedInstall { ReplaceId = replaceId, Staging = staging, SuiteOffline = ModSuite.WantsOffline(composition), SuiteSettings = test ? null : ModSuite.ReadFirstSettings(composition, sevenZip, engine), Others = others };
             try
             {
                 prepared.Plan = Prepare(composition, sevenZip, engine, staging, null, replaceId);
@@ -749,7 +806,7 @@ namespace SlotsInstaller
                 var missing = new List<KeyValuePair<string, PlannedFile>>();
                 if (reference != null) reference.ModPaths = chosen.Keys.ToList();   // 7 Dec 2026: a material's shader the mod ships (MaterialUpdate.cs)
                 // 7 Dec 2026: a material's repair depends on the shaders the selection ships (MaterialUpdate.cs), so they are in its key.
-                string shaders = String.Join(",", chosen.Keys.Select(k => k.ToLowerInvariant()).Where(k => k.Contains(".mmtr.") || k.Contains(".mmtrs.")).OrderBy(k => k, StringComparer.Ordinal));
+                string shaders = String.Join(",", chosen.Keys.Select(k => k.ToLowerInvariant()).Where(k => k.Contains(".mmtr.") || k.Contains(".mmtrs.") || TextureLinks.InPackFolder(k)).OrderBy(k => k, StringComparer.Ordinal));
                 Func<KeyValuePair<string, PlannedFile>, string> key = delegate(KeyValuePair<string, PlannedFile> p) { SourceEntry e; long ticks = reader.Entries.TryGetValue(p.Value.Asset.EntryPath, out e) ? e.WriteTicks : 0; return referenceKey + "|" + p.Value.Asset.EntryPath + "|" + p.Value.Asset.Size + "|" + ticks + "|" + p.Key + (MaterialUpdate.IsMaterial(p.Key) ? "|" + shaders : ""); };
                 foreach (var pair in chosen)
                 {
@@ -781,7 +838,7 @@ namespace SlotsInstaller
                         var item = new Item { File = file, Sha256 = sha, Size = new FileInfo(file).Length, Fixes = new List<FixResult>() };
                         string low = pair.Key.ToLowerInvariant();
                         List<FixResult> quick;
-                        if (low.StartsWith("natives/") && low.Contains(".tex.") && ModFixes.TextureFileOk(file, out quick)) item.Fixes = quick;   // 1.0.1: header only
+                        if (low.StartsWith("natives/") && low.Contains(".tex.") && !TextureHalves.MayBeGameCopy(file, reference, pair.Key) && ModFixes.TextureFileOk(file, out quick)) item.Fixes = quick;   // 1.0.1: header only
                         else if ((low.StartsWith("natives/") && (low.Contains(".user.") || low.Contains(".tex.") || (reference != null && (low.EndsWith(".scn.20") || low.EndsWith(".pfb.17") || MaterialUpdate.IsMaterial(pair.Key)))) && item.Size <= 256L * 1024 * 1024)   // 7 Dec 2026: materials
                             || (reference != null && ReplaceEngine.IsPatchPakPath(pair.Key) && item.Size <= PakModFixes.PakReadLimit))   // 25 Nov 2026: PakModFixes.cs
                         {

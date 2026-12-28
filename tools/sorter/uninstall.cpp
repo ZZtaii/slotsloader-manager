@@ -14,6 +14,7 @@
 #include "sorter.hpp"
 #include "suite_update.hpp"
 #include "this_pc.hpp"
+#include "../../updater/src/update_pe.hpp"
 
 namespace {
 
@@ -60,6 +61,7 @@ const wchar_t* const kPakTemps[] = { L".pak.tmp", L".pak.tmp.copy", L".pak.spill
 const wchar_t* const kAgs = L"amd_ags_x64.dll";
 const wchar_t* const kAgsReal = L"amd_ags_x64_real.dll";
 const wchar_t* const kAgsAside = L"amd_ags_x64.dll.uninstall-old";   // the proxy put aside while the game's own is put back
+const wchar_t* const kAgsChain = L"amd_ags_x64_chain.dll";   // another program's proxy the loader's proxy loads (proxy/slots_proxy.cpp)
 
 bool exists(const std::wstring& p) { return GetFileAttributesW(long_path_w(p).c_str()) != INVALID_FILE_ATTRIBUTES; }
 
@@ -116,86 +118,12 @@ std::string read_bytes(const std::wstring& path, size_t cap) {
     return s;
 }
 
-// ---- amd_ags_x64.dll: the loader's proxy, AMD's own library, or another program's ----
+// ---- amd_ags_x64.dll: the loader's proxy, AMD's own library, or another program's (the updater's classifier, update_pe.hpp) ----
 
-// A DLL's export table, the file read as bytes (every offset checked against the size): its export names, and where its forwarded
-// exports go ("amd_ags_x64_real.agsInitialize")
-struct PeExports { bool ok = false; std::vector<std::string> names, forwards; };
-PeExports pe_exports(const std::string& img) {
-    PeExports e;
-    auto u16 = [&](size_t o, uint32_t& v) { if (o + 2 > img.size()) return false; v = (uint8_t)img[o] | ((uint8_t)img[o + 1] << 8); return true; };
-    auto u32 = [&](size_t o, uint32_t& v) {
-        if (o + 4 > img.size()) return false;
-        v = (uint32_t)(uint8_t)img[o] | ((uint32_t)(uint8_t)img[o + 1] << 8) | ((uint32_t)(uint8_t)img[o + 2] << 16) | ((uint32_t)(uint8_t)img[o + 3] << 24);
-        return true;
-    };
-    uint32_t lfanew = 0, magic = 0, nsec = 0, optsz = 0;
-    if (img.size() < 64 || img[0] != 'M' || img[1] != 'Z' || !u32(0x3C, lfanew)) return e;
-    const size_t nt = lfanew;
-    if (nt + 24 > img.size() || img.compare(nt, 4, std::string("PE\0\0", 4)) != 0) return e;
-    if (!u16(nt + 6, nsec) || !u16(nt + 20, optsz) || !u16(nt + 24, magic)) return e;
-    const size_t dd = nt + 24 + (magic == 0x20B ? 112 : magic == 0x10B ? 96 : 0);
-    if (dd == nt + 24) return e;
-    uint32_t exp_rva = 0, exp_size = 0;
-    if (!u32(dd, exp_rva) || !u32(dd + 4, exp_size)) return e;
-    const size_t sec = nt + 24 + optsz;
-    auto off = [&](uint32_t rva, size_t& o) {
-        for (uint32_t i = 0; i < nsec && i < 96; ++i) {
-            uint32_t vsize = 0, va = 0, rsize = 0, ptr = 0;
-            const size_t s = sec + i * 40;
-            if (!u32(s + 8, vsize) || !u32(s + 12, va) || !u32(s + 16, rsize) || !u32(s + 20, ptr)) return false;
-            if (rva >= va && rva < va + (std::max)(vsize, rsize)) {
-                o = (size_t)ptr + (rva - va);
-                return o < img.size();
-            }
-        }
-        return false;
-    };
-    auto cstr = [&](uint32_t rva, std::string& out) {
-        size_t o = 0;
-        if (!off(rva, o)) return false;
-        const size_t end = img.find('\0', o);
-        if (end == std::string::npos || end - o > 512) return false;
-        out = img.substr(o, end - o);
-        return true;
-    };
-    e.ok = true;   // a PE image; without an export table it has no names
-    size_t ed = 0;
-    if (!exp_rva || !off(exp_rva, ed)) return e;
-    uint32_t nfun = 0, nnames = 0, afun = 0, anames = 0, aords = 0;
-    if (!u32(ed + 20, nfun) || !u32(ed + 24, nnames) || !u32(ed + 28, afun) || !u32(ed + 32, anames) || !u32(ed + 36, aords)) return e;
-    size_t of = 0, on = 0, oo = 0;
-    if (!off(afun, of) || !off(anames, on) || !off(aords, oo)) return e;
-    for (uint32_t i = 0; i < nnames && i < 65536; ++i) {
-        uint32_t nrva = 0, ord = 0, frva = 0;
-        std::string name;
-        if (!u32(on + 4 * (size_t)i, nrva) || !cstr(nrva, name)) continue;
-        e.names.push_back(name);
-        if (!u16(oo + 2 * (size_t)i, ord) || ord >= nfun || !u32(of + 4 * (size_t)ord, frva)) continue;
-        std::string fwd;
-        if (frva >= exp_rva && frva < exp_rva + exp_size && cstr(frva, fwd)) e.forwards.push_back(fwd);
-    }
-    return e;
-}
-
-enum class AgsKind { Missing, Ours, Amd, Other };
-// The loader's proxy: an export of its own (SF6SlotsLoader_Build and the slots' exports, any release that has them), or, for the
-// first releases, AGS's exports forwarded to amd_ags_x64_real with the loader's log name in its bytes. AMD's library: agsInitialize
-// of its own, nothing forwarded. Anything else (another tool's proxy, an unreadable file) is another program's.
+using sf6up::AgsKind;
 AgsKind ags_kind(const std::wstring& path) {
     if (!exists(path)) return AgsKind::Missing;
-    const std::string img = read_bytes(path, 64u << 20);
-    const PeExports e = pe_exports(img);
-    if (!e.ok) return AgsKind::Other;
-    for (auto& n : e.names)
-        for (const char* pre : {"SF6SlotsLoader_", "SF6StageSlots_", "SF6TitleSlots_", "SF6UISlots_", "SF6VoiceSlots_"})
-            if (n.rfind(pre, 0) == 0) return AgsKind::Ours;
-    bool to_real = false, ags_init = false;
-    for (auto& f : e.forwards) to_real = to_real || _strnicmp(f.c_str(), "amd_ags_x64_real.", 17) == 0;
-    for (auto& n : e.names) ags_init = ags_init || n == "agsInitialize";
-    if (to_real && img.find("SF6_CostumeLoader.log") != std::string::npos) return AgsKind::Ours;
-    if (ags_init && e.forwards.empty()) return AgsKind::Amd;
-    return AgsKind::Other;
+    return sf6up::image_ags_kind(read_bytes(path, 64u << 20));
 }
 
 // A README.txt / modinfo.ini at the game's root is the suite's when it names it (the All-in-One zip's): another mod's may have
@@ -325,9 +253,13 @@ void log_open(Run& run, const UninstallChoice& ch) {
     fflush(run.log);
 }
 
-// amd_ags_x64.dll: the game's own put back when it is the loader's proxy (never another program's)
+// amd_ags_x64.dll, when it is the loader's proxy (never another program's): the proxy deleted and, under its name, another program's
+// proxy that rode behind it (amd_ags_x64_chain.dll, which forwards to AMD's library: amd_ags_x64_real.dll stays), else the game's
+// own (amd_ags_x64_real.dll). A chain file without AMD's library beside it stays where it is (in the slot it would stop the game from
+// starting): the proxy alone is deleted and Steam's check puts the game's back.
 void restore_ags_now(Run& run) {
-    const std::wstring g = run.game, ags = g + L"\\" + kAgs, real = g + L"\\" + kAgsReal, aside = g + L"\\" + kAgsAside;
+    const std::wstring g = run.game, ags = g + L"\\" + kAgs, real = g + L"\\" + kAgsReal, aside = g + L"\\" + kAgsAside,
+                       chain = g + L"\\" + kAgsChain;
     UninstallResult& r = run.r;
     if (exists(aside) && ags_kind(aside) == AgsKind::Ours) run.del(aside);   // an earlier run could not delete it
     const AgsKind k = ags_kind(ags), kr = ags_kind(real);
@@ -343,15 +275,22 @@ void restore_ags_now(Run& run) {
         if (have_real) run.del(real);
         return;
     }
+    // what takes the name: the chain file (another program's proxy) with AMD's library kept behind it, else AMD's library
+    const bool chained = have_real && exists(chain);
+    const std::wstring from = chained ? chain : real;
+    const UninstallResult::Ags put = chained ? UninstallResult::AgsChained : UninstallResult::AgsRestored;
+    const std::string why = chained ? " (another program's proxy; " + run.rel(real) + " stays: it forwards to it)" : "";
+    if (!have_real) run.keep(chain, "another program's proxy: AMD's amd_ags_x64_real.dll, which it needs, is not there");
     if (k == AgsKind::Missing) {
         if (!have_real) return;
-        // no amd_ags_x64.dll (an earlier run stopped in between): the game's own takes its name
-        if (MoveFileExW(long_path_w(real).c_str(), long_path_w(ags).c_str(), 0)) {
-            r.ags = UninstallResult::AgsRestored;
-            run.line("put back " + run.rel(real) + " -> " + run.rel(ags));
+        // no amd_ags_x64.dll (an earlier run stopped in between): the chain file or the game's own takes its name
+        if (MoveFileExW(long_path_w(from).c_str(), long_path_w(ags).c_str(), 0)) {
+            r.ags = put;
+            run.line("put back " + run.rel(from) + " -> " + run.rel(ags) + why);
+            if (chained) run.keep(real, "AMD's library, behind another program's amd_ags_x64.dll");
         } else {
             r.ags = UninstallResult::AgsFailed;
-            run.failed(real, GetLastError(), "put back");
+            run.failed(from, GetLastError(), "put back");
         }
         return;
     }
@@ -359,24 +298,25 @@ void restore_ags_now(Run& run) {
         r.ags = run.del(ags) ? UninstallResult::AgsDeleted : UninstallResult::AgsFailed;
         return;
     }
-    // the proxy aside, the game's own under its name, the proxy deleted; the first rename undone when the second fails
+    // the proxy aside, the chain file or the game's own under its name, the proxy deleted; the first rename undone when the second
+    // fails
     if (!MoveFileExW(long_path_w(ags).c_str(), long_path_w(aside).c_str(), MOVEFILE_REPLACE_EXISTING)) {
         r.ags = UninstallResult::AgsFailed;
         run.failed(ags, GetLastError(), "put aside");
         return;
     }
-    if (!MoveFileExW(long_path_w(real).c_str(), long_path_w(ags).c_str(), 0)) {
+    if (!MoveFileExW(long_path_w(from).c_str(), long_path_w(ags).c_str(), 0)) {
         const DWORD e = GetLastError();
         MoveFileExW(long_path_w(aside).c_str(), long_path_w(ags).c_str(), 0);
         r.ags = UninstallResult::AgsFailed;
-        run.failed(real, e, "put back (rolled back)");
+        run.failed(from, e, "put back (rolled back)");
         return;
     }
-    r.ags = UninstallResult::AgsRestored;
-    run.line("put back " + run.rel(real) + " -> " + run.rel(ags));
+    r.ags = put;
+    run.line("put back " + run.rel(from) + " -> " + run.rel(ags) + why);
+    if (chained) run.keep(real, "AMD's library, behind another program's amd_ags_x64.dll");
     if (DeleteFileW(long_path_w(aside).c_str())) run.line("deleted the loader's proxy (" + run.rel(aside) + ")");
     else run.failed(aside, GetLastError(), "delete");
-    if (exists(g + L"\\amd_ags_x64_chain.dll")) run.line("amd_ags_x64_chain.dll (another program, loaded by the proxy) left as it is");
 }
 
 // The same, one item of the run when there is something of the loader's to act on
@@ -461,11 +401,13 @@ bool suite_there(const std::wstring& g) {
     for (const wchar_t* n : kRootPrograms) if (exists(g + L"\\" + n)) return true;
     for (const wchar_t* n : kRootManagers) if (exists(g + L"\\" + n) && !same_path(self, g + L"\\" + n)) return true;
     for (const wchar_t* n : kRootLogs) if (exists(g + L"\\" + n)) return true;
-    if (exists(g + L"\\" + kAgsReal) || exists(g + L"\\" + kAgsAside)) return true;
+    if (exists(g + L"\\" + kAgsAside)) return true;
     for (const wchar_t* n : kOldLua) if (exists(ref + L"\\autorun\\" + n)) return true;
     if (exists(data + L"\\" + kUpdateData)) return true;
     for (auto& f : slots_clean::runtime_state_files(to_acp(g))) if (exists(from_acp(f))) return true;
-    if (ags_kind(g + L"\\" + kAgs) == AgsKind::Ours) return true;
+    // amd_ags_x64_real.dll is the suite's unless another program's amd_ags_x64.dll is there (it stays for it: restore_ags_now)
+    const AgsKind k = ags_kind(g + L"\\" + kAgs);
+    if (k == AgsKind::Ours || (k != AgsKind::Other && exists(g + L"\\" + kAgsReal))) return true;
     for (auto& p : slots_clean::list_patch_paks(to_acp(g))) if (slots_clean::is_ours(p)) return true;
     return false;
 }
@@ -541,7 +483,9 @@ UninstallScan uninstall_scan(const std::wstring& game_dir) {
         for (auto& ch : up) ch = (wchar_t)towupper(ch);
         if (up.find(L"_FMMBACKUP") != std::wstring::npos) ++s.fluffy_backups;
     }
-    s.others = !s.other_mods.empty() || !s.fluffy_mod.empty() || s.fluffy_backups > 0 || s.foreign_paks > 0;
+    // other mods there; another program's proxy in amd_ags_x64.dll or behind ours is one (Steam's check would put AMD's file there)
+    s.others = !s.other_mods.empty() || !s.fluffy_mod.empty() || s.fluffy_backups > 0 || s.foreign_paks > 0 ||
+               exists(g + L"\\" + kAgsChain) || ags_kind(g + L"\\" + kAgs) == AgsKind::Other;
     return s;
 }
 
@@ -750,7 +694,7 @@ std::string uninstall_scan_json(const UninstallScan& s) {
 }
 
 std::string uninstall_json(const UninstallResult& r) {
-    static const char* const kAgsName[] = { "none", "restored", "deleted", "foreign", "failed" };
+    static const char* const kAgsName[] = { "none", "restored", "deleted", "foreign", "failed", "chained" };
     static const char* const kSteamName[] = { "none", "opened", "failed" };
     static const char* const kRefName[] = { "none", "kept", "removed", "restored" };
     return std::string("{\"ok\":") + (r.ok ? "true" : "false") + ",\"refused\":" + js(r.refused) + ",\"ags\":\"" + kAgsName[(int)r.ags] +

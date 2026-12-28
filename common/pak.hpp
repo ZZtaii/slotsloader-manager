@@ -175,6 +175,7 @@ public:
         uint64_t             size = 0;     // size of the stored (possibly compressed) data
         uint64_t             sig = 0;      // content signature of that data
         bool                 replaced = false;
+        uint64_t             data_id = 0;  // names the data this entry holds: another one whenever it changes, never given twice in this process
         mutable std::string  token;        // what these bytes are, for content_token(): empty until known
     };
 
@@ -258,10 +259,18 @@ public:
     uint64_t update_unused_after() const { return upd_dead_after_; }    // after write(): unused bytes in it
     // After write(): where the pak written holds each lasting source noted (entries replaced since left out).
     std::vector<std::pair<std::string, SourceData>> lasting_sources() const;
+    // Before write() too: the lasting sources noted so far whose entry still holds their data (what lasting_sources will list)
+    std::unordered_set<std::string> held_sources() const {
+        std::unordered_set<std::string> out;
+        for (auto& [key, i] : lasting_) if (!entries_[i].replaced) out.insert(key);
+        return out;
+    }
 
     // The entry last added under this hash, its data decompressed, or null / empty.
     const RawEntry* find(uint64_t hash) const;
     std::vector<uint8_t> get(uint64_t hash) const;
+    // Which data an entry (find) has: the same number, the same stored bytes
+    uint64_t data_id(const RawEntry& e) const { return e.alias >= 0 ? entries_[size_t(e.alias)].data_id : e.data_id; }
     // The first n bytes (fewer if shorter) of an entry stored uncompressed; false otherwise.
     bool head(uint64_t hash, size_t n, std::vector<uint8_t>& out) const;
     // n bytes at `at` of an entry stored uncompressed; false otherwise or past its end. total: its size.

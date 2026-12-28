@@ -21,7 +21,7 @@ namespace SlotsInstaller
     {
         private static readonly Regex CostumeFolder = new Regex(@"(?:^|/)model/esf/(esf\d{3})/(\d{3})/", RegexOptions.IgnoreCase);
         private static readonly Regex Number = new Regex(@"(esf\d{3})([/_])\d{3}(?=[/_])", RegexOptions.IgnoreCase);
-        private static readonly Regex BodyMesh = new Regex(@"(?:^|/)model/esf/esf\d{3}/\d{3}/01/[^/]+\.mesh\.", RegexOptions.IgnoreCase);
+        internal static readonly Regex BodyMesh = new Regex(@"(?:^|/)model/esf/esf\d{3}/\d{3}/01/[^/]+\.mesh\.", RegexOptions.IgnoreCase);
 
         private sealed class Costume
         {

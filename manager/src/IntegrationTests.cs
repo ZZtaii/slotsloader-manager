@@ -73,7 +73,7 @@ namespace SlotsInstaller
                     Test("invalid Windows outfit names are refused", TestInvalidNames);
                     Test("malicious ZIP parent traversal is refused", TestUnsafeZip);
                     Test("non-native package files are excluded", TestNonNativeFiles);
-                    Test("vanilla MDF fallback remains installable with warning", TestMissingMaterial);
+                    Test("vanilla MDF fallback remains installable, with no guess about it", TestMissingMaterial);
                     Test("nested backup native root remains an unselected component", TestNestedBackup);
                     Test("all 32 character IDs retain exact canonical roster mapping", TestRosterLibraryCharacters);
                     Test("folder character identity refreshes when native paths change", TestFolderCharacterRefresh);
@@ -564,7 +564,7 @@ namespace SlotsInstaller
             ModPackage package = PackageReader.Load(directory, sevenZip);
             CompositionPlan plan = Composer.Plan(package, Composer.DefaultSelection(package));
             Require(plan.CanInstall, "Loader's vanilla material fallback should allow a body mesh without local MDF.");
-            Require(plan.Warnings.Any(w => w.IndexOf("material", StringComparison.OrdinalIgnoreCase) >= 0 || w.IndexOf("MDF", StringComparison.OrdinalIgnoreCase) >= 0), "Missing local material should produce an informative warning.");
+            Require(!plan.Warnings.Any(w => w.IndexOf("material", StringComparison.OrdinalIgnoreCase) >= 0), "a model made for the game's own material file is no fault: FitCheck.cs reads whether they fit");   // 28 Dec 2026
         }
 
         private static void TestNestedBackup()

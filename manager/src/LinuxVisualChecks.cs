@@ -28,6 +28,7 @@ namespace SlotsInstaller
         [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
         [StructLayout(LayoutKind.Sequential)] private struct NativeRect { internal int Left, Top, Right, Bottom; }
         [DllImport("user32.dll")] private static extern bool AdjustWindowRectEx(ref NativeRect rect, int style, bool menu, int extendedStyle);
+        [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr window);
         [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr window, out NativeRect rect);
         [DllImport("user32.dll")] private static extern int GetSystemMetrics(int index);
         [StructLayout(LayoutKind.Sequential)] private struct NativeScrollInfo
@@ -160,6 +161,36 @@ namespace SlotsInstaller
                             Require(update.Visible && update.Parent.ClientRectangle.Contains(update.Bounds), "Linux update button does not fit.");
                         }
                         Capture(form, root, "05b-updates-1280x800", externalCapture, report);
+                        // 1.7: More open (no Save space on Linux), then the update card with its written text and a hover box over a status bar icon, both drawn by the app.
+                        form.ShowMoreMenus(true); Pump(100);
+                        Control keep = Get<CheckBox>(form, "settingsKeepOnce");
+                        Require((keep.Parent != null) == OutfitLinks.Offered, "Save space is " + (keep.Parent == null ? "missing" : "shown") + ".");
+                        Capture(form, root, "05c-more-1280x800", externalCapture, report);
+                        form.ShowMoreMenus(false);
+                        var setToast = typeof(MainForm).GetMethod("SetToast", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic, null, new[] { typeof(string), typeof(ReleaseOffer), typeof(string) }, null);
+                        setToast.Invoke(form, new object[] { UpdateProducts.Loader, new ReleaseOffer { Product = UpdateProducts.Loader, Version = "9.9.9", HtmlUrl = "https://example.invalid/", News = "- Visual test: a written point that is long enough to wrap onto a second line of the card.\n- A second point." }, "1.0" }); Pump(150);
+                        Control notice = form.Controls.Find("toastTitle", true).Single().Parent;
+                        Require(notice.Visible && notice.Controls.Cast<Control>().All(c => notice.ClientRectangle.Contains(c.Bounds)) && form.RectangleToScreen(form.ClientRectangle).Contains(notice.RectangleToScreen(notice.ClientRectangle)), "The update card does not fit.");
+                        foreach (Button b in Descendants(notice).OfType<Button>()) Require(TextRenderer.MeasureText(b.Text, b.Font, Size.Empty, TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix).Width <= b.Width - b.Padding.Horizontal, "The card's button '" + b.Text + "' is cut off.");
+                        Capture(form, root, "05d-update-card-1280x800", externalCapture, report);
+                        setToast.Invoke(form, new object[] { UpdateProducts.Loader, null, null }); Pump(100);
+                        // The mouse is moved only on the isolated external display, never on the user's desktop.
+                        if (externalCapture)
+                        {
+                            Control icon = form.Controls.Find("discordLink", true).Single(); Point before = Cursor.Position;
+                            for (int step = -4; step <= 4; step++) { Cursor.Position = icon.PointToScreen(new Point(icon.Width / 2 + step, icon.Height / 2)); Pump(40); }   // as a hand moves it: one jump opens no hover under Wine
+                            var hover = (System.Windows.Forms.ToolTip)typeof(MainForm).GetField("supportTip", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).GetValue(form);
+                            var box = (IntPtr)typeof(System.Windows.Forms.ToolTip).GetProperty("Handle", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).GetValue(hover, null);
+                            NativeRect seen = new NativeRect(); int waited = 0; bool shown = false;
+                            for (; waited < 3000 && !shown; waited += 100) { Pump(100); shown = IsWindowVisible(box); }
+                            GetWindowRect(box, out seen); Rectangle hovered = icon.RectangleToScreen(icon.ClientRectangle);
+                            report.Add("INFO: hover box " + (shown ? "shown after " + waited + " ms" : "not shown") + ", " + Rectangle.FromLTRB(seen.Left, seen.Top, seen.Right, seen.Bottom) + ", icon " + hovered + ", mouse " + Cursor.Position + ".");
+                            Capture(form, root, "05e-hover-1280x800", true, report);
+                            Require(shown, "The hover box did not show.");
+                            Require(!Rectangle.FromLTRB(seen.Left, seen.Top, seen.Right, seen.Bottom).IntersectsWith(hovered), "The hover box covers its icon.");
+                            Cursor.Position = before; Pump(100);
+                        }
+                        report.Add("PASS: More opens, the update card fits the window with its written text; Save space is offered on Windows only.");
 
                         Call(form, "ShowAssistant");
                         var assistant = Get<AssistantPage>(form, "assistantPage");

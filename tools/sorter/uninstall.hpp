@@ -6,9 +6,11 @@
 //   suite        the Slots Loader's patch paks and state (costumes/tools/slots_clean_core.hpp, SF6_SlotsClean's rules: a pak below
 //                a pak of another mod becomes a marker-only pak, which keeps the row unbroken), the programs at the game's root
 //                and in reframework\plugins with the updater's .old-<version> copies, the suite's old Lua scripts, SF6_Update_data,
-//                the logs. amd_ags_x64.dll only when it is the loader's proxy (its exports say so): the game's own library
-//                (amd_ags_x64_real.dll) put back under its name, or, without it, the proxy deleted (Steam's "verify the game
-//                files" puts the game's back). Another amd_ags_x64.dll is never touched. The mods, recordings and settings stay.
+//                the logs. amd_ags_x64.dll only when it is the loader's proxy (its exports say so, update_pe.hpp): another
+//                program's proxy that rode behind it (amd_ags_x64_chain.dll) put back under its name, AMD's library kept behind it
+//                (amd_ags_x64_real.dll: the chain forwards to it), or else the game's own library (amd_ags_x64_real.dll) put back,
+//                or, without it, the proxy deleted (Steam's "verify the game files" puts the game's back; a chain file stays).
+//                Another amd_ags_x64.dll is never touched. The mods, recordings and settings stay.
 //   mods         every mod folder (costume_mods ... sound_mods) and SF6_Manager_removed: into the Recycle Bin (mod_remove.hpp:
 //                never a silent permanent delete; Windows asks when the Bin cannot take one). Without suite the suite stays and
 //                builds its paks again without them.
@@ -51,8 +53,9 @@ struct UninstallScan {
     std::wstring fluffy_mod;                // the suite's package in Fluffy Mod Manager's Mods folder (its folder name), "" none
     int fluffy_backups = 0;                 // Fluffy Mod Manager's copies of game files it replaced (*_FMMBACKUP* at the game's root)
     int foreign_paks = 0;                   // patch paks that are not the loader's (another mod's, Fluffy's)
-    // Other mods are in the folder (other_mods, fluffy_mod, fluffy_backups, foreign_paks): Steam's check of the game files puts
-    // back what they changed, so it is not ticked by default
+    // Other mods are in the folder (other_mods, fluffy_mod, fluffy_backups, foreign_paks, another program's proxy in
+    // amd_ags_x64.dll or as amd_ags_x64_chain.dll): Steam's check of the game files puts back what they changed, so it is not
+    // ticked by default
     bool others = false;
 };
 
@@ -73,9 +76,10 @@ struct UninstallResult {
     bool ok = false;                        // done, and nothing that was to go stayed
     std::string refused;                    // not started, nothing changed: "nothing chosen", "not a game folder", "game running",
                                             // "paks being built", "hollow archives"
-    enum Ags { AgsNone, AgsRestored, AgsDeleted, AgsForeign, AgsFailed } ags = AgsNone;   // amd_ags_x64.dll: nothing of ours, the
-                                            // game's own put back, the proxy deleted without the game's own (verify in Steam),
-                                            // not ours (left), the swap failed (rolled back)
+    enum Ags { AgsNone, AgsRestored, AgsDeleted, AgsForeign, AgsFailed, AgsChained } ags = AgsNone;   // amd_ags_x64.dll: nothing
+                                            // of ours, the game's own put back, the proxy deleted without the game's own (verify in
+                                            // Steam), not ours (left), the swap failed (rolled back), another program's proxy
+                                            // (amd_ags_x64_chain.dll) put back with the game's own kept behind it
     std::vector<std::string> removed, recycled, kept;   // relative to the game folder; kept: what stays on purpose
     std::vector<std::string> errors;        // "<relative path>: <Windows' words>"
     std::vector<std::string> in_use;        // relative paths that stayed (a program holds them, or the Bin did not take them)

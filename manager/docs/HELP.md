@@ -103,17 +103,27 @@ On the Installed tab, **Report** checks the selected replacement’s deployed fi
 
 After an SF6 update or a Steam file check, the game-files warning offers **Reapply**. You can also use **Settings → Game files & replacements → Reapply all**. Uninstall restores the original files exactly and keeps no copy, so reinstall from the Mod library to get the mod back.
 
+### SF6 Mod Suite
+
+Wael's all-in-one ZIP has a box for each feature: Recording Manager, Color Mod, Custom Combos, Training Lab and Zen Mode, with the smaller parts set in under them. Tick what you want and press **Install**. To change it later, change the ticks and install again.
+
+- Your REFramework stays as it is. The suite's copy is never installed.
+- Slotsloader and Native Core have a box only when the suite's copy is newer than yours, or you have none. Each is installed on its own, and Slotsloader stays in Manager mode.
+- **Offline only** stops everything the suite does online. The game's own online play stays as it is. In the game, it is **Disable Online** in Options > Interface > Other Settings. It stays as you set it when you uninstall the suite.
+- A newer ZIP of the suite updates the installed one and keeps your ticks.
+
 ## Automatic fixes
 > What the Manager repairs in older mods as they install.
 
-Mods are made for the game as it was on the day they were published. Every **Replace original** install gets these fixes in the copy it installs. The mod in your library is never changed.
+Every **Replace original** install gets these fixes in the copy it installs. The mod in your library is never changed.
 
 - Colour files with a type signature from before a game update get the current signature.
 - Colour files in the 2023 layout are converted to the current layout.
 - Textures with the old `.tex.143230113` suffix, and meshes with an older suffix, are renamed to the current version.
-- Texture mip tables with a wrong row pitch, or with levels sized from a rounded-up height, are repaired. Extra stage installs get the same fix.
+- Texture mip tables with a wrong row pitch or levels sized from a rounded-up height are repaired, in extra stages too.
+- A texture that is SF6's own picture at a lower resolution is swapped for SF6's sharper one. A mod's own pictures stay as they are.
 - Outdated select-screen colour swatch files are rebuilt from the game's current file, keeping the mod's colours.
-- Stage and scene files with a type signature from before a game update get the current one, inside the mod's `.pak` too, when the game's own files show the layout is unchanged. Extra stage installs get the same fix.
+- Stage and scene files with a type signature from before a game update get the current one, inside the mod's `.pak` too, when the game's own files show the layout is unchanged, in extra stages too.
 
 ### Where you see them
 The footer counts them ("3 auto-fixed"). The Report lists them under **Fixed automatically** and per file. On the Installed page, a replacement's details list each file with its fix.
@@ -133,7 +143,7 @@ The Manager automatically checks character swaps during installation and reinsta
 > New costume slots through Slotsloader, with the original outfits left as they are.
 
 ### Before you start
-Extra outfits need REFramework and Slotsloader in the game folder. In Extra outfit mode, the line under **INSTALL AS** says when either one is missing or out of date. One click on the line installs whatever is missing of REFramework, Slotsloader and Native Core; if your external mod manager installed REFramework, the line says to update it there. **Settings → Game files & replacements → REFramework and Slotsloader** has the same button.
+Extra outfits need REFramework and Slotsloader in the game folder. In Extra outfit mode, the line under **INSTALL AS** says when either one is missing or out of date. One click on the line installs whatever is missing of REFramework, Slotsloader, Native Core and 7-Zip (for RAR and 7Z mods); if your external mod manager installed REFramework, the line says to update it there. **Settings → Game files & replacements → REFramework and Slotsloader** has the same button. **Uninstall dependencies** there takes the Slotsloader and Native Core this Manager installed out again, if you only replace outfits. REFramework, your mods and your extra outfits' files stay; **Install dependencies** puts them back.
 
 ### Slots and the outfit name
 - **CHARACTER** is the fighter the mod is for. The Manager doesn't move a mod to another fighter.
@@ -166,7 +176,9 @@ A stage mod opens with **INSTALL AS** showing **Extra stage** (needs Wael's Slot
 - Stage mods that come as a `.pak` are found by the library search "stage" too.
 
 ### Add to outfit
-**Add to outfit** copies only the ticked options (one hair option of a bundle, for example) into an extra outfit the Manager already installed. Files with the same names are replaced and nothing else changes. Files made for another outfit slot can't go on it, so those outfits can't be picked. The Installed page shows what was added; **Added parts** reorders or removes them (the top one wins).
+**Add to outfit** copies only the ticked options (a bundle's hair, for example) into an extra outfit the Manager installed. It replaces files with the same names, nothing else. Outfits on another slot than the files can't be picked. The Installed page shows what was added; **Added parts** reorders or removes them (the top one wins).
+
+A fighter's VFX mod, such as new fireballs, fits too; VFX all fighters share need **Replace original**.
 
 ### Edit options
 On the Installed page, select an outfit or a replacement and click **Options**. Every option of its mod is listed, the installed ones marked "installed"; tick others and click **Use these**. Undo puts the earlier ones back. Shift+click opens the Mod library instead. Two or more slots from one mod show as one row with "N slots"; click its arrow to see each slot.
@@ -179,6 +191,9 @@ The dice icon (**Random list**) sets what Random picks: **In order** or **Shuffl
 
 ### Outfit recipes
 A recipe writes down one outfit: its mod, its options and the parts added on top, in order. On the Installed page, the **Recipes** icon (or **Recipes** on an outfit) lists them: **Install as extra outfit** makes a new outfit from one, and **New recipe** opens the builder, filled with the selected outfit and its added parts. Searching "recipes" or "rc" finds outfits that match one.
+
+### Save disk space
+Slotsloader copies your extra outfits into its own costume pak, so their files take space twice. The Windows version's **Save space** setting empties the big textures in `reframework\costume_mods` once they are in that pak. It isn't in the Linux build, because Wine and Proton can't empty a file that way. Keep your mods in the Mod library either way: a changed or damaged outfit is reinstalled from there.
 
 ### Play vanilla for a while
 Settings → Game files & replacements → **Turn outfit mods off** switches replacements and extra outfits off. Tool mods stay on. The same button, or the banner, turns them back on.
@@ -231,14 +246,14 @@ Installed extra outfits and their added parts, replacements, Install all variant
 ## Updates
 > How the Manager and Slotsloader stay up to date.
 
-At start and once a day the Manager checks GitHub for a new Manager or approved Slotsloader. When there is one, a notice appears at the bottom right with **Update**, **What's new**, **Skip this version** and ✕. Nothing installs until you click **Update**.
+At start and once a day the Manager checks GitHub for a new Manager or approved Slotsloader. When there is one, a notice at the bottom right says what it brings, with **Update**, **What's new**, **Skip this version** and ✕. Nothing installs until you click **Update**.
 
 - **Manager update:** downloads the release, checks its SHA-256, replaces the program files and restarts. Your settings and records in `Data` stay. The previous version is kept: with the Manager closed, run `& '.\Slotsloader Manager.exe' update-rollback` in PowerShell in its folder to put it back.
-- **Slotsloader update:** offered for a Slotsloader the Manager installed. It goes through the health check and installs over the old one at the same priority. Close SF6 first. An approval taken back offers **Go back**.
+- **Slotsloader update:** offered for a Slotsloader the Manager installed. It goes through the health check and installs over the old one at the same priority. Close SF6 first. An approval taken back offers **Go back**; ✕ or **Skip this version** closes that offer until another version is approved.
 - **Native Core update:** offered for a Native Core the Manager installed, when a newer one is approved.
 - **Slotsloader installed outside the Manager:** **Install** in the notice lets the Manager's settings apply. With another mod manager, turn off its Slotsloader entry first.
 
-**Settings → Slotsloader** has **Check automatically (daily)**, **Include test builds** (Manager pre-releases) and **Check now**.
+**Settings → Slotsloader** has **Check automatically (daily)**, **Include test builds** (Manager pre-releases) and **Check now**, which also shows a version you skipped or a **Go back** offer you closed.
 
 # When things go wrong
 
@@ -261,8 +276,10 @@ Select the outfit. Its row says what Slotsloader did with it:
 - Slots built on Outfit 2, 3 or 4 only show if you own that outfit. Outfit 1 and Drive Tech (C5) slots always show.
 - The wrong **CHARACTER** was picked. The Manager doesn't move a mod to another fighter.
 - A variant is turned off. An archive you dropped into `costume_mods` with several variants has a **VARIANTS** list in its details on the Installed page.
-- A fighter has more than 100 outfits. Those past the 100th are left out and named in the log.
-- Colour-only mods, and mods made only of textures with no model, give no outfit. They change an original outfit, which is what **Replace original** does.
+- A fighter's outfits past the 100th are left out and named in the log.
+- Mods of only colours or textures, with no model, give no outfit. They change an original one: use **Replace original**.
+- "Textures missing": do what the Report says: tick an option, install its main mod, or install the mod again.
+- "Parts don't fit together": tick an option the Report names, or uninstall the other mod of that outfit.
 
 ## Game won't start or a black screen
 > Start with the smallest fix you can undo, and go further only if you need to.
@@ -383,7 +400,7 @@ It won't start while your external mod manager still lists mods (uninstall them 
 ## RAR or 7Z mods won't open
 > How the Manager finds 7-Zip, and what to do when an archive won't read.
 
-ZIP files and folders work without 7-Zip. RAR and 7Z archives are read with 7-Zip; without one, the Manager downloads its own into its `7-Zip` folder the first time it needs it.
+ZIP files and folders work without 7-Zip. RAR and 7Z archives are read with 7-Zip. When none is installed, the Mod library shows an **Install 7-Zip** button: one click downloads the Manager's own copy into its `7-Zip` folder. **Install dependencies** in Settings takes it along too, or install 7-Zip yourself.
 
 ### Which 7-Zip is used
 **Settings → General → 7-Zip (RAR and 7Z)** can stay empty ("Automatic"). The line under it says which 7-Zip runs:
@@ -394,7 +411,7 @@ ZIP files and folders work without 7-Zip. RAR and 7Z archives are read with 7-Zi
 - Otherwise the Manager's own copy ("Using the Manager's own 7-Zip").
 
 ### Error messages
-- "RAR and 7Z archives need 7-Zip, and none is installed…": the Manager couldn't download its copy (the message says why; it tries again a few minutes later). Check your connection, or install 7-Zip.
+- "RAR and 7Z mods need 7-Zip, and none is installed…": click **Install 7-Zip** in the Mod library. When the download fails, the message says why: check your connection and click again, or install 7-Zip yourself.
 - "Not found at that path · clear the field to find 7-Zip automatically": the path in Settings is wrong. Clear the field.
 - "Compressed ZIP data is corrupt…" or a size mismatch: the download is damaged. Download the mod again.
 

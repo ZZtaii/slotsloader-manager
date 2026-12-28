@@ -66,6 +66,7 @@ namespace SlotsInstaller
         {
             Set(libraryManagerBanner, LibraryManagerNotice());
             Set(installedManagerBanner, InstalledManagerNotice());
+            UpdateSevenZipBanner();   // 25 Dec 2026 (MainFormSevenZip.cs)
         }
         private static void Set(NoticeBanner banner, string text)
         {

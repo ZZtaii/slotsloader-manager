@@ -38,7 +38,7 @@ namespace SlotsInstaller
         }
         // 7 Dec 2026 (the user: "patch the CLI so it can install extra outfits"): the window's Extra outfit install,
         // list and uninstall, for testing without the window. install-extra runs every test-mod check first.
-        internal static readonly string[] ExtraCommands = { "install-extra", "list-extras", "uninstall-extra", "material-update" };
+        internal static readonly string[] ExtraCommands = { "install-extra", "list-extras", "uninstall-extra", "material-update", "linked-outfits" };
         internal sealed class Options
         {
             internal string Command, Source, JsonFile, SelectionFile, Character, Loader, GameRoot, Sandbox, Name, Game, Out;
@@ -50,6 +50,7 @@ namespace SlotsInstaller
         {
             if (args.Length > 0 && ReplaceCommandLine.Commands.Contains(args[0].TrimStart('-'))) return ReplaceCommandLine.Run(args);
             if (args.Length > 0 && (args[0].TrimStart('-') == "list-extras" || args[0].TrimStart('-') == "uninstall-extra")) return ExtraOutfits(args);
+            if (args.Length > 0 && args[0].TrimStart('-') == "linked-outfits") return OutfitLinksCommandLine.Run(args);   // 25 Dec 2026
             Options options = null;
             var report = new ModCheckReport();
             string installed = null;
@@ -69,7 +70,8 @@ namespace SlotsInstaller
                         using (var reader = new SourceReader(options.Source, options.SevenZip))
                         {
                             ModPackage package = PackageReader.Load(options.Source, reader, false);
-                            var defaults = Composer.DefaultSelection(package);
+                            if (package.Suite != null && File.Exists(Path.Combine(AppConfig.DataDir, "settings.json"))) package = ModSuite.Offer(package, AppConfig.Load());   // 25 Dec 2026: the boxes the window shows for this game
+                            var defaults = Composer.DefaultSelection(package, package.Suite != null);
                             report.Character = options.Character ?? package.Character;
                             report.Options = package.Components.Select(c => new OptionSummary { Id = c.Id, Name = c.Name, ParentId = c.ParentId, Category = c.IsDummy, MainFiles = Composer.IsBase(c), DefaultSelected = defaults.Contains(c.Id, StringComparer.OrdinalIgnoreCase), Files = c.Assets.Count }).ToList();
                             if (options.Command == "list-options") { report.Warnings.AddRange(package.Warnings); Write(report, options); return 0; }
@@ -82,6 +84,7 @@ namespace SlotsInstaller
                             if (!materials && plan.Errors.Contains(Composer.NoOutfitHint) && StageMods.Detect(package, null, null) != null)
                                 plan.Errors[plan.Errors.IndexOf(Composer.NoOutfitHint)] = "A stage mod, not an outfit: install it with Extra stage or Replace original.";
                             (materials ? report.Warnings : report.Errors).AddRange(plan.Errors); report.Warnings.AddRange(plan.Warnings);
+                            if (!materials) report.Warnings.AddRange(FitCheck.Notes(plan, options.SevenZip, options.GameRoot ?? options.Game ?? (File.Exists(Path.Combine(AppConfig.DataDir, "settings.json")) ? AppConfig.Load().GameRoot : null)));
                             report.Overrides = plan.Overrides; report.FileCount = plan.Files.Count; report.TotalBytes = plan.TotalBytes;
                             if (!materials) ValidateCharacter(plan, report.Character, report.Errors);
                             report.CanInstall = (plan.CanInstall || (materials && plan.Files.Count > 0)) && report.Errors.Count == 0;
@@ -279,7 +282,9 @@ namespace SlotsInstaller
         {
             if (String.IsNullOrWhiteSpace(character)) { errors.Add("Character is ambiguous or unknown. Choose --character; assets are never retargeted."); return; }
             string expected = Characters.ByCode.First(p => p.Value == character).Key;
-            var codes = plan.Files.Keys.SelectMany(p => System.Text.RegularExpressions.Regex.Matches(p, @"(?:/esf/esf|/esf)(\d{3})(?:/|_)", System.Text.RegularExpressions.RegexOptions.IgnoreCase).Cast<System.Text.RegularExpressions.Match>().Select(m => m.Groups[1].Value)).Distinct().ToList();
+            // 28 Dec 2026 (the user, of itsB00's swaps): by the fighter's folder; a file's own name counts only outside those folders. A swap keeps
+            // the names of the fighter its files came from (esf016/008/01/esf009_004_01_clotha_albd) and was refused for them.
+            var codes = plan.Files.Keys.SelectMany(p => { var folders = System.Text.RegularExpressions.Regex.Matches(p, @"/esf/esf(\d{3})/", System.Text.RegularExpressions.RegexOptions.IgnoreCase); return (folders.Count > 0 ? folders : System.Text.RegularExpressions.Regex.Matches(p, @"/esf(\d{3})_", System.Text.RegularExpressions.RegexOptions.IgnoreCase)).Cast<System.Text.RegularExpressions.Match>().Select(m => m.Groups[1].Value); }).Distinct().ToList();
             if (codes.Any(c => c != expected)) errors.Add("Selected native files contain another character: " + String.Join(", ", codes.Select(c => "esf" + c)) + ".");
         }
         private static void ValidateReportPath(Options options)

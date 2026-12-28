@@ -465,14 +465,15 @@ bool Painter::put_tex(void* ctrl, const std::string& res, float v0, float v1) {
 }
 
 // ---- the game's message box ----
-bool GameBox::open(const std::string& text, const std::string& title) {
+bool GameBox::open(const std::string& text, const std::string& title, int32_t default_index) {
     TD* td = api().tdb()->find_type("app.UIFlowDialog.MessageBox");
     Method* m = td ? method_of(td, "Start", 7) : nullptr;
     if (!m) return false;
-    Obj* box = call_obj(m, nullptr, { arg_obj(new_string(text)), arg_obj(new_string(title)), arg_i32(1), arg_i32(1), arg_i32(4), arg_i32(-1), arg_i32(1) });
+    Obj* box = call_obj(m, nullptr, { arg_obj(new_string(text)), arg_obj(new_string(title)), arg_i32(default_index), arg_i32(1), arg_i32(4), arg_i32(-1), arg_i32(1) });
     if (!box) return false;
     box->add_ref();
     box_ = box;
+    g_open.fetch_add(1, std::memory_order_relaxed);
     up.store(true, std::memory_order_release);
     return true;
 }
@@ -490,11 +491,12 @@ int GameBox::poll() {
     }
     box_->release();
     box_ = nullptr;
+    g_open.fetch_sub(1, std::memory_order_relaxed);
     up.store(false, std::memory_order_release);
     return answer;
 }
 void GameBox::drop() {
-    if (box_) { box_->release(); box_ = nullptr; }
+    if (box_) { box_->release(); box_ = nullptr; g_open.fetch_sub(1, std::memory_order_relaxed); }
     up.store(false, std::memory_order_release);
 }
 

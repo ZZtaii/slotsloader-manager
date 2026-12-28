@@ -393,7 +393,7 @@ namespace SlotsInstaller
                     .Add("detected_character", String.IsNullOrEmpty(package.Character) ? "unknown" : package.Character)
                     .Add("option_count", package.Components.Count).Add("options", components);
                 if (package.Components.Count > cap) result.Add("truncated", "Only the first " + cap + " options are listed.");
-                result.Add("choose_one_groups", groups).Add("default_selection", Composer.DefaultSelection(package))
+                result.Add("choose_one_groups", groups).Add("default_selection", Composer.DefaultSelection(package, package.Suite != null))
                     .Add("warnings", package.Warnings.Select(w => workspace.Scrub(Clip(w, 300))).ToArray())
                     .Add("rules", "Main files are required whenever anything in their scope is selected. Required choose_one groups need exactly one branch; other choose_one groups allow at most one. Groups without a default need the user's choice, never a guessed first option. A child option needs its non-group parent option too. When check_outfit says a group's options hold a model's material file (skin options, for example), the selection needs one of them: take the one named Default if there is one, otherwise ask the user.");
                 return Ok(result, "Read options of '" + package.Name + "' · " + ReplacePlanner.N(package.Components.Count, "option"));

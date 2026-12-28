@@ -18,11 +18,18 @@
 
 struct CrashLook {
     bool has_log = false, has_dump = false, log_has_crash = false;
+    bool steam_exit = false;           // the dump is Steam's own crash while the game was closing (crash_at_steam_exit)
     double dump_age_h = 0;             // hours since the dump was written
     uint64_t dump_size = 0;
     std::string dump_time;             // when it was written, local time (yyyy-MM-dd HH:mm)
 };
 CrashLook crash_look(const std::wstring& game_dir);
+
+// Steam's own crash while the game was closing: the exception is in steamclient64.dll, no plugin of reframework\plugins is on the
+// crashed thread's stack, and another thread is inside SteamAPI_Shutdown (the player had already quit). Nothing for us to fix,
+// so the Manager does not ask for such a report. dump: the .dmp's bytes; steam_api: those of the game's steam_api64.dll.
+// Anything missing, damaged or of another build of steam_api64.dll: false (the crash is then reported as any other).
+bool crash_at_steam_exit(const std::string& dump, const std::string& steam_api);
 
 struct CrashReport {
     bool ok = false;
@@ -34,9 +41,9 @@ struct CrashReport {
     // what a send of this report carries (the .bat's body), gathered when the zip is made
     std::vector<std::string> crash_lines, mods;
     std::vector<std::pair<std::string, std::string>> versions;   // a mod's file name, the start of its SHA-256
-    std::string log_text, core_tail, windows, cpu, gpu;
+    std::string log_text, core_tail, stage_tail, windows, cpu, gpu;
     double memory_gb = 0;
-    bool has_dump = false, with_dump = false;
+    bool has_dump = false, with_dump = false, steam_exit = false;
     std::wstring dump_path;
     uint64_t ref_time = 0, ref_size = 0;   // the crash's identity: the dump's (else the log's) write time (FILETIME) and size
 };

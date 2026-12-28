@@ -133,6 +133,48 @@ inline std::set<std::pair<int, int>> hidden_outfits(const std::vector<RegistrySl
     return out;
 }
 
+// ---- Fluffy Mod Manager's mods: replace only (24/12, two players on Nexus: "replace outfits without them getting duplicated") ----
+// A mod Fluffy installed already replaces the game's outfit (the game reads Fluffy's copy); the loader gives it an outfit of its
+// own besides. FluffyReplaceOnly=yes in costume_mods\settings.ini (the Manager's Installed > Fluffy Mod Manager writes it) hides
+// all of these, the ones installed later included, whatever their own show= says; that line is kept for when it is off again.
+constexpr const char* kSettingsFile = "settings.ini";   // in reframework\costume_mods (the loader makes it and never writes this line)
+
+// outfits.json's "source" of what Fluffy put in the game: a mod read from its archive, a mod pak of the game's folder, loose files
+inline bool fluffy_source(const std::string& source) {
+    const std::string s = lower(source);
+    return s.rfind("fluffy mod manager/", 0) == 0 || s.rfind("re_chunk_000.pak.patch_", 0) == 0 || s == "natives (fluffy mod manager)";
+}
+
+// The setting's line in the file: where its value stands. False: no such line (the first one counts, as the loader reads settings).
+inline bool find_replace_only(const std::string& text, size_t& vb, size_t& ve) {
+    for (size_t pos = 0; pos < text.size();) {
+        size_t e = text.find('\n', pos);
+        if (e == std::string::npos) e = text.size();
+        const size_t eq = text.find('=', pos);
+        if (eq < e && lower(trim(text.substr(pos, eq - pos))) == "fluffyreplaceonly") {
+            vb = eq + 1;
+            ve = e > vb && text[e - 1] == '\r' ? e - 1 : e;
+            return true;
+        }
+        pos = e + 1;
+    }
+    return false;
+}
+inline bool replace_only(const std::string& settings) {
+    size_t vb = 0, ve = 0;
+    bool on = false;
+    return find_replace_only(settings, vb, ve) && parse_show(settings.substr(vb, ve - vb), on) && on;
+}
+// The file with the setting on or off: only its value changes; no line yet: added at the end (nothing added to say "off")
+inline std::string with_replace_only(std::string settings, bool on) {
+    size_t vb = 0, ve = 0;
+    if (find_replace_only(settings, vb, ve)) return settings.replace(vb, ve - vb, on ? "yes" : "no");
+    if (!on) return settings;
+    if (!settings.empty() && settings.back() != '\n') settings += "\r\n";
+    return settings + ";\r\n; FluffyReplaceOnly: yes = the costume mods installed with Fluffy Mod Manager only replace the game's outfits:\r\n"
+                      "; the outfit of their own each one also gets is hidden in the game. From the game's next start.\r\nFluffyReplaceOnly=yes\r\n";
+}
+
 // One outfit entry the game lists, as the loader knows it
 struct Outfit {
     std::string key;          // slot_key

@@ -752,6 +752,7 @@ namespace SlotsInstaller
             split.Panel2.Controls.Add(detailPanel = BuildDetail());
             split.Panel2.Controls.Add(BuildBatchPanel()); batchPanel.BringToFront();   // 1.0.6: hidden until several mods are selected
             page.Controls.Add(BuildLibraryManagerBanner());   // 26 Nov 2026 (MainFormManagerNotice.cs)
+            page.Controls.Add(BuildSevenZipBanner());   // 25 Dec 2026 (MainFormSevenZip.cs)
             page.Controls.Add(split); split.BringToFront();
             return page;
         }
@@ -1022,7 +1023,10 @@ namespace SlotsInstaller
             Label sevenHint = new Label { UseMnemonic=false, Name = "settingsSevenZipNote", Text = "ZIP and folders work without 7-Zip.", ForeColor = Palette.Muted, Font = Palette.Small, Dock = DockStyle.Fill, Padding = new Padding(0, Rhythm.Related, 0, 0), Margin = Padding.Empty, AutoEllipsis = true }; layout.Controls.Add(sevenHint, 0, 6); layout.SetColumnSpan(sevenHint, 2);
             settingsGame.TextChanged += delegate { dest.Text = Directory.Exists(settingsGame.Text) ? "Found · extra outfits install to reframework\\costume_mods" : "Folder not found"; dest.ForeColor = Directory.Exists(settingsGame.Text) ? Palette.Green : Palette.Red; };
             // 1.0.11: empty = automatic (installed 7-Zip, else the copy beside the Manager); the note says which one runs.
-            showSevenZipNote = delegate { string typed = settingsSevenZip.Text.Trim(); sevenHint.Text = typed.Length > 0 && !File.Exists(typed) ? "Not found at that path · clear the field to find 7-Zip automatically" : SevenZipTool.Describe(typed); };
+            showSevenZipNote = delegate { string typed = settingsSevenZip.Text.Trim(); sevenHint.Text = typed.Length > 0 && !File.Exists(typed) ? "Not found at that path · clear the field to find 7-Zip automatically" : SevenZipTool.Describe(typed);
+                bool offer = (typed.Length == 0 || File.Exists(typed)) && SevenZipTool.NeedsFetch(typed);   // 25 Dec 2026: the note is the button (like the line under INSTALL AS)
+                sevenHint.Cursor = offer ? Cursors.Hand : Cursors.Default; sevenHint.ForeColor = offer ? Palette.Accent : Palette.Muted; };
+            sevenHint.Click += delegate { if (sevenHint.Cursor == Cursors.Hand) InstallSevenZip(); };
             settingsSevenZip.TextChanged += delegate { showSevenZipNote(); };
             // 26 Nov 2026 (the user): "Hide add-ons" on the caption's line, so the library list keeps its height on short
             // windows. Add-on files leave the Mod library list; their options show inside the main mod, and right-clicking
@@ -1059,7 +1063,7 @@ namespace SlotsInstaller
             layout.Controls.Add(libActions, 1, 10);
             settingsStatus = new Label { UseMnemonic=false, ForeColor = Palette.Muted, Font = Palette.Small, Dock = DockStyle.Fill, AutoEllipsis = true }; layout.Controls.Add(settingsStatus, 0, 12); layout.SetColumnSpan(settingsStatus, 2);
             FlowLayoutPanel actions = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 56, FlowDirection = FlowDirection.LeftToRight, Padding = new Padding(0, 8, 0, 0) };
-            actions.Controls.Add(Button("Save settings", true, 154, delegate { SaveSettings(); }));
+            actions.Controls.Add(Button("Save settings", true, LinuxPlatform.IsLinux ? 196 : 154, delegate { SaveSettings(); }));
             actions.Controls.Add(Button("Open Data folder", false, 168, delegate { OpenPath(AppConfig.DataDir); }));
             actions.Controls.Add(Button("Show welcome", false, 150, delegate { WelcomeForm.ShowWelcome(this, ShowHelp); }));   // 1.0.11 (the user): here, not in the gear menu
             // 1.0.20 (MainFormConvert.cs): RAR and 7Z both; the short label keeps the row to one line at the usual window size.
@@ -1607,6 +1611,7 @@ namespace SlotsInstaller
             UpdateInstallButton(); UpdateLibraryUninstall(); ShowInstalledSelection(); UpdateRefreshButton(); if (BatchVisible) UpdateBatchUi();
             if (assistantPage != null) assistantPage.UpdateButtons();
             if (!value && portraitRetry && portraitsRequested) EnsurePortraits(false);
+            if (!value) RunWaitingReload();   // MainFormSourceWatch.cs
         }
 
         private void Work<T>(string message, Func<T> action, Action<T> completed)
@@ -1668,7 +1673,9 @@ namespace SlotsInstaller
             return true;
         }
 
-        private sealed class ScanResult { internal List<LibraryEntry> Entries, Pending, NamesPending; internal List<InstalledOutfit> Installed; internal GameRowsResult Game; internal List<UsageRecord> Removed; internal HashSet<string> Changed; }
+        private sealed class ScanResult { internal List<LibraryEntry> Entries, Pending, NamesPending; internal List<InstalledOutfit> Installed; internal GameRowsResult Game; internal List<UsageRecord> Removed; internal HashSet<string> Changed; internal string Linked; }
+        // 25 Dec 2026: the outfits whose textures are kept once (OutfitLinks.cs), looked after with every scan, before the list is read
+        private static string RefreshLinked(string root, string sevenZip) { return GameReadOnly ? null : OutfitLinks.Refresh(root, sevenZip); }
         private static ScanResult WithChangedSources(ScanResult s) { s.Changed = ChangedSources(s.Installed, s.Game == null ? null : s.Game.Rows); return s; }   // 2.4.1
 
         // 2.5.2: toTop (F5, the ↻ button, gear → Refresh libraries) scrolls the list back to the top when it is sorted by Added ↓, so the newest mods show.
@@ -1677,7 +1684,7 @@ namespace SlotsInstaller
             string[] libraries = config.Libraries.ToArray(); string root = config.CostumeRoot; string sevenZip = config.SevenZipPath;
             // 1.0.6: the quick listing (what the index knows); the rest is read in the background (MainFormIndexing.cs).
             StopIndexing();
-            Work("Scanning libraries and installed outfits…", delegate { List<LibraryEntry> pending, names; List<LibraryEntry> entries = Library.ScanQuick(libraries, sevenZip, out pending, out names); return WithChangedSources(new ScanResult { Entries = entries, Pending = pending, NamesPending = names, Installed = Installer.ListInstalled(root), Game = LoadGameRows(true), Removed = ReadRemovedUsage(root) }); }, delegate(ScanResult result)
+            Work("Scanning libraries and installed outfits…", delegate { string linked = RefreshLinked(root, sevenZip); List<LibraryEntry> pending, names; List<LibraryEntry> entries = Library.ScanQuick(libraries, sevenZip, out pending, out names); return WithChangedSources(new ScanResult { Linked = linked, Entries = entries, Pending = pending, NamesPending = names, Installed = Installer.ListInstalled(root), Game = LoadGameRows(true), Removed = ReadRemovedUsage(root) }); }, delegate(ScanResult result)
             {
                 // 1.0.6: LibraryNames.Apply gives the entries the names typed in the Name view.
                 library = result.Entries; LibraryNames.Apply(library); installed = result.Installed; KeepModWords(); UseRemovedUsage(result.Removed); changedSources = result.Changed ?? changedSources; ApplyGameRows(result.Game); UpdateModeUi();
@@ -1692,6 +1699,9 @@ namespace SlotsInstaller
                 // 2.4.3: nothing is compiled in; when Steam didn't reveal SF6 on the first start, say where to set it.
                 if (String.IsNullOrWhiteSpace(config.GameRoot)) SetPageStatus(libraryPage, "SF6 game folder not found. Choose it in gear → Settings → Game folder.", Palette.Accent);
                 ClearPageStatus(installedPage);
+                if (statusAfterScan != null) { SetPageStatus(libraryPage, statusAfterScan, Palette.Green); statusAfterScan = null; }
+                if (result.Linked != null) SetSharedStatus(result.Linked, Palette.Accent);
+                UpdateSevenZipBanner();   // 25 Dec 2026 (MainFormSevenZip.cs)
                 RefreshLibraryFolderStatus();
                 if (assistantPage != null) assistantPage.LibraryChanged();
                 if (package != null && screenshotFile == null) BeginInvoke((Action)delegate { CheckOpenPackage(); });   // 2.4.1: F5 / Refresh also reload a changed open mod
@@ -2258,6 +2268,7 @@ namespace SlotsInstaller
         {
             if (entry.Detection == "Ambiguous") return "Multiple characters";
             if (entry.Detection == "UnknownNative") return "Unmapped ESF code";
+            if (entry.NeedsSevenZip) return "Needs 7-Zip";
             if (entry.Detection == "Error") return "Source unreadable";
             return String.IsNullOrEmpty(entry.Character) ? "No character detected" : entry.Character;
         }
@@ -2439,7 +2450,7 @@ namespace SlotsInstaller
             foreach (ModComponent c in package.Components)
             {
                 OptionNode node = componentNodes[c.Id]; OptionNode parent;
-                if (c.ParentId != null && componentNodes.TryGetValue(c.ParentId, out parent) && !Object.ReferenceEquals(node, parent) && !WouldCycle(node, parent)) parent.Nodes.Add(node);
+                if (c.ParentId != null && componentNodes.TryGetValue(c.ParentId, out parent) && !Object.ReferenceEquals(node, parent) && !WouldCycle(node, parent)) { parent.Nodes.Add(node); if (package.Suite != null && !((ModComponent)parent.Tag).IsDummy) node.Inset = 20; }
                 else roots.Add(node);
             }
             // The user, 13 Nov 2026, of a bundle whose first row was an option with files and with options under it (so a
@@ -2796,7 +2807,8 @@ namespace SlotsInstaller
                 planDetails.Text = !named ? "Choose a character and outfit name to install." : duplicate != null ? DuplicateText(duplicate) + (String.Equals(duplicate.Name, outfitName.Text.Trim(), StringComparison.OrdinalIgnoreCase) ? " · Install updates it" : " · installing again adds another extra outfit") : (needs.Count > 0 ? NeedsText() + " · " : Utilities.FriendlyBytes(plan.TotalBytes) + " · " + (inGameText ?? plan.Overrides.Count + " overrides") + " · ") + (plan.Warnings.Count > 0 ? "View notes" : "Selection reviewed");
                 // What the ticks leave out no longer blocks Install (1.0.19), so it is said where it is seen.
                 if (named && (duplicate != null || needs.Count > 0)) detailColor = Palette.Accent;
-                tip = String.Join(Environment.NewLine, (duplicate == null ? new string[0] : new[] { DuplicateText(duplicate) + "." }).Concat(inGameTip == null ? new string[0] : new[] { inGameTip }).Concat(plan.Warnings).Concat(plan.Overrides.Select(o => o.Path + ": " + o.Previous + " → " + o.Winner)));
+                if (named && duplicate == null && needs.Count == 0 && plan.Unfit.Count > 0) { planDetails.Text = FitCheck.SeeReport(plan.Unfit); detailColor = Palette.Accent; }
+                tip = String.Join(Environment.NewLine, plan.Unfit.Concat(duplicate == null ? new string[0] : new[] { DuplicateText(duplicate) + "." }).Concat(inGameTip == null ? new string[0] : new[] { inGameTip }).Concat(plan.Warnings).Concat(plan.Overrides.Select(o => o.Path + ": " + o.Previous + " → " + o.Winner)));
             }
             planDetails.ForeColor = detailColor;
             
@@ -2927,9 +2939,9 @@ namespace SlotsInstaller
 
         private void RefreshInstalled(string completionStatus = null)
         {
-            string root = config.CostumeRoot, gameRoot = config.GameRoot;
+            string root = config.CostumeRoot, gameRoot = config.GameRoot, sevenZip = config.SevenZipPath;
             keepUndo = true;   // the refresh reports a result; it is not a new change
-            try { Work("Reading installed outfits…", delegate { SyncGameNameDefaults(gameRoot, root); using (InstallMetrics.Measure("installed refresh")) return WithChangedSources(new ScanResult { Installed = Installer.ListInstalled(root), Game = LoadGameRows(true), Removed = ReadRemovedUsage(root) }); }, RefreshInstalledDone(completionStatus)); }
+            try { Work("Reading installed outfits…", delegate { SyncGameNameDefaults(gameRoot, root, sevenZip); string linked = RefreshLinked(root, sevenZip); using (InstallMetrics.Measure("installed refresh")) return WithChangedSources(new ScanResult { Linked = linked, Installed = Installer.ListInstalled(root), Game = LoadGameRows(true), Removed = ReadRemovedUsage(root) }); }, RefreshInstalledDone(completionStatus)); }
             finally { keepUndo = false; }
         }
         private Action<ScanResult> RefreshInstalledDone(string completionStatus)
@@ -2937,8 +2949,14 @@ namespace SlotsInstaller
             return delegate(ScanResult scan)
             {
                 installed = scan.Installed; KeepModWords(); ApplySuggestedName(); UseRemovedUsage(scan.Removed); changedSources = scan.Changed ?? changedSources; ApplyGameRows(scan.Game); FillInstalled(); ApplyFilters(); UpdateLibraryUninstall(); modList.Invalidate();
-                if (completionStatus != null) SetSharedStatus(completionStatus, completionStatus.Contains("wasn't saved") || completionStatus.Contains("Not restored") || completionStatus.Contains("was not installed:") || completionStatus.Contains("The game files are not clean yet") ? Palette.Accent : Palette.Green);   // 2.4.2: a warning is not a green success
+                if (completionStatus != null)
+                {
+                    Color shown = completionStatus.Contains("wasn't saved") || completionStatus.Contains("Not restored") || completionStatus.Contains("was not installed:") || completionStatus.Contains("The game files are not clean yet") ? Palette.Accent : Palette.Green;   // 2.4.2: a warning is not a green success
+                    SetSharedStatus(completionStatus, shown);
+                    if (currentPage == settingsPage) SetPageStatus(settingsPage, completionStatus, shown);   // 22 Dec 2026: started from a Settings button: the result shows there too
+                }
                 else SetPageStatus(installedPage, ReplacePlanner.N(installed.Count, "extra outfit"));
+                if (scan.Linked != null) SetSharedStatus((completionStatus == null ? "" : completionStatus + " · ") + scan.Linked, Palette.Accent);
                 ShowInstalledSelection();
                 if (BatchVisible) UpdateBatchUi();
             };
@@ -3635,7 +3653,7 @@ namespace SlotsInstaller
                 List<string> paths = settingsLibraries.Items.Cast<string>().Select(Path.GetFullPath).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
                 string missing = paths.FirstOrDefault(p => !Directory.Exists(p));
                 if (missing != null) throw new InvalidOperationException("Library folder not found: " + missing);
-                config.GameRoot = Path.GetFullPath(game); config.SevenZipPath = seven; config.Libraries = paths; config.Save(); SevenZipTool.ClearCache();
+                config.GameRoot = Path.GetFullPath(game); config.SevenZipPath = seven; config.Libraries = paths; config.Save(); SevenZipTool.ClearCache(); OutfitLinks.Settle(config.GameRoot);
                 UpdateLocation(); UpdateDestination(); settingsStatus.Text = paths.Count == 1 ? "Saved · 1 library" : String.Format("Saved · {0} libraries", paths.Count); settingsStatus.ForeColor = Palette.Green;
                 RefreshLibrary();
             }
@@ -3859,7 +3877,7 @@ namespace SlotsInstaller
             if (Lang.IsEnglish) return;
             Lang.Keep(library.SelectMany(e => new[] { e.Name, e.DisplayName, e.CustomName, Path.GetFileNameWithoutExtension(e.SourcePath ?? "") }.Concat(e.OptionNames).Concat(e.Authors)));
             Lang.Keep(installed.SelectMany(o => new[] { o.Name, o.LoaderOutfitName }));
-            if (shown != null) Lang.Keep(new[] { shown.Name }.Concat(shown.Components.SelectMany(c => new[] { c.Name, c.Description, c.Author })));
+            if (shown != null) Lang.Keep(new[] { shown.Name }.Concat(shown.Components.Where(c => shown.Suite == null).SelectMany(c => new[] { c.Name, c.Description, c.Author })));   // the Mod Suite's option names are the Manager's own
         }
 
         private void Error(Exception exception)
@@ -3871,6 +3889,7 @@ namespace SlotsInstaller
             // 1.5 review: a clean-up that stopped after it turned mods off: the rows show that at once (the message stays).
             if (exception is CleanupStoppedException && screenshotFile == null) { RefreshInstalled(exception.Message); return; }
             SetPageStatus(currentPage, exception.Message, Palette.Red);
+            if (exception is SevenZipMissingException) AskForSevenZip();   // the banner with its button, also for a dropped mod
             if (screenshotFile != null) { Environment.ExitCode = 1; Close(); return; }
             // 2.4.1: errors are inline (the status strip, red): the cause and the next step, no popup.
         }

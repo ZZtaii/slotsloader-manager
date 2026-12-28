@@ -370,7 +370,7 @@ namespace SlotsInstaller
 
         private void InstallOne(LibraryEntry entry, BatchInstallContext ctx, ref bool converted, out string state, out string detail)
         {
-            ModPackage p = PackageReader.Load(entry.SourcePath, ctx.SevenZip);
+            ModPackage p = ModSuite.Offer(PackageReader.Load(entry.SourcePath, ctx.SevenZip), ctx.Engine);
             if (IsSlotsLoaderPackage(p)) { state = BatchStates.Skipped; detail = "Slotsloader installs on its own: open it and press Install"; return; }
             // 25 Nov 2026: a stage mod in an Extra queue is an Extra stage (StageMods.cs): its one option, else it waits for
             // the user to tick the variants (no guess which of several they want).
@@ -401,7 +401,7 @@ namespace SlotsInstaller
                 ReplacePlan prepared;
                 ReplaceMod mod = ReplacePlanner.PrepareAndInstall(plan, ctx.SevenZip, ctx.Engine, name, false, null, out prepared);
                 ctx.ReplacedSources.Add(entry.SourcePath);
-                state = BatchStates.Installed; detail = "Replace original · " + ReplacePlanner.N(mod.Files.Count, "file") + options;
+                state = BatchStates.Installed; detail = "Replace original · " + ReplacePlanner.N(mod.Files.Count, "file") + options + (prepared.Items.Any(i => FitCheck.IsNote(i.Text)) ? " · Its parts may not fit together: see its Report in the Library" : "") + (prepared.Items.Any(i => TextureLinks.IsNote(i.Text)) ? " · Another mod replaced textures it uses: see its Report in the Library" : "");
                 return;
             }
             string character = p.Character;
@@ -410,9 +410,10 @@ namespace SlotsInstaller
             if (!ctx.TakenNames.TryGetValue(character, out taken)) ctx.TakenNames[character] = taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             string baseName = PresetInstaller.CleanName(p.Name), unique = baseName; int n = 2;
             while (taken.Contains(unique)) unique = baseName + " " + n++;
+            bool unfit = FitCheck.Notes(plan, ctx.SevenZip, ctx.Engine.GameRoot).Count > 0;
             InstallResult result = Installer.Install(plan, ctx.Root, character, unique, ctx.SevenZip, false);
             taken.Add(unique); ctx.ExtraSources.Add(entry.SourcePath);
-            state = BatchStates.Installed; detail = character + " · " + unique + " · " + ReplacePlanner.N(result.FileCount, "file") + options;
+            state = BatchStates.Installed; detail = character + " · " + unique + " · " + ReplacePlanner.N(result.FileCount, "file") + options + (unfit ? " · Its parts may not fit together: see its Report in the Library" : "");
         }
         // " · Main + Red" for a bundle (the options it got), "" for a one-option mod.
         private static string OptionText(CompositionPlan plan)
@@ -465,6 +466,7 @@ namespace SlotsInstaller
                 try
                 {
                     if (keepFiles) Engine().KeepArchivePayloads(new[] { item.Entry.SourcePath });
+                    OutfitLinks.BeforeSourceGoes(new[] { item.Entry.SourcePath }, config.CostumeRoot, config.SevenZipPath);   // 25 Dec 2026
                     outcome = LibraryDelete.Run(item.Entry.SourcePath, libraries, kept, bin, permanent);
                 }
                 catch (OperationCanceledException) { outcome = new LibraryDelete.Outcome { Error = "Cancelled" }; }

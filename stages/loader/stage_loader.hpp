@@ -82,7 +82,8 @@ const std::vector<sound_mods::VoiceSlot>& stage_loader_voice();
 // The VFX slots of reframework\vfx_mods that the stage pak holds the copies of, "key\tfighter\tname\tcontainers\n" each (vfx_mods.hpp,
 // SF6VfxSlots_List). cap must hold the text and its NUL: returns its length, the length needed when cap is too small (nothing written),
 // -1 before the loader ran.
-int stage_loader_vfx_list(char* buf, int cap);
+// merged: the merged slots instead (SF6VfxSlots_Merged).
+int stage_loader_vfx_list(char* buf, int cap, bool merged = false);
 // Every stage's root level scenes (level/scene/ess/<ess>v.scn.20 and its _high copy, asked for before the stage's other scenes),
 // pak hash -> stage id, from the stage index: the redirect knows from them which stage loads (StageVariant::borrowed).
 const std::vector<std::pair<uint64_t, uint32_t>>& stage_loader_roots();

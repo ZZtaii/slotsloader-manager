@@ -13,11 +13,12 @@ namespace SlotsInstaller
     // old texture suffixes and wrong texture mip-table pitches.
     internal sealed class FixResult
     {
-        internal string Kind = "";        // crc, layout, mip, miprows, suffix, path, stale, badmip
+        internal string Kind = "";        // crc, layout, mip, miprows, suffix, path, stale, badmip, gamecopy
         internal string Message = "";
         internal int Count;
         internal bool Changed;
         internal bool Warning;
+        internal List<KeyValuePair<string, string>> Moved;   // TextureLinks.cs: each link's old place and its new one, bare paths
     }
 
     internal static class ModFixes
@@ -430,7 +431,12 @@ namespace SlotsInstaller
             // signature migrations (PakModFixes.cs). Their types are not the colour types, so the repairs below still apply.
             if (path != null && ReplaceEngine.IsPatchPakPath(path)) return PakModFixes.UpgradePak(ref data, reference);
             // 7 Dec 2026: a material file saved for an older shader layout (MaterialUpdate.cs).
-            if (MaterialUpdate.IsMaterial(path)) return MaterialUpdate.Repair(ref data, reference, path, reference == null ? null : reference.ModPaths);
+            if (MaterialUpdate.IsMaterial(path))
+            {
+                results.AddRange(MaterialUpdate.Repair(ref data, reference, path, reference == null ? null : reference.ModPaths));
+                FixResult links = TextureLinks.Repair(ref data, reference); if (links != null) results.Add(links);   // 28 Dec 2026
+                return results;
+            }
             if (path != null && PakModFixes.IsSceneLike(path)) results.AddRange(PakModFixes.UpgradeFile(ref data, reference));
             if (path != null && path.EndsWith(".pfb.17", StringComparison.OrdinalIgnoreCase)) return results;
             if (path != null && path.EndsWith(".scn.20", StringComparison.OrdinalIgnoreCase))
@@ -449,6 +455,8 @@ namespace SlotsInstaller
             }
             if (Magic(data, "TEX"))
             {
+                byte[] own = TextureHalves.GameCopy(data, reference, path);   // 28 Dec 2026
+                if (own != null) { data = own; results.Add(new FixResult { Kind = "gamecopy", Count = 1, Changed = true, Message = "SF6's own picture at a lower resolution: SF6's sharper one is shown" }); return results; }
                 int fixedLevels, trimmed; int bad = TextureMipCheck(data, true, out fixedLevels, data.Length, out trimmed);
                 if (trimmed > 0) results.Add(new FixResult { Kind = "miprows", Count = trimmed, Changed = true, Message = String.Format(trimmed == 1 ? "Texture mip table repaired (1 level sized from a rounded-up height)" : "Texture mip table repaired ({0} levels sized from a rounded-up height)", trimmed) });
                 if (fixedLevels > 0) results.Add(new FixResult { Kind = "mip", Count = fixedLevels, Changed = true, Message = String.Format(fixedLevels == 1 ? "Texture mip table repaired (1 level with a wrong row pitch)" : "Texture mip table repaired ({0} levels with a wrong row pitch)", fixedLevels) });
@@ -511,13 +519,27 @@ namespace SlotsInstaller
         // far; the natives paths of the mod being fixed (a material whose shader the mod ships is left as it is).
         internal Func<string, bool> HasGameFile;
         internal Func<string, byte[]> TurnedOffGameFile;
+        internal Func<string, IEnumerable<byte[]>> TurnedOffGameFiles;   // 28 Dec 2026: every row that can have held it, read one by one: for a caller that knows the right one by its content
         internal readonly Dictionary<string, Mdf2File> Materials = new Dictionary<string, Mdf2File>(StringComparer.Ordinal);
         internal ICollection<string> ModPaths;
+        // 28 Dec 2026 (TextureLinks.cs): whether the game has a texture or a .gpbf (a bare path), in a PAK or as a loose file. Only Replace original sets
+        // it (UseLinks); the PAKs are read at the first question, so a mod without such links costs nothing.
+        internal Func<string, bool> InGame;
+        internal void UseLinks(string gameRoot, GamePaks paks)
+        {
+            Func<string, bool> lookup = null;
+            InGame = delegate(string texture)
+            {
+                if (lookup == null) lookup = (paks == null ? MaterialCheck.GameLookup(gameRoot) : MaterialCheck.GameLookup(gameRoot, paks)) ?? (t => true);   // unreadable: nothing is called missing
+                return lookup(texture);
+            };
+        }
         internal void UsePaks(PakIndex basePak, IList<PakIndex> dlc)
         {
             GameFile = PakReader(basePak, dlc);
             var all = new List<PakIndex>(); if (basePak != null) all.Add(basePak); if (dlc != null) all.AddRange(dlc.Where(p => p != null));
             HasGameFile = delegate(string path) { ulong h = PakHash.PathHash(path); return all.Any(p => p.Contains(h)); };
+            TurnedOffGameFiles = path => all.SelectMany(p => p.TurnedOffCandidates(PakHash.PathHash(path)).Select(p.Entry).Where(e => e.DecompressedSize > 0 && e.DecompressedSize <= 64L * 1024 * 1024).Select(e => p.Read(e)));
             TurnedOffGameFile = delegate(string path)
             {
                 ulong h = PakHash.PathHash(path);

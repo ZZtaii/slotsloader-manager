@@ -46,6 +46,8 @@ $testCases = @(
     @{ Name='convert'; Arguments=@('--convert-check', ('"' + (Join-Path $OutputDirectory 'convert-check') + '"')) },
     @{ Name='variants'; Arguments=@('--variants-check', ('"' + $testFixtures + '"')) },
     @{ Name='slots'; Arguments=@('--slots-check', ('"' + $testFixtures + '"')) },
+    @{ Name='links'; Arguments=@('--links-check', ('"' + (Join-Path $OutputDirectory 'links-check') + '"')) },
+    @{ Name='suite'; Arguments=@('--suite-check', ('"' + (Join-Path $OutputDirectory 'suite-check') + '"')) },
     @{ Name='queue'; Arguments=@('--queue-check', ('"' + (Join-Path $OutputDirectory 'queue-check') + '"')) },
     @{ Name='material'; Arguments=@('--material-check', ('"' + (Join-Path $OutputDirectory 'material-check') + '"')) },
     @{ Name='wording'; Arguments=@('--wording-check', ('"' + $testFixtures + '"')) },

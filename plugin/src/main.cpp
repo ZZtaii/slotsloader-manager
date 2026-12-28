@@ -14,8 +14,10 @@
 #include "name_scroll.hpp"
 #include "music_titles.hpp"
 #include "master_gain.hpp"
+#include "di_sonar.hpp"
 #include "online_playlist.hpp"
 #include "music_volume.hpp"
+#include "fg_training.hpp"
 #include "ui_retexture.hpp"
 #include "throw_kd.hpp"
 #include "voice_choice.hpp"
@@ -39,7 +41,8 @@ std::atomic<bool> g_closing{false};
 namespace menus {
 namespace {
 const char* const kKeys[kItems] = { "menu_outfit_names", "menu_fighter_settings_name", nullptr, "menu_online_outfit_row",
-                                    "menu_title_screen", "menu_interface_packs", "menu_replay_settings", "menu_music_volume" };
+                                    "menu_title_screen", "menu_interface_packs", "menu_replay_settings", "menu_music_volume",
+                                    "menu_training_music", "menu_di_sonar" };
 }
 bool shown(Item item) {
     static bool loaded = false;
@@ -134,6 +137,7 @@ void on_late_update() {
     if (menus::shown(menus::OutfitNames)) namescroll::frame();     // long names scroll in the Costume rows: its own gate (registry reads every 15 frames)
     onlineplaylist::frame();                // Online Music: Playlist values (online_playlist.cpp)
     mastergain::frame();                    // Master Volume above the game's top (master_gain.cpp)
+    disonar::frame();                       // Options' Drive Impact Sonar (di_sonar.cpp): the row; while On, the fighters' DIs -> pings mixed in master_gain.cpp
     musicvol::frame();                      // music volume per track (first: the percent it writes on a row's title is what the scroller below then measures)
     musictitles::frame();                   // the music lists' titles never squeezed (the game's own lists, every player): its own gate
     if (menus::shown(menus::TitleScreen)) titleprev::frame();      // Options' Title Screen row: its value slides, Confirm shows the pack's picture: its own gate
@@ -144,6 +148,7 @@ void on_late_update() {
     ui_retexture::frame();                  // UI packs: the textures the game keeps follow the overrides: nothing without any (ui_retexture.cpp)
     throwkd::frame();                       // Options' Throw Knockdown: normal throws' knockdown in offline Training / Versus (throw_kd.cpp): its own gate
     voicechoice::frame();                   // voice mods in the game's Character-Specific Settings: nothing without any (voice_choice.cpp)
+    fgtraining::frame();                    // Fighting Ground list: Y / T opens the game's Training shortcut box (fg_training.cpp): its own gate
 
     uint32_t ev = g_events.exchange(0, std::memory_order_acq_rel);
     if (!ev && !g_costumes_busy && !g_stages_busy && !g_rto_busy && !g_name_busy && !g_opp_busy && !nsfwopt::retext_pending()) {
@@ -160,6 +165,7 @@ void on_late_update() {
             if (menus::shown(menus::FighterName)) fsname::install_hooks();   // the outfit's name on Fighter Settings: one of the plugin's additions
             replay::install_hooks();
             throwkd::install_hooks();       // the Custom Room's Test Room (throw_kd.cpp)
+            disonar::setup();               // Drive Impact Sonar: its file, fields and volume options read; no game call hooked (di_sonar.cpp)
             // nsfwopt::setup takes the option service's callbacks for every row of ours, the interface packs' too, and makes
             // only the rows that are shown (nsfw_option.cpp): skipped when none of them is
             if (options_shown()) nsfwopt::setup();

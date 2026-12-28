@@ -61,17 +61,7 @@ L'en-tête affiche « ● Gestionnaire ouvert ». Si vos remplacements utilise
 - **Réglages → Fichiers du jeu et remplacements → Importer un préréglage .prt** reprend un préréglage de votre gestionnaire de mods. Chaque ligne est une entrée du préréglage, numérotée dans l'ordre du préréglage ; décochez une ligne pour laisser cette entrée de côté. Les entrées suivantes l'emportent sur les fichiers de remplacement partagés. L'import active les remplacements sélectionnés en haut de la liste Installés. Quand plusieurs archives correspondent à une entrée, double-cliquez sur la ligne pour en choisir une ; d'ici là, elle est ignorée. Un même téléchargement présent dans deux bibliothèques compte comme une seule correspondance.
 
 ### Tout transférer vers le Manager
-**Réglages → Fichiers du jeu et remplacements → Migrer les mods installés** transfère ici les mods actifs de votre gestionnaire de mods, en remplacements, dans le même ordre. Son dossier de mods doit faire partie de vos **Bibliothèques de mods**.
-
-**1. Vérifier.** Les mods sont listés dans l'ordre d'installation : un mod installé plus tard l'emporte sur les fichiers partagés. Pour **À vérifier**, utilisez **Trouver l'archive** ou **Trouver le dossier** pour désigner son téléchargement. Choisissez ensuite **Lancer la migration** : le Manager vérifie chaque fichier par rapport au jeu et enregistre le plan. Rien n'est encore désinstallé.
-
-**2. Désinstaller là-bas.** Quand il affiche **Votre configuration est enregistrée**, choisissez **Uninstall all mods** (Désinstaller tous les mods) dans votre gestionnaire de mods et fermez-le. Fermez aussi SF6.
-
-**3. Installer ici.** Le Manager continue seul : il vérifie que les fichiers d'origine du jeu sont revenus, puis installe les mods. Le dernier de la liste arrive en haut de la liste Installés.
-
-- Vous avez fermé la fenêtre ? Utilisez **Reprendre la migration** au même endroit. Gardez les téléchargements jusqu'à la fin.
-- **Oublier le plan** supprime le plan enregistré. Les mods déjà désinstallés là-bas ne sont pas réinstallés.
-- **Migration impossible** : un mod installé en PAK de patch numéroté, ou avec une autre méthode d'installation. Désinstallez-le d'abord là-bas, puis installez-le ici vous-même.
+**Migrer les mods installés**, de la version Windows, n'existe pas dans la version Linux, car votre gestionnaire de mods ne fonctionne sous Linux qu'avec des contournements. Importez plutôt son préréglage (ci-dessus), ou désinstallez ses mods là-bas et installez-les ici avec **Remplacer l'original**, dans le même ordre : un mod installé plus tard l'emporte sur les fichiers partagés.
 
 # En détail
 
@@ -113,6 +103,15 @@ Dans l'onglet Installés, **Rapport** vérifie les fichiers déployés du rempla
 
 Après une mise à jour de SF6 ou une vérification des fichiers dans Steam, l'avertissement sur les fichiers du jeu propose **Réappliquer**. Vous pouvez aussi utiliser **Réglages → Fichiers du jeu et remplacements → Tout réappliquer**. La désinstallation restaure exactement les fichiers d'origine et ne garde aucune copie : réinstallez depuis la Bibliothèque pour retrouver le mod.
 
+### SF6 Mod Suite
+
+Le ZIP tout-en-un de Wael a une case pour chaque fonction : Recording Manager, Color Mod, Custom Combos, Training Lab et Zen Mode, avec leurs éléments plus petits un peu en retrait. Cochez ce que vous voulez et appuyez sur **Installer**. Pour changer plus tard, modifiez les cases et installez à nouveau.
+
+- Votre REFramework reste tel quel. La copie de la suite n'est jamais installée.
+- Slotsloader et Native Core n'ont une case que si la copie de la suite est plus récente que la vôtre, ou si vous n'en avez pas. Chacun est installé à part, et Slotsloader reste en mode Manager.
+- **Hors ligne uniquement** arrête tout ce que la suite fait en ligne. Le jeu en ligne de SF6 reste tel quel. Dans le jeu, c'est **Désactiver les fonctions en ligne**, dans Options > Interface > Autres réglages. Il reste tel que vous l'avez réglé quand vous désinstallez la suite.
+- Un ZIP plus récent de la suite met à jour celle qui est installée et garde vos cases.
+
 ## Corrections automatiques
 > Ce que le Manager répare dans les anciens mods pendant leur installation.
 
@@ -122,6 +121,7 @@ Les mods sont faits pour le jeu tel qu'il était le jour de leur publication. Ch
 - Les fichiers de couleurs à la structure de 2023 sont convertis à la structure actuelle.
 - Les textures à l'ancien suffixe `.tex.143230113`, et les meshes à un suffixe plus ancien, sont renommés à la version actuelle.
 - Les tables de mips de texture au pas de ligne erroné, ou dont des niveaux sont dimensionnés d'après une hauteur arrondie au-dessus, sont réparées. Les installations en stage ajouté reçoivent la même correction.
+- Une texture qui est l'image d'origine de SF6 en plus basse résolution est remplacée par la version plus nette de SF6. Les images propres au mod restent telles quelles.
 - Les fichiers de pastilles de couleur obsolètes de l'écran de sélection sont reconstruits à partir du fichier actuel du jeu, en gardant les couleurs du mod.
 - Les fichiers de stage et de scène dont la signature de type date d'avant une mise à jour du jeu reçoivent la signature actuelle, y compris dans le `.pak` du mod, quand les fichiers du jeu montrent que la structure n'a pas changé. Les installations en stage ajouté reçoivent la même correction.
 
@@ -143,7 +143,7 @@ Le Manager vérifie automatiquement les échanges de personnage à l'installatio
 > De nouveaux emplacements de tenue grâce à Slotsloader, sans toucher aux tenues d'origine.
 
 ### Avant de commencer
-Les tenues ajoutées nécessitent REFramework et Slotsloader dans le dossier du jeu. En mode Tenue ajoutée, la ligne sous **MODE** signale quand l'un d'eux manque ou n'est pas à jour. Un clic sur la ligne installe ce qui manque parmi REFramework, Slotsloader et Native Core ; si votre gestionnaire de mods externe a installé REFramework, la ligne indique de le mettre à jour depuis celui-ci. **Réglages → Fichiers du jeu et remplacements → REFramework et Slotsloader** propose le même bouton.
+Les tenues ajoutées nécessitent REFramework et Slotsloader dans le dossier du jeu. En mode Tenue ajoutée, la ligne sous **MODE** signale quand l'un d'eux manque ou n'est pas à jour. Un clic sur la ligne installe ce qui manque parmi REFramework, Slotsloader, Native Core et 7-Zip (pour les mods RAR et 7Z) ; si votre gestionnaire de mods externe a installé REFramework, la ligne indique de le mettre à jour depuis celui-ci. **Réglages → Fichiers du jeu et remplacements → REFramework et Slotsloader** propose le même bouton. **Désinstaller les dépendances** y retire le Slotsloader et le Native Core installés par ce Manager, si vous ne faites que remplacer des tenues. REFramework, vos mods et les fichiers de vos tenues ajoutées restent ; **Installer les dépendances** les remet.
 
 ### Emplacements et nom de la tenue
 - **PERSONNAGE** est le combattant auquel le mod est destiné. Le Manager ne transfère pas un mod vers un autre combattant.
@@ -178,6 +178,8 @@ Un mod de stage s'ouvre avec **MODE** proposant **Stage ajouté** (nécessite le
 ### Ajouter à la tenue
 **Ajouter à la tenue** copie uniquement les options cochées (une coiffure d'un pack, par exemple) dans une tenue ajoutée déjà installée par le Manager. Les fichiers de même nom sont remplacés et rien d'autre ne change. Les fichiers faits pour un autre emplacement de tenue ne peuvent pas y aller : ces tenues ne peuvent donc pas être choisies. La page Installés montre ce qui a été ajouté ; **Pièces ajoutées** les réordonne ou les retire (celle du haut l'emporte).
 
+Un mod de VFX d'un personnage, par exemple de nouveaux projectiles, peut ainsi aller sur une seule tenue ajoutée : ouvrez-le, choisissez **Tenue ajoutée**, puis **Ajouter à la tenue**. Seule cette tenue les montre. Les mods de tenue qui ont leurs propres VFX les apportent aussi. Les VFX communs à tous les personnages, comme les étincelles des coups, restent ceux du jeu : utilisez **Remplacer l'original** pour ceux-là.
+
 ### Modifier les options
 Sur la page Installés, sélectionnez une tenue ou un remplacement et cliquez sur **Options**. Toutes les options de son mod sont listées, celles installées marquées « installée » ; cochez-en d'autres et cliquez sur **Utiliser**. Annuler remet les précédentes. Shift+clic ouvre plutôt la Bibliothèque. Deux emplacements ou plus issus d'un même mod apparaissent sur une seule ligne « N emplacements » ; cliquez sur sa flèche pour voir chaque emplacement.
 
@@ -189,6 +191,9 @@ L'icône de dé (**Liste aléatoire**) définit ce que choisit Aléatoire : **D
 
 ### Recettes de tenue
 Une recette décrit une tenue : son mod, ses options et les pièces ajoutées par-dessus, dans l'ordre. Sur la page Installés, l'icône **Recettes** (ou **Recettes** sur une tenue) les liste : **Installer en tenue ajoutée** crée une nouvelle tenue à partir de l'une d'elles, et **Nouvelle recette** ouvre l'éditeur, rempli avec la tenue sélectionnée et ses pièces ajoutées. Une recherche « recettes » ou « rc » trouve les tenues qui correspondent à une recette.
+
+### Gagner de la place sur le disque
+Slotsloader copie vos tenues ajoutées dans son propre PAK de tenues : leurs fichiers prennent donc deux fois la place. Le réglage **Gagner de la place** de la version Windows vide les grandes textures de `reframework\costume_mods` une fois qu'elles sont dans ce PAK. Il n'existe pas dans la version Linux, car Wine et Proton ne savent pas vider un fichier de cette façon. Gardez tout de même vos mods dans la Bibliothèque de mods : une tenue modifiée ou abîmée se réinstalle depuis là.
 
 ### Jouer sans mods un moment
 Réglages → Fichiers du jeu et remplacements → **Désactiver les mods de tenue** désactive les remplacements et les tenues ajoutées. Les mods utilitaires restent actifs. Le même bouton, ou le bandeau, les réactive.
@@ -241,14 +246,14 @@ Les tenues ajoutées installées et leurs pièces ajoutées, les remplacements, 
 ## Mises à jour
 > Comment le Manager et Slotsloader restent à jour.
 
-Au démarrage et une fois par jour, le Manager vérifie sur GitHub s'il existe un nouveau Manager ou un Slotsloader approuvé. Si c'est le cas, un avis apparaît en bas à droite avec **Mettre à jour**, **Nouveautés**, **Ignorer cette version** et ✕. Rien ne s'installe avant que vous cliquiez sur **Mettre à jour**.
+Au démarrage et une fois par jour, le Manager vérifie sur GitHub s'il existe un nouveau Manager ou un Slotsloader approuvé. Si c'est le cas, un avis en bas à droite indique ce qu'elle apporte, avec **Mettre à jour**, **Nouveautés**, **Ignorer cette version** et ✕. Rien ne s'installe avant que vous cliquiez sur **Mettre à jour**.
 
 - **Mise à jour du Manager :** télécharge la version, vérifie son SHA-256, remplace les fichiers du programme et redémarre. Vos réglages et données dans `Data` sont conservés. La version précédente est gardée : Manager fermé, lancez `& '.\Slotsloader Manager.exe' update-rollback` dans PowerShell depuis son dossier pour la rétablir.
-- **Mise à jour de Slotsloader :** proposée pour un Slotsloader installé par le Manager. Elle passe par la vérification et s'installe par-dessus l'ancienne version, à la même priorité. Fermez d'abord SF6. Si une approbation est retirée, **Revenir** est proposé.
+- **Mise à jour de Slotsloader :** proposée pour un Slotsloader installé par le Manager. Elle passe par la vérification et s'installe par-dessus l'ancienne version, à la même priorité. Fermez d'abord SF6. Si une approbation est retirée, **Revenir** est proposé ; ✕ ou **Ignorer cette version** ferme cette proposition jusqu'à ce qu'une autre version soit approuvée.
 - **Mise à jour de Native Core :** proposée pour un Native Core installé par le Manager, quand une version plus récente est approuvée.
 - **Slotsloader installé hors du Manager :** **Installer** dans l'avis permet d'appliquer les réglages du Manager. Avec un autre gestionnaire de mods, désactivez d'abord son entrée Slotsloader.
 
-**Réglages → Slotsloader** propose **Vérifier automatiquement (chaque jour)**, **Inclure les versions de test** (préversions du Manager) et **Vérifier**.
+**Réglages → Slotsloader** propose **Vérifier chaque jour**, **Inclure les versions de test** (préversions du Manager) et **Vérifier**, qui affiche aussi une version que vous avez ignorée ou une proposition **Revenir** que vous avez fermée.
 
 # En cas de problème
 
@@ -273,6 +278,8 @@ Sélectionnez la tenue. Sa ligne indique ce que Slotsloader en a fait :
 - Une variante est désactivée. Une archive à plusieurs variantes déposée dans `costume_mods` a une liste **VARIANTES** dans ses détails sur la page Installés.
 - Un combattant a plus de 100 tenues. Celles au-delà de la 100e sont laissées de côté et nommées dans le journal.
 - Les mods de couleurs seules, et les mods faits uniquement de textures sans modèle, ne donnent aucune tenue. Ils modifient une tenue d'origine, ce que fait **Remplacer l'original**.
+- « Textures manquantes » : suivez le Rapport : cochez une option, installez son mod principal ou réinstallez le mod.
+- Le Manager indique « Les pièces ne vont pas ensemble » : le modèle et son fichier de matériau ne viennent pas de la même tenue. Le Rapport dit quelle pièce et quoi faire : cochez une option qu'il nomme, ou désinstallez d'abord l'autre mod de cette tenue.
 
 ## Le jeu ne démarre pas ou écran noir
 > Commencez par la plus petite correction annulable, et n'allez plus loin que si nécessaire.
@@ -326,7 +333,7 @@ Une mise à jour de SF6 ou une vérification des fichiers dans Steam rétablit l
 > Pourquoi le Manager ne remplace pas de fichiers pour l'instant, et comment le réactiver.
 
 ### Votre gestionnaire de mods externe a des mods installés
-Un bandeau en haut indique **Remplacer l'original est désactivé** tant qu'il a des mods installés, avec **Migrer les mods ici** ; le pied de page le signale aussi. Le Rapport ajoute « …installés : seuls Tenue ajoutée, Slotsloader, Native Core et REFramework s'installent ici. » En mode Tenue ajoutée, la ligne **MODE** affiche « Remplacement désactivé » avant même que vous changiez de mode.
+Un bandeau en haut indique **Remplacer l'original est désactivé** tant qu'il a des mods installés ; le pied de page le signale aussi. Le Rapport ajoute « …installés : seuls Tenue ajoutée, Slotsloader, Native Core et REFramework s'installent ici. » En mode Tenue ajoutée, la ligne **MODE** affiche « Remplacement désactivé » avant même que vous changiez de mode.
 
 Cela évite que deux gestionnaires modifient les mêmes fichiers du jeu. Pendant ce temps :
 
@@ -393,7 +400,7 @@ Le nettoyage ne démarre pas tant que votre gestionnaire de mods externe liste e
 ## Les mods RAR ou 7Z ne s'ouvrent pas
 > Comment le Manager trouve 7-Zip, et que faire quand une archive ne se lit pas.
 
-Les fichiers ZIP et les dossiers fonctionnent sans 7-Zip. Les archives RAR et 7Z se lisent avec 7-Zip ; s'il n'y en a pas, le Manager télécharge sa propre copie dans son dossier `7-Zip` la première fois qu'il en a besoin.
+Les fichiers ZIP et les dossiers fonctionnent sans 7-Zip. Les archives RAR et 7Z se lisent avec 7-Zip. S'il n'est pas installé, la Bibliothèque affiche un bouton **Installer 7-Zip** : un clic télécharge la copie du Manager dans son dossier `7-Zip`. **Installer les dépendances** dans les Réglages l'installe aussi ; vous pouvez également installer 7-Zip vous-même.
 
 ### Quel 7-Zip est utilisé
 **Réglages → Général → 7-Zip (RAR et 7Z)** peut rester vide (« Automatique »). La ligne en dessous indique quel 7-Zip est utilisé :
@@ -404,7 +411,7 @@ Les fichiers ZIP et les dossiers fonctionnent sans 7-Zip. Les archives RAR et 7Z
 - Sinon, la copie du Manager (« Utilise le 7-Zip du Manager »).
 
 ### Messages d'erreur
-- « Les archives RAR et 7Z nécessitent 7-Zip, qui n'est pas installé… » : le Manager n'a pas pu télécharger sa copie (le message dit pourquoi ; il réessaie quelques minutes plus tard). Vérifiez votre connexion, ou installez 7-Zip.
+- « Les mods RAR et 7Z ont besoin de 7-Zip, qui n'est pas installé… » : cliquez sur **Installer 7-Zip** dans la Bibliothèque. Si le téléchargement échoue, le message dit pourquoi : vérifiez votre connexion et cliquez à nouveau, ou installez 7-Zip vous-même.
 - « Introuvable à cet emplacement · videz le champ pour trouver 7-Zip automatiquement » : le chemin indiqué dans les Réglages est faux. Videz le champ.
 - « Données ZIP compressées endommagées… » ou une taille incorrecte : le téléchargement est endommagé. Téléchargez à nouveau le mod.
 

@@ -75,10 +75,14 @@ struct SwapResult {
     bool ok = false;
     std::string why;
     std::vector<std::string> backups;   // the old copies kept (relative paths): pending_cleanup
+    std::vector<std::string> others;    // another program's proxy taken out of amd_ags_x64.dll: its new name (kAgsChain or an
+                                        // ags_aside_name, update_logic.hpp); never cleaned up
     int replaced = 0, added = 0, kept = 0, same = 0, dirs = 0;
 };
 // For each staged file: kept (KeepIfPresent and the game has one), left (same bytes), or the game's file renamed to
-// <name>.old-<from> and the staged one moved in its place. Any failure: every step undone, in reverse. The journal is written first and
+// <name>.old-<from> and the staged one moved in its place; amd_ags_x64.dll holding another program's proxy (update_pe.hpp
+// file_is_other_proxy): that one renamed to amd_ags_x64_chain.dll instead, or aside when a chain file is there (SwapResult::others).
+// Any failure: every step undone, in reverse. The journal is written first and
 // removed at the end, so that a crash in the middle is undone at the next start (recover_journal). fail_at: tests only, the step that
 // fails (-1: none).
 SwapResult swap_in(const std::wstring& root, const std::wstring& tree, const Staged& staged, const std::wstring& journal, int fail_at = -1);

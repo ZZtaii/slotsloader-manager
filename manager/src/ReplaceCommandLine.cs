@@ -11,7 +11,7 @@ namespace SlotsInstaller
     // Data folder (beside the executable) and safety checks as the app window.
     internal static class ReplaceCommandLine
     {
-        internal static readonly string[] Commands = { "replace-plan", "replace-install", "replace-status", "replace-list", "replace-enable", "replace-disable", "replace-move", "replace-restore-all", "replace-vanilla", "replace-cleanup", "replace-mods-off", "replace-mods-on", "replace-method", "replace-uninstall", "replace-reapply", "replace-keep-changes", "preset-map", "replace-restore-original", "manager-status", "manager-uninstall", "manager-restore", "loader-fetch", "setup-tools","loader-pak-remove", "update-check", "update-install", "update-rollback", "pak-repair", "variants", "loader-flags", "fluffy-status", "fluffy-uninstall", "fluffy-restore" };
+        internal static readonly string[] Commands = { "replace-plan", "replace-install", "replace-status", "replace-list", "replace-enable", "replace-disable", "replace-move", "replace-restore-all", "replace-vanilla", "replace-cleanup", "replace-mods-off", "replace-mods-on", "replace-method", "replace-uninstall", "replace-reapply", "replace-keep-changes", "preset-map", "replace-restore-original", "manager-status", "manager-uninstall", "manager-restore", "loader-fetch", "setup-tools", "uninstall-tools", "loader-pak-remove", "update-check", "update-install", "update-rollback", "pak-repair", "variants", "loader-flags", "fluffy-status", "fluffy-uninstall", "fluffy-restore" };
         // 2.5.1: the fluffy-* names keep working (left out of the help).
         internal static readonly Dictionary<string, string> Aliases = new Dictionary<string, string> { { "fluffy-status", "manager-status" }, { "fluffy-uninstall", "manager-uninstall" }, { "fluffy-restore", "manager-restore" } };
 
@@ -20,7 +20,7 @@ namespace SlotsInstaller
             internal string Command, Source, Game, Name, Method, Set, Json, Target, Root, SevenZip = @"C:\Program Files\7-Zip\7z.exe", SelectionFile, Mod;
             internal bool All, CheckAgain;   // 1.0.22: replace-keep-changes
             internal List<string> Selected = new List<string>(), Libraries = new List<string>();
-            internal bool HasSelection, Yes, Permanent, NoLoader, RestoreOriginals, KeepCurrent, NoDownload, IncludePrereleases;
+            internal bool HasSelection, SavedSelection, Yes, Permanent, NoLoader, RestoreOriginals, KeepCurrent, NoDownload, IncludePrereleases;
             // 27 Nov 2026: replace-install --update, replace-enable/-disable (several targets), replace-move, replace-list --character.
             internal string Update, Above, Below, Character;
             internal int To, Up, Down;
@@ -132,7 +132,7 @@ namespace SlotsInstaller
             if (a.Command == "preset-map") return PresetMap(a);
             if (a.Command == "loader-fetch") return LoaderFetch(a);
             if (a.Command == "update-check") return UpdateCheckCommand(a);
-            if (a.Command == "update-rollback") { AppUpdater.Rollback(MainForm.AppDir, AppConfig.DataDir); Console.WriteLine("Rolled back to the previous Slotsloader Manager (" + MainForm.AppDir + "). Data was not changed."); return 0; }
+            if (a.Command == "update-rollback") { Console.WriteLine(AppUpdater.RollbackCommand() + " (" + MainForm.AppDir + ")"); return 0; }
             if (a.Command == "update-install" && !String.Equals(a.Target, "loader", StringComparison.OrdinalIgnoreCase)) return UpdateInstallManager(a);
             ReplaceEngine engine = Engine(a, out config);
             // A moved app folder: corrected Data paths are saved before a change (replace-status stays read-only).
@@ -145,9 +145,10 @@ namespace SlotsInstaller
                 case "pak-repair": return PakRepairCommandLine.Run(engine, a.Yes);   // 2.4.2 (PakRepair.cs)
                 case "update-install": return UpdateInstallLoader(a, engine);
                 case "setup-tools": return SetupTools(a, engine, config);
+                case "uninstall-tools": return UninstallTools(a, engine);
                 case "replace-plan":
                 {
-                    CompositionPlan composition = Compose(a);
+                    CompositionPlan composition = Compose(a, engine);
                     ReplacePlan plan = ReplacePlanner.Check(composition, a.SevenZip, engine);
                     Console.WriteLine(ReplacePlanner.Report(plan));
                     Console.WriteLine("PAK entries that would be invalidated (PAK method):");
@@ -166,11 +167,11 @@ namespace SlotsInstaller
                         if (old.OnlyParts != null && old.OnlyParts.Count > 0) throw new IOException("'" + old.Name + "' keeps only some parts of its options; update it in the window, which keeps those parts.");
                         if (a.Source == null) { if (String.IsNullOrEmpty(old.SourcePath)) throw new IOException("'" + old.Name + "' has no source recorded; give the archive or folder."); a.Source = old.SourcePath; }
                         // Without --select, the options it has now.
-                        if (!a.HasSelection && a.SelectionFile == null && old.SelectedIds.Count > 0) { a.HasSelection = true; a.Selected.AddRange(old.SelectedIds); }
+                        if (!a.HasSelection && a.SelectionFile == null && old.SelectedIds.Count > 0) { a.HasSelection = a.SavedSelection = true; a.Selected.AddRange(old.SelectedIds); }
                     }
                     string method = engine.CurrentMethod(state);
                     if (a.Yes && a.NoLoader) throw new ArgumentException("Use either --yes (turn the loose file loader on) or --no-loader (install with it off), not both.");
-                    CompositionPlan composition = Compose(a);
+                    CompositionPlan composition = Compose(a, engine);
                     // 2.1.0: only natives files need the loose file loader; tool-only installs never ask.
                     bool natives = composition.Files.Keys.Any(k => k.StartsWith("natives/", StringComparison.OrdinalIgnoreCase));
                     if (method == ReplaceMethods.Loose && natives)
@@ -448,12 +449,12 @@ namespace SlotsInstaller
             Console.WriteLine("Turned on REFramework's loose file loader (backup in " + engine.ConfigBackupDir + ").");
         }
 
-        private static CompositionPlan Compose(Args a)
+        private static CompositionPlan Compose(Args a, ReplaceEngine engine = null)
         {
-            ModPackage package = PackageReader.Load(a.Source, a.SevenZip);
+            ModPackage package = ModSuite.Offer(PackageReader.Load(a.Source, a.SevenZip), engine);
             List<string> selection;
             if (a.SelectionFile != null) selection = Json.Serializer().Deserialize<List<string>>(File.ReadAllText(a.SelectionFile, Encoding.UTF8));
-            else selection = a.HasSelection ? a.Selected : Composer.DefaultSelection(package, true);
+            else selection = !a.HasSelection ? Composer.DefaultSelection(package, true) : a.SavedSelection && package.Suite != null ? ModSuite.Restored(package, a.Selected) : a.Selected;
             CompositionPlan plan = Composer.Plan(package, selection, true);
             if (!plan.CanInstall) throw new IOException("The selection cannot be installed: " + String.Join(" ", plan.Errors) + " Run list-options to choose --select options.");
             return plan;
@@ -637,7 +638,7 @@ namespace SlotsInstaller
             if (!a.Yes) { Console.WriteLine("Nothing changed: add --yes to install."); return 1; }
             LoaderFile file = LoaderRelease.FindLocal(pin, new string[0], LoaderRelease.DownloadDir) ?? LoaderRelease.Download(pin, LoaderRelease.DownloadDir);
             a.Source = file.Path;
-            CompositionPlan composition = Compose(a);
+            CompositionPlan composition = Compose(a, engine);
             ReplacePlan plan;
             ReplaceMod mod = ReplacePlanner.PrepareAndInstall(composition, a.SevenZip, engine, composition.Package.Name, false, record == null ? null : record.Id, true, out plan);   // 1.0.18: an update keeps its place
             UnownedSlotsFlag.Ensure(engine.GameRoot);
@@ -650,17 +651,30 @@ namespace SlotsInstaller
         private static int SetupTools(Args a, ReplaceEngine engine, AppConfig config)
         {
             FluffyInstalls fluffy = engine.Fluffy();
-            SetupNeeds needs = GameSetup.Needs(ToolStatus.Detect(engine.GameRoot, fluffy), engine.LoadState(), fluffy, UpdateCheck.CoreInstallPin(UpdateSettings.Load()));
+            SetupNeeds needs = GameSetup.WithSevenZip(GameSetup.Needs(ToolStatus.Detect(engine.GameRoot, fluffy), engine.LoadState(), fluffy, UpdateCheck.CoreInstallPin(UpdateSettings.Load())), a.SevenZip);
             if (needs.TurnedOff.Count > 0) Console.WriteLine("Turned off on the Installed page (not installed again; turn it back on there): " + GameSetup.Join(needs.TurnedOff) + ".");
             if (!needs.Any) { Console.WriteLine(needs.TurnedOff.Count > 0 ? "Nothing else to install." : "REFramework, Slotsloader and Native Core are all in the game folder: nothing to install."); return 0; }
             LoaderPin pin = LoaderRelease.Pin != LoaderPin.Release ? LoaderRelease.Pin : UpdateCheck.InstallPin(UpdateSettings.Load().ApprovedLoader());
             Console.WriteLine("To install" + (needs.CoreUpdate || needs.ReFrameworkUpdate ? " or update" : "") + ": " + needs.Text() + (needs.CoreUpdate ? " (Native Core " + UpdateCheck.ShortVersion(needs.CoreFrom) + " -> " + needs.CorePin.Version + ")" : "") + ".");
             if (!a.Yes) { Console.WriteLine("Nothing changed: add --yes to install."); return 1; }
-            if (GameProcesses.Probe.IsGameRunning()) { Console.Error.WriteLine("Close SF6 first."); return 1; }
+            if (needs.Game && GameProcesses.Probe.IsGameRunning()) { Console.Error.WriteLine("Close SF6 first."); return 1; }
             List<string> libraries = a.Libraries.Count > 0 ? a.Libraries : config.Libraries;
             SetupResult r = GameSetup.Run(engine, needs, pin, libraries, a.SevenZip, LoaderRelease.DownloadDir);
             Console.WriteLine(r.Message);
             return r.Failed == null ? 0 : 1;
+        }
+        // 22 Dec 2026: Settings' "Uninstall dependencies": the Manager's Slotsloader and Native Core; REFramework stays.
+        private static int UninstallTools(Args a, ReplaceEngine engine)
+        {
+            DependencyRecords found = DependencyRecords.Of(ToolStatus.Detect(engine.GameRoot), engine.LoadState());
+            if (!found.Any) { Console.WriteLine(("This Manager has no Slotsloader or Native Core installed. " + found.LeftText()).Trim()); return 0; }
+            Console.WriteLine("To uninstall: " + GameSetup.Join(found.Names) + ". REFramework stays.");
+            if (!a.Yes) { Console.WriteLine("Nothing changed: add --yes to uninstall."); return 1; }
+            if (GameProcesses.Probe.IsGameRunning()) { Console.Error.WriteLine("Close SF6 first."); return 1; }
+            string message = WithDrift(a, delegate(DriftChoice c) { return engine.UninstallDependencies(found, c, RecycleBin.Current); });
+            if (message == null) return 1;
+            Console.WriteLine(("Uninstalled " + GameSetup.Join(found.Names) + ". " + message).Trim());
+            return 0;
         }
         private static int UpdateInstallManager(Args a)
         {
@@ -709,6 +723,7 @@ namespace SlotsInstaller
             Console.WriteLine("  update-rollback                      put back the Slotsloader Manager files kept before the last update");
             Console.WriteLine("  loader-fetch [--library <dir> ...] [--no-download]   the pinned Slotsloader " + LoaderRelease.Pin.Version + " zip: found by SHA-256 in the libraries or Data\\downloads, else downloaded from GitHub and verified; prints the source, path and hash (installs nothing)");
             Console.WriteLine("  setup-tools [--library <dir> ...] [--yes]   installs whatever of REFramework, Slotsloader and Native Core is missing (the window's one-click setup); without --yes it only lists them");
+            Console.WriteLine("  uninstall-tools [--yes] [--restore-originals|--keep-current]   uninstalls the Slotsloader and Native Core this Manager installed (Settings' Uninstall dependencies); REFramework stays");
             Console.WriteLine("Changes refuse while SF6 runs (loose natives files excepted); PAK-method changes and manager-uninstall/-restore refuse while the external mod manager runs. The app's Data folder beside this executable is used.");
         }
     }

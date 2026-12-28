@@ -428,7 +428,15 @@ namespace SlotsInstaller
         // ---- translating --------------------------------------------------------------------------------------------
 
         // The text as it should show: the translation, or the text itself.
-        internal static string T(string s)
+        internal static string T(string s) { return Drawn(Text(s)); }
+        // Linux: Inter lacks these four signs, and nothing else draws them there (a box, or "..." on a small button): its nearest ones.
+        private static readonly char[] NotInInter = { '\u25B8', '\u25BE', '\u25D0', '\u2715' };   // small triangles right and down, half circle, X
+        internal static string Drawn(string shown)
+        {
+            if (!LinuxPlatform.IsLinux || shown == null || shown.IndexOfAny(NotInInter) < 0) return shown;
+            return Produced(shown, shown.Replace('\u25B8', '\u25B6').Replace('\u25BE', '\u25BC').Replace('\u25D0', '\u25CB').Replace('\u2715', '\u00D7'));
+        }
+        private static string Text(string s)
         {
             if (String.IsNullOrEmpty(s) || IsEnglish) return s;
             string hit;
@@ -453,7 +461,8 @@ namespace SlotsInstaller
         // String.Format with a translated format: T("Installed {0} mods", n).
         // A format written for this (Lang.T("by {0}", author)) is looked up as it is, even when too short to be matched
         // in finished text. A translation the format cannot take (a stray brace) shows the English.
-        internal static string T(string format, params object[] args)
+        internal static string T(string format, params object[] args) { return Drawn(Formatted(format, args)); }
+        private static string Formatted(string format, object[] args)
         {
             string f = null;
             if (!IsEnglish && !formats.TryGetValue(format, out f)) f = null;

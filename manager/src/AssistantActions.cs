@@ -118,11 +118,13 @@ namespace SlotsInstaller
                 if (entry.Detection == "Error") { errors.Add("This mod could not be read: " + workspace.Scrub(entry.DetectionError)); return null; }
                 a.SourcePath = entry.SourcePath;
             }
-            ModPackage package = fresh ? PackageReader.Load(a.SourcePath, workspace.SevenZip) : workspace.Package(workspace.FindMod(a.ModId));
+            ModPackage package = fresh ? ModSuite.Offer(PackageReader.Load(a.SourcePath, workspace.SevenZip), workspace.Config) : workspace.Package(workspace.FindMod(a.ModId));
             a.ModName = package.Name;
             var unknown = a.OptionIds.Where(id => package.Find(id) == null).ToList();
             if (unknown.Count > 0) { errors.Add("Unknown option_id(s): " + String.Join(", ", unknown.Select(id => "'" + id + "'")) + ". Use IDs from get_mod_options."); return null; }
             if (a.OptionIds.Count == 0) a.OptionIds = Composer.DefaultSelection(package, true);
+            // 25 Dec 2026: the Mod Suite's Offline only is the player's to turn off (its box, or the game's own row), not the Assistant's.
+            if (package.Suite != null && package.Suite.Offline == true && !a.OptionIds.Contains(ModSuite.OfflineId, StringComparer.OrdinalIgnoreCase)) a.OptionIds = a.OptionIds.Concat(new[] { ModSuite.OfflineId }).ToList();
             a.OptionNames = a.OptionIds.Select(id => package.Find(id)).Where(c => c != null && !c.IsDummy).Select(c => c.Name).ToList();
             CompositionPlan plan = Composer.Plan(package, a.OptionIds, true);
             errors.AddRange(plan.StrictErrors());   // 1.0.19: the Assistant keeps the strict rules (MissingNeed)

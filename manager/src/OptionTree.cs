@@ -89,7 +89,7 @@ namespace SlotsInstaller
         {
             int index=RowIndex(node); if(index<0) return Rectangle.Empty;
             int depth=0; for(var parent=node.Parent;parent!=null;parent=parent.Parent) depth++;
-            int x=DpiMetrics.Px(this,20)+depth*indent;
+            int x=DpiMetrics.Px(this,20+node.Inset)+depth*indent;
             return new Rectangle(x,index*itemHeight+AutoScrollPosition.Y,Math.Max(0,ClientSize.Width-x),itemHeight);
         }
         internal OptionNode GetNodeAt(Point point)
@@ -255,7 +255,10 @@ namespace SlotsInstaller
         internal bool Checked {get {return selected;} set {if(selected==value)return; selected=value; if(TreeView!=null) TreeView.CheckedChanged(this);}}
         internal Rectangle Bounds {get {return TreeView==null ? Rectangle.Empty : TreeView.NodeBounds(this);}}
         // An option that has options under it but no arrow of its own: it stays open, and the header above it folds it.
-        internal bool NoToggle;        internal OptionNode(string text) {Text=text; Nodes=new OptionNodeCollection(null,this);}
+        internal bool NoToggle;
+        // Set in a bit (logical pixels): the smaller parts of a Mod Suite feature (FillComponents). Other options stand in one column.
+        internal int Inset;
+        internal OptionNode(string text) {Text=text; Nodes=new OptionNodeCollection(null,this);}
         internal void Attach(OptionTree tree,OptionNode parent) {TreeView=tree;Parent=parent;foreach(var child in Nodes) child.Attach(tree,this);}
         internal void Expand() {if(IsExpanded)return; IsExpanded=true; if(TreeView!=null)TreeView.Rebuild();}
         internal void Collapse() {if(!IsExpanded)return; IsExpanded=false; if(TreeView!=null)TreeView.Rebuild();}

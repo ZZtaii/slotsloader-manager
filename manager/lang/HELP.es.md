@@ -61,17 +61,7 @@ La cabecera muestra «● Gestor de mods abierto». Mientras tus reemplazos usen
 - **Ajustes → Archivos del juego y reemplazos → Importar preajuste externo (.prt)** trae un preajuste de tu gestor de mods. Cada fila es una entrada del preajuste, numerada en el orden del preajuste; desmarca una fila para omitir esa entrada. Las entradas posteriores ganan en los archivos de reemplazo compartidos. Al importar, los reemplazos seleccionados se activan arriba del todo en Instalados. Cuando varios archivos comprimidos coinciden con una entrada, haz doble clic en la fila para elegir uno; hasta entonces se omite. La misma descarga en dos bibliotecas cuenta como una sola coincidencia.
 
 ### Pasarlo todo al Manager
-**Ajustes → Archivos del juego y reemplazos → Migrar mods instalados** trae aquí los mods activos de tu gestor de mods como reemplazos, en el mismo orden. Su carpeta de mods tiene que ser una de tus **Bibliotecas de mods**.
-
-**1. Revisa.** Los mods aparecen en orden de instalación: un mod posterior gana en los archivos compartidos. Para los que indican **Requiere atención**, usa **Buscar comprimido** o **Buscar carpeta** para elegir su descarga. Después elige **Iniciar migración**: el Manager compara cada archivo con el juego y guarda el plan. Todavía no se desinstala nada.
-
-**2. Desinstala allí.** Cuando diga **Tu configuración está guardada**, elige **Uninstall all mods** en tu gestor de mods y ciérralo. Cierra también SF6.
-
-**3. Se instala aquí.** El Manager continúa solo: comprueba que han vuelto los archivos originales del juego y luego instala los mods. El último de la lista queda arriba del todo en Instalados.
-
-- ¿Has cerrado la ventana? Usa allí **Reanudar migración**. Conserva las descargas hasta que termine.
-- **Olvidar plan** elimina el plan guardado. Los mods que ya se desinstalaron allí no se vuelven a instalar.
-- **No se puede migrar**: un mod instalado como PAK de parche numerado o con otro método de instalación. Desinstálalo antes allí e instálalo tú aquí.
+**Migrar mods instalados**, de la versión de Windows, no está en la versión de Linux, porque tu gestor de mods solo funciona en Linux con apaños. En su lugar, importa su preajuste (arriba), o desinstala allí sus mods e instálalos aquí con **Reemplazar original**, en el mismo orden: un mod posterior gana en los archivos compartidos.
 
 # En detalle
 
@@ -113,6 +103,15 @@ En la pestaña Instalados, **Informe** comprueba los archivos desplegados del re
 
 Tras una actualización de SF6 o una comprobación de archivos de Steam, el aviso de archivos del juego ofrece **Reaplicar**. También puedes usar **Ajustes → Archivos del juego y reemplazos → Reaplicar todo**. Desinstalar restaura exactamente los archivos originales y no guarda ninguna copia, así que reinstala desde la Biblioteca para recuperar el mod.
 
+### SF6 Mod Suite
+
+El ZIP todo en uno de Wael tiene una casilla para cada función: Recording Manager, Color Mod, Custom Combos, Training Lab y Zen Mode, con sus partes más pequeñas un poco más adentro. Marca lo que quieras y pulsa **Instalar**. Para cambiarlo más tarde, cambia las casillas e instala de nuevo.
+
+- Tu REFramework se queda como está. La copia de la suite nunca se instala.
+- Slotsloader y Native Core solo tienen casilla cuando la copia de la suite es más nueva que la tuya, o si no tienes ninguna. Cada uno se instala por separado, y Slotsloader sigue en modo Manager.
+- **Solo sin conexión** detiene todo lo que la suite hace en línea. El juego en línea de SF6 sigue igual. En el juego es **Desactivar funciones en línea**, en Opciones > Interfaz > Otros ajustes. Se queda como lo dejaste al desinstalar la suite.
+- Un ZIP más nuevo de la suite actualiza la instalada y conserva tus casillas.
+
 ## Correcciones automáticas
 > Lo que el Manager repara en los mods antiguos al instalarlos.
 
@@ -122,6 +121,7 @@ Los mods se hacen para el juego tal como era el día en que se publicaron. Cada 
 - Los archivos de colores con la organización de 2023 se convierten a la organización actual.
 - Las texturas con el sufijo antiguo `.tex.143230113` y las mallas con un sufijo anterior se renombran a la versión actual.
 - Se reparan las tablas de mips de texturas con un pitch de fila incorrecto o con mips cuyo tamaño sale de una altura redondeada hacia arriba. Las instalaciones como escenario extra reciben la misma corrección.
+- Una textura que es la imagen original de SF6 en menor resolución se cambia por la más nítida de SF6. Las imágenes propias del mod se quedan como están.
 - Los archivos de muestras de color de la pantalla de selección desactualizados se reconstruyen a partir del archivo actual del juego, conservando los colores del mod.
 - Los archivos de escenarios y de escenas con una firma de tipo anterior a una actualización del juego reciben la actual, también dentro del `.pak` del mod, cuando los archivos del propio juego muestran que la organización no ha cambiado. Las instalaciones como Escenario extra reciben la misma corrección.
 
@@ -143,7 +143,7 @@ El Manager comprueba automáticamente los cambios de personaje al instalar y rei
 > Ranuras de atuendo nuevas a través de Slotsloader, con los atuendos originales intactos.
 
 ### Antes de empezar
-Los atuendos extra necesitan REFramework y Slotsloader en la carpeta del juego. En el modo Atuendo extra, la línea bajo **INSTALAR COMO** indica cuándo falta alguno o está desactualizado. Un clic en la línea instala lo que falte de REFramework, Slotsloader y Native Core; si REFramework lo instaló tu gestor de mods externo, la línea indica que lo actualices allí. **Ajustes → Archivos del juego y reemplazos → REFramework y Slotsloader** tiene el mismo botón.
+Los atuendos extra necesitan REFramework y Slotsloader en la carpeta del juego. En el modo Atuendo extra, la línea bajo **INSTALAR COMO** indica cuándo falta alguno o está desactualizado. Un clic en la línea instala lo que falte de REFramework, Slotsloader, Native Core y 7-Zip (para los mods RAR y 7Z); si REFramework lo instaló tu gestor de mods externo, la línea indica que lo actualices allí. **Ajustes → Archivos del juego y reemplazos → REFramework y Slotsloader** tiene el mismo botón. **Desinstalar dependencias** quita ahí el Slotsloader y el Native Core que instaló este Manager, si solo reemplazas atuendos. REFramework, tus mods y los archivos de tus atuendos extra se quedan; **Instalar dependencias** los vuelve a poner.
 
 ### Ranuras y nombre del atuendo
 - **PERSONAJE** es el luchador para el que es el mod. El Manager no pasa un mod a otro luchador.
@@ -178,6 +178,8 @@ Un mod de escenario se abre con **INSTALAR COMO** mostrando **Escenario extra** 
 ### Añadir al atuendo
 **Añadir al atuendo** copia solo las opciones marcadas (una opción de pelo de un paquete, por ejemplo) en un atuendo extra que el Manager ya instaló. Los archivos con el mismo nombre se reemplazan y no cambia nada más. Los archivos hechos para otra ranura de atuendo no pueden ir en él, así que esos atuendos no se pueden elegir. La página Instalados muestra lo que se añadió; **Piezas añadidas** las reordena o las quita (gana la de más arriba).
 
+Un mod de VFX de un personaje, como proyectiles nuevos, puede ir así en un solo atuendo extra: ábrelo, elige **Atuendo extra** y luego **Añadir al atuendo**. Solo ese atuendo los muestra. Los mods de atuendo con VFX propios también los traen. Los VFX comunes a todos los personajes, como las chispas de los golpes, siguen siendo los del juego: usa **Reemplazar original** para esos.
+
 ### Editar opciones
 En la página Instalados, selecciona un atuendo o un reemplazo y pulsa **Opciones**. Aparecen todas las opciones de su mod, con las instaladas marcadas como «instalada»; marca otras y pulsa **Usar estas**. Deshacer vuelve a poner las anteriores. Mayús+clic abre en su lugar la Biblioteca. Dos o más ranuras de un mismo mod se muestran como una fila con «N ranuras»; haz clic en su flecha para ver cada ranura.
 
@@ -189,6 +191,9 @@ El icono del dado (**Lista aleatoria**) fija lo que elige Aleatorio: **En orden*
 
 ### Recetas de atuendos
 Una receta anota un atuendo: su mod, sus opciones y las piezas añadidas encima, en orden. En la página Instalados, el icono **Recetas** (o **Recetas** en un atuendo) las muestra: **Instalar como atuendo extra** crea un atuendo nuevo a partir de una, y **Nueva receta** abre el editor con el atuendo seleccionado y sus piezas añadidas. Buscar «recipes» o «rc» encuentra los atuendos que coinciden con una.
+
+### Ahorrar espacio en disco
+Slotsloader copia tus atuendos extra en su propio PAK de atuendos, así que sus archivos ocupan espacio dos veces. El ajuste **Ahorrar espacio** de la versión de Windows vacía las texturas grandes de `reframework\costume_mods` cuando ya están en ese PAK. No está en la versión de Linux, porque Wine y Proton no pueden vaciar un archivo de esa forma. Conserva tus mods en la Biblioteca de mods de todos modos: un atuendo modificado o dañado se reinstala desde ahí.
 
 ### Jugar sin mods un rato
 Ajustes → Archivos del juego y reemplazos → **Desactivar mods de atuendos** desactiva los reemplazos y los atuendos extra. Los mods de herramienta siguen activados. El mismo botón, o el aviso, los vuelve a activar.
@@ -241,14 +246,14 @@ Los atuendos extra instalados y sus piezas añadidas, los reemplazos, las copias
 ## Actualizaciones
 > Cómo se mantienen al día el Manager y Slotsloader.
 
-Al iniciarse y una vez al día, el Manager consulta GitHub por si hay un Manager nuevo o un Slotsloader aprobado. Cuando lo hay, aparece un aviso abajo a la derecha con **Actualizar**, **Novedades**, **Omitir esta versión** y ✕. No se instala nada hasta que pulsas **Actualizar**.
+Al iniciarse y una vez al día, el Manager consulta GitHub por si hay un Manager nuevo o un Slotsloader aprobado. Cuando lo hay, un aviso abajo a la derecha dice qué trae, con **Actualizar**, **Novedades**, **Omitir esta versión** y ✕. No se instala nada hasta que pulsas **Actualizar**.
 
 - **Actualización del Manager:** descarga la versión, comprueba su SHA-256, reemplaza los archivos del programa y se reinicia. Tus ajustes y registros de `Data` se mantienen. La versión anterior se conserva: con el Manager cerrado, ejecuta `& '.\Slotsloader Manager.exe' update-rollback` en PowerShell en su carpeta para recuperarla.
-- **Actualización de Slotsloader:** se ofrece para un Slotsloader que instaló el Manager. Pasa por la comprobación y se instala sobre el anterior con la misma prioridad. Cierra antes SF6. Si se retira una aprobación, se ofrece **Volver atrás**.
+- **Actualización de Slotsloader:** se ofrece para un Slotsloader que instaló el Manager. Pasa por la comprobación y se instala sobre el anterior con la misma prioridad. Cierra antes SF6. Si se retira una aprobación, se ofrece **Volver atrás**; ✕ u **Omitir esta versión** cierra esa oferta hasta que se apruebe otra versión.
 - **Actualización de Native Core:** se ofrece para un Native Core que instaló el Manager, cuando se aprueba uno más reciente.
 - **Slotsloader instalado fuera del Manager:** **Instalar** en el aviso permite aplicar los ajustes del Manager. Con otro gestor de mods, desactiva antes su entrada de Slotsloader.
 
-**Ajustes → Slotsloader** tiene **Buscar automáticamente (a diario)**, **Incluir versiones de prueba** (versiones preliminares del Manager) y **Buscar ahora**.
+**Ajustes → Slotsloader** tiene **Buscar cada día**, **Incluir versiones de prueba** (versiones preliminares del Manager) y **Buscar ahora**, que también muestra una versión que omitiste o una oferta de **Volver atrás** que cerraste.
 
 # Cuando algo falla
 
@@ -273,6 +278,8 @@ Selecciona el atuendo. Su fila dice qué hizo Slotsloader con él:
 - Hay una variante desactivada. Un archivo comprimido con varias variantes que soltaste en `costume_mods` tiene una lista **VARIANTES** en sus detalles de la página Instalados.
 - Un luchador tiene más de 100 atuendos. Los que pasan del 100 se omiten y aparecen en el registro.
 - Los mods solo de colores, y los mods hechos solo de texturas sin modelo, no dan ningún atuendo. Cambian un atuendo original, que es lo que hace **Reemplazar original**.
+- «Faltan texturas»: haz lo que dice el Informe: marca una opción, instala su mod principal o vuelve a instalar el mod.
+- El Manager dice «Las partes no encajan»: el modelo y su archivo de material no son del mismo atuendo. El Informe dice qué parte es y qué hacer: marca una opción que nombra, o desinstala primero el otro mod de ese atuendo.
 
 ## El juego no se inicia o se queda en negro
 > Empieza por la solución más pequeña que se pueda deshacer y ve más allá solo si hace falta.
@@ -326,7 +333,7 @@ Una actualización de SF6 o una comprobación de archivos de Steam vuelve a pone
 > Por qué el Manager no reemplaza archivos ahora mismo y cómo volver a activarlo.
 
 ### Tu gestor de mods externo tiene mods instalados
-Un aviso en la parte superior dice **Reemplazar original está desactivado** mientras tenga mods instalados, con **Migrar mods aquí**; el pie también lo dice. El Informe añade «…así que aquí solo se instalan Atuendo extra, Slotsloader, Native Core y REFramework». En el modo Atuendo extra, la línea de **INSTALAR COMO** muestra «Reemplazo desactivado» antes incluso de cambiar de modo.
+Un aviso en la parte superior dice **Reemplazar original está desactivado** mientras tenga mods instalados; el pie también lo dice. El Informe añade «…así que aquí solo se instalan Atuendo extra, Slotsloader, Native Core y REFramework». En el modo Atuendo extra, la línea de **INSTALAR COMO** muestra «Reemplazo desactivado» antes incluso de cambiar de modo.
 
 Así se evita que dos gestores cambien los mismos archivos del juego. Mientras dure:
 
@@ -393,7 +400,7 @@ No se inicia mientras tu gestor de mods externo siga incluyendo mods (desinstál
 ## Los mods RAR o 7Z no se abren
 > Cómo encuentra el Manager 7-Zip y qué hacer cuando un archivo comprimido no se puede leer.
 
-Los archivos ZIP y las carpetas funcionan sin 7-Zip. Los archivos RAR y 7Z se leen con 7-Zip; si no hay ninguno, el Manager descarga el suyo en su carpeta `7-Zip` la primera vez que lo necesita.
+Los archivos ZIP y las carpetas funcionan sin 7-Zip. Los archivos RAR y 7Z se leen con 7-Zip. Si no está instalado, la Biblioteca muestra un botón **Instalar 7-Zip**: un clic descarga la copia propia del Manager en su carpeta `7-Zip`. **Instalar dependencias** en Ajustes también lo instala, o puedes instalar 7-Zip por tu cuenta.
 
 ### Qué 7-Zip se usa
 **Ajustes → General → 7-Zip (RAR y 7Z)** puede quedarse vacío («Automático»). La línea de debajo dice qué 7-Zip se ejecuta:
@@ -404,7 +411,7 @@ Los archivos ZIP y las carpetas funcionan sin 7-Zip. Los archivos RAR y 7Z se le
 - Si no, la copia propia del Manager («Usando el 7-Zip propio del Manager»).
 
 ### Mensajes de error
-- «Los archivos RAR y 7Z necesitan 7-Zip y no hay ninguno instalado…»: el Manager no pudo descargar su copia (el mensaje dice por qué; lo vuelve a intentar unos minutos después). Revisa tu conexión o instala 7-Zip.
+- «Los mods RAR y 7Z necesitan 7-Zip y no hay ninguno instalado…»: haz clic en **Instalar 7-Zip** en la Biblioteca. Si la descarga falla, el mensaje dice por qué: revisa tu conexión y vuelve a hacer clic, o instala 7-Zip por tu cuenta.
 - «No se encuentra en esa ruta · vacía el campo para buscar 7-Zip automáticamente»: la ruta de Ajustes es incorrecta. Vacía el campo.
 - «Los datos comprimidos del ZIP están dañados…» o un tamaño que no coincide: la descarga está dañada. Vuelve a descargar el mod.
 

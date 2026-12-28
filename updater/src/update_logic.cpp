@@ -284,6 +284,10 @@ std::string manifest_json(const Manifest& m) {
 }
 
 // ---- the plan ----------------------------------------------------------------------------------------------------------------------
+bool needs_repair(const Installed& in, const std::string& release) {
+    return in.loader_gone && !newer(release, in.version) && !newer(in.version, release);
+}
+
 Plan make_plan(const Manifest& m, const std::vector<Installed>& installed, bool manager_mode, const std::string& ignored,
                const NewRules& rules) {
     Plan plan;
@@ -318,9 +322,11 @@ Plan make_plan(const Manifest& m, const std::vector<Installed>& installed, bool 
                 if (in->version.empty() || !parse_version(in->version) || newer(p.version, in->version)) plan.notes.push_back(p.id + ": " + no);
                 continue;
             }
-            if (!newer(p.version, in->version)) continue;
+            const bool repair = needs_repair(*in, p.version);
+            if (!newer(p.version, in->version) && !repair) continue;
             if (!p.requires_bad.empty()) { blocked[p.id] = p.requires_bad; plan.notes.push_back(p.id + " " + p.version + ": not offered (" + p.requires_bad + ")"); continue; }
             plan.items.push_back({ p, in->version });
+            plan.items.back().repair = repair;
             continue;
         }
         if (!p.offer_new) continue;                  // a package not installed and not offered as new: left out, as always
@@ -403,7 +409,7 @@ Plan make_plan(const Manifest& m, const std::vector<Installed>& installed, bool 
 }
 
 std::string plan_item_text(const PlanItem& it) {
-    std::string s = it.pkg.id + (it.fresh ? " new " + it.pkg.version : " " + it.from + " -> " + it.pkg.version);
+    std::string s = it.pkg.id + (it.repair ? " " + it.pkg.version + " again (the game's own amd_ags_x64.dll took the loader's place)" : it.fresh ? " new " + it.pkg.version : " " + it.from + " -> " + it.pkg.version);
     if (!it.needed_by.empty()) s += ", for " + it.needed_by;
     return s;
 }
@@ -592,6 +598,21 @@ std::string backup_name(const std::string& file_name, const std::string& version
 
 bool is_backup_name(const std::string& file_name) {
     return lower(file_name).find(".old-") != std::string::npos;
+}
+
+std::string ags_aside_name(int n) {
+    std::string out = std::string(kAgsSlot) + ".other-program";
+    if (n > 0) out += "." + std::to_string(n);
+    return out;
+}
+
+bool is_ags_moved_name(const std::string& rel) {
+    const std::string l = lower(rel), aside = ags_aside_name(0);
+    if (l == kAgsChain || l == aside) return true;
+    if (l.size() <= aside.size() + 1 || l.compare(0, aside.size() + 1, aside + ".") != 0) return false;
+    for (size_t i = aside.size() + 1; i < l.size(); ++i)
+        if (l[i] < '0' || l[i] > '9') return false;
+    return true;
 }
 
 // ---- addresses ---------------------------------------------------------------------------------------------------------------------

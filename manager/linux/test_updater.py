@@ -128,6 +128,23 @@ class LinuxUpdateTests(unittest.TestCase):
         with self.assertRaisesRegex(launcher.SetupError, "checksum"):
             updater.unpack_verified(self.archive, self.base / "tampered", self.offer, launcher)
 
+    def test_update_question_shows_the_in_short_lines_as_plain_text(self):
+        notes = ("Intro\r\n\r\n## In short\r\n<!-- by hand -->\r\n- **VFX mods** work, see [Help](https://example.com)\r\n- <b>Second</b> `point`\r\n\r\n"
+                 "## Install\r\n- not this")
+        release = dict(self.release, body=notes)
+        offer = updater.find_offer([release], "1.0.12-linux-beta2")
+        self.assertEqual(offer["news"], "\u2022 VFX mods work, see Help\n\u2022 Second point")
+        asked = []
+        self.dialog.confirm = lambda text: asked.append(text) or False
+        self.release = release
+        with patch.object(updater, "fetch", self.fetch):
+            self.assertFalse(updater.check_and_install(self.root, self.dialog, launcher, manual=True))
+        self.assertIn(offer["news"], asked[0])
+        for body in (None, 7, "", "## Changes\n- x", "## In short"):
+            self.assertNotIn("news", updater.find_offer([dict(self.release, body=body)], "1.0.12-linux-beta2"))
+        self.assertEqual(len(updater.release_news("## In short\n" + "- a\n" * 40).splitlines()), 8)
+        self.assertLessEqual(len(updater.release_news("# In short:\n" + "x" * 900)), 220)
+
     def test_confirmed_whole_package_update_preserves_data_and_runtime(self):
         with patch.object(updater, "fetch", side_effect=self.fetch), patch.object(launcher, "install_shortcut"):
             self.assertTrue(updater.check_and_install(self.root, self.dialog, launcher, manual=True))

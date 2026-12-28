@@ -10,29 +10,38 @@ the public repository and the source from the same tag in the private one.
 
 ## Copied from
 
-Synced to: `cd5886fce236b0f7d15e72a27dd31eb358d82cb4` (release `v1.73.8`).
+Synced to: `2f6b00a2bbfa999b495b870645f33208a191e8aa` (release `v1.78.7`).
 
-**Source ahead of the Manager's loader (19 Dec 2026).** The source above is v1.73.8 (Slots Loader 1.43.0), but
-`dependencies.json` still offers Managers the carried pre-release `slotsloader-v1.42.0.1-fixes` (Slots Loader 1.42.0.1:
-Wael's 1.42.0 zip, slimmed, with `amd_ags_x64.dll` built from the source of that time and `modinfo.ini` saying
-1.42.0.1), held back on purpose so Managers are not asked to update before the next Manager release. Its two carried
-changes are in the suite now, and v1.73.8's `costumes/` and `common/` are byte for byte that source:
+**The Manager's loader (28 Dec 2026).** `dependencies.json` offers Managers the carried pre-release `slotsloader-v1.47.1.4-fixes`
+(Slots Loader 1.47.1.4) and Native Core 0.9.92 of v1.78.5.
 
-- Wael3rd/SF6_ModSuite_Private#12, alternative lists (`costumes/loader/loader_core.cpp`, `docs/RUNTIME_OPTIONS.md`,
-  `costumes/tools/alternative_lists_test/`), in v1.73.6.
-- The game update of 17 Dec 2026 (`common/crc_migrations.hpp`, `costumes/loader/patch.*`,
-  `costumes/loader/loader_core.cpp`, `stages/loader/stage_loader.cpp`), in v1.73.6. The Manager does the same for
-  replacements (`manager/src/PakModFixes.cs`).
+1.47.1.4 is Wael's 1.47.1 zip of v1.78.7, slimmed,
+with its own `amd_ags_x64.dll` and `modinfo.ini` saying 1.47.1.4. The Manager 1.7 zip carries it too. The DLL is
+built from the source here, which is v1.78.7 plus these changes that are **not in the suite** (how they work: docs/MANAGER_CONTRACT.md):
 
-To offer 1.43.0, take `packages.slots_loader` and `packages.native_core` from `dependencies.json` of commit 10e928d
-(sync pull request #99): Slots Loader 1.43.0 with its slim zip on the pre-release `slotsloader-v1.43.0`, Native Core
-0.9.79. If that pre-release was deleted in the meantime, run "Sync with the SF6 Mod Suite" with `v1.73.8` after moving
-the "Synced to" line back, or rebuild the slim zip by hand.
+- Borrowed physics, `costumes/loader/loader_core.cpp` (`borrow_parts`, `LOADER_PAK_ID`), carried since 1.42.0.2. An outfit that
+  takes its hair from another outfit (most Outfit 5s) also gets the mod's physics for it: the `.chain` or `.jcns` file and the
+  user file that names it. Without it such hair hangs stiff as an extra outfit.
+- Outfits linked to the Mod library (`SF6-LINKED-OUTFITS-1`): a big texture the Manager emptied is read from the loader's own pak.
+- VFX on extra outfits (`SF6-OUTFIT-EFFECTS-1`, `outfit_vfx`, `stages/loader/vfx_mods.*`).
+- Textures a mod names and does not bring are filled in (`SF6-FILLS-TEXTURES-1`); textures outside `product/`; each outfit its own copy
+  of the mod's private textures; broken texture size tables repaired.
+- File properties for `amd_ags_x64.dll`: `proxy/slots_proxy.rc` and its two lines in `build.bat`. They must never describe the
+  file as AMD's library ("AMD GPU Services"): the Manager tells the game's own file apart by that text.
 
-Until then the sync treats v1.73.8 as done (a carried build: its pre-release tag has a name after the version) and
-opens nothing. The next suite release is synced as always, with `dependencies.json` moving to it.
+**The zip of the next sync has none of them**, and a sync pull request that changes `loader_core.cpp` or `build.bat` takes them out of
+the source too (#115 did). Carry them again on that release, or merge it once the suite has them.
 
-The paths in [.github/upstream-paths.txt](.github/upstream-paths.txt) are byte for byte that commit:
+"Delete old Slots Loader pre-releases" runs whenever `dependencies.json` changes on main and keeps only what it names, the Latest
+Manager's build and open sync pull requests. To go back to 1.47.0.1, publish `slotsloader-v1.47.0.1-fixes` again with the same
+zip first, then take `dependencies.json` of commit e53ae9d.
+
+The sync treats v1.78.7 as done (a carried build: the approved pre-release's tag has a name after the version). The next suite
+release is synced as always, with `dependencies.json` moving to it in its pull request.
+
+The paths in [.github/upstream-paths.txt](.github/upstream-paths.txt) are byte for byte that commit, except
+`costumes/loader/loader_core.cpp`, `patch.cpp`, `patch.hpp`, `common/pak.cpp`, `pak.hpp`, `stages/loader/vfx_mods.cpp`, `vfx_mods.hpp`,
+`docs/MANAGER_CONTRACT.md`, `build.bat` and the added `proxy/slots_proxy.rc` (above):
 
 - the Slots Loader: `costumes/`, `plugin/`, `common/`, `proxy/`, `stages/`, `updater/`, `tools/`, `packaging/`,
   `build.bat`, `TESTING.md`, `THIRD_PARTY.md`;

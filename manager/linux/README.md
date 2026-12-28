@@ -35,6 +35,8 @@ Your game and mod folders can be on internal storage or a mounted microSD card. 
 
 **Migrate installed mods** from the Windows version is not included, because other mod managers run on Linux only through workarounds. Use **Import external preset** in Settings, or reinstall those mods here with Replace original.
 
+**Save space** from the Windows version is not included, because Wine and Proton cannot empty a file on the disk the way it needs.
+
 Assistant keys are session-only on Linux. Windows encrypted keys are not imported. Desktop Mode with a mouse or trackpad is the supported workflow; controller-only use and running Manager in Gaming Mode are not established.
 
 ## Feedback and source

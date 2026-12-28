@@ -11,6 +11,7 @@ from gen_plugin_words import generate, OUT
 import gen_core_words
 import gen_combos_words
 import gen_traininglab_words
+import gen_profile_words
 import gen_updater_words
 from locale_common import GAME_WORDS, LANGS, MODULES, REPO, read_table, slots, tags, units
 
@@ -217,6 +218,26 @@ def combos_checks():
                 check('"' + w + '"' not in code, "Custom Combos: %s:%d writes %s (use its key)" % (os.path.basename(p), n, w))
 
 
+def profile_checks():
+    # Profile Mod's Zen tab (zen_words.inc, through zen_logic.hpp's Words) up to date; none of its words written in its code
+    cur = ""
+    if os.path.exists(gen_profile_words.OUT):
+        with open(gen_profile_words.OUT, encoding="utf-8", newline="") as f:
+            cur = f.read().replace("\r\n", "\n")
+    check(cur == gen_profile_words.generate(), "Profile Mod: zen_words.inc is not up to date: run tools/localisation/gen_profile_words.py")
+    table = read_table(next(p for m, p in MODULES if m == "Profile Mod"))
+    words = [table["en"][k] for k in ("hide_mine", "hide_opp", "hide_both", "help_side", "help_master", "group_points") if k in table["en"]]
+    for p, text in source("profile_mod/*.cpp", "profile_mod/*.hpp", "profile_mod/*.inl").items():
+        if os.path.basename(p) in ("zen_test.cpp", "zen_lang_test.cpp", "logic_test.cpp"):
+            continue
+        for n, line in enumerate(text.split("\n"), 1):
+            code = line.split("//")[0]
+            if "logi(" in code:
+                continue
+            for w in words:
+                check('"' + w + '"' not in code, "Profile Mod: %s:%d writes %s (use its key)" % (os.path.basename(p), n, w))
+
+
 def glyph_checks(game_dir):
     """Every character of ours appears in the game's own text in that language: its fonts for that language draw it (--game)."""
     import game_msgs
@@ -244,6 +265,7 @@ def main():
     traininglab_checks()
     core_checks()
     combos_checks()
+    profile_checks()
     for ok, what in __import__("gen_sorter_texts").checks():
         check(ok, "sorter: " + what)
     if "--game" in sys.argv:

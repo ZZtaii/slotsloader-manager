@@ -123,7 +123,7 @@ namespace SlotsInstaller
                 if (next != null && result != null && String.Equals(next.SourcePath, path, StringComparison.OrdinalIgnoreCase)) next = null;   // stopped too late: it is read
                 if (next != null) { if (result != null) result.Dispose(); LoadPackage(next); return; }   // passed over: never shown
                 if (back) { if (result != null) result.Dispose(); if (package != null) RequestReview(BrowseReviewDelay); }   // the shown mod again
-                else if (e.Error != null) Error(e.Error);
+                else if (e.Error != null) { if (e.Error is SevenZipMissingException) sevenZipWaits = path; Error(e.Error); }
                 else if (result != null)
                 {
                     try { using (InstallMetrics.Measure("open: show")) show(result); } catch (Exception ex) { Error(ex); }
@@ -145,7 +145,10 @@ namespace SlotsInstaller
         private long packageCacheClock;
 
         // Worker thread: the kept package, the one being read ahead (waited for), else a new read.
-        private ModPackage ReadOpenPackage(string path, string stamp, string sevenZip)
+        // 25 Dec 2026: the Mod Suite's zip with the options this game is offered (ModSuite.cs), read again at every open.
+        private ModPackage ReadOpenPackage(string path, string stamp, string sevenZip) { return Offered(ReadKeptPackage(path, stamp, sevenZip)); }
+        private ModPackage Offered(ModPackage p) { return ModSuite.Offer(p, config); }
+        private ModPackage ReadKeptPackage(string path, string stamp, string sevenZip)
         {
             Task ahead = null;
             long layouts = BundleStore.Version;

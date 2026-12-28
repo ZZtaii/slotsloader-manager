@@ -59,6 +59,7 @@
 #include <cstdio>
 #include <cstring>
 #include <algorithm>
+#include <climits>
 #include <cmath>
 
 namespace {
@@ -654,6 +655,187 @@ bool make_stage_tex_from_game_tex(const std::vector<uint8_t>& tex, bool thumb, s
         return build_from_rgba(rgba.data(), w, h, thumb, true, out_tex, err);
     } catch (...) {
         err = "unexpected error building texture";
+        out_tex.clear();
+        return false;
+    }
+}
+
+bool make_grey_map_tex(const std::vector<uint8_t>& tex, std::vector<uint8_t>& out_tex, std::string& err) {
+    out_tex.clear();
+    constexpr int kMax = 128;
+    constexpr uint32_t kRgba16f = 10;                                     // DXGI_FORMAT_R16G16B16A16_FLOAT
+    try {
+        if (tex.size() < 56 || memcmp(tex.data(), "TEX\0", 4) != 0) { err = "not a texture"; return false; }
+        const int w = get_le<uint16_t>(tex, 8), h = get_le<uint16_t>(tex, 10), images = tex[14], mips = tex[15] >> 4;
+        const uint32_t format = get_le<uint32_t>(tex, 16);
+        if (format != 95 && format != 96) { err = "not a BC6H picture (format " + std::to_string(format) + ")"; return false; }
+        if (w < 1 || h < 1 || w > 4096 || h > 4096 || images < 1 || mips < 1 || 40 + (size_t)images * mips * 16 > tex.size()) { err = "bad mip table"; return false; }
+        int first = 0;
+        while (first + 1 < mips && std::max(w >> first, h >> first) > kMax) ++first;
+        const int kept = mips - first;
+        const size_t table = 40 + (size_t)images * kept * 16;
+        out_tex.assign(tex.begin(), tex.begin() + 40);
+        out_tex.resize(table);
+        auto put = [&](size_t at, auto v) { memcpy(out_tex.data() + at, &v, sizeof v); };
+        put(8, (uint16_t)std::max(1, w >> first));
+        put(10, (uint16_t)std::max(1, h >> first));
+        out_tex[15] = (uint8_t)(kept << 4);
+        put(16, kRgba16f);
+        auto to_float = [](uint16_t v) {                                  // a half; a negative one is black
+            const int e = (v >> 10) & 31, m = v & 1023;
+            return (v & 0x8000) ? 0.f : e == 0 ? std::ldexp((float)m, -24) : e == 31 ? 65504.f : std::ldexp((float)(m + 1024), e - 25);
+        };
+        auto to_half = [](float f) -> uint16_t {
+            if (!(f > 0.f)) return 0;
+            if (f >= 65504.f) return 0x7BFF;
+            int e = 0;
+            const float m = std::frexp(f, &e);                            // m in 0.5 .. 1
+            if (e < -13) return (uint16_t)std::min(1023L, std::lround(std::ldexp(f, 24)));
+            const long n = std::lround(m * 2048.f) - 1024;                // 0 .. 1024 (1024: the next power)
+            return (uint16_t)(((e + 14) << 10) + n);
+        };
+        std::vector<uint16_t> texel;
+        for (int i = 0; i < images; ++i)
+            for (int k = 0; k < kept; ++k) {
+                const size_t in = 40 + ((size_t)i * mips + first + k) * 16;
+                const int64_t off = get_le<int64_t>(tex, in);
+                const int32_t pitch = get_le<int32_t>(tex, in + 8);
+                const int mw = std::max(1, w >> (first + k)), mh = std::max(1, h >> (first + k)), bw = (mw + 3) / 4, bh = (mh + 3) / 4;
+                if (off < 56 || pitch < bw * 16 || off + (int64_t)pitch * (bh - 1) + bw * 16 > (int64_t)tex.size()) {
+                    err = "a mip is not in the file";
+                    out_tex.clear();
+                    return false;
+                }
+                texel.assign((size_t)bw * 4 * bh * 4 * 3, 0);
+                for (int by = 0; by < bh; ++by)
+                    for (int bx = 0; bx < bw; ++bx)
+                        bcdec_bc6h_half(tex.data() + off + (size_t)by * pitch + (size_t)bx * 16, texel.data() + ((size_t)by * 4 * bw * 4 + (size_t)bx * 4) * 3,
+                                        bw * 4 * 3, format == 96);
+                const uint32_t row = ((uint32_t)mw * 8 + 255) & ~255u;    // rows on 256 bytes, as the game's
+                const size_t at = out_tex.size();
+                const size_t entry = 40 + ((size_t)i * kept + k) * 16;
+                out_tex.resize(at + (size_t)row * mh);
+                put(entry, (uint64_t)at);
+                put(entry + 8, row);
+                put(entry + 12, (uint32_t)(row * mh));
+                for (int y = 0; y < mh; ++y)
+                    for (int x = 0; x < mw; ++x) {
+                        const uint16_t* t = texel.data() + ((size_t)y * bw * 4 + x) * 3;
+                        const uint16_t g = to_half(0.2126f * to_float(t[0]) + 0.7152f * to_float(t[1]) + 0.0722f * to_float(t[2]));
+                        const uint16_t px[4] = { g, g, g, 0x3C00 };
+                        memcpy(out_tex.data() + at + (size_t)y * row + (size_t)x * 8, px, 8);
+                    }
+            }
+        return true;
+    } catch (...) {
+        err = "unexpected error";
+        out_tex.clear();
+        return false;
+    }
+}
+
+namespace {
+// One 4 x 4 block of greys (v) and transparencies (a) as BC7: mode 6 (16 steps, both on one line) or mode 5 (4 steps each), the closer
+void bc7_grey_block(const uint8_t v[16], const uint8_t a[16], uint8_t out[16]) {
+    struct Bits {
+        uint8_t b[16] = {};
+        int at = 0;
+        void put(uint32_t x, int n) { for (int i = 0; i < n; ++i, ++at) if (x >> i & 1) b[at / 8] |= (uint8_t)(1 << (at % 8)); }
+    };
+    static const int w2[4] = { 0, 21, 43, 64 };
+    static const int w4[16] = { 0, 4, 9, 13, 17, 21, 26, 30, 34, 38, 43, 47, 51, 55, 60, 64 };
+    auto mix = [](int x, int y, int w) { return ((64 - w) * x + w * y + 32) >> 6; };
+    int v0 = 255, v1 = 0, a0 = 255, a1 = 0;
+    for (int i = 0; i < 16; ++i) { v0 = std::min<int>(v0, v[i]); v1 = std::max<int>(v1, v[i]); a0 = std::min<int>(a0, a[i]); a1 = std::max<int>(a1, a[i]); }
+    long best = LONG_MAX;
+    for (int flip = 0; flip < 2; ++flip)                                    // mode 6: the transparency rises with the grey, or falls
+        for (int p = 0; p < 4; ++p) {
+            int ev[2] = { v0, v1 }, ea[2] = { flip ? a1 : a0, flip ? a0 : a1 }, pb[2] = { p & 1, p >> 1 };
+            for (int k = 0; k < 2; ++k) {                                   // 7 bits and a last one shared by the end's four components
+                ev[k] = std::clamp((ev[k] - pb[k] + 1) / 2, 0, 127) * 2 + pb[k];
+                ea[k] = std::clamp((ea[k] - pb[k] + 1) / 2, 0, 127) * 2 + pb[k];
+            }
+            long err = 0;
+            int idx[16];
+            for (int i = 0; i < 16; ++i) {
+                long e1 = LONG_MAX;
+                for (int k = 0; k < 16; ++k) {
+                    const long dv = v[i] - mix(ev[0], ev[1], w4[k]), da = a[i] - mix(ea[0], ea[1], w4[k]), e = 3 * dv * dv + da * da;
+                    if (e < e1) { e1 = e; idx[i] = k; }
+                }
+                err += e1;
+            }
+            if (err >= best) continue;
+            best = err;
+            if (idx[0] & 8) {                                               // the first index has no high bit: the ends change places
+                std::swap(ev[0], ev[1]); std::swap(ea[0], ea[1]); std::swap(pb[0], pb[1]);
+                for (int& k : idx) k = 15 - k;
+            }
+            Bits o;
+            o.put(1u << 6, 7);
+            for (int c = 0; c < 3; ++c) for (int k = 0; k < 2; ++k) o.put((uint32_t)ev[k] >> 1, 7);
+            for (int k = 0; k < 2; ++k) o.put((uint32_t)ea[k] >> 1, 7);
+            o.put((uint32_t)pb[0], 1); o.put((uint32_t)pb[1], 1);
+            for (int i = 0; i < 16; ++i) o.put((uint32_t)idx[i], i ? 4 : 3);
+            memcpy(out, o.b, 16);
+        }
+    int ev[2] = { std::min(127, (v0 + 1) / 2), std::min(127, (v1 + 1) / 2) }, ea[2] = { a0, a1 }, iv[16], ia[16];   // mode 5
+    auto wide = [](int x) { return x << 1 | x >> 6; };
+    long err = 0;
+    for (int i = 0; i < 16; ++i) {
+        long e1 = LONG_MAX, e2 = LONG_MAX;
+        for (int k = 0; k < 4; ++k) {
+            const long dv = v[i] - mix(wide(ev[0]), wide(ev[1]), w2[k]), da = a[i] - mix(ea[0], ea[1], w2[k]);
+            if (3 * dv * dv < e1) { e1 = 3 * dv * dv; iv[i] = k; }
+            if (da * da < e2) { e2 = da * da; ia[i] = k; }
+        }
+        err += e1 + e2;
+    }
+    if (err >= best) return;
+    if (iv[0] & 2) { std::swap(ev[0], ev[1]); for (int& k : iv) k = 3 - k; }
+    if (ia[0] & 2) { std::swap(ea[0], ea[1]); for (int& k : ia) k = 3 - k; }
+    Bits o;
+    o.put(1u << 5, 6); o.put(0, 2);
+    for (int c = 0; c < 3; ++c) for (int k = 0; k < 2; ++k) o.put((uint32_t)ev[k], 7);
+    for (int k = 0; k < 2; ++k) o.put((uint32_t)ea[k], 8);
+    for (int i = 0; i < 16; ++i) o.put((uint32_t)iv[i], i ? 2 : 1);
+    for (int i = 0; i < 16; ++i) o.put((uint32_t)ia[i], i ? 2 : 1);
+    memcpy(out, o.b, 16);
+}
+}  // namespace
+
+bool make_grey_light_tex(const std::vector<uint8_t>& tex, std::vector<uint8_t>& out_tex, std::string& err) {
+    out_tex.clear();
+    try {
+        if (tex.size() < 56 || memcmp(tex.data(), "TEX\0", 4) != 0) { err = "not a texture"; return false; }
+        const int w = get_le<uint16_t>(tex, 8), h = get_le<uint16_t>(tex, 10), images = tex[14], mips = tex[15] >> 4;
+        const uint32_t format = get_le<uint32_t>(tex, 16);
+        if (format != 98 && format != 99) { err = "not a BC7 picture (format " + std::to_string(format) + ")"; return false; }
+        if (w < 1 || h < 1 || w > 8192 || h > 8192 || images < 1 || mips < 1 || 40 + (size_t)images * mips * 16 > tex.size()) { err = "bad mip table"; return false; }
+        out_tex = tex;
+        for (int i = 0; i < images; ++i)
+            for (int k = 0; k < mips; ++k) {
+                const size_t in = 40 + ((size_t)i * mips + k) * 16;
+                const int64_t off = get_le<int64_t>(tex, in);
+                const int32_t pitch = get_le<int32_t>(tex, in + 8);
+                const int bw = (std::max(1, w >> k) + 3) / 4, bh = (std::max(1, h >> k) + 3) / 4;
+                if (off < 56 || pitch < bw * 16 || off + (int64_t)pitch * (bh - 1) + bw * 16 > (int64_t)tex.size()) {
+                    err = "a mip is not in the file";
+                    out_tex.clear();
+                    return false;
+                }
+                for (int by = 0; by < bh; ++by)
+                    for (int bx = 0; bx < bw; ++bx) {
+                        const size_t at = (size_t)off + (size_t)by * pitch + (size_t)bx * 16;
+                        uint8_t px[64], v[16], a[16];
+                        bcdec_bc7(tex.data() + at, px, 16);
+                        for (int t = 0; t < 16; ++t) { v[t] = std::max({ px[t * 4], px[t * 4 + 1], px[t * 4 + 2] }); a[t] = px[t * 4 + 3]; }
+                        bc7_grey_block(v, a, out_tex.data() + at);
+                    }
+            }
+        return true;
+    } catch (...) {
+        err = "unexpected error";
         out_tex.clear();
         return false;
     }

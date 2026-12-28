@@ -477,7 +477,7 @@ def cc_fighters():
 
 # The keys of the tables: what the DLL reads (cc_labels.hpp load_labels, cc_take.hpp rec_labels, cc_trials.hpp end_delay),
 # with fighter_id (checked here) and _actions' _source (its origin, cdjay's MIT data). A skill of _labels: cmd and m only.
-CC_KEYS = {"_labels": {"fighter_id", "slots", "actions", "modern", "assist", "skills", "chains"},
+CC_KEYS = {"_labels": {"fighter_id", "slots", "actions", "modern", "assist", "skills", "chains", "returns", "moved"},
            "_actions": {"_source", "fighter_id", "groups"}}
 CC_SKILL_KEYS = {"cmd", "m"}
 
@@ -799,7 +799,10 @@ def main():
               "name=SF6 Color Mod\nversion=%s\ndescription=Extra costume colours, a colour editor and Drive colours per character and player, from the game's own menus. Requires SF6 Native Core %s or newer.\nauthor=Wael\nNameAsBundle=SF6 Color Mod\n" % (cm_v, core_v),
               COLORMOD_README % (cm_v, core_v),
               [(os.path.join(REPO, "build", "colormod", "SF6_ColorModNative.dll"), "reframework/plugins/SF6_ColorModNative.dll"),
-               (os.path.join(REPO, "colormod", "data", "SF6_NativeLocale_data", "locale.json"), "reframework/data/SF6_NativeLocale_data/locale.json")],
+               (os.path.join(REPO, "colormod", "data", "SF6_NativeLocale_data", "locale.json"), "reframework/data/SF6_NativeLocale_data/locale.json")] +
+              # the VFX colour tables (tools/vfx_colour/make_tables.py): the stage loader makes every fighter's colour slots from them
+              [(os.path.join(REPO, "colormod", "data", "SF6_ColorModNative_data", "vfx_colour", n), "reframework/data/SF6_ColorModNative_data/vfx_colour/" + n)
+               for n in sorted(os.listdir(os.path.join(REPO, "colormod", "data", "SF6_ColorModNative_data", "vfx_colour"))) if n.endswith(".txt")],
               # reframework/color_mods: one folder per character + its usage text (the DLL creates them too if missing)
               dirs=["reframework/color_mods/%s" % n for n in CHARACTERS] + ["reframework/color_mods/all_chars"],
               texts=[("reframework/color_mods/README.txt", open(os.path.join(REPO, "colormod", "data", "color_mods_README.txt"), encoding="utf-8").read().replace("\r\n", "\n").replace("\n", CRLF))])

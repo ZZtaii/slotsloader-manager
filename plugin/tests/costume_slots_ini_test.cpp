@@ -123,6 +123,15 @@ int main() {
 
     // ---- the plugin with a hidden outfit: the game's list and Random ----
     // CostumeInventory.GetCostumeNoList of Akuma: the game's 0-4, our 5, 6, 8 and Random 104; v08 hidden
+    // Fluffy's mods: replace only
+    check(csi::fluffy_source("Fluffy Mod Manager/Mai suit.zip") && csi::fluffy_source("re_chunk_000.pak.patch_005.pak") && csi::fluffy_source("natives (Fluffy Mod Manager)")
+              && !csi::fluffy_source("Mai/Mai suit.zip") && !csi::fluffy_source("Mai/re_chunk_000.pak.patch_005.pak") && !csi::fluffy_source(""), "fluffy: what Fluffy put in the game, nothing of costume_mods");
+    const std::string set0 = "; settings\r\nFluffyModManager=D:\\F\r\n; FluffyReplaceOnly=yes\r\n";
+    check(!csi::replace_only("") && !csi::replace_only(set0) && csi::with_replace_only(set0, false) == set0, "replace only: off without its line, a comment is no line");
+    const std::string set1 = csi::with_replace_only(set0, true), set2 = csi::with_replace_only(set1, false);
+    check(csi::replace_only(set1) && set1.rfind(set0, 0) == 0 && !csi::replace_only(set2) && csi::with_replace_only(set2, true) == set1, "replace only: added at the end, then only its value changes");
+    check(csi::replace_only("fluffyreplaceonly = On") && !csi::replace_only("FluffyReplaceOnly=maybe") && csi::with_replace_only("FluffyReplaceOnly=0\nX=1", true) == "FluffyReplaceOnly=yes\nX=1",
+          "replace only: any case, unknown = off, the other lines untouched");
     const std::vector<uint32_t> listed = { 0, 1, 2, 3, 4, 5, 6, 8, 104 };
     const std::vector<int> drops = slots::ownership::nsfw_drops(listed, { 8 });
     check(drops == std::vector<int>{ 7 }, "list: the hidden outfit's place only is taken out");

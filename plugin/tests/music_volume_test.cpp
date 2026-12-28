@@ -37,9 +37,15 @@ int main() {
     check(!parse("{\"tracks\": {\"70001901\": 50,}", f, err, skipped), "broken JSON: refused (the file is never written over)");
     check(!parse("[1, 2]", f, err, skipped), "not an object: refused");
     check(!parse("{\"tracks\": [1]}", f, err, skipped), "tracks not an object: refused");
+    check(parse("{\"tracks\": {}}", f, err, skipped) && f.training == 10, "no training key: 10 (unchanged)");
+    check(parse("{\"training\": 3, \"tracks\": {}}", f, err, skipped) && f.training == 3, "training 3 read");
+    check(parse("{\"training\": 14}", f, err, skipped) && f.training == 10 && parse("{\"training\": -2}", f, err, skipped) && f.training == 0 &&
+              parse("{\"training\": 6.6}", f, err, skipped) && f.training == 7 && parse("{\"training\": \"5\"}", f, err, skipped) && f.training == 10,
+          "training clamped to 0..10, rounded; a string: 10");
 
     File w;
     w.log = true;
+    w.training = 4;
     w.tracks[70001901] = { "Not On The Sidelines \\ \"x\"", 80 };
     w.tracks[70002001] = { "", 100 };
     w.tracks[70900001] = { "Caf\xC3\xA9", 0 };
@@ -47,12 +53,12 @@ int main() {
     File back;
     check(parse(text, back, err, skipped) && skipped == 0 && back.tracks.size() == 3 && volume_of(back, 70001901) == 80 &&
               volume_of(back, 70900001) == 0 && back.tracks[70001901].title == w.tracks[70001901].title &&
-              back.tracks[70900001].title == "Caf\xC3\xA9" && back.log,
-          "written then read: the same tracks, titles and volumes");
+              back.tracks[70900001].title == "Caf\xC3\xA9" && back.log && back.training == 4,
+          "written then read: the same tracks, titles, volumes and training");
     size_t lines = 0;
     for (char c : text) lines += c == '\n';
-    check(lines == 9, "one line per track (3 tracks: 9 lines)");
-    check(parse(write(File{}), back, err, skipped) && back.tracks.empty(), "an empty file written then read");
+    check(lines == 10, "one line per track (3 tracks and the training line: 10 lines)");
+    check(parse(write(File{}), back, err, skipped) && back.tracks.empty() && back.training == 10, "an empty file written then read");
 
     std::printf("Music volume: the game parameter\n");
     const Domain a = domain_for(false), b = domain_for(true);
@@ -63,6 +69,16 @@ int main() {
     check(near(value_for(5, 100, a), 0), "never past the top");
     check(near(value_for(100, 80, b), 80) && near(value_for(70, 50, b), 35) && near(value_for(0, 100, b), 0),
           "the other reading (0..100): a plain percent");
+    std::printf("Music volume: Training\n");
+    check(near(share_of(100, 10), 1) && near(share_of(80, 10), 0.8f) && near(share_of(100, 5), 0.5f) && near(share_of(80, 5), 0.4f) &&
+              near(share_of(100, 0), 0) && near(share_of(100, 15), 1),
+          "share: the track's percent times training / 10 (out of range clamped)");
+    check(near(value_at(0, share_of(100, 10), a), value_for(0, 100, a)) && near(value_at(-30, share_of(80, 10), a), value_for(-30, 80, a)),
+          "training 10: the same value as without it");
+    check(near(value_at(0, share_of(100, 5), a), -50) && near(value_at(-30, share_of(100, 5), a), -65) && near(value_at(0, share_of(100, 0), a), -100),
+          "training 5 at the slider's top = the slider at 5; at 7 = the slider at 3.5; training 0 silent");
+    check(near(value_at(0, share_of(80, 5), a), -60), "a track at 80 % with training 5: 40 % of the place (-60)");
+    check(near(value_at(70, share_of(100, 5), b), 35), "the other reading: a plain share");
     std::printf(g_fails ? "%d FAILED\n" : "all ok\n", g_fails);
     return g_fails ? 1 : 0;
 }

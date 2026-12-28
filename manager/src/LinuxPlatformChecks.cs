@@ -63,6 +63,21 @@ namespace SlotsInstaller
                     LinuxPlatform.TestLinux = false; bool windows = MainForm.MigrationOffered; LinuxPlatform.TestLinux = true;
                     Require(windows, "migration not offered on Windows");
                 });
+                check("Save space is not offered on Linux: a new Manager starts without it, a setting brought from Windows links nothing", delegate
+                {
+                    string data = Path.Combine(root, "space-data"), costumes = Path.Combine(root, "space-game", "reframework", "costume_mods"); Directory.CreateDirectory(costumes);
+                    Require(!OutfitLinks.Offered, "offered on Linux");
+                    OutfitLinks.FirstStart(data); Require(!File.Exists(Path.Combine(data, OutfitLinks.FileName)) && !OutfitLinks.On(data), "a new Manager starts with it on");
+                    OutfitLinks.SetOn(true, data); Require(!OutfitLinks.On(data), "a setting brought from Windows counts"); Require(OutfitLinks.CouldSave(costumes) == 0, "space to save is promised");
+                    LinuxPlatform.TestLinux = false; bool windows = OutfitLinks.Offered && OutfitLinks.On(data); LinuxPlatform.TestLinux = true;
+                    Require(windows, "not offered on Windows");
+                });
+                check("signs Inter lacks are drawn as its nearest ones on Linux, and stay as they are on Windows", delegate
+                {
+                    Require(Lang.T("\u25B8  More") == "\u25B6  More" && Lang.T("\u25BE  Less") == "\u25BC  Less" && Lang.T("\u25D0 Partial") == "\u25CB Partial" && Lang.T("\u2715") == "\u00D7", "not replaced");
+                    LinuxPlatform.TestLinux = false; string windows = Lang.T("\u25B8 \u25BE \u25D0 \u2715"); LinuxPlatform.TestLinux = true;
+                    Require(windows == "\u25B8 \u25BE \u25D0 \u2715", "changed on Windows: " + windows);
+                });
                 check("fresh native process state blocks both game and external manager across calls", delegate
                 {
                     int calls = 0;

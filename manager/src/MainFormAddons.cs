@@ -272,6 +272,7 @@ namespace SlotsInstaller
             }
             health.Conflicts = health.ConflictList.Where(x => x.Enabled).Sum(x => x.Shared);
             foreach (string warning in split.Warnings) health.Items.Add(new HealthItem("warn", warning));
+            if (split.Parts.Any(p => p.Value.Count > 0)) health.Items.RemoveAll(i => FitCheck.IsNote(i.Text));   // judged without the addon's files
             foreach (var part in split.Parts)
             {
                 if (part.Value.Count == 0)

@@ -54,6 +54,10 @@ struct UiOptions {
     int un_panel = 0;                  // --uninstall-panel progress|result|steam|manager (tests, a test folder, SF6_MANAGER_FAKE_BIN
                                        // and SF6_MANAGER_FAKE_STEAM set): the run's panels, the run made in line
     bool un_ref = false;               // --uninstall-remove-ref (tests, --uninstall-panel): the REFramework question answered Remove
+    int hb_row = -1;                   // --hb-row N (tests, --page hitboxes): the keys in the colour panel, on its row N (0 Hue,
+                                       // 1 Saturation, 2 Brightness, 3 Fill Opacity, 4 Outline Thickness, 5 Reset; 6: the Reset
+                                       // All question instead);
+                                       // --select N: the box kind's row
     bool ref_question = false;         // --ref-question (tests, --page home --update 1 --manifest --assets): the install's
                                        // REFramework question, when the game folder's dinput8.dll is not the release's
 };

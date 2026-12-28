@@ -56,6 +56,7 @@ namespace SlotsInstaller
             string costumeRoot = Path.Combine(target, "reframework", "costume_mods");
             OperationContext.Report("Preparing native loader fixture", 0, 0);
             InstallResult installed = Installer.Install(plan, costumeRoot, character, "CLI test outfit", sevenZip, false);
+            File.Delete(Path.Combine(installed.Folder, OutfitLinks.ListName));   // the checked files stay whole
             string manifestPath = Path.Combine(installed.Folder, ".slots-installer.json");
             InstallManifest manifest = Json.Read<InstallManifest>(manifestPath);
             try

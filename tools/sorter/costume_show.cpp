@@ -281,6 +281,20 @@ std::vector<int> show_match(const std::vector<ShowEntry>& entries, const std::ve
     return out;
 }
 
+bool show_from_fluffy(const ShowEntry& e, std::string* name) {
+    // "Mai / Fluffy Mod Manager/Mai suit.zip", with the NSFW tag when its name says so
+    const size_t sl = e.source.find(" / ");
+    if (sl == std::string::npos) return false;
+    std::string src = e.source.substr(sl + 3);
+    const std::string tag = " (costume_mods_nsfw)";
+    if (src.size() > tag.size() && src.compare(src.size() - tag.size(), tag.size(), tag) == 0) src.erase(src.size() - tag.size());
+    if (!csi::fluffy_source(src)) return false;
+    if (name) *name = src.find('/') != std::string::npos ? src.substr(src.find('/') + 1) : src.rfind("natives", 0) == 0 ? std::string("natives") : src;
+    return true;
+}
+bool show_replace_only(const std::string& settings) { return csi::replace_only(settings); }
+std::string show_with_replace_only(const std::string& settings, bool on) { return csi::with_replace_only(settings, on); }
+
 ShowFile show_read_file(const std::wstring& path, std::string& text, unsigned long* error) {
     text.clear();
     if (error) *error = 0;

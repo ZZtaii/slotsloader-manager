@@ -37,6 +37,7 @@
 #include "crash_report.hpp"
 #include "guide.hpp"
 #include "guide_pics.hpp"
+#include "hitbox_colours.hpp"
 #include "keylabel.hpp"
 #include "music.hpp"
 #include "mod_remove.hpp"
@@ -108,9 +109,11 @@ enum Action { A_NONE, A_ROW, A_LEFT, A_RIGHT, A_TOGGLE, A_BROWSE, A_GAME, A_INST
               A_DEL, A_UNDO, A_ADD_LINK,
               A_LOST_REINSTALL, A_LOST_REMOVE,   // the red line of a mod whose files are gone: Reinstall, Remove (item: its index in App::reinstall)
               A_CTX_ROW, A_CTX_OUT,
-              A_SHOW, A_SHOW_KEY, A_HIDDEN_ONLY,   // Installed, Costumes: an outfit's row (item: its card, row: its row), H, V
+              A_SHOW, A_SHOW_KEY, A_HIDDEN_ONLY, A_FLUFFY_ONLY,   // Installed, Costumes: an outfit's row (item: its card, row: its row), H, V
               A_DLG_BTN, A_DLG_CHECK,
-              A_UN_NEXT };   // More > Uninstall: the panel's button after the run (Next, Done, Close)   // the dialog the Manager draws itself: a button (item), its On / Off row   // the context menu: a row (item), a click anywhere else   // the gear, the header's Back, "What's new", "Play anyway", a row of the More page (item)
+              A_UN_NEXT,
+              A_HB_GAUGE, A_HB_RESET, A_HB_RESET_ALL };   // More > Hitbox Colours: a gauge's track pressed (item: its row; the mouse then
+                                                          // drags its value), the key hints R and Del   // More > Uninstall: the panel's button after the run (Next, Done, Close)   // the dialog the Manager draws itself: a button (item), its On / Off row   // the context menu: a row (item), a click anywhere else   // the gear, the header's Back, "What's new", "Play anyway", a row of the More page (item)
 
 struct Hit {
     D2D1_RECT_F r;
@@ -127,6 +130,7 @@ struct InstEntry {
     std::vector<int> outs;             // a costume: its outfits in costume_slots.ini (indexes in App::show), in the file's order
     bool later = false;                // a costume without outfit there that the loader has not built since it came: its switch comes
                                        // after the game's next start (else, e.g. an add-on, it never gets one: nothing is said)
+    std::wstring path;                 // a mod of Fluffy's: where it is ("": under its category's folder, entry_path)
 };
 struct InstGroup {
     enum Kind { Character, Several, AllChars, Common, Flat } kind = Flat;
@@ -141,6 +145,7 @@ struct InstCat {
     bool pictures = false;             // shown as a grid of the mods' pictures (colour files have none: a list of names)
     bool colours = false;              // color_mods: a list of rows (one per colour mod), grouped by character
     bool music = false;                // music_mods: its series and their tracks (App::music)
+    bool fluffy = false;               // the costume mods Fluffy Mod Manager installed: shown or hidden here, never moved nor deleted
     int count = 0;
     std::vector<InstGroup> groups;
 };
@@ -341,12 +346,22 @@ int opt_rows() {
     return n;
 }
 // The pages: 0 To install (Add mods), 1 Installed, 2 Options, 3 Crash report, 4 Home, 5 More (the gear's page: Crash report, Options,
-// Check for updates, Uninstall). The top bar shows Home, Add mods, Installed and Help; the others open from the gear. Q / E go along
-// 4, 0, 1, 6, 3, 2.
-constexpr int kPages = 9;   // 6: Help (the player's guide: a tab of the header, F1 from any page), 7: Support me, 8: Uninstall (More)
+// Hitbox Colours, Check for updates, Uninstall). The top bar shows Home, Add mods, Installed and Help; the others open from the
+// gear. Q / E go along 4, 0, 1, 6, 3, 2.
+constexpr int kPages = 10;   // 6: Help (the player's guide: a tab of the header, F1 from any page), 7: Support me, 8: Uninstall (More),
+                             // 9: Hitbox Colours (More)
 constexpr int kStepPages = 7;
 const int kTabOrder[kStepPages] = { 4, 0, 1, 6, 7, 3, 2 };   // 7: Support me (the tab after Help)
-enum { MORE_CRASH = 0, MORE_OPTIONS = 1, MORE_CHECK = 2, MORE_UNINSTALL = 3, MORE_ROWS = 4 };   // the More page's rows
+enum { MORE_CRASH = 0, MORE_OPTIONS = 1, MORE_HITBOX = 2, MORE_CHECK = 3, MORE_UNINSTALL = 4, MORE_ROWS = 5 };   // the More page's rows
+// More > Hitbox Colours (page 9, hitbox_colours.hpp): the list at the left has one row per box kind, in kHbOrder (indexes in
+// bc::kKinds: the hitbox and the hurtboxes first); the panel at the right has the selected kind's rows: three gauges for its
+// colour, one for its fill opacity, one for its outline's thickness, Reset
+enum { HB_HUE = 0, HB_SAT = 1, HB_VAL = 2, HB_ALPHA = 3, HB_LINE = 4, HB_RESET = 5, HB_ROWS = 6 };
+constexpr int kHbOrder[bc::kCount] = { 1, 2, 9, 10, 11, 3, 5, 6, 7, 4, 0, 8 };
+// a kind's name, by its index in bc::kKinds
+constexpr TextId kHbNames[bc::kCount] = { T_HB_K_CLASH, T_HB_K_HITBOX, T_HB_K_HURTBOX, T_HB_K_HURT_INVULN, T_HB_K_PROXIMITY, T_HB_K_PUSHBOX,
+                                          T_HB_K_THROWBOX, T_HB_K_THROWHURT, T_HB_K_UNIQUE, T_HB_K_HURT_STARTUP, T_HB_K_HURT_RECOVERY,
+                                          T_HB_K_HURT_HITSTUN };
 enum { CR_DUMP = 0, CR_MAKE = 1, CR_SEND = 2, CR_ROWS = 3 };   // the Crash report page's rows
 
 struct UpdateJob {
@@ -545,6 +560,7 @@ struct App {
     bool inst_note_error = false;
     std::vector<std::wstring> inst_multi;   // Installed: the mods chosen with Ctrl / Shift click (their full paths)
     WPARAM click_keys = 0;                   // the click being handled: its MK_CONTROL / MK_SHIFT (the keys as the mouse saw them)
+    float click_x = 0;                       // and where it is, in DIPs (a gauge pressed: its value)
     std::vector<HeldMod> undo_items;        // Installed: the mods removed a moment ago (mod_remove.hpp); Undo puts them back
     std::vector<std::wstring> undo_names;   // their names as the bar says them
     struct CtxRow { int id = 0; std::wstring label; int icon = 0; bool danger = false, sep = false; D2D1_RECT_F r{}; };
@@ -677,6 +693,7 @@ struct App {
     bool show_file = false;           // costume_slots.ini was read (else: no file yet, the game not started with that loader)
     unsigned long show_err = 0;       // there but not readable (its Windows error): said in the footer, no outfit rows
     std::vector<ShowEntry> show;      // its outfits, in the file's order
+    bool fluffy_only = false;        // FluffyReplaceOnly=yes (costume_mods\settings.ini): every outfit of Fluffy's mods is hidden
     bool hidden_only = false;        // V: only the mods with a hidden outfit (the costume categories)
     int out_cell = -1, out_row = 0;   // the outfit row the cursor is on, in the card out_cell (another card: its first row)
     bool home_on_pc = false;          // the Home's install copied the Manager to this PC (the line that says so)
@@ -698,6 +715,18 @@ struct App {
     std::string un_mgr_fail;          // its removal failed: why (the panel says it, its button goes to the Home)
     std::vector<Msg> un_note;         // the footer: why it cannot start now
     bool un_note_error = false;
+    // More > Hitbox Colours (hitbox_colours.hpp): the Training Lab's box colours as its settings file gives them (read when the
+    // page opens, written at each change), the cursor (a list row, or a row of the panel), the gauge the mouse drags
+    HbFile hb;
+    int hb_sel = 0;                   // the list's row under the cursor (an index in kHbOrder)
+    bool hb_panel = false;            // the keys are in the panel
+    int hb_row = 0;                   // the panel's row under the cursor (HB_HUE ... HB_RESET)
+    int hb_hsv[bc::kCount][3] = {};   // each kind's hue / saturation / brightness as the gauges show them (a grey keeps its hue)
+    int hb_drag = -1;                 // the gauge the mouse holds (HB_HUE ... HB_LINE), -1: none
+    bool hb_drag_dirty = false;       // it changed the value: written when the mouse lets go
+    D2D1_RECT_F hb_track[HB_RESET]{}; // the gauges' tracks, where they were drawn last
+    float hb_scroll = 0, hb_h = 0, hb_view = 0;   // the list, when the window is too low for its rows
+    Msg hb_note;                      // the footer: why the last change was not written (red)
 
     Item* find(int id) { for (auto& it : items) if (it.id == id) return &it; return nullptr; }
 };
@@ -842,17 +871,21 @@ void notify_updates(App& a);
 
 void finalize_removals(App& a);
 void un_enter(App& a);
+void hb_enter(App& a);
+void hb_flush(App& a);
 void reload_reinstall(App& a);
 void ctx_close(App& a);
 
 void set_game_dir(App& a, const std::wstring& dir) {
     finalize_removals(a);   // the mods removed in the folder left go to the Recycle Bin
+    if (a.page == 9) hb_flush(a);   // Hitbox Colours: a change not written yet belongs to the folder left
     a.game_dir = dir;
     reload_reinstall(a);
     a.inst_multi.clear();   // the mods chosen were the other folder's
     if (a.hwnd && !dir.empty()) mods_recycle_leftovers(a.hwnd, dir);   // what a crash left in the holding folder (mod_remove.hpp)
     if (a.page == 1) scan_installed(a);
     if (a.page == 8 && a.un_stage == 0) un_enter(a);   // More > Uninstall: what the other folder holds
+    if (a.page == 9) hb_enter(a);                      // More > Hitbox Colours: the other folder's settings
     ++a.gen;
     a.loading = !dir.empty();
     a.costume_ok = a.stage_ok = false;
@@ -1244,12 +1277,13 @@ void scan_installed(App& a) {
         }
         a.inst.push_back(c);
     }
-    a.cat = std::max(0, std::min(a.cat, (int)a.inst.size() - 1));
     reload_reinstall(a);
-    show_load(a);
+    show_load(a);   // (it adds Fluffy's category, the last one)
+    a.cat = std::max(0, std::min(a.cat, (int)a.inst.size() - 1));
 }
 
 std::wstring entry_path(const App& a, const InstCat& c, const InstGroup& g, const InstEntry& e) {
+    if (!e.path.empty()) return e.path;
     return a.game_dir + L"\\reframework\\" + c.dir + L"\\" + (g.folder.empty() ? std::wstring() : g.folder + L"\\") + e.name;
 }
 
@@ -1269,7 +1303,12 @@ bool needs_reinstall(const App& a, const InstCat& c, const InstGroup& g, const I
 // built without an outfit of its own (an add-on, colour-only or parts: it never gets a section) says nothing. V: only the mods
 // with a hidden outfit.
 
-bool show_category(const InstCat& c) { return c.pictures && (c.dir == L"costume_mods" || c.dir == L"costume_mods_nsfw"); }
+bool show_category(const InstCat& c) { return c.fluffy || (c.pictures && (c.dir == L"costume_mods" || c.dir == L"costume_mods_nsfw")); }
+bool fluffy_page(const App& a) {
+    return a.page == 1 && !a.game_dir.empty() && a.cat >= 0 && a.cat < (int)a.inst.size() && a.inst[a.cat].fluffy;
+}
+// Shown in the game: its own show=, and not one of Fluffy's while they only replace
+bool out_shown(const App& a, int i) { return a.show[i].shown && !(a.fluffy_only && show_from_fluffy(a.show[i], nullptr)); }
 bool show_page(const App& a) {
     return a.page == 1 && !a.game_dir.empty() && a.cat >= 0 && a.cat < (int)a.inst.size() && show_category(a.inst[a.cat]);
 }
@@ -1278,7 +1317,7 @@ bool hidden_filter(const App& a, const InstCat& c) { return a.hidden_only && a.s
 bool show_strips(const App& a, const InstCat& c) { return show_category(c) && !a.game_dir.empty() && !a.show_err; }
 int hidden_count(const App& a, const InstEntry& e) {
     int n = 0;
-    for (int i : e.outs) n += a.show[i].shown ? 0 : 1;
+    for (int i : e.outs) n += out_shown(a, i) ? 0 : 1;
     return n;
 }
 const float kOutH = 30.f, kOutGap = 4.f, kStripTop = 6.f;
@@ -1300,8 +1339,12 @@ uint64_t newest_time(const std::wstring& path) {
 // A card without outfit there gets the "after the game's next start" line only when the loader has not built since the mod came
 // (its registry.json / outfits.json, written by every build, a mod added or removed making one, are older than the mod): built
 // since without a section, it is no outfit of its own (an add-on, colour-only or parts) and never gets one.
+// Fluffy's mods come last, as a category of their own made from the file alone (they are not in costume_mods): there when it names one,
+// or while "Replace only" is on.
+void show_load_fluffy(App& a);
 void show_load(App& a) {
     a.show.clear();
+    a.inst.erase(std::remove_if(a.inst.begin(), a.inst.end(), [](const InstCat& c) { return c.fluffy; }), a.inst.end());
     a.show_file = false;
     a.show_err = 0;
     for (auto& c : a.inst) for (auto& g : c.groups) for (auto& e : g.entries) { e.outs.clear(); e.later = false; }
@@ -1318,7 +1361,7 @@ void show_load(App& a) {
         for (auto& g : c.groups) for (auto& e : g.entries) { cards.push_back({c.dir, g.folder, e.name}); at.push_back(&e); }
     }
     const std::vector<int> m = show_match(a.show, cards);
-    for (size_t i = 0; i < m.size(); ++i) if (m[i] >= 0) at[m[i]]->outs.push_back((int)i);
+    for (size_t i = 0; i < m.size(); ++i) if (m[i] >= 0 && !show_from_fluffy(a.show[i], nullptr)) at[m[i]]->outs.push_back((int)i);
     const std::wstring data = a.game_dir + L"\\reframework\\data\\SF6_Costumes_Data\\";
     const uint64_t built = std::max(newest_time(data + L"registry.json"), newest_time(data + L"outfits.json"));
     for (auto& c : a.inst) {
@@ -1327,17 +1370,68 @@ void show_load(App& a) {
             for (auto& e : g.entries)
                 if (e.outs.empty()) e.later = !a.show_file || !built || newest_time(entry_path(a, c, g, e)) > built;
     }
+    show_load_fluffy(a);
+}
+
+// A path the loader wrote: UTF-8, else this PC's code page
+std::wstring path_text(const std::string& s) {
+    for (const UINT cp : {(UINT)CP_UTF8, (UINT)CP_ACP}) {
+        const int n = MultiByteToWideChar(cp, cp == CP_UTF8 ? MB_ERR_INVALID_CHARS : 0, s.data(), (int)s.size(), nullptr, 0);
+        if (n <= 0) continue;
+        std::wstring w(n, L'\0');
+        MultiByteToWideChar(cp, 0, s.data(), (int)s.size(), &w[0], n);
+        return w;
+    }
+    return std::wstring();
+}
+
+void show_load_fluffy(App& a) {
+    std::string text;
+    a.fluffy_only = show_read_file(a.game_dir + L"\\" + kCostumeSettingsRel, text) == ShowFile::Read && show_replace_only(text);
+    InstCat c;
+    c.label = T_I_FLUFFY;
+    c.fluffy = c.pictures = c.present = true;
+    std::wstring mods;   // Fluffy's folder of mods (the loader keeps where it found Fluffy): their pictures, Show in Explorer
+    if (show_read_file(a.game_dir + L"\\reframework\\data\\SF6_Costumes_Data\\fluffy_location.txt", text) == ShowFile::Read) {
+        while (!text.empty() && (unsigned char)text.back() <= ' ') text.pop_back();
+        if (!text.empty()) mods = path_text(text) + L"\\Games\\SF6\\Mods\\";
+    }
+    for (size_t i = 0; i < a.show.size(); ++i) {
+        std::string name;
+        if (!show_from_fluffy(a.show[i], &name)) continue;
+        const std::wstring fighter = from_utf8(a.show[i].fighter), n = from_utf8(name);
+        auto g = std::find_if(c.groups.begin(), c.groups.end(), [&](const InstGroup& x) { return x.name == fighter; });
+        if (g == c.groups.end()) {
+            InstGroup ng;
+            ng.kind = InstGroup::Character;
+            ng.name = fighter;
+            g = c.groups.insert(c.groups.end(), ng);
+        }
+        auto e = std::find_if(g->entries.begin(), g->entries.end(), [&](const InstEntry& x) { return x.name == n; });
+        if (e == g->entries.end()) {
+            InstEntry ne;
+            ne.name = n;
+            const bool in_game = n == L"natives" || lower_w(n).rfind(L"re_chunk_000.pak.patch_", 0) == 0;
+            ne.path = in_game || mods.empty() ? a.game_dir + L"\\" + n : mods + n;
+            ne.stamp = newest_time(ne.path);
+            e = g->entries.insert(g->entries.end(), ne);
+            ++c.count;
+        }
+        e->outs.push_back((int)i);
+    }
+    if (c.count || a.fluffy_only) a.inst.push_back(c);
 }
 
 // The Installed page's panel: where it is in the window, and the grid of pictures of the selected category (a section per
 // group, its heading first; y from the top of what scrolls). The same for the drawing and for the cursor's moves.
+const float kFluffyRowH = 52.f;   // Fluffy's category: its "Replace only" row above the grid
 struct InstPanel { float px, pr, top, y0, bottom, lx, gx1; };
 InstPanel inst_panel(const App& a) {
     InstPanel p;
     p.px = 36.f + std::floor((a.W - 72.f) * 0.33f) + 48.f;
     p.pr = a.W - 36.f;
     p.top = 108.f;
-    p.y0 = p.top + 40.f + lost_block_h(a);   // the red lines of the mods whose files are gone come first
+    p.y0 = p.top + 40.f + lost_block_h(a) + (fluffy_page(a) ? kFluffyRowH : 0.f);   // the red lines of the mods whose files are gone come first
     p.bottom = a.H - 100.f;
     p.lx = p.px + 22.f;
     p.gx1 = p.pr - 16.f;
@@ -1715,6 +1809,7 @@ void set_page(App& a, int page) {
     if (page < 0 || page >= kPages) return;   // 0: To install, 1: Installed, 2: Options, 3: Crash report, 4: Home
     if (page == a.page || a.crop.on) return;   // the crop tool is left by its own keys (save or cancel)
     if (a.page == 8 && a.un_busy) return;      // the uninstall's run: its page stays until it is over
+    if (a.page == 9) hb_flush(a);              // Hitbox Colours: a held key's change is written before the page goes
     ctx_close(a);
     if (a.page == 1) finalize_removals(a);       // leaving the Installed page: what was removed goes to the Recycle Bin now
     a.edit = 0;
@@ -1733,6 +1828,7 @@ void set_page(App& a, int page) {
     }
     if (page == 5) { a.crash = crash_look(a.game_dir); a.more_msg = Msg(); a.more_err = false; }
     if (page == 8) un_enter(a);
+    if (page == 9) hb_enter(a);
     if (page == 3) { a.crash = crash_look(a.game_dir); a.crash_signed = crash_signin(a.game_dir).ok; }
     a.inst_grid = false;
     a.panel_scroll = 0;
@@ -1745,7 +1841,7 @@ void set_page(App& a, int page) {
 // Back (the header's, Esc, the footer's): More goes to the Home, another page to where it was opened from
 void go_back(App& a) {
     if (a.page == 6) help_back(a);                       // Help: the full-size picture, a level up, then the gear's page
-    else if (a.page == 2 || a.page == 3 || a.page == 8) set_page(a, 5);   // Options, Crash report, Uninstall: the gear's page
+    else if (a.page == 2 || a.page == 3 || a.page == 8 || a.page == 9) set_page(a, 5);   // Options, Crash report, Uninstall, Hitbox Colours: the gear's page
     else if (a.page != 4) set_page(a, 4);               // Add mods, Installed, More: the Home
 }
 
@@ -1758,7 +1854,7 @@ void more_check(App& a) {
 }
 
 void more_activate(App& a, int row) {
-    static const int pages[MORE_ROWS] = { 3, 2, -1, 8 };   // Crash report, Options, (Check for updates), Uninstall
+    static const int pages[MORE_ROWS] = { 3, 2, 9, -1, 8 };   // Crash report, Options, Hitbox Colours, (Check for updates), Uninstall
     if (row < 0 || row >= MORE_ROWS) return;
     a.more_sel = row;
     if (row == MORE_CHECK) more_check(a);
@@ -1807,12 +1903,19 @@ void open_category(App& a) {
         const Grid g = grid_layout(a);
         if (a.inst_sel >= 0 && a.inst_sel < (int)g.cells.size()) {
             const InstGroup& gr = c.groups[g.cells[a.inst_sel].group];
-            const std::wstring arg = L"/select,\"" + entry_path(a, c, gr, gr.entries[g.cells[a.inst_sel].entry]) + L"\"";
+            const std::wstring p = entry_path(a, c, gr, gr.entries[g.cells[a.inst_sel].entry]);
+            if (c.fluffy && GetFileAttributesW(long_path_w(p).c_str()) == INVALID_FILE_ATTRIBUTES) return;   // Fluffy moved since
+            const std::wstring arg = L"/select,\"" + p + L"\"";
             ShellExecuteW(a.hwnd, L"open", L"explorer.exe", arg.c_str(), nullptr, SW_SHOWNORMAL);
             return;
         }
     }
-    const std::wstring dir = a.game_dir + L"\\reframework\\" + a.inst[a.cat].dir;
+    std::wstring dir = a.game_dir + L"\\reframework\\" + a.inst[a.cat].dir;
+    if (a.inst[a.cat].fluffy) {   // where the first of its mods is
+        if (a.inst[a.cat].groups.empty()) return;
+        const std::wstring& p = a.inst[a.cat].groups[0].entries[0].path;
+        dir = p.substr(0, p.find_last_of(L'\\'));
+    }
     ShellExecuteW(a.hwnd, L"open", dir.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
 }
 
@@ -1885,6 +1988,7 @@ void show_toggle(App& a, int cell, int row) {
     a.out_row = std::max(0, std::min(row, (int)e.outs.size() - 1));
     invalidate(a);
     if (e.outs.empty()) return;
+    if (a.fluffy_only && a.inst[a.cat].fluffy) { note(a, {T_NOTE_FLUFFY_HELD, {}}, false); return; }   // all hidden by the row above the grid
     const ShowEntry s = a.show[e.outs[a.out_row]];   // copies: show_load makes the lists again
     const std::string name = outfit_name(gr, s);
     const bool to = !s.shown;
@@ -1907,6 +2011,21 @@ void show_toggle(App& a, int cell, int row) {
         ensure_cell_visible(a, g);
     }
     note(a, {to ? T_NOTE_SHOWN : T_NOTE_HIDDEN, {name}}, false);
+}
+
+// R in Fluffy's category, or a click on its row: Fluffy's mods only replace the game's outfits (their own outfits all hidden), or
+// each keeps its own Shown / Hidden. Only that line of costume_mods\settings.ini is written.
+void fluffy_only_toggle(App& a) {
+    if (!fluffy_page(a)) return;
+    const std::wstring file = a.game_dir + L"\\" + kCostumeSettingsRel;
+    std::string text;
+    unsigned long err = 0;
+    if (show_read_file(file, text, &err) == ShowFile::Failed) { note(a, {T_FLUFFY_FAILED, {win_error(err)}}, true); return; }
+    const bool to = !show_replace_only(text);
+    if (const unsigned long we = show_write_file(file, show_with_replace_only(text, to))) { note(a, {T_FLUFFY_FAILED, {win_error(we)}}, true); return; }
+    scan_installed(a);   // (Off without a mod of Fluffy's left: the category goes)
+    if (grid_layout(a).cells.empty()) a.inst_grid = false;
+    note(a, {to ? T_NOTE_FLUFFY_ON : T_NOTE_FLUFFY_OFF, {}}, false);
 }
 
 // V: only the mods with a hidden outfit, or all of them again
@@ -1941,6 +2060,7 @@ bool in_multi(const App& a, const std::wstring& p) { return !p.empty() && std::f
 bool removable_page(const App& a) {
     if (a.page != 1 || a.cat < 0 || a.cat >= (int)a.inst.size()) return false;
     const InstCat& c = a.inst[a.cat];
+    if (c.fluffy) return false;   // Fluffy's own: turned off or removed in Fluffy
     return c.pictures || c.colours || (c.music && !a.game_dir.empty());
 }
 int item_count(const App& a, const Grid& g) { return is_music(a) ? (int)music_rows(a).size() : (int)g.cells.size(); }
@@ -2025,6 +2145,7 @@ void finalize_removals(App& a) {
 }
 
 void remove_cells(App& a, const std::vector<int>& cells) {
+    if (!removable_page(a)) return;   // never a file of Fluffy's
     if (cells.empty() || a.game_dir.empty()) return;
     const Grid g = grid_layout(a);
     struct One { std::wstring path, name, series; };   // series: the folder when it is a Music series that goes
@@ -2230,6 +2351,7 @@ void lost_run(App& a, int line_btn) {   // a key's focus: 2 * line + button
 }
 
 void inst_toggle_multi(App& a, int i) {
+    if (fluffy_page(a)) return;   // several are chosen to be removed: nothing here is
     const Grid g = grid_layout(a);
     if (i < 0 || i >= item_count(a, g)) return;
     if (a.inst_multi.empty() && a.inst_grid && a.inst_sel != i && a.inst_sel >= 0 && a.inst_sel < item_count(a, g) && !item_path(a, g, a.inst_sel).empty())
@@ -2245,6 +2367,7 @@ void inst_toggle_multi(App& a, int i) {
 
 // Shift: every card from the cursor's to this one
 void inst_range_multi(App& a, int i) {
+    if (fluffy_page(a)) return;
     const Grid g = grid_layout(a);
     if (i < 0 || i >= item_count(a, g)) return;
     const int from = a.inst_grid ? std::max(0, std::min(a.inst_sel, item_count(a, g) - 1)) : i;
@@ -2296,7 +2419,7 @@ void ctx_open(App& a, int cell, float x, float y) {
     }
     if (!several) {   // the outfit row under the cursor: Hide / Show in the game
         const int oi = out_index(a);
-        if (oi >= 0) rows.push_back({4, T(a.show[oi].shown ? T_H_HIDE : T_H_SHOW), a.show[oi].shown ? 2 : 1, false, false, {}});
+        if (oi >= 0 && !(a.fluffy_only && fluffy_page(a))) rows.push_back({4, T(a.show[oi].shown ? T_H_HIDE : T_H_SHOW), a.show[oi].shown ? 2 : 1, false, false, {}});
     }
     if (n > 0) rows.push_back({1, several ? T(T_I_DELETE_N, {std::to_string(n)}) : T(T_I_DELETE), 3, true, !rows.empty(), {}});   // the default series stays: no Delete
     const float rh = 38.f, sepv = 11.f, pad = 6.f, iconw = 34.f;
@@ -2350,7 +2473,7 @@ void ctx_run(App& a, int row) {
 
 // Menu key / Shift+F10: the menu on the card the cursor is on
 void ctx_open_at_cursor(App& a) {
-    if (!removable_page(a) || !a.inst_grid) return;
+    if (!(removable_page(a) || fluffy_page(a)) || !a.inst_grid) return;
     const Grid g = grid_layout(a);
     if (a.inst_sel < 0 || a.inst_sel >= item_count(a, g)) return;
     const InstPanel ip = inst_panel(a);
@@ -2617,7 +2740,7 @@ void crash_done(App& a, CrashReport& r) {
 }
 // S on the Crash report tab: the report made last, to the mods' server (never by itself)
 void send_crash_report(App& a) {
-    if (!a.hwnd || a.send_busy || a.crash_busy || !a.crash_last.ok) return;
+    if (!a.hwnd || a.send_busy || a.crash_busy || !a.crash_last.ok || a.crash_last.steam_exit) return;
     const CrashSignin s = crash_signin(a.game_dir);
     a.crash_signed = s.ok;
     a.sent_tried = true;
@@ -2784,7 +2907,8 @@ void update_action(App& a) {
 void home_done_check(App& a) {
     if (!a.home_done) return;
     const SuiteCheck& c = a.up_check;
-    if (c.state == SuiteCheck::Available || c.state == SuiteCheck::NotInstalled || (c.state == SuiteCheck::Current && c.latest != a.home_version)) {
+    if (c.state == SuiteCheck::Available || c.state == SuiteCheck::NotInstalled || (c.state == SuiteCheck::Current && c.latest != a.home_version) ||
+        (a.home_left.empty() && !suite_missing(c).empty())) {   // a mod gone right after the install (an antivirus)
         a.home_done = false;
         a.home_left.clear();
     }
@@ -2798,7 +2922,7 @@ void select_option(App& a, int row);
 void check_answered(App& a) {
     a.check_asked = false;
     const SuiteCheck& c = a.up_check;
-    if (c.state == SuiteCheck::Available || c.state == SuiteCheck::NotInstalled) { set_page(a, 4); return; }
+    if (c.state == SuiteCheck::Available || c.state == SuiteCheck::NotInstalled || !suite_missing(c).empty()) { set_page(a, 4); return; }
     if (a.self_check.state == SelfCheck::Available) { set_page(a, 2); select_option(a, OPT_SELF); return; }
     if (c.state == SuiteCheck::Failed || a.self_check.state == SelfCheck::Failed) { a.more_msg = Msg{T_HOME_FAILED, {}}; a.more_err = true; return; }
     if (c.state == SuiteCheck::NoGame) { a.more_msg = Msg{T_HOME_GAME_MISSING, {}}; a.more_err = true; return; }
@@ -3325,15 +3449,151 @@ void dlg_press(App& a, int i) {
     else if (kind == DLG_LOST_DIFF) lost_diff_yes(a);
 }
 
+// ---- More > Hitbox Colours (hitbox_colours.hpp): the Training Lab's box colours, read when the page opens, written at each
+// change (a gauge the mouse drags, an arrow key held: when it is let go) ----
+
+int hb_kind(const App& a) { return kHbOrder[std::max(0, std::min(a.hb_sel, bc::kCount - 1))]; }
+// Something can be changed: a game folder with the Training Lab in it, its settings file readable
+bool hb_editable(const App& a) { return !a.game_dir.empty() && a.hb.installed && !a.hb.error; }
+void hb_sync_hsv(App& a, int k) { hb_rgb_to_hsv(a.hb.table.c[k].rgb, a.hb_hsv[k][0], a.hb_hsv[k][1], a.hb_hsv[k][2]); }
+
+// The settings file read again: what the page shows is what the file gives
+void hb_reload(App& a) {
+    a.hb = hb_load(a.game_dir);
+    for (int k = 0; k < bc::kCount; ++k) hb_sync_hsv(a, k);
+    a.hb_drag = -1;
+    a.hb_drag_dirty = false;
+}
+
+// The page opened (or the game folder changed on it): the cursor on the first kind, in the list
+void hb_enter(App& a) {
+    hb_reload(a);
+    a.hb_sel = 0;
+    a.hb_panel = false;
+    a.hb_row = 0;
+    a.hb_scroll = 0;
+    a.hb_note = a.hb.error ? Msg{T_HB_FAILED, {win_error(a.hb.error)}} : Msg();
+}
+
+// The table written. Not written: the footer says why, and the page shows the file's own colours again
+void hb_write(App& a) {
+    unsigned long e = 0;
+    const HbSave s = hb_save(a.game_dir, a.hb.table, &e);
+    a.hb_drag_dirty = false;
+    a.hb_note = Msg();
+    if (s != HbSave::Ok) {
+        hb_reload(a);
+        // no game folder / no Training Lab there: the footer's own line says it; a file that is no settings file: Windows' words for it
+        if (s != HbSave::NotInstalled) a.hb_note = Msg{T_HB_FAILED, {win_error(s == HbSave::NotSettings ? ERROR_INVALID_DATA : e)}};
+    }
+    invalidate(a);
+}
+
+// A gauge's range: the hue 0 - 359, the outline's thickness 1 - 6 pixels, the others 0 - 100
+int hb_min(int row) { return row == HB_LINE ? (int)bc::kLineMin : 0; }
+int hb_max(int row) { return row == HB_HUE ? 359 : row == HB_LINE ? (int)bc::kLineMax : 100; }
+int hb_value(const App& a, int row) {
+    const int k = hb_kind(a);
+    if (row == HB_LINE) return hb_line(a.hb, k);   // its own thickness, else the display's
+    return row == HB_ALPHA ? hb_alpha_to_percent(a.hb.table.c[k].alpha) : a.hb_hsv[k][std::max(0, std::min(row, 2))];
+}
+// What a held gauge or a held arrow key changed and did not write yet: written now
+void hb_flush(App& a) { if (a.hb_drag_dirty) hb_write(a); }
+
+// A gauge of the selected kind set (held inside its range). save false: the mouse is dragging it or an arrow key is held, written
+// when it is let go (hb_flush)
+void hb_set(App& a, int row, int value, bool save = true) {
+    if (!hb_editable(a) || row < HB_HUE || row > HB_LINE) return;
+    const int k = hb_kind(a);
+    value = std::max(hb_min(row), std::min(value, hb_max(row)));
+    if (value == hb_value(a, row)) return;
+    if (row == HB_ALPHA) a.hb.table.c[k].alpha = hb_percent_to_alpha(value);
+    else if (row == HB_LINE) a.hb.table.c[k].line = hb_line_value(a.hb, value);   // the display's own thickness: none of its own kept
+    else {
+        a.hb_hsv[k][row] = value;
+        a.hb.table.c[k].rgb = hb_hsv_to_rgb(a.hb_hsv[k][0], a.hb_hsv[k][1], a.hb_hsv[k][2]);
+    }
+    if (save) hb_write(a);
+    else a.hb_drag_dirty = true;
+    invalidate(a);
+}
+// The arrows: d steps (the hue goes round)
+void hb_step(App& a, int row, int d, bool save = true) {
+    int v = hb_value(a, row) + d;
+    if (row == HB_HUE) v = ((v % 360) + 360) % 360;
+    hb_set(a, row, v, save);
+}
+// The value under the mouse on a gauge's track
+int hb_value_at(const App& a, int row, float x) {
+    const D2D1_RECT_F& t = a.hb_track[row];
+    if (t.right <= t.left) return hb_value(a, row);
+    return hb_min(row) + (int)std::lround(std::max(0.f, std::min(1.f, (x - t.left) / (t.right - t.left))) * (hb_max(row) - hb_min(row)));
+}
+void hb_drag_end(App& a) {
+    if (a.hb_drag < 0) return;
+    a.hb_drag = -1;
+    hb_flush(a);
+    invalidate(a);
+}
+
+// A kind back to its default colour, opacity and outline thickness (k < 0: every kind)
+void hb_reset(App& a, int k) {
+    if (!hb_editable(a)) return;
+    for (int i = 0; i < bc::kCount; ++i)
+        if (k < 0 || i == k) { a.hb.table.c[i] = bc::Colour{bc::kKinds[i].rgb, bc::kKinds[i].alpha}; hb_sync_hsv(a, i); }
+    hb_write(a);
+}
+// Reset All: asked first (No by default); nothing to ask when every kind is at its default
+void hb_reset_all(App& a) {
+    if (!hb_editable(a) || a.hb.table.all_default()) return;
+    dlg_ask(a, T(T_HB_RESET_ALL_Q), L"", {T(T_YES), T(T_NO)}, 1, [](App& app, int btn) { if (btn == 0) hb_reset(app, -1); });
+}
+
+// The list's cursor on a row (the keys back in the list), kept in sight
+void hb_select(App& a, int i, bool panel = false) {
+    hb_flush(a);
+    i = std::max(0, std::min(i, bc::kCount - 1));
+    if (a.hb_sel != i || a.hb_panel != panel) a.sel_t0 = now_s();
+    a.hb_sel = i;
+    a.hb_panel = panel && hb_editable(a);
+    const float rh = 38.f, gap = 4.f, t0 = i * (rh + gap), t1 = t0 + rh;
+    if (a.hb_view > 0) {
+        if (t0 < a.hb_scroll) a.hb_scroll = t0;
+        if (t1 > a.hb_scroll + a.hb_view) a.hb_scroll = t1 - a.hb_view;
+    }
+    invalidate(a);
+}
+// The panel's cursor on a row
+void hb_focus(App& a, int row) {
+    if (!hb_editable(a)) return;
+    hb_flush(a);
+    row = std::max(0, std::min(row, HB_ROWS - 1));
+    if (!a.hb_panel || a.hb_row != row) a.sel_t0 = now_s();
+    a.hb_panel = true;
+    a.hb_row = row;
+    invalidate(a);
+}
+
 // ---- the Home: SF6 OVERDRIVE EDITION installed in one press, or chosen from its list ----
 
-// A package of the release on in the list: the player's choice, else on when nothing of the suite is installed (INSTALL
-// EVERYTHING), else on when it is installed
+// A package of the release on in the list: the player's choice, else on unless an earlier choice left it out (settings.ini
+// left_out; with nothing of the suite installed everything is on again: INSTALL EVERYTHING)
 bool home_is_on(const App& a, const SuitePackage& p) {
     auto it = a.home_on.find(p.id);
     if (it != a.home_on.end()) return it->second;
-    return a.up_check.state == SuiteCheck::NotInstalled || p.present;
+    return a.up_check.state == SuiteCheck::NotInstalled || p.present || !suite_left_out(p.id);
 }
+
+// The names of the mods suite_missing gives, "SF6 Color Mod, SF6 Profile Mod"
+std::string home_names(const App& a, const std::vector<std::string>& ids) {
+    std::string s;
+    for (auto& p : a.up_check.packages)
+        if (std::find(ids.begin(), ids.end(), p.id) != ids.end()) s += (s.empty() ? "" : ", ") + p.name;
+    return s;
+}
+
+// Mods missing that the big button can add (never to a Slotsloader Manager's install)
+bool home_can_add(const App& a) { return !a.up_check.manager && !suite_missing(a.up_check).empty(); }
 
 // What the list's choice installs: the ids on, REFramework, the Native Core, what they need
 std::vector<std::string> home_chosen(const App& a) {
@@ -3475,6 +3735,9 @@ void home_install(App& a, bool choice, int ref) {
     j.assets = a.opt.assets;
     j.home = choice;
     if (choice) j.chosen = home_chosen(a);
+    // the big button's install of missing mods or an update: a REFramework already there is not in question (the list's install asks)
+    if (choice && !a.home_list && a.up_check.state != SuiteCheck::NotInstalled && a.up_check.base_present)
+        j.chosen.erase(std::remove(j.chosen.begin(), j.chosen.end(), std::string(kBaseId)), j.chosen.end());
     j.ref = ref;
     a.up_self = false;
     a.up_home = true;
@@ -3493,8 +3756,8 @@ void home_main(App& a) {
     if (a.up_busy == 1) return;
     switch (c.state) {
         case SuiteCheck::NotInstalled: home_install(a, true); break;
-        case SuiteCheck::Available: home_install(a, false); break;
-        case SuiteCheck::Current: launch_game(a); break;
+        case SuiteCheck::Available: home_install(a, home_can_add(a)); break;   // the missing mods with the update
+        case SuiteCheck::Current: if (home_can_add(a)) home_install(a, true); else launch_game(a); break;
         default: queue_update_check(a, true); break;   // not read (no connection), turned off, no game folder yet
     }
 }
@@ -3531,7 +3794,9 @@ void home_toggle(App& a, int row, bool activate) {
     if (rows[row].pkg < 0 || activate) return;   // Enter / a click on a mod's row: selected (its arrows, Space change it)
     const RowState st = home_row_state(a, rows[row], home_chosen(a));
     if (st != RowState::On && st != RowState::Off) return;
-    a.home_on[a.up_check.packages[rows[row].pkg].id] = st == RowState::Off;
+    const std::string& id = a.up_check.packages[rows[row].pkg].id;
+    a.home_on[id] = st == RowState::Off;
+    if (a.up_check.state != SuiteCheck::NotInstalled) suite_set_left_out(id, st != RowState::Off);   // there may be nothing to install after it
     invalidate(a);
 }
 
@@ -3939,7 +4204,7 @@ struct Painter {
             rt->FillRectangle(D2D1::RectF(cx - 2.2f, cy - 9.8f, cx + 2.2f, cy - 5.6f), B(gc));
         }
         rt->SetTransform(D2D1::Matrix3x2F::Identity());
-        const bool crash = a.crash.has_dump && a.crash.dump_age_h < 24, self = a.self_check.state == SelfCheck::Available;
+        const bool crash = a.crash.has_dump && !a.crash.steam_exit && a.crash.dump_age_h < 24, self = a.self_check.state == SelfCheck::Available;
         if (crash || self) fill(D2D1::RectF(r.right - 11.f, r.top + 3.f, r.right - 5.f, r.top + 9.f), crash ? kRed : kYellow);
         a.hits.push_back({r, A_MORE});
     }
@@ -4475,7 +4740,7 @@ struct Painter {
             for (int k = 0; k < rows; ++k) {
                 const ShowEntry& s = a.show[e.outs[k]];
                 names.push_back(W8(outfit_name(g, s)));
-                values.push_back(T(s.shown ? T_I_V_SHOWN : T_I_V_HIDDEN));
+                values.push_back(T(out_shown(a, e.outs[k]) ? T_I_V_SHOWN : T_I_V_HIDDEN));
                 need = std::max(need, 38.f + text_w(names.back(), g_f.sub) + 10.f + text_w(values.back(), g_f.cat) + 14.f);
             }
         else need = text_w(T(T_I_SHOW_LATER), g_f.sub) + 20.f;
@@ -4494,7 +4759,7 @@ struct Painter {
         const float last_mid = top + float(rows - 1) * (kOutH + kOutGap) + kOutH / 2;
         line(r.left + 5.5f, top - kStripTop, r.left + 5.5f, last_mid, kLine, 0.35f);
         for (int k = 0; k < rows; ++k) {
-            const ShowEntry& s = a.show[e.outs[k]];
+            const bool shown = out_shown(a, e.outs[k]);
             const float y = top + k * (kOutH + kOutGap), mid = y + kOutH / 2;
             if (y + kOutH < y0 - 4.f || y > bottom) continue;
             const D2D1_RECT_F rr = D2D1::RectF(lx, y, right, y + kOutH);
@@ -4502,12 +4767,12 @@ struct Painter {
             const bool on = k == cur, hot = !on && a.mouse.x >= 0 && hit_at(vis);
             line(r.left + 5.5f, mid, rr.left - 3.f, mid, kLine, 0.35f);
             row_shell(rr, on, hot, 6.f, true);
-            const uint32_t vc = on ? (s.shown ? kBlueDeep : 0x8A5A00) : (s.shown ? kTextSoft : kYellow);
-            ctx_icon(s.shown ? 1 : 2, rr.left + (on ? 21.f : 17.f), mid, vc);
+            const uint32_t vc = on ? (shown ? kBlueDeep : 0x8A5A00) : (shown ? kTextSoft : kYellow);
+            ctx_icon(shown ? 1 : 2, rr.left + (on ? 21.f : 17.f), mid, vc);
             const std::wstring& v = values[k];
             const float vw = text_w(v, g_f.cat), vx = rr.right - 10.f - vw, nx = rr.left + (on ? 38.f : 34.f);
             text(v, g_f.cat, vx, y, vw + 4.f, kOutH, vc);
-            marquee(names[k], g_f.sub, nx, y, std::max(10.f, vx - 10.f - nx), kOutH, on ? kDark : s.shown ? kText : kTextDim, on || hot, 0);
+            marquee(names[k], g_f.sub, nx, y, std::max(10.f, vx - 10.f - nx), kOutH, on ? kDark : shown ? kText : kTextDim, on || hot, 0);
             Hit h{vis, A_SHOW, cell_i};
             h.row = k;
             a.hits.push_back(h);
@@ -4630,7 +4895,12 @@ struct Painter {
                 case SuiteCheck::NotInstalled: v = T(T_UP_NOT_INSTALLED); break;
                 case SuiteCheck::Failed: v = T(T_UP_FAILED); break;
                 // packages older than 1.32.0 report nothing and are never offered: "up to date" would be a guess
-                case SuiteCheck::Current: v = c.unversioned > 0 ? T(T_UP_BY_HAND) : T(T_UP_CURRENT, {c.latest}); break;
+                case SuiteCheck::Current: {
+                    const size_t gone = c.manager ? 0 : suite_missing(c).size();
+                    v = c.unversioned > 0 ? T(T_UP_BY_HAND) : gone ? T(T_HOME_MISSING, {std::to_string(gone)}) : T(T_UP_CURRENT, {c.latest});
+                    if (gone && !c.unversioned) vc = kYellow;
+                    break;
+                }
                 case SuiteCheck::Available: v = T(T_UP_AVAILABLE, {c.latest}); vc = kYellow; break;
             }
             const bool off = suite_shows_off(a);
@@ -4906,8 +5176,9 @@ struct Painter {
             } else if (k.has_log) v = T(T_CR_STATE_LOG);
             else { v = T(T_CR_NONE); c = kTextDim; }
             para(v, c, g_f.row, x0 + 18.f, rw - 36.f);
-            if (k.has_dump && k.dump_age_h > 24) para(T(T_CR_OLD_DUMP), kYellow, g_f.value_wrap, x0 + 18.f, rw - 36.f);
-            if (k.has_log && !k.log_has_crash) para(T(T_CR_NO_CRASH_LOG), kYellow, g_f.value_wrap, x0 + 18.f, rw - 36.f);
+            if (k.steam_exit) para(T(T_CR_STEAM_EXIT), kYellow, g_f.value_wrap, x0 + 18.f, rw - 36.f);
+            else if (k.has_dump && k.dump_age_h > 24) para(T(T_CR_OLD_DUMP), kYellow, g_f.value_wrap, x0 + 18.f, rw - 36.f);
+            if (!k.steam_exit && k.has_log && !k.log_has_crash) para(T(T_CR_NO_CRASH_LOG), kYellow, g_f.value_wrap, x0 + 18.f, rw - 36.f);
         }
         y += 10.f;
         {   // the dump in the report: Yes / No
@@ -4932,7 +5203,7 @@ struct Painter {
             y += rh + 6.f;
         }
         {   // the send: only once a report is made, and only when pressed
-            const bool sel = a.crash_sel == CR_SEND, can = a.crash_last.ok && !a.send_busy && !a.crash_busy;
+            const bool sel = a.crash_sel == CR_SEND, can = a.crash_last.ok && !a.crash_last.steam_exit && !a.send_busy && !a.crash_busy;
             const D2D1_RECT_F r = D2D1::RectF(x0, y, x1, y + rh);
             row_shell(r, sel, !sel && can && a.mouse.x >= 0 && hit_at(r));
             if (can || sel) a.hits.push_back({r, A_ROW, CR_SEND, false});
@@ -4954,10 +5225,10 @@ struct Painter {
                 para(sr.ok ? T(sr.replaced ? T_CR_SENT_REPLACED : T_CR_SENT, {kb}) : T(T_CR_NOT_SENT, {tr(sr.why)}),
                      sr.ok ? kYellow : kRed, g_f.value_wrap, x0 + 14.f, rw - 18.f);
                 if (sr.ok && sr.dump_left_out) para(T(T_CR_SENT_NO_DUMP), kYellow, g_f.value_wrap, x0 + 14.f, rw - 18.f);
-            } else {
+            } else if (!a.crash_last.steam_exit) {
                 para(T(T_CR_THEN_TEXT), kTextSoft, g_f.value_wrap, x0 + 14.f, rw - 18.f);
             }
-        } else {
+        } else if (!k.steam_exit) {
             text(T(T_CR_THEN), g_f.label, x0 + 4.f, y, rw, 24.f, kBlue);
             y += 26.f;
             para(T(T_CR_THEN_TEXT), kTextSoft, g_f.value_wrap, x0 + 14.f, rw - 18.f);
@@ -4982,6 +5253,7 @@ struct Painter {
         item(L"report.txt", T_CR_F_REPORT, true);
         item(L"re2_framework_log.txt", T_CR_F_LOG, k.has_log || a.game_dir.empty());
         item(L"sf6core.log", T_CR_F_CORE, true);
+        item(L"SF6_StageSlots.log", T_CR_F_STAGES, true);
         item(L"reframework_crash.dmp", T_CR_F_DUMP, k.has_dump && a.crash_dump);
         y += 6.f;
         text(T(T_CR_TAKEN), g_f.label, lx, y, pr - lx, 24.f, kBlue);
@@ -5093,6 +5365,16 @@ struct Painter {
         panel_band(px, pr, ptop, !c ? std::wstring() : only ? T(T_I_HIDDEN_TITLE, {tr(c->label)}) : T(c->label));
         lost_rows_installed(ip);
         const float y0 = ip.y0;
+        if (c && c->fluffy) {   // "Replace only", On / Off: over all of Fluffy's mods, so above them (R, or a click)
+            const D2D1_RECT_F r = D2D1::RectF(ip.lx, y0 - kFluffyRowH + 4.f, ip.gx1, y0 - 12.f);
+            const bool hot = a.mouse.x >= 0 && hit_at(r);
+            row_shell(r, false, hot);
+            const std::wstring v = T(a.fluffy_only ? T_V_ON : T_V_OFF);
+            const float vw = text_w(v, g_f.cat);
+            marquee(T(T_FLUFFY_ONLY), g_f.row, r.left + 18.f, r.top, r.right - r.left - vw - 60.f, r.bottom - r.top, kText, hot, 0);
+            text(v, g_f.cat, r.right - 18.f - vw, r.top, vw + 4.f, r.bottom - r.top, a.fluffy_only ? kBlue : 0x9A9DA6);
+            a.hits.push_back({r, A_FLUFFY_ONLY});
+        }
         // the grid of pictures: its height is known before anything is drawn
         const bool pictures = c && c->pictures && !c->groups.empty();
         const bool colours = c && c->colours && !c->groups.empty();   // the colour mods: a row each
@@ -5116,7 +5398,7 @@ struct Painter {
             // nothing here: said plainly, with the way to add some
             const float mx = (px + pr) / 2, my = y0 + std::max(60.f, (bottom - y0) * 0.36f);
             text(T(T_I_EMPTY), g_f.line, px, my - 36.f, pr - px, 34.f, kTextDim);
-            home_link(my + 14.f, T_TAB_SORT, A_ADD_LINK, mx);
+            if (!c || !c->fluffy) home_link(my + 14.f, T_TAB_SORT, A_ADD_LINK, mx);
         } else if (only && grid.cells.empty()) {
             // V and no outfit of the category hidden: said plainly
             const float my = y0 + std::max(60.f, (bottom - y0) * 0.36f);
@@ -5184,7 +5466,7 @@ struct Painter {
                 }
                 // the remove control: a small round button at the card's top right, there while the pointer is on the card or the
                 // keyboard's cursor is (a click removes at once: the bar below offers the Undo)
-                if ((over || cursor) && !a.game_dir.empty() && r.top >= y0 - 1.f && r.top + 44.f < bottom) remove_button(r.right - 22.f, r.top + 22.f, i);
+                if ((over || cursor) && !c->fluffy && !a.game_dir.empty() && r.top >= y0 - 1.f && r.top + 44.f < bottom) remove_button(r.right - 22.f, r.top + 22.f, i);
             }
             py += grid.height;
         }
@@ -5491,6 +5773,12 @@ struct Painter {
         std::vector<std::pair<std::wstring, uint32_t>> more;   // wrapped paragraphs under it
         const bool can_start = !a.game_running && !game_starting(a);
         const std::wstring play = T(a.game_running ? T_GAME_RUNNING : game_starting(a) ? T_GAME_STARTING : T_HOME_PLAY);
+        const std::vector<std::string> gone = suite_missing(c);
+        auto say_missing = [&] {
+            if (gone.empty()) return;
+            more.push_back({T(T_HOME_LEFT_OUT, {home_names(a, gone)}), kYellow});
+            if (c.manager) more.push_back({T(T_HOME_MANAGER_MISSING), kTextSoft});
+        };
         if (a.home_wait) {
             state = T(T_HOME_CLOSE_GAME); sc = kYellow; button = T(T_HOME_WAITING); busy = true;
         } else if (a.up_busy == 2) {
@@ -5519,7 +5807,15 @@ struct Painter {
                     break;
                 }
                 case SuiteCheck::Current:
-                    state = T(T_HOME_CURRENT, {c.latest}); sc = kText; mark = true; button = play; enabled = can_start;
+                    if (home_can_add(a)) {
+                        state = T(T_HOME_MISSING, {std::to_string(gone.size())}); sc = kYellow; button = T(T_HOME_BTN_INSTALL); enabled = !a.installing;
+                        l_play = can_start;
+                    } else {
+                        state = T(T_HOME_CURRENT, {c.latest}); sc = kText; mark = true; button = play; enabled = can_start;
+                    }
+                    say_missing();
+                    l_choose = !c.manager && ((c.has_base && !c.base_present) ||   // something the list can add, left out before or not
+                                              std::any_of(c.packages.begin(), c.packages.end(), [](const SuitePackage& p) { return !p.present; }));
                     if (c.unversioned > 0) more.push_back({T(T_UP_OLD), kTextSoft});
                     if (c.has_base && !c.base_present) more.push_back({T(T_HOME_REF_MISSING), kYellow});
                     break;
@@ -5527,6 +5823,7 @@ struct Painter {
                     state = T(T_HOME_AVAILABLE, {c.latest}); sc = kYellow; button = T(T_HOME_UPDATE); enabled = !a.installing;
                     l_new = !c.lines.empty();
                     l_play = can_start;
+                    say_missing();
                     if (c.unversioned > 0) more.push_back({T(T_UP_OLD), kTextSoft});
                     if (c.has_base && !c.base_present) more.push_back({T(T_HOME_REF_MISSING), kYellow});
                     break;
@@ -5585,6 +5882,175 @@ struct Painter {
         }
     }
 
+    // ---- More > Hitbox Colours (hitbox_colours.hpp): the box kinds at the left (a small picture of the box, its name, its
+    // colour's code and its fill opacity), the selected kind's panel at the right (the box as the game draws it, a gauge per
+    // value, Reset) ----
+    // A box as the Training Lab draws it: its outline solid, edge thick, its inside at the fill opacity
+    void hb_box(const D2D1_RECT_F& r, const bc::Colour& c, float edge) {
+        fill(r, c.rgb, std::min(c.alpha, 255u) / 255.f);
+        rt->DrawRectangle(D2D1::RectF(r.left + edge / 2, r.top + edge / 2, r.right - edge / 2, r.bottom - edge / 2), B(c.rgb), edge);
+    }
+    // A chequered ground (what is drawn over it shows how opaque it is)
+    void hb_chequer(const D2D1_RECT_F& r, float q, uint32_t dark, uint32_t light, float al = 1.f) {
+        fill(r, dark, al);
+        rt->PushAxisAlignedClip(r, D2D1_ANTIALIAS_MODE_ALIASED);
+        for (int iy = 0; r.top + iy * q < r.bottom; ++iy)
+            for (int ix = iy & 1; r.left + ix * q < r.right; ix += 2)
+                fill(D2D1::RectF(r.left + ix * q, r.top + iy * q, r.left + (ix + 1) * q, r.top + (iy + 1) * q), light, al);
+        rt->PopAxisAlignedClip();
+    }
+    // A gauge, in the value control's place: < track number >. The track is painted with what its values give (stops, left to
+    // right; chequer: over a chequered ground), a knob stands at the value (least .. most). Its arrows and its track are hits of
+    // the panel's row
+    void hb_gauge(const D2D1_RECT_F& r, int row, int value, int least, int most, const std::wstring& shown, bool selected, bool enabled,
+                  const D2D1_GRADIENT_STOP* stops, UINT32 count, bool chequer) {
+        const float cy = (r.top + r.bottom) / 2, nw = 52.f, al = enabled ? 1.f : 0.4f;
+        const uint32_t ac = selected ? kDark : 0xC4C4C4;
+        const D2D1_RECT_F tr = D2D1::RectF(r.left + 34.f, cy - 4.f, r.right - 34.f - nw, cy + 4.f);
+        a.hb_track[row] = tr;
+        if (enabled) {
+            chevron(r.left + 12.f, cy, true, ac);
+            chevron(r.right - 12.f, cy, false, ac);
+            a.hits.push_back({D2D1::RectF(r.left, r.top, r.left + 30.f, r.bottom), A_LEFT, row, true});
+            a.hits.push_back({D2D1::RectF(r.right - 30.f, r.top, r.right, r.bottom), A_RIGHT, row, true});
+            a.hits.push_back({D2D1::RectF(tr.left - 4.f, r.top, tr.right + 4.f, r.bottom), A_HB_GAUGE, row, true});
+        }
+        if (chequer) hb_chequer(tr, 4.f, 0x15161B, 0x4A4D57, al);
+        ID2D1LinearGradientBrush* g = nullptr;
+        ID2D1GradientStopCollection* st = nullptr;
+        rt->CreateGradientStopCollection(stops, count, &st);
+        if (st) rt->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(D2D1::Point2F(tr.left, cy), D2D1::Point2F(tr.right, cy)), st, &g);
+        if (g) { g->SetOpacity(al); rt->FillRectangle(tr, g); }
+        release(g);
+        release(st);
+        rt->DrawRectangle(D2D1::RectF(tr.left - 0.5f, tr.top - 0.5f, tr.right + 0.5f, tr.bottom + 0.5f), B(selected ? kDark : 0xFFFFFF, (selected ? 0.6f : 0.32f) * al), 1.f);
+        // the knob: a light bar with a dark edge (dark with a light edge on the selected row)
+        const float kx = std::round(tr.left + (tr.right - tr.left) * (value - least) / (float)std::max(1, most - least));
+        fill(D2D1::RectF(kx - 3.f, cy - 10.f, kx + 3.f, cy + 10.f), selected ? 0xFFFFFF : 0x101116, al);
+        fill(D2D1::RectF(kx - 2.f, cy - 9.f, kx + 2.f, cy + 9.f), selected ? kDark : 0xFFFFFF, al);
+        if (IDWriteTextLayout* l = layout(shown, g_f.cat, nw, r.bottom - r.top)) {
+            l->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_TRAILING);
+            rt->DrawTextLayout(D2D1::Point2F(tr.right + 2.f, r.top), l, B(selected ? kDark : kText, al), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+            l->Release();
+        }
+    }
+
+    void hitbox_page() {
+        const float x0 = 36.f, top = 112.f, bottom = a.H - 100.f;
+        const float rw = std::floor((a.W - 72.f) * 0.47f), rh = 38.f, gap = 4.f;
+        const bool can = hb_editable(a);
+        // ---- the list: one row per box kind ----
+        a.list_rect = D2D1::RectF(x0, top, x0 + rw, bottom);
+        a.hb_view = bottom - top;
+        a.hb_h = bc::kCount * (rh + gap) - gap;
+        a.hb_scroll = std::max(0.f, std::min(a.hb_scroll, std::max(0.f, a.hb_h - a.hb_view)));
+        const D2D1_RECT_F view = D2D1::RectF(x0 - 4.f, top - 2.f, x0 + rw + 4.f, bottom);
+        Fade fd = push_fade(view, 0.f, 0.f, a.hb_h > a.hb_scroll + a.hb_view + 1.f ? 24.f : 0.f);
+        const size_t hits0 = a.hits.size();
+        float y = top - a.hb_scroll;
+        for (int i = 0; i < bc::kCount; ++i, y += rh + gap) {
+            if (y + rh < top - 2.f || y > bottom) continue;
+            const int k = kHbOrder[i];
+            const bc::Colour& c = a.hb.table.c[k];
+            const bool held = i == a.hb_sel && a.hb_panel;   // the cursor is in its panel: the row keeps the blue bar only
+            const bool sel = i == a.hb_sel && !held;
+            const D2D1_RECT_F r = D2D1::RectF(x0, y, x0 + rw, y + rh);
+            row_shell(r, sel, !sel && a.mouse.x >= 0 && hit_at(r));
+            if (held) fill(D2D1::RectF(r.left, r.top + 9.f, r.left + 5.f, r.bottom), kBar);
+            a.hits.push_back({r, A_ROW, i, false});
+            const D2D1_RECT_F sw = D2D1::RectF(x0 + 18.f, y + 9.f, x0 + 50.f, y + rh - 9.f);
+            fill(sw, 0x101116);
+            hb_box(sw, c, (float)hb_line(a.hb, k));
+            // at the right: the colour's code and the fill opacity (dim while the kind is at its default)
+            wchar_t code[16];
+            swprintf(code, 16, L"#%06X", c.rgb & 0xFFFFFF);
+            const std::wstring pct = T(T_HB_PERCENT, {std::to_string(hb_alpha_to_percent(c.alpha))});
+            const uint32_t vc = sel ? kDark : a.hb.table.is_default(k) || !can ? kTextDim : kText;
+            const float pw = 54.f, cw = 76.f, vx = r.right - 14.f - pw - cw;
+            text(code, g_f.cat, vx, y, cw, rh, vc);
+            if (IDWriteTextLayout* l = layout(pct, g_f.cat, pw, rh)) {
+                l->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_TRAILING);
+                rt->DrawTextLayout(D2D1::Point2F(vx + cw, y), l, B(vc), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+                l->Release();
+            }
+            marquee(T(kHbNames[k]), g_f.row, x0 + 62.f, y, vx - 14.f - (x0 + 62.f), rh, sel ? kDark : can ? kText : kTextDim, sel, 0);
+        }
+        pop_fade(fd);
+        for (size_t i = hits0; i < a.hits.size();) {   // a row is a hit only where it shows
+            D2D1_RECT_F& hr = a.hits[i].r;
+            hr.top = std::max(hr.top, top);
+            hr.bottom = std::min(hr.bottom, bottom);
+            if (hr.bottom <= hr.top) a.hits.erase(a.hits.begin() + i);
+            else ++i;
+        }
+        if (a.hb_h > a.hb_view + 1.f) {   // the game's thin blue bar
+            const float bx = x0 + rw + 8.f;
+            fill(D2D1::RectF(bx, top, bx + 3.f, bottom), 0xFFFFFF, 0.08f);
+            const float th = std::max(30.f, a.hb_view * a.hb_view / a.hb_h);
+            const float ty = top + (a.hb_view - th) * (a.hb_scroll / (a.hb_h - a.hb_view));
+            fill(D2D1::RectF(bx, ty, bx + 3.f, ty + th), 0x1E6FD9);
+        }
+
+        // ---- the panel: the selected kind ----
+        const int k = hb_kind(a);
+        const bc::Colour& c = a.hb.table.c[k];
+        const float px = x0 + rw + 40.f, pr = a.W - 36.f, prh = 40.f, pgap = 6.f;
+        a.panel_rect = D2D1::RectF(px, top, pr, bottom);
+        panel_band(px, pr, top, T(kHbNames[k]));
+        y = top + 40.f;
+        {   // the box as the game draws it (its outline at its thickness), on a chequered ground; as high as the window leaves room for
+            const float rows_h = HB_ROWS * (prh + pgap) + 12.f;
+            const float bh = std::max(40.f, std::min(132.f, bottom - y - rows_h));
+            const D2D1_RECT_F box = D2D1::RectF(px + 2.f, y, pr - 2.f, y + bh);
+            hb_chequer(box, 14.f, 0x131418, 0x24262D);
+            const float mx = std::floor((box.right - box.left) * 0.24f), my = std::floor(bh * 0.2f);
+            hb_box(D2D1::RectF(box.left + mx, box.top + my, box.right - mx, box.bottom - my), c, (float)hb_line(a.hb, k));
+            rt->DrawRectangle(D2D1::RectF(box.left + 0.5f, box.top + 0.5f, box.right - 0.5f, box.bottom - 0.5f), B(0xFFFFFF, 0.20f), 1.f);
+            y += bh + 12.f;
+        }
+        const float vw = std::min(300.f, (pr - px) * 0.58f);
+        const int h = a.hb_hsv[k][0], s = a.hb_hsv[k][1], v = a.hb_hsv[k][2];
+        for (int row = 0; row < HB_ROWS; ++row, y += prh + pgap) {
+            const bool sel = a.hb_panel && a.hb_row == row;
+            const D2D1_RECT_F r = D2D1::RectF(px, y, pr, y + prh);
+            if (row == HB_RESET) {   // the action: its word, a chevron (dim while there is nothing to put back)
+                const bool on = can && !a.hb.table.is_default(k);
+                row_shell(r, sel, !sel && on && a.mouse.x >= 0 && hit_at(r));
+                if (can) a.hits.push_back({r, A_ROW, row, true});
+                const uint32_t lc = sel ? kDark : on ? kText : kTextDim;
+                marquee(T(T_HB_RESET), g_f.row, px + 18.f, y, pr - px - 80.f, prh, lc, sel, 0);
+                chevron(r.right - 26.f, y + prh / 2, false, lc, 0.8f);
+                continue;
+            }
+            row_shell(r, sel, !sel && can && a.mouse.x >= 0 && hit_at(r));
+            if (can) a.hits.push_back({r, A_ROW, row, true});
+            const TextId label = row == HB_HUE ? T_HB_HUE : row == HB_SAT ? T_HB_SATURATION : row == HB_VAL ? T_HB_BRIGHTNESS : row == HB_ALPHA ? T_HB_OPACITY : T_HB_LINE;
+            marquee(T(label), g_f.row, px + 18.f, y, pr - px - vw - 36.f, prh, sel ? kDark : can ? kText : kTextDim, sel, 0);
+            const D2D1_RECT_F vr = D2D1::RectF(r.right - 6.f - vw, y, r.right - 6.f, y + prh);
+            D2D1_GRADIENT_STOP st[7];
+            UINT32 n = 2;
+            if (row == HB_HUE) {
+                n = 7;
+                for (int i = 0; i < 7; ++i) st[i] = {i / 6.f, rgb(hb_hsv_to_rgb(i * 60, 100, 100))};
+            } else if (row == HB_SAT) {
+                st[0] = {0.f, rgb(hb_hsv_to_rgb(h, 0, v))};
+                st[1] = {1.f, rgb(hb_hsv_to_rgb(h, 100, v))};
+            } else if (row == HB_VAL) {
+                st[0] = {0.f, rgb(0x000000)};
+                st[1] = {1.f, rgb(hb_hsv_to_rgb(h, s, 100))};
+            } else if (row == HB_ALPHA) {
+                st[0] = {0.f, rgb(c.rgb, 0.f)};
+                st[1] = {1.f, rgb(c.rgb, 1.f)};
+            } else {   // the outline: the colour it is drawn in
+                st[0] = {0.f, rgb(c.rgb)};
+                st[1] = {1.f, rgb(c.rgb)};
+            }
+            const int val = hb_value(a, row);
+            const std::wstring shown = row == HB_ALPHA ? T(T_HB_PERCENT, {std::to_string(val)}) : row == HB_LINE ? T(T_HB_PX, {std::to_string(val)}) : std::to_wstring(val);
+            hb_gauge(vr, row, val, hb_min(row), hb_max(row), shown, sel, can, st, n, row == HB_ALPHA);
+        }
+    }
+
     // ---- the More page (the gear): the other pages, and "Check for updates" ----
     void more_page() {
         const float cx = a.W / 2;
@@ -5592,7 +6058,7 @@ struct Painter {
         small_caps(T(T_MORE), g_f.drop_title, 34.f, 26.f, cx, y, 0xFFFFFF, 2.0f, true);
         y += 70.f;
         const float w = std::min(560.f, a.W - 120.f), h = 52.f, x = std::floor(cx - w / 2);
-        const TextId ids[MORE_ROWS] = { T_TAB_CRASH, T_TAB_OPTIONS, T_TRAY_CHECK, T_V_UNINSTALL };
+        const TextId ids[MORE_ROWS] = { T_TAB_CRASH, T_TAB_OPTIONS, T_HB_TITLE, T_TRAY_CHECK, T_V_UNINSTALL };
         for (int i = 0; i < MORE_ROWS; ++i) {
             const D2D1_RECT_F r = D2D1::RectF(x, y, x + w, y + h);
             const bool hot = a.mouse.x >= 0 && hit_at(r), sel = a.more_sel == i;
@@ -5606,7 +6072,7 @@ struct Painter {
             if (busy) { spinner(rtl ? r.left + 30.f : r.right - 30.f, r.top + h / 2, tc); a.animating = true; }
             else chevron(rtl ? r.left + 26.f : r.right - 26.f, r.top + h / 2, rtl, tc, 0.8f);
             // a crash of today waits to be reported; a version of the Manager itself waits in Options
-            if ((i == MORE_CRASH && a.crash.has_dump && a.crash.dump_age_h < 24) || (i == MORE_OPTIONS && a.self_check.state == SelfCheck::Available))
+            if ((i == MORE_CRASH && a.crash.has_dump && !a.crash.steam_exit && a.crash.dump_age_h < 24) || (i == MORE_OPTIONS && a.self_check.state == SelfCheck::Available))
                 fill(D2D1::RectF(rtl ? r.left + 56.f : r.right - 66.f, r.top + h / 2 - 3.f, (rtl ? r.left + 56.f : r.right - 66.f) + 7.f, r.top + h / 2 + 4.f),
                      i == MORE_CRASH ? kRed : kYellow);
             a.hits.push_back({r, A_MORE_ROW, i});
@@ -6879,10 +7345,11 @@ struct Painter {
         const bool self_row = a.page == 2 && a.opt_sel == OPT_SELF;  // on the sorter's own
         const bool suite_off = suite_shows_off(a), self_off = self_shows_off(a);   // the rows' switches
         const bool crash_row = a.page == 3;
-        std::wstring note = T(a.page == 1 ? (is_music(a) ? T_NOTE_MUSIC : show_page(a) ? (a.show_file ? T_NOTE_SHOW : T_NOTE_SHOW_NOFILE) : T_NOTE_INSTALLED)
-                              : a.page == 3 ? (a.crash_sel == CR_DUMP ? T_NOTE_CRASH_DUMP : T_NOTE_CRASH)
-                              : a.page == 4 ? (a.home_list ? T_NOTE_HOME_LIST : a.home_done || a.up_check.state == SuiteCheck::Current ? T_NOTE_HOME_DONE : T_NOTE_HOME)
+        std::wstring note = T(a.page == 1 ? (is_music(a) ? T_NOTE_MUSIC : fluffy_page(a) ? T_NOTE_FLUFFY : show_page(a) ? (a.show_file ? T_NOTE_SHOW : T_NOTE_SHOW_NOFILE) : T_NOTE_INSTALLED)
+                              : a.page == 3 ? (a.crash_sel == CR_DUMP ? T_NOTE_CRASH_DUMP : a.crash.steam_exit ? T_CR_STEAM_EXIT : T_NOTE_CRASH)
+                              : a.page == 4 ? (a.home_list ? T_NOTE_HOME_LIST : a.home_done || (a.up_check.state == SuiteCheck::Current && !home_can_add(a)) ? T_NOTE_HOME_DONE : T_NOTE_HOME)
                               : a.page == 8 ? (a.un_stage == 1 ? T_UNINSTALL_RUNNING : T_UN_NOTE_PAGE)
+                              : a.page == 9 ? T_HB_NOTE
                               : a.page != 2 ? T_NOTE : up_row ? (suite_off ? T_HOME_OFF : T_NOTE_UPDATES) : self_row ? (self_off ? T_HOME_OFF : T_NOTE_SELF_UPDATES)
                               : a.opt_sel == OPT_STARTUP ? T_NOTE_STARTUP : a.opt_sel == OPT_REMOVE ? T_NOTE_REMOVE : T_NOTE_OPTIONS);
         uint32_t nc = 0xDADADA;
@@ -6904,6 +7371,10 @@ struct Painter {
             note.clear();
             for (const Msg& m : a.un_note) note += (note.empty() ? L"" : L" ") + T(m);
             nc = a.un_note_error ? kRed : kYellow;
+        }
+        else if (a.page == 9) {   // More > Hitbox Colours: its own line stays (the game open is no reason to restart it here)
+            if (a.hb_note.id != T__COUNT) { note = T(a.hb_note); nc = kRed; }
+            else if (!a.game_dir.empty() && !a.hb.installed) { note = T(T_HB_NOT_INSTALLED); nc = kYellow; }
         }
         else if (a.page == 2 && (a.opt_sel == OPT_STARTUP || a.opt_sel == OPT_KEEPEXIST || a.opt_sel == OPT_REMOVE) && a.pc_note.id != T__COUNT) { note = T(a.pc_note); nc = a.pc_note_error ? kRed : kText; }
         else if ((a.page == 2 || a.page == 4) && !a.up_fail.empty()) { note = marked(W8(up_fail_text(a))); nc = kRed; }
@@ -6951,13 +7422,14 @@ struct Painter {
             if (nsfw_movable(a)) x = hint(x, cy, L"N", T(a.inst[a.cat].dir == L"costume_mods" ? T_H_MARK_NSFW : T_H_UNMARK_NSFW), A_NSFW);
             // on an outfit's row: H hides it in the game or shows it again; V: the hidden ones only, or all again
             const int oi = out_index(a);
-            if (oi >= 0) x = hint(x, cy, L"H", T(a.show[oi].shown ? T_H_HIDE : T_H_SHOW), A_SHOW_KEY);
+            if (fluffy_page(a)) x = hint(x, cy, L"R", T(T_FLUFFY_ONLY), A_FLUFFY_ONLY);
+            if (oi >= 0 && !(a.fluffy_only && fluffy_page(a))) x = hint(x, cy, L"H", T(a.show[oi].shown ? T_H_HIDE : T_H_SHOW), A_SHOW_KEY);
             if (show_page(a) && a.show_file) x = hint(x, cy, L"V", T(a.hidden_only ? T_H_ALL_OUTFITS : T_H_HIDDEN_ONLY), A_HIDDEN_ONLY);
             x = game_hint(x, cy);
             x = esc_hint(x, cy);
         } else if (a.page == 3) {
             x = hint(x, cy, L"F", T(T_H_MAKE_REPORT), A_CRASH, !a.crash_busy && !a.game_dir.empty() && (a.crash.has_log || a.crash.has_dump));
-            if (a.crash_last.ok) x = hint(x, cy, L"S", T(T_H_SEND), A_SEND, !a.send_busy && !a.crash_busy);
+            if (a.crash_last.ok && !a.crash_last.steam_exit) x = hint(x, cy, L"S", T(T_H_SEND), A_SEND, !a.send_busy && !a.crash_busy);
             if (a.crash_last.ok) x = hint(x, cy, L"O", T(T_H_OPEN_FOLDER), A_CRASH_SHOW);
             x = game_hint(x, cy, !a.crash_busy);
             x = esc_hint(x, cy);
@@ -6974,8 +7446,8 @@ struct Painter {
                 bool on = a.up_busy == 0 || a.home_wait;
                 if (a.home_wait) f = T_H_CANCEL;
                 else if (a.game_dir.empty()) f = T_H_GAME;
-                else if (a.home_done || (c.state == SuiteCheck::Current && a.up_busy == 0)) { f = T_H_LAUNCH; on = !a.game_running && !game_starting(a) && a.up_busy != 2; }
-                else if (c.state == SuiteCheck::NotInstalled) f = T_H_INSTALL;
+                else if (a.home_done || (c.state == SuiteCheck::Current && a.up_busy == 0 && !home_can_add(a))) { f = T_H_LAUNCH; on = !a.game_running && !game_starting(a) && a.up_busy != 2; }
+                else if (c.state == SuiteCheck::NotInstalled || (c.state == SuiteCheck::Current && home_can_add(a))) f = T_H_INSTALL;
                 else if (c.state == SuiteCheck::Available) f = T_H_UPDATE;
                 x = hint(x, cy, L"F", T(f), A_HOME_MAIN, on && !a.installing);
                 if (a.home_done) x = hint(x, cy, L"S", T(T_H_STARTUP), A_STARTUP);
@@ -6984,6 +7456,14 @@ struct Painter {
                 x = game_hint(x, cy, a.up_busy != 2 && !a.home_wait);
                 x = esc_hint(x, cy);
             }
+        } else if (a.page == 9) {   // More > Hitbox Colours: F goes to the colour's panel, the arrows change a gauge there, R / Del reset
+            const bool can = hb_editable(a);
+            if (!a.hb_panel) x = hint(x, cy, L"F", T(T_HB_CHANGE_COLOUR), A_UPDATE, can);
+            else if (a.hb_row != HB_RESET) x = hint(x, cy, L"\u2190 \u2192", T(T_HB_CHANGE), A_NONE);
+            x = hint(x, cy, L"R", T(T_HB_RESET), A_HB_RESET, can && !a.hb.table.is_default(hb_kind(a)));
+            x = hint(x, cy, L"Del", T(T_HB_RESET_ALL), A_HB_RESET_ALL, can && !a.hb.table.all_default());
+            x = game_hint(x, cy);
+            x = esc_hint(x, cy);
         } else if (a.page == 8) {   // More > Uninstall: F starts it (then the panel's button), the arrows switch a row
             if (a.un_stage == 0) {
                 x = hint(x, cy, L"F", T(T_V_UNINSTALL), A_UPDATE, un_row_on(a, UN_GO) && !a.un_busy);
@@ -7163,6 +7643,7 @@ struct Painter {
         else if (a.page == 4) { if (a.home_list) home_list_view(); else home(); }
         else if (a.page == 5) more_page();
         else if (a.page == 8) uninstall_page();
+        else if (a.page == 9) hitbox_page();
         else if (a.page == 6) help_view();
         else if (a.page == 7) support_view();
         else if (a.items.empty()) drop_zone();
@@ -7262,6 +7743,29 @@ void do_action(App& a, const Hit& h) {
         return;
     }
     if (a.page == 8 && h.a == A_UPDATE) { uninstall_start(a); return; }          // its key hint F
+    if (a.page == 9) {   // More > Hitbox Colours: a list row, a row of the panel (sub), its arrows, its gauge, the key hints
+        const bool arrows = h.a == A_LEFT || h.a == A_RIGHT;
+        if (h.a == A_ROW && !h.sub) { hb_select(a, h.item); return; }
+        if (h.a == A_ROW) { hb_focus(a, h.item); if (h.item == HB_RESET) hb_reset(a, hb_kind(a)); return; }
+        if (arrows && h.sub) { hb_focus(a, h.item); hb_step(a, h.item, h.a == A_LEFT ? -1 : 1); return; }
+        if (h.a == A_HB_GAUGE) {   // its track pressed: the value under the mouse, which then drags it (written when it lets go)
+            hb_focus(a, h.item);
+            if (hb_editable(a) && a.hwnd) {
+                a.hb_drag = h.item;
+                hb_set(a, h.item, hb_value_at(a, h.item, a.click_x), false);
+                SetCapture(a.hwnd);
+            }
+            return;
+        }
+        if (h.a == A_UPDATE) {   // F
+            if (!a.hb_panel) hb_focus(a, HB_HUE);
+            else if (a.hb_row == HB_RESET) hb_reset(a, hb_kind(a));
+            return;
+        }
+        if (h.a == A_HB_RESET) { hb_reset(a, hb_kind(a)); return; }
+        if (h.a == A_HB_RESET_ALL) { hb_reset_all(a); return; }
+        if (arrows || h.a == A_TOGGLE) return;
+    }
     if (a.page == 2 && (h.a == A_LEFT || h.a == A_RIGHT || h.a == A_TOGGLE) && h.item == OPT_KEEPPAK) {   // keep in the pak
         select_option(a, OPT_KEEPPAK);
         a.keep_pak = !a.keep_pak;
@@ -7319,6 +7823,7 @@ void do_action(App& a, const Hit& h) {
             if (a.page == 1 && a.inst_grid) { leave_grid(a); break; }   // Esc in the grid: back to the categories
             if (a.page == 4 && a.home_news) { a.home_news = false; invalidate(a); break; }
             if (a.page == 4 && a.home_list) { home_open_list(a, false); break; }   // in the Home's list: back to the Home
+            if (a.page == 9 && a.hb_panel) { hb_select(a, a.hb_sel); break; }      // in a colour's panel: back to the list
             if (a.page != 4) { go_back(a); break; }   // another page: back to where it was opened from
             quit_app(a);   // the Manager ends (the X only hides it near the clock)
             break;
@@ -7353,6 +7858,7 @@ void do_action(App& a, const Hit& h) {
             break;
         case A_SHOW_KEY: show_toggle(a, -1, -1); break;
         case A_HIDDEN_ONLY: hidden_only_toggle(a); break;
+        case A_FLUFFY_ONLY: fluffy_only_toggle(a); break;
         case A_DLG_BTN: dlg_press(a, h.item); break;
         case A_DLG_CHECK: dlg_focus(a, -1); a.dlg.check = !a.dlg.check; break;
         case A_CTX_OUT: ctx_close(a); break;   // a click outside the menu only closes it
@@ -7542,6 +8048,7 @@ LRESULT CALLBACK wnd_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
         MARGINS mg{0, 0, 0, 1};
         DwmExtendFrameIntoClientArea(h, &mg);
         if (LOWORD(wp) == WA_INACTIVE) ctx_close(a);   // the window loses focus: the menu closes
+        if (LOWORD(wp) == WA_INACTIVE && a.page == 9) hb_flush(a);   // and a held arrow key's change is written (its release goes elsewhere)
         if (LOWORD(wp) != WA_INACTIVE) {
             refresh_exists(a);
             if (a.page == 1) scan_installed(a);
@@ -7645,6 +8152,7 @@ LRESULT CALLBACK wnd_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
                 if (hit->a == A_DLG_BTN && a.dlg.focus != hit->item) dlg_focus(a, hit->item);
                 else if (hit->a == A_DLG_CHECK && a.dlg.focus != -1) dlg_focus(a, -1);
             }
+        if (a.hb_drag >= 0) hb_set(a, a.hb_drag, hb_value_at(a, a.hb_drag, GET_X_LPARAM(lp) / s), false);   // a gauge held: it follows
         if (a.crop.drag && a.crop.k > 0) {
             App::Crop& c = a.crop;
             c.cx = c.cx0 + (GET_X_LPARAM(lp) / s - c.mx0) / c.k;
@@ -7668,7 +8176,7 @@ LRESULT CALLBACK wnd_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
         const float s = dip_scale(h);
         const float x = GET_X_LPARAM(lp) / s, y = GET_Y_LPARAM(lp) / s;
         if (a.inst_note.id != T__COUNT && !a.edit) { a.inst_note = Msg(); invalidate(a); }
-        if (const Hit* hit = hit_test(a, x, y)) { Hit copy = *hit; a.click_keys = wp; do_action(a, copy); a.click_keys = 0; return 0; }
+        if (const Hit* hit = hit_test(a, x, y)) { Hit copy = *hit; a.click_keys = wp; a.click_x = x; do_action(a, copy); a.click_keys = 0; return 0; }
         if (a.dlg.open) return 0;
         App::Crop& c = a.crop;
         if (c.on && x >= c.box.left && x < c.box.right && y >= c.box.top && y < c.box.bottom && c.k > 0) {
@@ -7702,9 +8210,11 @@ LRESULT CALLBACK wnd_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
     }
     case WM_LBUTTONUP:
         if (a.crop.drag) { a.crop.drag = false; ReleaseCapture(); invalidate(a); }
+        if (a.hb_drag >= 0) { hb_drag_end(a); ReleaseCapture(); }   // the gauge let go: its value is written
         return 0;
     case WM_CAPTURECHANGED:
         a.crop.drag = false;
+        hb_drag_end(a);
         return 0;
     case WM_CHAR:
         // a series' name being typed: the characters a folder name may hold (Enter, Esc and Backspace are WM_KEYDOWN's)
@@ -7728,6 +8238,7 @@ LRESULT CALLBACK wnd_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
         }
         if (a.page == 2) { a.opt_scroll = std::max(0.f, std::min(a.opt_scroll + d, std::max(0.f, a.opt_h - a.opt_view))); invalidate(a); return 0; }
         if (a.page == 5 || a.page == 7 || a.page == 8) return 0;
+        if (a.page == 9) { a.hb_scroll = std::max(0.f, std::min(a.hb_scroll + d, std::max(0.f, a.hb_h - a.hb_view))); invalidate(a); return 0; }
         if (a.page == 4) {
             if (a.home_list) { a.home_scroll = std::max(0.f, std::min(a.home_scroll + d, std::max(0.f, a.home_h - a.home_view))); invalidate(a); }
             return 0;
@@ -7737,6 +8248,9 @@ LRESULT CALLBACK wnd_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
         invalidate(a);
         return 0;
     }
+    case WM_KEYUP:   // More > Hitbox Colours: an arrow key held on a gauge is let go, its value is written
+        if (a.page == 9) hb_flush(a);
+        break;
     case WM_SYSKEYDOWN:   // Shift+F10 comes as a system key
         if (wp == VK_F10 && (GetKeyState(VK_SHIFT) & 0x8000)) { ctx_open_at_cursor(a); return 0; }
         break;
@@ -7909,6 +8423,7 @@ LRESULT CALLBACK wnd_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
                 if (a.page == 1 && a.inst_grid) leave_grid(a);   // as in the game: out of the grid first
                 else if (a.page == 4 && a.home_news) { a.home_news = false; invalidate(a); }
                 else if (a.page == 4 && a.home_list) home_open_list(a, false);
+                else if (a.page == 9 && a.hb_panel) hb_select(a, a.hb_sel);   // out of a colour's panel first
                 else if (a.page != 4) go_back(a);
                 else PostMessageW(h, WM_CLOSE, 0, 0);
                 return 0;
@@ -7920,6 +8435,37 @@ LRESULT CALLBACK wnd_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
                 case VK_UP: a.more_sel = (a.more_sel + MORE_ROWS - 1) % MORE_ROWS; invalidate(a); break;
                 case VK_DOWN: a.more_sel = (a.more_sel + 1) % MORE_ROWS; invalidate(a); break;
                 case VK_RETURN: case 'F': if (!(lp & (1 << 30))) more_activate(a, a.more_sel); break;
+                default: break;
+            }
+            return 0;
+        }
+        if (a.page == 9) {   // More > Hitbox Colours: Up / Down a row. In the list: Right / Enter / F go to the colour's panel. In the panel:
+                             // Left / Right change the gauge (one step; held: faster), Enter / F on Reset, Backspace back to the list.
+                             // R puts the kind back to its default, Del all of them (asked)
+            const bool once = !(lp & (1 << 30));
+            switch (wp) {
+                case VK_UP:
+                    if (a.hb_panel) hb_focus(a, (a.hb_row + HB_ROWS - 1) % HB_ROWS);
+                    else hb_select(a, (a.hb_sel + bc::kCount - 1) % bc::kCount);
+                    break;
+                case VK_DOWN:
+                    if (a.hb_panel) hb_focus(a, (a.hb_row + 1) % HB_ROWS);
+                    else hb_select(a, (a.hb_sel + 1) % bc::kCount);
+                    break;
+                case VK_LEFT: case VK_RIGHT:
+                    // one step, written at once; held: faster, written when the key is let go (WM_KEYUP)
+                    if (a.hb_panel && a.hb_row < HB_RESET)
+                        hb_step(a, a.hb_row, (wp == VK_LEFT ? -1 : 1) * (once || a.hb_row == HB_LINE ? 1 : a.hb_row == HB_HUE ? 5 : 2), once);
+                    else if (!a.hb_panel && wp == VK_RIGHT && once) hb_focus(a, HB_HUE);
+                    break;
+                case VK_RETURN: case 'F':
+                    if (!once) break;
+                    if (!a.hb_panel) hb_focus(a, HB_HUE);
+                    else if (a.hb_row == HB_RESET) hb_reset(a, hb_kind(a));
+                    break;
+                case VK_BACK: if (a.hb_panel) hb_select(a, a.hb_sel); break;
+                case 'R': if (once) hb_reset(a, hb_kind(a)); break;
+                case VK_DELETE: if (once) hb_reset_all(a); break;
                 default: break;
             }
             return 0;
@@ -7977,6 +8523,7 @@ LRESULT CALLBACK wnd_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
                 case 'N': if (!(lp & (1 << 30))) move_nsfw_selected(a); break;   // not again while the key is held
                 case 'H': if (!(lp & (1 << 30))) show_toggle(a, -1, -1); break;    // the outfit under the cursor: hidden / shown in the game
                 case 'V': if (!(lp & (1 << 30))) hidden_only_toggle(a); break;     // the hidden outfits only, or all again
+                case 'R': if (!(lp & (1 << 30))) fluffy_only_toggle(a); break;     // Fluffy's category: its mods replace only, On / Off
                 case VK_DELETE: case VK_BACK: if (a.inst_grid && !(lp & (1 << 30))) remove_cells(a, removal_cells(a, -1)); break;
                 case VK_SPACE: if (a.inst_grid && !(lp & (1 << 30))) inst_toggle_multi(a, a.inst_sel); break;
                 case VK_PRIOR: a.panel_scroll = std::max(0.f, a.panel_scroll - step); invalidate(a); break;
@@ -8216,6 +8763,7 @@ LRESULT CALLBACK wnd_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
     }
     case WM_DESTROY:
         finalize_removals(a);   // what is still waiting for its Undo goes to the Recycle Bin
+        if (a.page == 9) hb_flush(a);
         a.push.stop();
         tray_remove(a);
         stop_game_watch(a);
@@ -8359,6 +8907,7 @@ int run_shot(const UiOptions& o) {
             if (t.rfind(L"cursor", 0) == 0) { a.inst_grid = true; a.inst_sel = n[0]; }
             else if (t.rfind(L"out", 0) == 0) { a.out_cell = a.inst_sel; a.out_row = n[0]; }   // out:R: the cursor on its card's outfit row R
             else if (t.rfind(L"hidden", 0) == 0) { if (n[0] && !a.hidden_only) hidden_only_toggle(a); }   // hidden:1: V pressed
+            else if (t.rfind(L"fluffy", 0) == 0) { if (n[0]) fluffy_only_toggle(a); }   // fluffy:1: R pressed (written for real)
             else if (t.rfind(L"toggle", 0) == 0) show_toggle(a, n[0], n.size() > 1 ? n[1] : -1);   // toggle:C;R: a click on that outfit row (written for real)
             else if (t.rfind(L"multi", 0) == 0) {
                 const Grid g = grid_layout(a);
@@ -8415,6 +8964,12 @@ int run_shot(const UiOptions& o) {
     if (a.page == 2 && o.select >= 0) a.opt_sel = std::min(o.select, opt_rows() - 1);
     if (a.page == 3 && o.select >= 0) a.crash_sel = std::min(o.select, CR_ROWS - 1);
     if (a.page == 5 && o.select >= 0) a.more_sel = std::min(o.select, MORE_ROWS - 1);
+    if (a.page == 9) {   // More > Hitbox Colours: --select N its kind, --hb-row N the keys in its panel
+        hb_enter(a);
+        if (o.select >= 0) hb_select(a, o.select);
+        if (o.hb_row >= HB_ROWS) { hb_reset_all(a); a.dlg.t0 = now_s() - 1.0; }   // the Reset All question, past its fade-in
+        else if (o.hb_row >= 0) hb_focus(a, o.hb_row);
+    }
     if (o.update == 1 || o.update >= 3) a.up_check = suite_check(a.game_dir, false, o.manifest, &a.self_check);
     if (o.update == 2) a.up_busy = 1;
     if (o.update == 3 || o.update == 5 || o.update == 6) { a.up_busy = 2; a.up_home = a.page == 4 && o.update != 6; }
@@ -8505,7 +9060,7 @@ int run_shot(const UiOptions& o) {
     if (!bmp || FAILED(g_d2d->CreateWicBitmapRenderTarget(bmp, p, &rt))) { release(bmp); release(wic); return 3; }
     a.sel_t0 = now_s() - o.marquee;   // --marquee S: as S seconds after the cursor came (a long name scrolled)
     // twice: the first pass lays the list out (its height, the hit list); the selected row is then scrolled into view, as on screen
-    if (a.page == 3) { a.crash = crash_look(a.game_dir); a.crash_signed = crash_signin(a.game_dir).ok; }
+    if (a.page == 3 || a.page == 5) { a.crash = crash_look(a.game_dir); a.crash_signed = crash_signin(a.game_dir).ok; }
     if (!o.crop.empty() && a.page == 1) open_crop(a, o.crop);
     if (!o.edit.empty()) { begin_edit(a, 1, L""); a.edit_text = o.edit; }
     render(a, rt);
@@ -8597,6 +9152,12 @@ int run_window(const UiOptions& o) {
     if (a.page == 2 && o.select >= 0) a.opt_sel = std::min(o.select, opt_rows() - 1);
     if (a.page == 3 && o.select >= 0) a.crash_sel = std::min(o.select, CR_ROWS - 1);
     if (a.page == 5 && o.select >= 0) a.more_sel = std::min(o.select, MORE_ROWS - 1);
+    if (a.page == 9) {   // More > Hitbox Colours: --select N its kind, --hb-row N the keys in its panel
+        hb_enter(a);
+        if (o.select >= 0) hb_select(a, o.select);
+        if (o.hb_row >= HB_ROWS) { hb_reset_all(a); a.dlg.t0 = now_s() - 1.0; }   // the Reset All question, past its fade-in
+        else if (o.hb_row >= 0) hb_focus(a, o.hb_row);
+    }
     if (a.page == 1 && o.select >= 0) {
         a.inst_grid = true;
         a.inst_sel = o.select;

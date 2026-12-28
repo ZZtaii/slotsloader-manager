@@ -973,6 +973,30 @@ int main(int argc, char** argv) {
         check(w2.slot_of_paths(swapped) == &w2.slots[0], "identity: grouped, wearing its option still is");
     }
 
+    {   // an option of the hair every game outfit shares (000/02): Drive Tech, with its body in 005 and props of Outfit 1
+        // (001), is Drive Tech whichever part comes first (22/12, "Emily Hair" chosen on Outfit 1 showed on Drive Tech)
+        auto worn_in = [](const char* no, const std::string& folder, const char* name) {
+            return std::string(R"JSON({"fighter": 13, "fighter_dir": "esf013", "costume_no": )JSON") + no + R"JSON(, "folder": ")JSON" + folder +
+                R"JSON(", "game": true, "name": ")JSON" + name + R"JSON(", "label": ")JSON" + name + R"JSON(", "mod": "esf013/)JSON" + name +
+                R"JSON(", "defaults": [], "options": {"emily001": [{"kind": "mesh", "target": "product/model/esf/esf013/000/02/esf013_000_02.mesh",
+                "path": "product/model/esf/esf013/)JSON" + folder + R"JSON(/rto/emily001/_/000/02/esf013_000_02.mesh"}]}})JSON";
+        };
+        auto add_on = [](const char* name) {
+            return std::string(R"JSON({"key": "esf013/)JSON") + name + R"JSON(", "name": "x", "source": "x", "defaults_from": "game", "groups": [{"name": "Hair",
+                "options": [{"id": "emily001", "name": "Emily Hair", "folder": "a", "mode": "pick", "apply": "live"}]}]})JSON";
+        };
+        const std::string text = R"JSON({"format": "sf6-costume-options-1", "generated": "t", "loader": "t", "pak": "p", "layout": "one", "mods": [)JSON" +
+            add_on("Outfit 1") + ", " + add_on("Drive Tech") + R"JSON(], "slots": [)JSON" + worn_in("0", "001", "Outfit 1") + ", " + worn_in("4", "005", "Drive Tech") + "]}";
+        Manifest g; std::string e;
+        check(parse_manifest(text, g, e) && g.slots.size() == 2, "shared hair: a manifest with both outfits' options");
+        const std::string M = "product/model/esf/esf013/", hair = M + "000/02/esf013_000_02.mesh", prop = M + "001/30/esf013_001_30.mesh",
+                          b1 = M + "001/01/esf013_001_01.mesh", b5 = M + "005/01/esf013_005_01.mesh";
+        check(g.slot_of_paths({ hair, prop, b5 }) == &g.slots[1] && g.slot_of_paths({ b5, prop, hair }) == &g.slots[1], "shared hair: Drive Tech is itself, props of Outfit 1 or not");
+        check(g.slot_of_paths({ prop, b5, M + "005/rto/emily001/_/000/02/esf013_000_02.mesh" }) == &g.slots[1], "shared hair: Drive Tech wearing its option too");
+        check(g.slot_of_paths({ hair, prop, b1 }) == &g.slots[0] && g.slot_of_paths({ prop, hair }) == &g.slots[0], "shared hair: Outfit 1 as before");
+        check(g.slot_of_paths({ prop, M + "005/rto/body0001/01/esf013_005_01.mesh", hair }) == &g.slots[1], "shared hair: a body option's copy counts as the body");
+    }
+
     {   // names given in the Slotsloader Manager (manager_names.json): "shown" on a group and on options, display only
         std::string text = kManifest;
         auto put = [&](const std::string& at, const std::string& add) {

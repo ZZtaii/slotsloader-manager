@@ -299,8 +299,9 @@ namespace SlotsInstaller
                 }
                 try
                 {
-                    ModPackage package = PackageReader.Load(p.SourcePath, sevenZip);
-                    List<string> dropped; List<string> ids = MapIds(package, p.SelectedIds, out dropped);
+                    List<string> chosen = (p.SelectedIds ?? new List<string>()).ToList();
+                    ModPackage package = ModSuite.Again(PackageReader.Load(p.SourcePath, sevenZip), engine, ref chosen);
+                    List<string> dropped; List<string> ids = MapIds(package, chosen, out dropped);
                     if (dropped.Count > 0) throw new IOException("Saved options are missing: " + String.Join(", ", dropped) + ". Review the mod's options.");
                     if (p.PresetLayer)
                     {

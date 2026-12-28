@@ -128,6 +128,14 @@ namespace SlotsInstaller
                     File.SetLastWriteTimeUtc(other, DateTime.UtcNow.AddMinutes(1));
                     form.CheckOpenPackage(); Idle(form);
                     Require(form.SourceReloads == reloads + 1 && Get<ModPackage>(form, "package").SourcePath == other, "activation missed a changed archive");
+                    // 22 Dec 2026: found changed while a task runs: the reload waits for its end, the window goes on (it froze)
+                    reloads = form.SourceReloads; File.SetLastWriteTimeUtc(other, DateTime.UtcNow.AddMinutes(2));
+                    Call(form, "SetBusy", true, "Fixture task"); Call(form, "ReloadOpenPackage", false);
+                    Require(Get<Action>(form, "reloadWhenIdle") != null, "a reload during a task must wait for its end");
+                    Application.DoEvents();
+                    Require(form.SourceReloads == reloads, "reloaded during a task");
+                    Call(form, "SetBusy", false, "Ready"); Idle(form);
+                    Require(form.SourceReloads == reloads + 1 && Get<Action>(form, "reloadWhenIdle") == null, "the reload after the task: " + (form.SourceReloads - reloads));
                 }
                 finally { release.Set(); releaseNext.Set(); MainForm.BeforeSourceStamp = null; }
             }

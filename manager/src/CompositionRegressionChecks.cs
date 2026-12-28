@@ -35,7 +35,9 @@ namespace SlotsInstaller
             Check("'choose one variant' wording never makes main files an alternative or refuses an install",delegate { ChooseOneWording(Path.Combine(run,"choose-one-wording")); },ref failures);
             Check("a choose-one group in the branch not taken asks for nothing",delegate { BranchNotTaken(Path.Combine(run,"branch-not-taken")); },ref failures);
             Check("a model whose material is only in a left-out group of options names that group",delegate { MaterialGroup(Path.Combine(run,"material-group")); },ref failures);
-            Console.WriteLine("Composition regression checks: "+(13-failures)+" passed, "+failures+" failed.");
+            Check("a model and its material file that don't fit together are named with what to do; a mod that fits gets no note",delegate { FitNoteChecks.Run(Path.Combine(run,"fit")); },ref failures);
+            Check("links into a texture pack nobody installed go to the game's own files; every other link and byte stays",delegate { FitNoteChecks.Links(Path.Combine(run,"links")); },ref failures);
+            Console.WriteLine("Composition regression checks: "+(17-failures)+" passed, "+failures+" failed.");
             return failures;
         }
 
@@ -399,7 +401,6 @@ namespace SlotsInstaller
                 // Default holds only the body material, so the head model is not named (its stock material is the author's choice).
                 Require(!left.Warnings.Any(w=>w.Contains("esf032_001_00.mesh")),"The head model was named: "+String.Join(" / ",left.Warnings));
                 Require(left.StrictErrors().Any(e=>e.StartsWith("Choose an option in '2) Skin Options'") && e.Contains("'Default', 'Oily', 'Sweaty'")),"The Assistant was not stopped: "+String.Join(" | ",left.StrictErrors()));
-                Require(!left.Warnings.Any(w=>w.Contains("has no body material")),"The extra-outfit note says the mod has no material: "+String.Join(" / ",left.Warnings));
                 CompositionPlan full=Composer.Plan(package,new[]{main,bare,skin},replace);
                 Require(full.Needs.All(n=>n.Needed.Name!="2) Skin Options") && full.StrictErrors().Count==0,"A picked skin still asks: "+String.Join(" | ",full.StrictErrors()));
                 // A lone optional extra with the material (painted nails) gives the model its material and asks for nothing.

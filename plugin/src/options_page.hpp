@@ -165,12 +165,14 @@ struct Painter {
 // no icon -1, FightingGround 1); polled with get_IsEnd, the answer GetSelectValue(box) == 0 for Yes) ----
 class GameBox {
 public:
-    bool open(const std::string& text, const std::string& title);
+    bool open(const std::string& text, const std::string& title, int32_t default_index = 1);   // 0 Yes, 1 No (the default)
     int poll();                             // -1 still up, 1 Yes, 0 No (or lost)
     void drop();
     bool is_open() const { return box_ != nullptr; }
     std::atomic<bool> up{ false };          // read by a hook (any thread)
+    static int open_count() { return g_open.load(std::memory_order_relaxed); }   // boxes of ours open now (all GameBox instances)
 private:
+    inline static std::atomic<int> g_open{ 0 };
     Obj* box_ = nullptr;
 };
 

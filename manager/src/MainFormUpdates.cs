@@ -14,7 +14,7 @@ namespace SlotsInstaller
     internal sealed partial class MainForm
     {
         private CheckBox settingsAutoUpdate, settingsPrereleases;
-        private CheckBox[] settingsGameMenus;   // 1.0.19: one per LoaderMenu.All (LoaderFlags.cs)
+        private CheckBox[] settingsGameMenus;   // 1.0.19: one per LoaderMenu.Shown (LoaderFlags.cs)
         private RadioButton[] settingsOthersSee;   // 13 Nov 2026: Outfit 1, DriveTech (LoaderFlags.OthersSee)
         private NoteLabel settingsGameNote;
         private FlatButton settingsCheckUpdates;
@@ -28,6 +28,12 @@ namespace SlotsInstaller
         internal string LastUpdateMessage = "";          // tests: the Settings result text
         internal UpdateCheckResult LastUpdateResult;     // tests
         internal int UpdateChecksRun;                    // tests
+        // 25 Dec 2026 (the user): Check now also shows a version the user skipped, or a "Go back" offer they closed. The offers the last such
+        // check found, until the notice is closed or the version skipped again; the choice stays, so the daily check and the next start keep
+        // quiet about it.
+        private readonly HashSet<string> askedFor = new HashSet<string>();
+        private static string AskedKey(string product, ReleaseOffer offer) { return product + "|" + offer.Version; }
+        private bool HidesOffer(string product, ReleaseOffer offer, bool keptQuiet, string dismissed) { return offer.Version == dismissed || (keptQuiet && !askedFor.Contains(AskedKey(product, offer))); }
         private sealed class PendingLoaderUpdate { internal string ModId, From, To, Path; }
         private PendingLoaderUpdate pendingLoaderUpdate;
 
@@ -101,6 +107,7 @@ namespace SlotsInstaller
             if (r.Ok) { s.Last = r; s.DismissedLoader = ""; s.DismissedManager = ""; s.DismissedCore = ""; }
             else Program.LogLine("Update check: " + r.Reason + (r.Status == 404 ? " (expected while the repository is private)" : "") + ".");
             try { s.Save(); } catch (Exception ex) { Program.Log(ex); }
+            if (manual) { askedFor.Clear(); foreach (ReleaseOffer o in new[] { r.Loader, r.Ok ? r.Manager : null, r.Core }) if (o != null) askedFor.Add(AskedKey(o.Product, o)); }
             string summary = UpdateSummary(r), skipped = SkippedSummary(r);
             LastUpdateMessage = summary + (skipped.Length > 0 ? "\n" + skipped : "");
             if (settingsUpdateResult != null) { ShowUpdateResult(summary, skipped, r.Ok); settingsCheckUpdates.Enabled = true; }
@@ -176,13 +183,14 @@ namespace SlotsInstaller
             // offered to take its place (Install opens it like Install Slotsloader; its files are not kept as originals).
             bool takeover = loader == null && now.Outside && approved != null;
             if (takeover) loader = approved;
-            SetToast(UpdateProducts.Loader, loader != null && loader.Version != s.SkipLoader && loader.Version != s.DismissedLoader ? loader : null, now.Version, takeover);
-            SetToast(UpdateProducts.Manager, manager != null && manager.Version != s.SkipManager && manager.Version != s.DismissedManager ? manager : null, SafeHttp.AppVersion());
+            SetToast(UpdateProducts.Loader, loader != null && !HidesOffer(UpdateProducts.Loader, loader, s.KeepsLoaderQuiet(loader, now.Version), s.DismissedLoader) ? loader : null, now.Version, takeover);
+            SetToast(UpdateProducts.Manager, manager != null && !HidesOffer(UpdateProducts.Manager, manager, manager.Version == s.SkipManager, s.DismissedManager) ? manager : null, SafeHttp.AppVersion());
             // 26 Nov 2026: the Native Core the Manager installed, older than the approved one
             string coreNow = null; ReleaseOffer core = null;
             try { ReplaceMod record = InstalledCore.Record(Engine().LoadState()); coreNow = InstalledCore.Version(record); core = record == null ? null : UpdateCheck.CoreUpdate(s.ApprovedCore(), coreNow); }
             catch (Exception ex) { if (ex is OutOfMemoryException) throw; Program.Log(ex); }
-            SetToast(UpdateProducts.Core, core != null && core.Version != s.SkipCore && core.Version != s.DismissedCore ? core : null, coreNow);
+            SetToast(UpdateProducts.Core, core != null && !HidesOffer(UpdateProducts.Core, core, core.Version == s.SkipCore, s.DismissedCore) ? core : null, coreNow);
+            OfferSaveSpace();   // MainFormSpaceOffer.cs
         }
         // The core toast's Update: only the Native Core, in place (the one-click setup with nothing else to do).
         internal void StartCoreUpdate(ReleaseOffer offer)
@@ -205,15 +213,29 @@ namespace SlotsInstaller
         }
         private void BuildToastHost()
         {
-            toastHost = new FlowLayoutPanel { FlowDirection = FlowDirection.BottomUp, WrapContents = false, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, BackColor = Palette.Background, Padding = Padding.Empty, Margin = Padding.Empty, Visible = false, AccessibleName = "Updates available", AccessibleRole = AccessibleRole.Grouping };
+            toastHost = new FlowLayoutPanel { FlowDirection = FlowDirection.BottomUp, WrapContents = false, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, BackColor = Palette.Surface, Padding = Padding.Empty, Margin = Padding.Empty, Visible = false, AccessibleName = "Updates available", AccessibleRole = AccessibleRole.Grouping };
             Controls.Add(toastHost); toastHost.BringToFront();
             Resize += delegate { PlaceToasts(); };
             toastHost.SizeChanged += delegate { PlaceToasts(); };
         }
+        private bool placingToasts;
         private void PlaceToasts()
         {
-            if (toastHost == null) return;
+            if (toastHost == null || placingToasts) return;
             int bottom = statusPanel != null && statusPanel.Parent == this ? statusPanel.Top : ClientSize.Height;
+            // The written text takes the room the window has; with two updates open they share it (UpdateNews.cs).
+            List<Panel> cards = toastHost.Controls.OfType<Panel>().ToList(), written = cards.Where(c => c.Controls.OfType<UpdateNewsView>().Any()).ToList();
+            if (written.Count > 0)
+            {
+                placingToasts = true;
+                try
+                {
+                    int room = bottom - Px(24) - cards.Except(written).Sum(c => c.Height + c.Margin.Vertical) - written.Sum(c => CardFrame + c.Margin.Vertical), left = written.Count;
+                    foreach (Panel c in written) room -= FitCard(c, room / left--);
+                    toastHost.PerformLayout();
+                }
+                finally { placingToasts = false; }
+            }
             toastHost.Location = new Point(Math.Max(0, ClientSize.Width - toastHost.Width - Px(16)), Math.Max(0, bottom - toastHost.Height - Px(12)));
             toastHost.BringToFront();
         }
@@ -231,23 +253,53 @@ namespace SlotsInstaller
             string text = takeover ? String.Format("Install Slotsloader {0} through the Manager to use its settings", offer.Version)
                 : back ? String.Format("Go back to Slotsloader {0}, the approved version (you have {1})", offer.Version, UpdateCheck.ShortVersion(installed))
                 : (String.IsNullOrEmpty(installed) ? String.Format("{0} {1} is available", name, offer.Version) : String.Format("{0} {1} is available (you have {2})", name, offer.Version, UpdateCheck.ShortVersion(installed))) + (offer.Prerelease ? " · test build" : "");
-            string key = offer.Version + (takeover ? "|install" : back ? "|back" : "");
-            if (old != null && (string)old.AccessibleDescription == key) return;
+            string news = back ? "" : offer.News ?? "", key = offer.Version + (takeover ? "|install" : back ? "|back" : "") + "|" + news;
+            if (old != null && old.Name == key) return;
             if (old != null) { toastHost.Controls.Remove(old); old.Dispose(); }
-            var toast = new Panel { Tag = product, Width = Px(470), Height = Px(86), BackColor = Palette.Raised, Padding = new Padding(Px(12), Px(8), Px(8), Px(8)), Margin = new Padding(0, Px(8), 0, 0), AccessibleName = text, AccessibleDescription = key, AccessibleRole = AccessibleRole.Alert };
-            toast.Paint += delegate(object sender, PaintEventArgs e) { using (var pen = new Pen(Palette.Accent, Math.Max(1F, Px(1)))) e.Graphics.DrawRectangle(pen, 0, 0, toast.Width - 1, toast.Height - 1); };
-            var label = new Label { UseMnemonic = false, Text = text, Dock = DockStyle.Top, Height = Px(28), ForeColor = Palette.Text, Font = Palette.Normal, AutoEllipsis = true, Name = "toastText" };
-            var row = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.LeftToRight, WrapContents = false, Padding = Padding.Empty };
+            string now = takeover ? "Install it through the Manager to use its settings"
+                : back ? String.Format("Go back to the approved version (you have {0})", UpdateCheck.ShortVersion(installed))
+                : (String.IsNullOrEmpty(installed) ? "Update available" : String.Format("Update available (you have {0})", UpdateCheck.ShortVersion(installed))) + (offer.Prerelease ? " · test build" : "");
             FlatButton update = Button(takeover ? "Install" : back ? "Go back" : "Update", true, 92, delegate { if (takeover) OfferSlotsLoaderInstall(); else if (product == UpdateProducts.Loader) StartLoaderUpdate(offer, installed); else if (product == UpdateProducts.Core) StartCoreUpdate(offer); else StartManagerUpdate(offer); });
             FlatButton notes = Button("What's new", false, 110, delegate { OpenReleasePage(offer.HtmlUrl); });
-            FlatButton skip = Button("Skip this version", false, 140, delegate { UpdateSettings s = UpdateSettings.Load(); if (product == UpdateProducts.Loader) s.SkipLoader = offer.Version; else if (product == UpdateProducts.Core) s.SkipCore = offer.Version; else s.SkipManager = offer.Version; s.Save(); SetToast(product, null, null); });
-            FlatButton close = Button("✕", false, 40, delegate { UpdateSettings s = UpdateSettings.Load(); if (product == UpdateProducts.Loader) s.DismissedLoader = offer.Version; else if (product == UpdateProducts.Core) s.DismissedCore = offer.Version; else s.DismissedManager = offer.Version; s.Save(); SetToast(product, null, null); });
+            FlatButton skip = Button("Skip this version", false, 140, delegate { askedFor.Remove(AskedKey(product, offer)); UpdateSettings s = UpdateSettings.Load(); if (back) s.DismissedBack = offer.Version; else if (product == UpdateProducts.Loader) s.SkipLoader = offer.Version; else if (product == UpdateProducts.Core) s.SkipCore = offer.Version; else s.SkipManager = offer.Version; s.Save(); SetToast(product, null, null); });
+            FlatButton close = Button("✕", false, 40, delegate { askedFor.Remove(AskedKey(product, offer)); UpdateSettings s = UpdateSettings.Load(); if (back) s.DismissedBack = offer.Version; else if (product == UpdateProducts.Loader) s.DismissedLoader = offer.Version; else if (product == UpdateProducts.Core) s.DismissedCore = offer.Version; else s.DismissedManager = offer.Version; s.Save(); SetToast(product, null, null); });
             update.AccessibleName = (takeover ? "Install " + name + " " : back ? "Go back to " + name + " " : "Update " + name + " to ") + offer.Version; notes.AccessibleName = "What's new in " + name + " " + offer.Version + " (opens the release page)";
-            skip.AccessibleName = "Skip " + name + " " + offer.Version; close.AccessibleName = "Dismiss the " + name + " update until the next check";
-            foreach (FlatButton b in new[] { update, notes, skip, close }) { b.Width = Px(b.Width); b.Height = Px(32); b.Font = Palette.Small; b.Margin = new Padding(0, 0, Px(6), 0); row.Controls.Add(b); }
-            toast.Controls.Add(row); toast.Controls.Add(label);
-            toastHost.Controls.Add(toast);
+            skip.AccessibleName = "Skip " + name + " " + offer.Version; close.AccessibleName = back ? "Close this offer until another " + name + " version is approved" : "Dismiss the " + name + " update until the next check";
+            AddCard(product, key, text, name + " " + offer.Version, now, news, Lang.T("More under What's new."), close, update, notes, skip);
+        }
+        // 28 Dec 2026: a card at the bottom right: a title, a line, a text (UpdateNews.cs; more: what stands under it when the window
+        // has no room for all of it), the buttons, the first one the main one, and ✕ in the corner.
+        private Panel AddCard(string tag, string key, string alert, string title, string line, string text, string more, FlatButton close, params FlatButton[] buttons)
+        {
+            if (toastHost == null) BuildToastHost();
+            var card = new Panel { Tag = tag, Name = key, Width = Px(470), Height = CardFrame, BackColor = Palette.Raised, Margin = new Padding(0, Px(8), 0, 0), AccessibleName = alert, AccessibleDescription = text.Replace("\n- ", "\n").Replace('\n', ' '), AccessibleRole = AccessibleRole.Alert };
+            card.Paint += delegate(object sender, PaintEventArgs e)
+            {
+                using (var pen = new Pen(HoverText.Outline)) e.Graphics.DrawRectangle(pen, 0, 0, card.Width - 1, card.Height - 1);
+                using (var brush = new SolidBrush(Palette.Accent)) e.Graphics.FillRectangle(brush, 0, 0, Px(4), card.Height);
+            };
+            int left = Px(18), inner = card.Width - left - Px(16);
+            var heading = new Label { UseMnemonic = false, Text = title, Bounds = new Rectangle(left - Px(3), Px(12), inner - Px(40), Px(26)), ForeColor = Palette.Text, Font = AboutCard.TitleFont, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft, Padding = Padding.Empty, Name = "toastTitle" };
+            var label = new Label { UseMnemonic = false, Text = line, Bounds = new Rectangle(left - Px(3), Px(38), inner, Px(22)), ForeColor = Palette.Muted, Font = Palette.Small, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft, Name = "toastText" };
+            var row = new FlowLayoutPanel { Bounds = new Rectangle(left, Px(70), inner, Px(32)), FlowDirection = FlowDirection.LeftToRight, WrapContents = false, Padding = Padding.Empty, Name = "toastButtons" };
+            foreach (FlatButton b in buttons) { b.Width = Px(b.Width); b.Height = Px(32); b.Font = Palette.Small; if (LinuxPlatform.IsLinux) b.Width = Math.Max(b.Width, TextRenderer.MeasureText(b.Text, b.Font, Size.Empty, TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix).Width + b.Padding.Horizontal);   /* Inter is wider */ b.Margin = new Padding(0, 0, Px(6), 0); b.OnCard = !b.Primary; row.Controls.Add(b); }
+            close.Font = Palette.Small; close.Padding = Padding.Empty; close.Bounds = new Rectangle(card.Width - Px(10) - Px(30), Px(10), Px(30), Px(28));
+            card.Controls.Add(heading); card.Controls.Add(label);
+            if (text.Length > 0) card.Controls.Add(new UpdateNewsView(text, more) { Location = new Point(left, Px(68)) });
+            card.Controls.Add(row); card.Controls.Add(close);
+            for (int i = 0; i < card.Controls.Count; i++) card.Controls[i].TabIndex = i;
+            toastHost.Controls.Add(card);
             toastHost.Visible = true; PlaceToasts();
+            return card;
+        }
+        // The card without its text; with it, `room` more pixels at most. Gives what the text took.
+        private int CardFrame { get { return Px(116); } }
+        private int FitCard(Panel card, int room)
+        {
+            UpdateNewsView view = card.Controls.OfType<UpdateNewsView>().Single(); Control row = card.Controls["toastButtons"];
+            int gap = Px(12), took = view.Fit(row.Width, room - gap); if (took > 0) took += gap;
+            row.Top = Px(70) + took; card.Height = CardFrame + took; card.Invalidate();
+            return took;
         }
         internal void SetToastText(string product, string text) { Panel t = UpdateToast(product); if (t == null) return; Label l = t.Controls.Find("toastText", true).OfType<Label>().FirstOrDefault(); if (l != null) l.Text = text; }
 
@@ -379,7 +431,7 @@ namespace SlotsInstaller
                 LoaderFlagChoices choices = LoaderFlags.Load(AppConfig.DataDir);
                 for (int i = 0; i < settingsGameMenus.Length; i++)
                 {
-                    LoaderMenu menu = LoaderMenu.All[i];
+                    LoaderMenu menu = LoaderMenu.Shown[i];
                     // 13 Nov 2026: a switch never chosen here (the costume options) shows what the game folder holds. It
                     // becomes a choice only when its own box changes, not when another box is ticked.
                     if (menu.Unchosen != null && menu.Unchosen(choices) && menu != changed) continue;
@@ -438,25 +490,35 @@ namespace SlotsInstaller
                 if (loader) seen = LoaderFlags.OthersSee(config.GameRoot, AppConfig.DataDir);
             }
             catch (Exception ex) { if (ex is OutOfMemoryException) throw; Program.Log(ex); }
-            return new object[] { choices, loader, seen };
+            bool? reads = null;   // 25 Dec 2026: the installed Slotsloader reads emptied textures (OutfitLinks.cs)
+            try { if (!String.IsNullOrWhiteSpace(config.GameRoot) && Directory.Exists(config.GameRoot)) { reads = OutfitLinks.LoaderReads(config.GameRoot); if (reads == null && (loader || LoaderCostumePak.LoaderPresent(config.GameRoot) || InstalledLoaderNow().Version != null)) reads = false; } }   // one from before the DLL is an old one, not none
+            catch (Exception ex) { if (ex is OutOfMemoryException) throw; Program.Log(ex); }
+            return new object[] { choices, loader, seen, OutfitLinks.On(), reads };
         }
         private void ApplyLoaderFlagFields(object[] read)
         {
             var choices = (LoaderFlagChoices)read[0]; bool loader = (bool)read[1]; string seen = (string)read[2];
             loadingUpdateFields = true;
-            for (int i = 0; i < settingsGameMenus.Length; i++) settingsGameMenus[i].Checked = LoaderFlags.IsOn(LoaderMenu.All[i], choices, config.GameRoot);
+            for (int i = 0; i < settingsGameMenus.Length; i++) settingsGameMenus[i].Checked = LoaderFlags.IsOn(LoaderMenu.Shown[i], choices, config.GameRoot);
             foreach (RadioButton radio in settingsOthersSee) radio.Checked = radio.Text == Lang.T(seen);
+            settingsKeepOnce.Checked = (bool)read[3];
             loadingUpdateFields = false;
+            bool? reads = (bool?)read[4];
+            Offer(settingsKeepOnce, (bool)read[3] || reads == true);   // an older Slotsloader empties nothing; on stays switchable off
+            // 26 Dec 2026: why it does nothing yet, ticked or not (a new Manager starts with it ticked)
+            string why = !OutfitLinks.Offered || reads == true ? null : reads == false ? "Save space needs a newer Slotsloader than yours." : "Save space needs Slotsloader, which isn't installed.";
             // Not offered = muted text and no response to a click. Never Enabled = false: Windows then draws the text in its
             // own dark grey, which cannot be read on this background (the user, 12 Nov 2026).
             for (int i = 0; i < settingsGameMenus.Length; i++)
             {
                 Offer(settingsGameMenus[i], loader);
                 // 3 Dec 2026: an always-on switch (the costume options) is ticked and does not respond to a click
-                if (LoaderMenu.All[i].Always) { settingsGameMenus[i].AutoCheck = false; settingsGameMenus[i].Cursor = Cursors.Default; }
+                if (LoaderMenu.Shown[i].Always) { settingsGameMenus[i].AutoCheck = false; settingsGameMenus[i].Cursor = Cursors.Default; }
             }
+            UpdateMoreMenus();
             foreach (RadioButton radio in settingsOthersSee) { radio.AutoCheck = loader; radio.TabStop = loader && radio.Checked; radio.ForeColor = loader ? Palette.Text : Palette.Muted; }
-            settingsGameNote.Text = loader ? "A change applies the next time SF6 starts." : "The installed Slotsloader adds no menus.";
+            settingsGameNote.Text = why ?? (loader ? "A change applies the next time SF6 starts." : "The installed Slotsloader adds no menus.");
+            settingsGameNote.ForeColor = why != null && (bool)read[3] ? Palette.Accent : Palette.Muted;   // ticked, and it does nothing yet
         }
         private static void Offer(CheckBox box, bool offered) { box.AutoCheck = offered; box.TabStop = offered; box.ForeColor = offered ? Palette.Text : Palette.Muted; }
         private bool loadingUpdateFields;

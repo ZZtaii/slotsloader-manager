@@ -43,6 +43,7 @@ namespace SlotsInstaller
                     Put(mod, Hair + "/natives/stm/product/model/esf/esf002/001/01/esf002_001_01_hair_albd.tex.241101895", "hair");
                     Put(mod, Jacket + "/modinfo.ini", "name=Red Jacket\r\nnameasbundle=" + Mod + "\r\n");
                     Put(mod, Jacket + "/natives/stm/product/model/esf/esf002/001/01/esf002_001_01_jacket_albd.tex.241101895", "jacket");
+                    Directory.CreateDirectory(game); File.WriteAllText(Path.Combine(game, "StreetFighter6.exe"), "synthetic fixture executable");   // Linux installs only into a folder that has it
                     var config = new AppConfig { GameRoot = game, Libraries = new List<string>(), SevenZipPath = "" };
                     using (var form = new MainForm(config))
                     {

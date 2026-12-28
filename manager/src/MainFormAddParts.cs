@@ -226,13 +226,25 @@ namespace SlotsInstaller
             if (busy || package == null) return;
             CompositionPlan selection = AddSelection();
             if (selection == null || selection.Errors.Count > 0 || selection.Files.Count == 0) { SetPageStatus(libraryPage, selection == null ? "Open a mod first." : String.Join(" ", selection.Errors.DefaultIfEmpty("Tick the options to add.")), Palette.Accent); return; }
-            HashSet<string> codes = Installer.SelectionCodes(selection);
+            if (Installer.SharedEffectsOnly(selection)) { SetPageStatus(libraryPage, Installer.SharedEffectsHint, Palette.Accent); return; }
+            HashSet<string> codes = Installer.FighterCodes(selection);
+            if (codes.Count > 1 && Installer.SelectionCodes(selection).Count == 0)   // effects of several fighters: the mod's own fighter, when it has one
+                codes.RemoveWhere(c => Characters.ByCode.ContainsKey(c) && !String.Equals(Characters.ByCode[c], package.Character, StringComparison.OrdinalIgnoreCase) && codes.Any(o => Characters.ByCode.ContainsKey(o) && String.Equals(Characters.ByCode[o], package.Character, StringComparison.OrdinalIgnoreCase)));
             string character = codes.Count == 1 && Characters.ByCode.ContainsKey(codes.First()) ? Characters.ByCode[codes.First()] : codes.Count == 0 ? package.Character : null;
             if (String.IsNullOrEmpty(character)) { SetPageStatus(libraryPage, codes.Count > 1 ? "These options change several fighters; tick one fighter's options." : "No fighter found in these options.", Palette.Accent); return; }
             // Outfits the Manager composed (enabled or disabled); manual drops and Install all variants copies are not rewritten.
             List<InstalledOutfit> outfits = installed.Where(o => o.Managed && String.Equals(o.Character, character, StringComparison.OrdinalIgnoreCase)).OrderByDescending(o => o.Enabled).ThenBy(o => o.Name, StringComparer.OrdinalIgnoreCase).ToList();
+            string sevenZip = config.SevenZipPath, modName = package.Name;
+            // 22 Dec 2026 (review): the materials are read on the worker, a RAR or 7Z froze the window. Reading is no new change: Undo stays.
+            if (Installer.SelectionFolders(selection).Count(f => f != "000") < 2) { ChooseOutfitFor(selection, modName, character, outfits, p => new string[0]); return; }
+            bool previous = keepUndo; keepUndo = true;
+            try { Work("Reading the mod…", delegate { return new[] { Installer.ReadTextures(selection, sevenZip) }; }, delegate(Func<string, IEnumerable<string>>[] textures) { ChooseOutfitFor(selection, modName, character, outfits, textures[0]); }); }
+            finally { keepUndo = previous; }
+        }
+        private void ChooseOutfitFor(CompositionPlan selection, string modName, string character, List<InstalledOutfit> outfits, Func<string, IEnumerable<string>> textures)
+        {
             InstalledOutfit target;
-            if (!AddPartsForm.Choose(this, package.Name, Installer.OptionText(selection), selection.Files.Count, character, selection.Files.Keys.ToList(), outfits, out target)) return;
+            if (!AddPartsForm.Choose(this, modName, Installer.OptionText(selection), selection.Files.Count, character, selection.Files.Keys.ToList(), outfits, textures, out target)) return;
             string root = config.CostumeRoot, sevenZip = config.SevenZipPath;
             Work("Adding " + Installer.OptionText(selection) + " to " + target.Name + "…", delegate { return Installer.AddToOutfit(target, root, selection, sevenZip); }, delegate(InstallResult result)
             {
@@ -248,15 +260,18 @@ namespace SlotsInstaller
         private readonly OutfitRows rows;
         private readonly Label summary;
         private readonly FlatButton addButton;
+        private readonly int fileCount;
         internal InstalledOutfit Target { get { return rows.Selected; } }
+        internal string AddTextForTest { get { return addButton.Text; } }
+        internal void SelectForTest(int index) { rows.SelectForTest(index); }
         internal int RowCountForTest { get { return rows.Count; } }
         internal string RowTextForTest(int index) { return rows.RowTextForTest(index); }
 
-        internal static bool Choose(IWin32Window owner, string modName, string options, int fileCount, string character, IList<string> filePaths, List<InstalledOutfit> outfits, out InstalledOutfit target)
+        internal static bool Choose(IWin32Window owner, string modName, string options, int fileCount, string character, IList<string> filePaths, List<InstalledOutfit> outfits, Func<string, IEnumerable<string>> texturesOf, out InstalledOutfit target)
         {
             target = null;
             if (Program.Headless) return false;
-            using (var form = new AddPartsForm(modName, options, fileCount, character, filePaths, outfits))
+            using (var form = new AddPartsForm(modName, options, fileCount, character, filePaths, outfits, texturesOf))
             {
                 if (form.ShowDialog(owner) != DialogResult.OK) return false;
                 target = form.Target;
@@ -264,7 +279,7 @@ namespace SlotsInstaller
             }
         }
 
-        internal AddPartsForm(string modName, string options, int fileCount, string character, IList<string> filePaths, List<InstalledOutfit> outfits)
+        internal AddPartsForm(string modName, string options, int fileCount, string character, IList<string> filePaths, List<InstalledOutfit> outfits, Func<string, IEnumerable<string>> texturesOf = null)
         {
             const int rowHeight = 52, visibleRows = 6;
             SuspendLayout();
@@ -280,10 +295,14 @@ namespace SlotsInstaller
             foreach (InstalledOutfit o in outfits)
             {
                 List<string> built = Installer.OutfitFolders(o);
-                string mismatch = Installer.SlotMismatch(filePaths, built, Installer.SceneOn(o.Folder));
+                // 21 Dec 2026: a mod with files for several outfit slots (a chain for each outfit) adds only this outfit's.
+                string leftOut; List<string> fit = Installer.FitPaths(filePaths, built, Installer.SceneOn(o.Folder), texturesOf, out leftOut);
+                string mismatch = fit == null ? Installer.SlotMismatch(filePaths, built, Installer.SceneOn(o.Folder)) : null;
                 string slot = built.Count == 0 ? "No outfit body" : String.Join(", ", built.Select(f => "Outfit " + Int32.Parse(f)));
-                rows.Add(o, o.Name, slot + (o.Enabled ? "" : " · disabled") + (mismatch == null ? "" : " · these files are for " + mismatch), mismatch == null);
+                string why = mismatch != null ? " · these files are for " + mismatch : leftOut != null ? " · adds its " + ReplacePlanner.N(fit.Count, "file") + ", not the ones for " + leftOut : "";
+                rows.Add(o, o.Name, slot + (o.Enabled ? "" : " · disabled") + why, fit != null, fit == null ? 0 : fit.Count);
             }
+            this.fileCount = fileCount;
             var listHost = new Panel { Dock = DockStyle.Top, Height = rowHeight * Math.Max(1, Math.Min(visibleRows, outfits.Count)) + 2, AutoScroll = outfits.Count > visibleRows, BackColor = Palette.Background };
             rows.Height = rowHeight * Math.Max(1, outfits.Count);
             listHost.Controls.Add(rows);
@@ -308,6 +327,7 @@ namespace SlotsInstaller
         {
             InstalledOutfit target = Target;
             addButton.Enabled = target != null;
+            addButton.Text = "Add " + ReplacePlanner.N(target == null ? fileCount : rows.SelectedFiles, "file");
             summary.Text = target == null ? (rows.Count == 0 ? "" : "Choose an outfit.") : "Into " + target.Name;
         }
 
@@ -321,7 +341,7 @@ namespace SlotsInstaller
         // accent rail. Click or Up/Down choose (only rows that can take the files), double-click or Enter adds.
         internal sealed class OutfitRows : Control
         {
-            private sealed class Row { internal InstalledOutfit Outfit; internal string Title, Detail; internal bool Usable; }
+            private sealed class Row { internal InstalledOutfit Outfit; internal string Title, Detail; internal bool Usable; internal int Files; }
             private readonly List<Row> items = new List<Row>();
             private readonly int logicalRow;
             private int selected = -1, hover = -1;
@@ -336,7 +356,9 @@ namespace SlotsInstaller
             internal int Count { get { return items.Count; } }
             internal string RowTextForTest(int index) { Row r = items[index]; return r.Title + " | " + r.Detail + (r.Usable ? "" : " | muted"); }
             internal InstalledOutfit Selected { get { return selected >= 0 && selected < items.Count && items[selected].Usable ? items[selected].Outfit : null; } }
-            internal void Add(InstalledOutfit outfit, string title, string detail, bool usable) { items.Add(new Row { Outfit = outfit, Title = title ?? "", Detail = detail ?? "", Usable = usable }); Invalidate(); }
+            internal int SelectedFiles { get { return selected >= 0 && selected < items.Count ? items[selected].Files : 0; } }
+            internal void SelectForTest(int index) { Select(index); }
+            internal void Add(InstalledOutfit outfit, string title, string detail, bool usable, int files) { items.Add(new Row { Outfit = outfit, Title = title ?? "", Detail = detail ?? "", Usable = usable, Files = files }); Invalidate(); }
             internal void SelectFirstUsable() { int i = items.FindIndex(r => r.Usable); if (i >= 0) Select(i); }
             private int RowHeight { get { return DpiMetrics.Px(this, logicalRow); } }
             private int IndexAt(int y) { int i = y / Math.Max(1, RowHeight); return i >= 0 && i < items.Count ? i : -1; }

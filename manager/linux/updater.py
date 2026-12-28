@@ -81,6 +81,29 @@ def fetch(url, limit, destination=None):
     return total if destination else b"".join(chunks)
 
 
+def release_news(notes):
+    """The "## In short" section of a release's notes, written by hand, as plain text (1.7; UpdateNews.cs shows the Windows one)."""
+    lines, inside = [], False
+    for raw in re.sub(r"<!--.*?(?:-->|$)", "", notes if isinstance(notes, str) else "", flags=re.S).splitlines():
+        heading = re.match(r"\s{0,3}#{1,6}\s+(.*?)\s*#*\s*$", raw)
+        if heading:
+            if inside:
+                break
+            inside = re.fullmatch(r"in short[:.]?", heading[1].strip(" *_"), re.I) is not None
+            continue
+        if not inside:
+            continue
+        point = re.match(r"\s*[-*+]\s+(.*)$", raw)
+        text = re.sub(r"!\[[^\]]*\]\([^)]*\)|</?[A-Za-z][^>]*>", "", point[1] if point else raw)
+        text = re.sub(r"\*\*|__|`", "", re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", text))
+        text = " ".join("".join(c if c.isprintable() else " " for c in text).split())
+        if text:
+            lines.append(("\u2022 " if point else "") + (text if len(text) <= 220 else text[:219].rstrip() + "\u2026"))
+        if len(lines) == 8:
+            break
+    return "\n".join(lines)
+
+
 def find_offer(releases, current):
     if not isinstance(releases, list):
         raise UpdateError("GitHub returned an invalid releases list.")
@@ -109,7 +132,11 @@ def find_offer(releases, current):
                 or not isinstance(digest, str) or not re.fullmatch(r"sha256:[0-9a-fA-F]{64}", digest)
                 or asset.get("browser_download_url") != url):
             continue
-        offers.append({"version": version, "name": name, "size": size, "sha256": digest[7:].lower(), "url": url})
+        offer = {"version": version, "name": name, "size": size, "sha256": digest[7:].lower(), "url": url}
+        news = release_news(release.get("body"))
+        if news:
+            offer["news"] = news
+        offers.append(offer)
     return max(offers, key=lambda item: version_key(item["version"])) if offers else None
 
 
@@ -206,7 +233,7 @@ def check_and_install(root, dialog, api, manual=False):
         if manual:
             dialog.info("Your Linux app package is up to date.")
         return False
-    if not dialog.confirm("SlotsLoader Manager " + offer["version"] + " is available.\n\nDownload and install this Linux update now? Your settings, mods and compatibility runtime will be kept."):
+    if not dialog.confirm("SlotsLoader Manager " + offer["version"] + " is available.\n\n" + (offer["news"] + "\n\n" if offer.get("news") else "") + "Download and install this Linux update now? Your settings, mods and compatibility runtime will be kept."):
         return False
     try:
         with dialog.busy("Downloading and installing the Linux update"), tempfile.TemporaryDirectory(prefix="slotsloader-update-") as temporary:

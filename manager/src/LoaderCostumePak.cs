@@ -89,6 +89,7 @@ namespace SlotsInstaller
             var ours = paks.Where(p => p.Kind == PatchPakKind.Costume).ToList();
             if (ours.Count == 0) return "";
             LinuxPlatform.RequireClosed("remove the generated costume PAK");
+            if (ours.Any(p => !p.Placeholder)) OutfitLinks.BeforePakGoes(gameRoot);   // 25 Dec 2026: textures it holds that the outfit folders don't
             // 1.0.1: an unreadable pak (locked, in use) counts as foreign: deleting ours below it would leave a gap.
             int topForeign = paks.Where(p => p.Kind == PatchPakKind.Mod || p.Kind == PatchPakKind.Unreadable || (p.Kind == PatchPakKind.Stage && p.Entries != 1)).Select(p => p.Number).DefaultIfEmpty(0).Max();
             var removed = new List<string>(); var kept = new List<string>(); var failed = new List<string>();

@@ -32,7 +32,7 @@ namespace SlotsInstaller
         internal SourceReader(string source, string sevenZip, Dictionary<string,SourceEntry> knownEntries, string stamp)
         {
             Source = Path.GetFullPath(source); folder = Directory.Exists(Source);
-            SevenZip = folder || Path.GetExtension(Source).Equals(".zip",StringComparison.OrdinalIgnoreCase) ? sevenZip : SevenZipTool.ResolveOrFetch(sevenZip);   // 1.0.11: fetched when none is usable
+            SevenZip = folder || Path.GetExtension(Source).Equals(".zip",StringComparison.OrdinalIgnoreCase) ? sevenZip : SevenZipTool.Resolve(sevenZip);   // 25 Dec 2026: never fetched here (SevenZipTool.Install)
             try {
                 OperationContext.ThrowIfCancellationRequested();
                 if (folder) { Safety.NoReparse(Source); EnumerateFolder(Source); }
@@ -54,14 +54,16 @@ namespace SlotsInstaller
                 }
                 else
                 {
-                    if (!File.Exists(SevenZip)) throw new IOException("RAR and 7Z archives need 7-Zip, and none is installed. " + (SevenZipTool.FetchFailure != null ? SevenZipTool.FetchFailure.TrimEnd('.') + " (the Manager tries again in a few minutes). " : "") + "Install 7-Zip or choose 7z.exe in Settings.");
+                    if (!File.Exists(SevenZip)) throw SevenZipTool.Missing(sevenZip, null);
                     ListingStamp = Stamp(Source);
                     if (knownEntries != null && stamp == ListingStamp)
                     {
                         foreach (var entry in knownEntries) Entries.Add(entry.Key,entry.Value);
                         return;
                     }
-                    string output = ProcessUtil.RunText(SevenZip, "l -slt -ba -sccUTF-8 -- " + ProcessUtil.Quote(Source));
+                    string output;
+                    try { output = ProcessUtil.RunText(SevenZip, "l -slt -ba -sccUTF-8 -- " + ProcessUtil.Quote(Source)); }
+                    catch (IOException ex) { if (SevenZipTool.NeedsFetch(sevenZip)) throw SevenZipTool.Missing(sevenZip, ex); throw; }   // an installed one too old for RAR5
                     Dictionary<string,string> block = new Dictionary<string,string>();
                     foreach (string line in (output + "\n\n").Replace("\r", "").Split('\n'))
                     {

@@ -21,6 +21,11 @@ namespace SlotsInstaller
         // costume lists and the mod name on Fighter Settings on; Outfit Others See, Title Screen and Interface Packs off.
         // The serializer starts from these values, so a choices file of an earlier build keeps every switch it names.
         public bool OutfitNames = true, FighterSettingsName = true, ReplaySettings = true, OnlineOutfitRow, TitleScreen, InterfacePacks;
+        // 25 Dec 2026 (the user): the rows of Slots Loader 1.38 to 1.45, left out until ticked.
+        public bool MusicVolume, TrainingMusic, DriveImpactSonar;
+        // 25 Dec 2026 (the user: "add it to the game's menus" list): Character Damage Online, set in the Manager and not written to the
+        // game folder yet; null once written. As OthersSeePending: the game's own row writes the same key, and the last change wins.
+        public bool? OnlineDamage;
         // 13 Nov 2026 (the user's game already had "menu_outfit_options": true written by hand before this switch was
         // there, and it must not be switched off behind their back): the in-game costume options. Null: never chosen in
         // the Manager (a choices file of an earlier build has no such field). The switch then is what the game folder's
@@ -54,7 +59,13 @@ namespace SlotsInstaller
         // on it now"): a switch that is always on. Its box stays ticked and does not respond; true is written to the game
         // folder whatever the choices file or the game folder held; the command line refuses to hide it.
         internal readonly bool Always;
-        private LoaderMenu(string id, string key, string label, string about, Func<LoaderFlagChoices, bool> get, Action<LoaderFlagChoices, bool> set, Func<LoaderFlagChoices, bool> unchosen = null, bool always = false) { Id = id; Key = key; Label = label; About = about; Get = get; Set = set; Unchosen = unchosen; Always = always; }
+        // 25 Dec 2026 (the user, of Title Screen, Interface Packs and Drive Impact Sonar: "might bring all these back but disable from view at
+        // least for now"): no box and no name on the command line, and its row stays out of the game. A choice made earlier is kept
+        // in the choices file. 28 Dec 2026 (the user: "list all possible options ... >more after first 4 entries"): the first two are back, under
+        // More (InMore). Drive Impact Sonar stays hidden for good (the user, the same day: "don't bring it back again in option"). To hide one: `hidden: true` on its line below.
+        internal readonly bool Hidden;
+        internal bool Value(LoaderFlagChoices c) { return !Hidden && Get(c); }
+        private LoaderMenu(string id, string key, string label, string about, Func<LoaderFlagChoices, bool> get, Action<LoaderFlagChoices, bool> set, Func<LoaderFlagChoices, bool> unchosen = null, bool always = false, bool hidden = false) { Hidden = hidden; Id = id; Key = key; Label = label; About = about; Get = get; Set = set; Unchosen = unchosen; Always = always; }
 
         // Options rows and sections carry the names the game shows them under.
         internal static readonly LoaderMenu[] All =
@@ -66,10 +77,21 @@ namespace SlotsInstaller
             new LoaderMenu("replays", "menu_replay_settings", "Settings tab in the Replays menu", "Adds a Settings tab to CFN > Replays for each character's replay outfit, stage and music. Ticking it sets everyone to My Own, so replays show what you really wore.", c => c.ReplaySettings, (c, v) => c.ReplaySettings = v),
             new LoaderMenu("names", "menu_outfit_names", "Mod names in the costume lists", "Costume lists show each extra outfit's name instead of a numbered \"Outfit\". Long names scroll. A change rebuilds the outfits once at the next start.", c => c.OutfitNames, (c, v) => c.OutfitNames = v),
             new LoaderMenu("fighter-settings", "menu_fighter_settings_name", "Mod name on Fighter Settings", "Fighter Settings shows the name of the extra outfit you picked.", c => c.FighterSettingsName, (c, v) => c.FighterSettingsName = v),
+            // 25 Dec 2026 (the user's name and place for it). Not a row: the loader has no key for its row alone, which only comes with the throw rows (nsfw_option.cpp). The setting
+            // works without it, so the box is the setting itself.
+            new LoaderMenu("battle-damage", OnlineDamageKey, "Battle Damage", "Shows the game's battle damage on the fighters in every online match, on your screen only. This turns it on directly; no row is added to the game's Options.", c => c.OnlineDamage == true, (c, v) => c.OnlineDamage = v, c => c.OnlineDamage == null),
             new LoaderMenu("online-outfit", "menu_online_outfit_row", "Outfit Others See", "Adds \"Outfit Others See\" to Options > Interface > Other Settings, to change it in the game. The choice below sets the same thing.", c => c.OnlineOutfitRow, (c, v) => c.OnlineOutfitRow = v),
             new LoaderMenu("title-screen", "menu_title_screen", "Title Screen Selection", "Adds \"Title Screen Selection\" and \"Skip intro screens\" to Options. Both need a title pack in the title_mods folder.", c => c.TitleScreen, (c, v) => c.TitleScreen = v),
             new LoaderMenu("interface-packs", "menu_interface_packs", "Interface Packs", "Adds \"Interface Packs\" and its editor to Options, for packs in the ui_mods folder.", c => c.InterfacePacks, (c, v) => c.InterfacePacks = v),
+            new LoaderMenu("music-volume", "menu_music_volume", "Volume per music track", "In the game's Music Player, on the All tab, press Y (T on the keyboard) on a track to set its own volume. A volume you set stays when this is off.", c => c.MusicVolume, (c, v) => c.MusicVolume = v),
+            new LoaderMenu("training-music", "menu_training_music", "Training Music Volume", "Adds \"Training Music Volume\" to Options > Audio: the music's volume in offline Training only, 0 to 10.", c => c.TrainingMusic, (c, v) => c.TrainingMusic = v),
+            new LoaderMenu("di-sonar", "menu_di_sonar", "Drive Impact Sonar", "Adds \"Drive Impact Sonar\" to Options > Audio: rising pings while a Drive Impact comes, yours and the opponent's. It starts at 0, which is off.", c => c.DriveImpactSonar, (c, v) => c.DriveImpactSonar = v, hidden: true),   // hidden for good (the user, 28 Dec 2026: "don't bring it back again in option"); the line keeps its row out of the game
         };
+        internal static readonly LoaderMenu[] Shown = All.Where(m => !m.Hidden).ToArray();   // the boxes, in the table's order
+        internal const string OnlineDamageKey = "online_damage";
+        internal bool IsRow { get { return Key != OnlineDamageKey; } }
+        internal const int AlwaysShown = 4;   // the menu additions above "More" on Settings > Slotsloader, in the table's order; the others open with it
+        internal bool InMore { get { return IsRow && Array.IndexOf(Shown.Where(m => m.IsRow).ToArray(), this) >= AlwaysShown; } }
         // The outfit other players see (LoaderFlags.OthersSee): not a menu addition, but shown the same way.
         internal const string OthersSeeId = "others-see", OthersSeeLabel = "Outfit other players see";
         internal const string OthersSeeAbout = "Other players see a game outfit in place of your extra outfit: DriveTech (Outfit 1 if the fighter has none), or Outfit 1. DriveTech until you choose.";
@@ -129,7 +151,7 @@ namespace SlotsInstaller
                 LoaderFlagChoices c = File.Exists(path) ? Json.Read<LoaderFlagChoices>(path) : null;
                 if (c == null) return new LoaderFlagChoices();
                 // the first trial build's single switch: the additions of that build (the costume options came later and stay unchosen)
-                if (c.MenuAdditions) { foreach (LoaderMenu m in LoaderMenu.All) if (m.Unchosen == null) m.Set(c, true); c.MenuAdditions = false; }
+                if (c.MenuAdditions) { foreach (LoaderMenu m in LoaderMenu.All.Where(m => m.IsRow).Take(7)) if (m.Unchosen == null) m.Set(c, true); c.MenuAdditions = false; }
                 return c;
             }
             catch (Exception ex) { if (ex is OutOfMemoryException) throw; Program.Log(ex); return new LoaderFlagChoices(); }
@@ -139,7 +161,7 @@ namespace SlotsInstaller
         // plugin's settings.json in the game folder holds: true there is on, false or no key is off.
         internal static bool IsOn(LoaderMenu menu, LoaderFlagChoices choices, string gameRoot)
         {
-            if (menu.Unchosen == null || !menu.Unchosen(choices)) return menu.Get(choices);
+            if (menu.Unchosen == null || !menu.Unchosen(choices)) return menu.Value(choices);
             return !String.IsNullOrEmpty(gameRoot) && Read(Path.Combine(gameRoot, PluginSettingsRelative), menu.Key) == true;
         }
 
@@ -181,7 +203,10 @@ namespace SlotsInstaller
                 // The update check: always off, never a choice.
                 changed |= Sync(Path.Combine(gameRoot, UpdateStateRelative), gameRoot, loader || core,
                     new[] { new KeyValuePair<string, bool>(UpdateKey, false), new KeyValuePair<string, bool>(UpdateManagedKey, false) });
-                changed |= Sync(Path.Combine(gameRoot, PluginSettingsRelative), gameRoot, loader, MenuKeys(want), RetiredMenuKeys, new[] { OthersSeeKey });
+                changed |= Sync(Path.Combine(gameRoot, PluginSettingsRelative), gameRoot, loader, MenuKeys(want), RetiredMenuKeys, new[] { OthersSeeKey, LoaderMenu.OnlineDamageKey });
+                if (loader && want.OnlineDamage != null && Read(Path.Combine(gameRoot, PluginSettingsRelative), LoaderMenu.OnlineDamageKey) == want.OnlineDamage) { want.OnlineDamage = null; Save(dataDir, want); }   // written: the file is the truth from now on
+                try { changed |= ModSuite.ApplySwitches(gameRoot, dataDir, state); }   // 25 Dec 2026: the Mod Suite's own switches
+                catch (Exception ex) { if (ex is OutOfMemoryException) throw; Program.LogLine("Mod Suite switches not written (" + ex.GetType().Name + ": " + ex.Message + ")."); }
                 string pluginSettings = Path.Combine(gameRoot, PluginSettingsRelative);
                 if (loader && want.OthersSeePending != null) changed |= WriteOthersSee(pluginSettings, dataDir, want);
                 else if (loader && !HasKey(pluginSettings, OthersSeeKey)) changed |= WriteOthersSee(pluginSettings, OthersSeeDefault);   // the Manager's default, once: the key is there from then on
@@ -198,7 +223,7 @@ namespace SlotsInstaller
         internal static KeyValuePair<string, bool>[] MenuKeys(LoaderFlagChoices want)
         {
             var keys = new List<KeyValuePair<string, bool>> { new KeyValuePair<string, bool>(MenuKey, false) };
-            keys.AddRange(LoaderMenu.All.Where(m => m.Unchosen == null || !m.Unchosen(want)).Select(m => new KeyValuePair<string, bool>(m.Key, m.Get(want))));
+            keys.AddRange(LoaderMenu.All.Where(m => m.Unchosen == null || !m.Unchosen(want)).Select(m => new KeyValuePair<string, bool>(m.Key, m.Value(want))));
             keys.Reverse();
             return keys.ToArray();
         }
@@ -396,7 +421,7 @@ namespace SlotsInstaller
             string othersSee = null;
             try
             {
-                string names = String.Join(", ", LoaderMenu.All.Select(m => m.Id));
+                string names = String.Join(", ", LoaderMenu.Shown.Select(m => m.Id));
                 for (int i = 1; i < args.Length; i++)
                 {
                     if (args[i] == "--game" && i + 1 < args.Length) game = Path.GetFullPath(args[++i]);
@@ -404,7 +429,7 @@ namespace SlotsInstaller
                     {
                         string all = args[++i].ToLowerInvariant();
                         if (all != "on" && all != "off") throw new ArgumentException("--menus takes on or off.");
-                        changes.AddRange(LoaderMenu.All.Where(m => !m.Always).Select(m => new KeyValuePair<LoaderMenu, bool>(m, all == "on")));   // an always-on switch stays on
+                        changes.AddRange(LoaderMenu.Shown.Where(m => !m.Always && m.IsRow).Select(m => new KeyValuePair<LoaderMenu, bool>(m, all == "on")));   // an always-on switch stays on
                     }
                     else if ((args[i] == "--show" || args[i] == "--hide") && i + 1 < args.Length)
                     {
@@ -412,7 +437,7 @@ namespace SlotsInstaller
                         foreach (string id in args[++i].Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries).Select(s => s.Trim()))
                         {
                             LoaderMenu m = LoaderMenu.ById(id);
-                            if (m == null) throw new ArgumentException("Unknown menu: " + id + ". Use " + names + ".");
+                            if (m == null || m.Hidden) throw new ArgumentException("Unknown menu: " + id + ". Use " + names + ".");
                             if (m.Always && !show) throw new ArgumentException(m.Label + ": the Manager's outfits depend on it, so it can't be hidden.");
                             changes.Add(new KeyValuePair<LoaderMenu, bool>(m, show));
                         }
@@ -447,7 +472,7 @@ namespace SlotsInstaller
                 bool changed = LoaderFlags.Apply(engine.GameRoot, engine.DataDir, state);
                 Console.WriteLine("Added to the game's menus by the loader:");
                 string settings = Path.Combine(engine.GameRoot, LoaderFlags.PluginSettingsRelative);
-                foreach (LoaderMenu m in LoaderMenu.All)
+                foreach (LoaderMenu m in LoaderMenu.Shown)
                     Console.WriteLine("  " + m.Id.PadRight(17) + (LoaderFlags.IsOn(m, choices, engine.GameRoot) ? "on " : "off") + " · " + InGame(LoaderFlags.Read(settings, m.Key)) + (m.Unchosen != null && m.Unchosen(choices) ? ", not chosen here" : "") + " · " + m.Label);
                 if (loader) Console.WriteLine("Other players see your extra outfits as: " + LoaderFlags.OthersSee(engine.GameRoot, engine.DataDir) + (LoaderFlags.Load(engine.DataDir).OthersSeePending != null ? " · not written yet" : ""));
                 Console.WriteLine("Update check inside the game: always off · " + InGame(LoaderFlags.Read(Path.Combine(engine.GameRoot, LoaderFlags.UpdateStateRelative), LoaderFlags.UpdateKey)));

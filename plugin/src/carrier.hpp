@@ -70,6 +70,20 @@ inline int net_colour(int colour, const std::set<int>& carrier_colours) {
 
 enum class Own : uint8_t { Unknown, No, Yes };   // the account really owns it; Unknown: the plugin cannot tell
 
+// Why an outfit or a colour would be the account's (true_owner.hpp reads them)
+struct Grounds {
+    bool standard = false;      // every player's (isDefault), or a colour that comes with its outfit (isBundleCostume)
+    bool saved = false;         // bought or won: in the save
+    bool dlc_owned = false;     // given by a DLC the account owns on Steam
+    bool dlc_unknown = false;   // given by a DLC Steam cannot be asked about
+};
+// No ground at all is "not owned": Random draws from the game's whole table, where 15 outfits and every special colour (numbers
+// 100 and up) are given by no DLC. Counted as owned until 24/12/2026, they were sent and the match refused (50301-30003).
+inline Own own_of(const Grounds& g) {
+    if (g.standard || g.saved || g.dlc_owned) return Own::Yes;
+    return g.dlc_unknown ? Own::Unknown : Own::No;
+}
+
 // The carrier: DriveTech when the setting asks for it, the fighter has it AND the account really owns it ("costume 1 ou
 // drive tech selon le choix et dispo du costume"); else Outfit 1. -1: the fighter has neither (left out of the alias).
 inline int owned_carrier(const std::set<int>& costumes, bool drivetech, Own dt) {
