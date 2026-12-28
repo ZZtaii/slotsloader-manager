@@ -89,9 +89,11 @@ match. A new version reaches users only once this file names it.
 
 Since Manager 1.0.21 the Slots Loader comes as a slim copy of the official zip: the same files, byte for byte the same
 content, without the ones the game doesn't need (listed in [.github/loader-slim-skip.txt](.github/loader-slim-skip.txt):
-the cover picture, the game title screen's preview picture, Report a bug, `SF6_SlotsClean.exe`, the audit script). The sync workflow builds it from the official
-zip (checked against its SHA-256), publishes it as a pre-release `slotsloader-v<version>` of this repository (never
-Latest) and names it in `slots_loader.slim`, beside the official entry. Managers 1.0.21 and later download the slim
+the cover picture, the game title screen's preview picture, Report a bug, `SF6_SlotsClean.exe`, the audit script). It is a pre-release
+`slotsloader-v<version>` of this repository (never Latest), named in `slots_loader.slim`, beside the official entry.
+Since 28 Dec 2026 it is made by hand: **Run workflow** with "Make the pre-release" ticked builds it from the official zip
+(checked against its SHA-256), publishes it and opens the pull request that names it. An entry without `slim` gives
+every Manager the official zip. Managers 1.0.21 and later download the slim
 copy; older ones keep downloading the official zip of the same entry. A copy of the official zip in a mod library is
 still used, and installing it leaves out the same files.
 
@@ -105,7 +107,7 @@ Manager).
 
 The workflow [Sync with the SF6 Mod Suite](.github/workflows/sync-suite.yml) runs every 30 minutes and on demand
 (Actions, **Run workflow**, optionally with a release tag such as `v1.37.0`; an older tag goes back to it). When the
-suite has a new release it opens a pull request that copies the paths above from that release's commit, checks each
+suite has a new release it opens a pull request (and makes no pre-release, see above) that copies the paths above from that release's commit, checks each
 path's tree hash, updates `dependencies.json` and the "Synced to" line above. Merging the pull request after testing
 is the approval. Each pull request is a full copy of one release, so skipping releases is fine: a newer pull request
 closes the older open ones. When a file name already approved shows another SHA-256 upstream (a zip re-uploaded under

@@ -3,7 +3,7 @@
 
 Run from the repository root. It never commits or pushes; the workflow does that.
 
-  python3 .github/scripts/sync_suite.py [--release vX.Y.Z] [--allow-older] [--scheduled] [--out <folder>]
+  python3 .github/scripts/sync_suite.py [--release vX.Y.Z] [--allow-older] [--scheduled] [--prerelease] [--out <folder>]
 
 Without --release it takes the upstream repository's latest published release (not drafts or
 pre-releases). It then:
@@ -23,6 +23,8 @@ pre-releases). It then:
      repository (never Latest) by the workflow, and named in dependencies.json as slots_loader.slim. Managers
      1.0.21 and later download it; older ones keep using the full zip of the same entry. An existing asset of that
      release is reused when its entries match (a rebuild may compress differently), never replaced.
+     Since 28 Dec 2026 pre-releases are made by hand: only with --prerelease is a new one built. Without it, a loader
+     that has no slim zip yet is listed as the suite's own zip alone (Managers take that one, and leave out the same files).
 
 Prints "changed=true|false" (and writes changed/branch to $GITHUB_OUTPUT when set). Exits non-zero
 on anything that needs a person: a missing digest, a path gone upstream, a tree hash mismatch, an
@@ -232,8 +234,9 @@ def build_slim(full, dest, skip):
             sys.exit("%s fails its own CRC check" % full)
 
 
-def slim_package(source, entry, old_entry, out_dir):
-    """The slim block for the slots_loader entry, the zip to upload (or None when the release already has it)."""
+def slim_package(source, entry, old_entry, out_dir, prerelease):
+    """The slim block for the slots_loader entry, the zip and whether to upload it (not when the release already has it).
+    No block: that loader has no slim zip and none is to be made (prerelease False)."""
     skip = slim_skip()
     tag = "slotsloader-v" + entry["version"]
     name = entry["file"][:-4] + "-manager.zip"
@@ -241,6 +244,16 @@ def slim_package(source, entry, old_entry, out_dir):
     if (old_slim and old_slim.get("from_sha256", "").lower() == entry["sha256"].lower()
             and old_slim.get("skip") == skip and old_slim.get("release") == tag):
         return old_slim, None, False
+    if not prerelease:
+        # The same loader zip is approved already: its slim zip stays, a carried build or an older skip list too.
+        if old_slim and old_slim.get("from_sha256", "").lower() == entry["sha256"].lower():
+            return old_slim, None, False
+        assets = subprocess.run(["gh", "release", "view", tag, "--repo", REPO, "--json", "assets", "--jq", ".assets[].name"],
+                                cwd=ROOT, text=True, capture_output=True)
+        if assets.returncode != 0 and "release not found" not in (assets.stderr or "").lower():
+            sys.exit("cannot tell whether %s %s is there: %s" % (REPO, tag, (assets.stderr or "").strip()))
+        if name not in assets.stdout.split():
+            return None, None, False
     work = tempfile.mkdtemp(prefix="slim-")
     run("gh", "release", "download", entry["release"], "--repo", source, "--pattern", entry["file"], "--dir", work)
     full = os.path.join(work, entry["file"])
@@ -286,6 +299,7 @@ def main():
     ap.add_argument("--release", help="upstream release tag, e.g. v1.38.0 (default: the latest)")
     ap.add_argument("--allow-older", action="store_true", help="allow an older release or package (going back)")
     ap.add_argument("--scheduled", action="store_true", help="an older latest release is a notice, not an error")
+    ap.add_argument("--prerelease", action="store_true", help="make the Manager's slim zip when the loader has none yet")
     ap.add_argument("--out", default=os.path.join(ROOT, ".sync-out"))
     a = ap.parse_args()
 
@@ -360,9 +374,14 @@ def main():
     loader_entry = new_packages.get("slots_loader")
     if loader_entry:
         old_loader = deps["packages"].get("slots_loader") or {}
-        block, slim_path, slim_upload = slim_package(source, loader_entry, old_loader, a.out)
-        loader_entry["slim"] = block
-        if block != old_loader.get("slim"):
+        block, slim_path, slim_upload = slim_package(source, loader_entry, old_loader, a.out, a.prerelease)
+        if block:
+            loader_entry["slim"] = block
+        elif loader_entry["sha256"] != old_loader.get("sha256"):
+            lines.append("- No pre-release was made: Managers get the suite's own zip, %.2f MB. For the slim zip, run \"Sync with the "
+                         "SF6 Mod Suite\" by hand with \"Make the pre-release\" ticked; its pull request replaces this one"
+                         % (loader_entry["size"] / 1048576.0))
+        if block and block != old_loader.get("slim"):
             packages_changed = True
             lines.append("- `dependencies.json`: the Manager's slim zip `%s`, %.2f MB instead of %.2f MB (%d files left out), "
                          "on the pre-release `%s` of this repository" % (block["file"], block["size"] / 1048576.0,

@@ -21,6 +21,10 @@ on:
         description: "Suite release tag (empty = the latest), e.g. v1.37.0. An older tag goes back to it."
         required: false
         default: ""
+      prerelease:
+        description: "Make the pre-release: the Manager's slim Slots Loader zip, when that loader has none yet"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -49,14 +53,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           SUITE_SOURCE_TOKEN: ${{ secrets.SUITE_SOURCE_TOKEN }}
           RELEASE: ${{ inputs.release }}
+          PRERELEASE: ${{ inputs.prerelease || false }}
         run: |
           args=(--out "$RUNNER_TEMP/sync")
           if [ -n "$RELEASE" ]; then args+=(--release "$RELEASE" --allow-older); else args+=(--scheduled); fi
+          if [ "$PRERELEASE" = "true" ]; then args+=(--prerelease); fi
           python3 .github/scripts/sync_suite.py "${args[@]}"
 
       # Manager 1.0.21: the slim Slots Loader zip the pull request names, on a pre-release of this repository (never
       # Latest; the Manager's own update check reads manager-v* releases only). Before the pull request, so the list it
       # proposes never names a file that is not there. Nothing reaches users until the pull request is merged.
+      # Since 28 Dec 2026 by hand only: a scheduled run never gets here (Run workflow with "Make the pre-release" ticked does).
       - name: Publish the Manager's slim Slots Loader zip
         if: steps.sync.outputs.changed == 'true' && steps.sync.outputs.slim_upload == 'true'
         env:
