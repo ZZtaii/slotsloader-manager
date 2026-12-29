@@ -136,7 +136,7 @@ namespace SlotsInstaller
             {
                 CancellationTokenSource done = indexCancel; indexCancel = null; indexTimer.Stop();
                 try { done.Dispose(); } catch (ObjectDisposedException) { }
-                if (sameList && assistantPage != null) assistantPage.LibraryChanged();
+                if (sameList) AssistantLibraryChanged();
                 Program.LogLine("Library index: read " + identityApplied + " mods and the names of " + namesApplied + " in the background.");
             }
             UpdateLibraryCaption();
@@ -150,7 +150,7 @@ namespace SlotsInstaller
             if (libraryCount == null) return;
             int total = Math.Max(0, library.Count - hiddenAddonCount);   // 26 Nov 2026: hidden add-ons are not counted
             int shown = captionShown < 0 ? total : captionShown;
-            string text = library.Count == 0 ? "MOD LIBRARY" : shown == total ? total + " MODS" : shown + " OF " + total + " MODS";
+            string text = library.Count == 0 ? "MOD LIBRARY" : shown == total ? (total == 1 ? "1 MOD" : total + " MODS") : shown + " OF " + total + " MODS";
             if (customMatchesPending && listAwaitsMatches) text += " · FILTERING…";
             if (Indexing)
             {

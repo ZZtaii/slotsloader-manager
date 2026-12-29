@@ -176,9 +176,6 @@ namespace SlotsInstaller
             }
         }
 
-        // Tours' titles and buttons: Segoe UI Semibold, or the language's font (its letters have no semibold of their own).
-        internal static string UiFontSemibold { get { return UiFont == "Segoe UI" ? "Segoe UI Semibold" : UiFont; } }
-
         // ---- choosing the language ----------------------------------------------------------------------------------
 
         internal static string ChoicePath { get { return Path.Combine(AppConfig.DataDir, ChoiceFileName); } }

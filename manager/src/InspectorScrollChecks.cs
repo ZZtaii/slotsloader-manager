@@ -14,12 +14,39 @@ namespace SlotsInstaller
     // MainFormInspectorScroll.cs). Part of --filter-check (same hidden library window).
     internal static partial class FilterChecks
     {
+        // 1.8 (the user: "can 2nd pane scroll bar be hidden when not in use").
+        private static void CheckOptionsBar(string root)
+        {
+            // The options list: no bar while nothing moves, a thin one while it scrolls, and no option ticked beside it.
+            using (var host = new Form { FormBorderStyle = FormBorderStyle.None, ShowInTaskbar = false, StartPosition = FormStartPosition.Manual, Location = new Point(-32000, -32000), ClientSize = new Size(300, 200) })
+            using (var tree = new OptionTree { Dock = DockStyle.Fill })
+            {
+                host.Controls.Add(tree); host.Show();
+                tree.Nodes.Add(new OptionNode("One")); Application.DoEvents(); Require(!tree.ThumbShown && tree.MaxOffset == 0 && tree.ClientSize.Width == host.ClientSize.Width, "a list that fits shows a bar: " + tree.ThumbShown + ", " + tree.MaxOffset + ", list " + tree.ClientSize + ", window " + host.ClientSize);
+                tree.BeginUpdate(); for (int i = 0; i < 30; i++) tree.Nodes.Add(new OptionNode("Option " + i) { Tag = new ModComponent { Id = "o" + i, Name = "Option " + i } }); tree.EndUpdate();
+                Require(tree.ThumbShown && tree.ClientSize.Width == host.ClientSize.Width && tree.ThumbBounds.Right <= tree.ClientSize.Width, "a long list doesn't show its bar when it opens: " + tree.ThumbBounds);
+                Action rest = delegate { DateTime until = DateTime.UtcNow.AddMilliseconds(OverlayScroller.HideDelayMs + 400); while (DateTime.UtcNow < until) { Application.DoEvents(); Thread.Sleep(20); } };
+                rest(); Require(!tree.ThumbShown, "the bar stays while the list is not in use");
+                MethodInfo wheel = typeof(OptionTree).GetMethod("OnMouseWheel", PrivateInstance), down = typeof(OptionTree).GetMethod("OnMouseDown", PrivateInstance), move = typeof(OptionTree).GetMethod("OnMouseMove", PrivateInstance);
+                wheel.Invoke(tree, new object[] { new MouseEventArgs(MouseButtons.None, 0, 50, 50, -120) }); int once = tree.Offset, top = tree.ThumbBounds.Top;
+                Require(once > 0 && tree.ThumbShown && tree.AutoScrollPosition.Y == -once, "wheel: " + once); Application.DoEvents(); SaveShot(host, tree, Path.Combine(root, "options-bar.png"));
+                down.Invoke(tree, new object[] { new MouseEventArgs(MouseButtons.Left, 1, tree.ClientSize.Width - 3, tree.ThumbBounds.Bottom + 10, 0) });
+                Require(tree.Offset > once && tree.ThumbBounds.Top > top && !tree.VisibleNodes.Any(n => n.Checked), "a press beside the bar: offset " + tree.Offset + ", ticked " + tree.VisibleNodes.Count(n => n.Checked));
+                tree.ScrollTo(Int32.MaxValue, true); Require(tree.Offset == tree.MaxOffset && tree.ThumbBounds.Bottom <= tree.ClientSize.Height, "the end: " + tree.Offset + " / " + tree.MaxOffset);
+                Require(tree.OffsetForThumbTravel(0, tree.ClientSize.Height) >= tree.MaxOffset && tree.OffsetForThumbTravel(50, 0) == 50, "dragging");
+                rest(); move.Invoke(tree, new object[] { new MouseEventArgs(MouseButtons.None, 0, 100, 50, 0) }); Require(!tree.ThumbShown, "the bar shows for a pointer over the options");
+                move.Invoke(tree, new object[] { new MouseEventArgs(MouseButtons.None, 0, tree.ClientSize.Width - 3, 50, 0) }); Require(tree.ThumbShown, "no bar at the right edge");
+                down.Invoke(tree, new object[] { new MouseEventArgs(MouseButtons.Left, 1, 100, 50, 0) }); Require(tree.VisibleNodes.Count(n => n.Checked) == 1, "a press on an option");
+                tree.BeginUpdate(); while (tree.Nodes.Count > 2) tree.Nodes.RemoveAt(2); tree.EndUpdate(); Require(!tree.ThumbShown && tree.Offset == 0, "a list that became short: offset " + tree.Offset);
+            }
+        }
+
         private static void CheckInspectorScroll(string root, List<string> report)
         {
             using (Window w = Open(root, null, new Size(1110, 610), SearchFixture()))
             {
                 MainForm form = w.Form;
-                form.ShowFilters(false, false); Settle(w.Host);
+                StartChecks.OpenMod(form); form.ShowFilters(false, false); Settle(w.Host);
                 OverlayScroller scroller = form.InspectorScroller;
                 Control inspector = scroller.Content;
                 Label description = Get<Label>(form, "packageDescription");
@@ -30,11 +57,12 @@ namespace SlotsInstaller
                 description.Text = "Hover an option to preview it."; Settle(w.Host);
                 Require(!scroller.CanScroll && scroller.Offset == 0 && !scroller.ThumbShown && inspector.Height == scroller.ClientSize.Height && !scroller.Wheel(-120), "short inspector scrolls: content " + inspector.Height + " / " + scroller.ClientSize.Height);
                 Require(inView(mode).Bottom <= scroller.ClientSize.Height, "INSTALL AS below the column without scrolling");
-                // A long description stays one line while compact (the user: INSTALL AS must stay in view)...
+                // A long description gets the lines there is room for while compact (1.8), the picture keeps its share and INSTALL AS
+                // stays in view (the user)...
                 string longText = String.Join(" ", Enumerable.Repeat("This option replaces the jacket with a cropped version, keeps the original boots and adds three colour variants that follow the outfit's CMD.", 9));
-                description.Text = longText; Settle(w.Host);
+                description.Text = longText; Settle(w.Host); int shownLines = description.Height;
                 int needed = TextRenderer.MeasureText(longText, description.Font, new Size(description.ClientSize.Width, Int32.MaxValue), TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix | TextFormatFlags.TextBoxControl).Height;
-                Require(!form.InspectorDetailsOpen && description.Height == DpiMetrics.Px(form, 24) && !scroller.CanScroll && inView(mode).Bottom <= scroller.ClientSize.Height, "compact long description: label " + description.Height + ", can scroll " + scroller.CanScroll);
+                Require(!form.InspectorDetailsOpen && description.Height >= DpiMetrics.Px(form, 24) && description.Height < needed && Get<PictureBox>(form, "preview").Parent.Height >= DpiMetrics.Px(form, MainForm.InspectorPreviewMin) && !scroller.CanScroll && inView(mode).Bottom <= scroller.ClientSize.Height, "compact long description: label " + description.Height + ", can scroll " + scroller.CanScroll);
                 // ...until the user scrolls down over the inspector: it wraps in full, the column scrolls (the preview keeps its
                 // minimum), the wheel step is applied and the thumb (thin, at the right edge, in the theme) shows.
                 Control preview = Get<PictureBox>(form, "preview").Parent;
@@ -56,6 +84,7 @@ namespace SlotsInstaller
                 typeof(MainForm).GetMethod("CollapseInspectorDetails", PrivateInstance).Invoke(form, null);
                 Require(!form.InspectorDetailsOpen && scroller.Offset == 0, "another mod did not make the inspector compact");
                 description.Text = "Enable first"; Settle(w.Host);
+                typeof(MainForm).GetMethod("ShowModeNotice", PrivateInstance).Invoke(form, new object[] { null, null, null, false });   // as in Replace original, where REPLACES shows
                 replaces.Visible = true;
                 string note = "natives/stm/product/charparam/esf files (+5) already has 'Bundle Sakura as Ryu (WT) - C2 · Combined Hair + Barefoot' (enabled, installed 19 Oct 18:03, 151 files) · this install overrides 16 of its 151 files; 135 stay active";
                 var slot = new ReplaceConflict { Kind = "slot", ModName = "Bundle Sakura as Ryu (WT) - C2 · Combined Hair + Barefoot", Enabled = true, NewWins = true, TheirFiles = 151, Shared = 16, InstalledUtc = new DateTime(2026, 10, 19, 17, 3, 0, DateTimeKind.Utc).ToString("o"), Areas = new List<string> { "Ryu Outfit 1 (esf001/001)" } };
@@ -73,6 +102,30 @@ namespace SlotsInstaller
                 Require(scroller.MaxOffset >= 0 && inspector.Height >= scroller.ClientSize.Height, "content shorter than the column");
                 scroller.ScrollIntoView(replaces); SaveShot(w.Host, replaces, Path.Combine(root, "inspector-replaces-notes.png"));
                 report.Add("  1110x610 @ " + form.DeviceDpi + " DPI: column " + scroller.ClientSize.Height + " px, long description content " + needed + " px text, thumb " + thumb.Width + "x" + thumb.Height);
+            }
+            // 1.8: with more room a short description leaves the rest to the picture's box, as in 1.7; a long one takes it, and the
+            // picture is no taller than its shape asks for. INSTALL AS and the rows above it stay where they are.
+            using (Window w = Open(root, null, new Size(1460, 920), SearchFixture()))
+            {
+                MainForm form = w.Form; StartChecks.OpenMod(form); form.ShowFilters(false, false); Settle(w.Host);
+                typeof(MainForm).GetMethod("ShowModeNotice", PrivateInstance).Invoke(form, new object[] { null, null, null, false }); Settle(w.Host);
+                Label description = Get<Label>(form, "packageDescription"), title = Get<Label>(form, "packageTitle"); Control picture = Get<PictureBox>(form, "preview").Parent;
+                Panel mode = Get<Panel>(form, "modePanel"), target = Get<Panel>(form, "targetPanel"); Func<Control, Rectangle> at = c => w.Host.RectangleToClient(c.RectangleToScreen(c.ClientRectangle));
+                description.Text = "C1 costume with 10 colours."; Settle(w.Host); Rectangle modeShort = at(mode), targetShort = at(target);
+                Require(picture.Height > picture.Width * 9 / 16 + DpiMetrics.Px(form, 32) && Math.Abs(at(description).Bottom - targetShort.Top) <= DpiMetrics.Px(form, 2) && !form.InspectorScroller.CanScroll, "a short description: picture " + at(picture) + ", text " + at(description) + ", rows from " + targetShort);
+                SaveShot(w.Host, form.InspectorScroller, Path.Combine(root, "inspector-short.png"));
+                string longer = String.Join(" ", Enumerable.Repeat("Replaces the jacket with a cropped version and keeps the original boots.", 7)); int steps = 0;   // by less than a line each time, up to the text that just fits
+                do { description.Text = longer; Settle(w.Host); longer += " Keeps the original boots."; } while (picture.Height > picture.Width * 9 / 16 + 2 && ++steps < 200);
+                int needed = TextRenderer.MeasureText(description.Text, description.Font, new Size(description.ClientSize.Width, Int32.MaxValue), TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix | TextFormatFlags.TextBoxControl).Height;
+                Require(description.Height >= needed && !form.InspectorDetailsOpen && !form.InspectorScroller.CanScroll, "a description with room: " + description.Height + " of " + needed);
+                Require(Math.Abs(picture.Height - picture.Width * 9 / 16) <= 2, "the picture's box without a picture: " + picture.Size);
+                // Too long for the room: cut after a whole line, whatever this window's scale is
+                int one = TextRenderer.MeasureText("Ag", description.Font, new Size(9999, 9999), TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix | TextFormatFlags.TextBoxControl).Height;
+                description.Text = longer + " " + longer + " " + longer; Settle(w.Host);
+                Require((description.Height - DpiMetrics.Px(form, 4)) % one == 0 && description.Height > 5 * one && !form.InspectorScroller.CanScroll, "cut inside a line: " + description.Height + " px, a line has " + one);
+                Require(at(mode) == modeShort && at(target) == targetShort, "INSTALL AS moved with the description: " + modeShort + " to " + at(mode));
+                Rectangle name = w.Host.RectangleToClient(title.RectangleToScreen(title.ClientRectangle)), box = w.Host.RectangleToClient(picture.RectangleToScreen(picture.ClientRectangle));
+                Require(name.Right <= box.Left && Math.Abs(name.Top - box.Top) <= DpiMetrics.Px(form, 2) && title.AutoEllipsis, "the name is not beside the picture: " + name + " / " + box);
             }
         }
         private static void SaveShot(Control host, Control part, string file)

@@ -9,7 +9,7 @@ using System.Windows.Forms;
 
 namespace SlotsInstaller
 {
-    internal sealed class BundleEditorForm : Form
+    internal sealed partial class BundleEditorForm : Form
     {
         private readonly ModPackage package;
         private readonly string stamp;
@@ -25,7 +25,7 @@ namespace SlotsInstaller
         private readonly Label noteHeading=Caption("LAYOUT GUIDE");
         private readonly FlatButton details;
         private string assistantNote;
-        private readonly FlatButton undo, refine;
+        private readonly FlatButton undo; private FlatButton refine;
         private List<BundleOption> beforeSuggestion;
         private bool wasRestore;
         private CancellationTokenSource refining;
@@ -34,13 +34,13 @@ namespace SlotsInstaller
         private Panel confirmPanel;   // "Discard unsaved changes?" in the footer
         private TreeNode dropTarget;
         private int dropPlace;        // where a drag lands on dropTarget: -1 above it, 0 inside it, 1 below it
-        internal Func<string,ClaudeClient> ClientFactory = key=>new ClaudeClient(key);
+        partial void AddRefine(FlowLayoutPanel row);   // src\assistant\BundleRefine.cs, only in a build.ps1 -Assistant build
         private bool filling, dirty, restore, saving;
         private readonly List<BundleOption> author;
         private readonly HashSet<string> groupIds;
         private readonly List<Action> dpiLayout=new List<Action>();
 
-        internal BundleEditorForm(ModPackage package, string stamp, bool assistantShown, AssistantKeyStore keys, AssistantSettings settings)
+        internal BundleEditorForm(ModPackage package, string stamp)
         {
             this.package=package; this.stamp=stamp;
             zip=BundleLayout.IsZip(package.SourcePath); kind=Path.GetExtension(package.SourcePath).TrimStart('.').ToUpperInvariant();
@@ -62,17 +62,7 @@ namespace SlotsInstaller
                 TrySuggestLocal();
             });
             suggestions.Controls.Add(suggest); editing.Add(suggest);
-            bool hasKey=keys.HasConfiguredKey;
-            if(assistantShown || hasKey)
-            {
-                // While a refinement runs this button cancels it; the rest of the editor waits.
-                refine=Action("Refine with Assistant",180,delegate {
-                    if(refining!=null) {refining.Cancel(); return;}
-                    if(!hasKey) {SetNote("ASSISTANT","Add your Claude API key in Settings to use refinement."); return;}
-                    Refine(keys,settings);
-                });
-                suggestions.Controls.Add(refine);
-            }
+            AddRefine(suggestions);
             undo=Action("Undo suggestion",150,UndoSuggestion); undo.Visible=false;
             suggestions.Controls.Add(undo); editing.Add(undo);
             var toolbar=new TableLayoutPanel {Dock=DockStyle.Fill,ColumnCount=2,RowCount=1,Margin=Padding.Empty};
@@ -215,7 +205,7 @@ namespace SlotsInstaller
                 SetNote("SAVED LAYOUT IGNORED",package.LayoutError);
                 UpdateDirty();
             }
-            ResumeLayout(true); PerformAutoScale();
+            ResumeLayout(true); PerformAutoScale(); RememberedSize.Attach(this,Size.Empty,"bundleEditorForm");   // 1.8
         }
 
         protected override void OnLoad(EventArgs e)
@@ -467,7 +457,10 @@ namespace SlotsInstaller
                 wasRestore=restore;
                 LoadTree(result.Items); Changed(); beforeSuggestion=previous; undo.Visible=true;
             }
-            SetNote(assistant ? "ASSISTANT REVIEW" : "LOCAL SUGGESTION",result.Note);
+            SetNote("LOCAL SUGGESTION",result.Note);
+#if ASSISTANT
+            if(assistant) SetNote("ASSISTANT REVIEW",result.Note);
+#endif
             if(assistant && result.Note.Length>180)
             {
                 assistantNote=result.Note;
@@ -485,40 +478,13 @@ namespace SlotsInstaller
             LoadTree(beforeSuggestion); restore=wasRestore; undo.Visible=false; beforeSuggestion=null; UpdateDirty();
             SetNote("LAYOUT GUIDE","Previous draft restored.");
         }
-        private void Refine(AssistantKeyStore keys,AssistantSettings settings)
-        {
-            if(refining!=null) return;
-            var draft=Draft();
-            var cancel=new CancellationTokenSource(); refining=cancel;
-            SetEditing(false); SetNote("ASSISTANT REVIEW","Reviewing the current layout… Cancel refinement stops it and keeps your draft.");
-            Task.Run(delegate {
-                BundleSuggestion result=null;
-                string error=null;
-                try {
-                    string source;
-                    using(var client=ClientFactory(keys.Load(out source)))
-                        result=BundleSuggestions.Refine(package,draft,settings,client,cancel.Token);
-                }
-                catch(OperationCanceledException) {error="Refinement cancelled. Your draft is intact.";}
-                catch(Exception ex) {error=ex.Message;}
-                try {
-                    BeginInvoke((Action)delegate {
-                        refining=null;
-                        bool cancelled=cancel.IsCancellationRequested; cancel.Dispose();
-                        if(!confirmPanel.Visible) SetEditing(true);   // closing with unsaved changes: the question stays in charge
-                        if(cancelled) suggestionNote.Text="Refinement cancelled. Your draft is intact.";
-                        else if(error!=null) suggestionNote.Text=error;
-                        else Preview(draft,result,true);
-                    });
-                }
-                catch(InvalidOperationException) {cancel.Dispose();} // The editor closed during the request.
-            });
-        }
         // While the Assistant refines, only Close and Cancel refinement work.
         private void SetEditing(bool enabled)
         {
             foreach(Control c in editing) c.Enabled=enabled;
+#if ASSISTANT
             if(refine!=null) refine.Text=enabled ? "Refine with Assistant" : "Cancel refinement";
+#endif
             save.Enabled=enabled && dirty;
         }
         private void MoveNode(TreeNode node,TreeNode target)

@@ -937,10 +937,13 @@ namespace SlotsInstaller
             ReplaceState s = f.Engine.LoadState();
             ZeroedRow row = s.Deployment(V1).Zeroed.First(z => z.Pak == "re_chunk_000.pak");
             PakIndex p = Base(f);
+            // Another tool comes later than the Manager's own last look: file times move in steps of up to 16 ms, and two writes in one
+            // step look the same to GamePaks.Cached (a failure once, 30 Dec 2026, beside six other groups)
+            DateTime seen = File.GetLastWriteTimeUtc(p.Path); System.Threading.Thread.Sleep(40);
             PakWriter.WriteHashes(p.Path, p.Length, p.Header, new[] { new PakHashWrite { Index = row.Index, Expected = new byte[8], Value = PakWriter.HashBytes(row.Lower, row.Upper) } });
             File.Delete(GameFile(f, V2));
             GameFilesStatus status = f.Engine.Status();
-            Require(status.RowsNotZero == 1 && status.FilesMissing == 1, "drift not detected: rows " + status.RowsNotZero + ", missing " + status.FilesMissing);
+            Require(status.RowsNotZero == 1 && status.FilesMissing == 1, "drift not detected: rows " + status.RowsNotZero + ", missing " + status.FilesMissing + ", file time moved " + (File.GetLastWriteTimeUtc(p.Path) > seen));
             f.Engine.Reapply();
             Require(!f.Engine.Status().NeedsReapply && Zeroed(Base(f), V1) && File.Exists(GameFile(f, V2)), "reapply did not repair");
             File.WriteAllText(GameFile(f, V1), "user edited");

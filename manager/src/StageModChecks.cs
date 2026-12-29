@@ -356,19 +356,24 @@ namespace SlotsInstaller
                 Require(form.StageMode && toggle.Options[0] == MainForm.StageModeLabel && !Get<Panel>(form, "targetPanel").Visible && !Get<FlatButton>(form, "previewButton").Enabled, "Extra stage shown: mode " + form.StageMode + ", label " + toggle.Options[0] + ", target " + Get<Panel>(form, "targetPanel").Visible);
                 Require(Get<List<string>>(form, "selectedOrder").Count == 0 && !install.Enabled && Get<Label>(form, "planSummary").Text == "Select options", "several options start unticked: " + String.Join(",", Get<List<string>>(form, "selectedOrder")) + " / " + Get<Label>(form, "planSummary").Text);
                 // 26 Nov 2026: without the Native Core the notice offers it (one click, RunGameSetup); with it, the usual line.
-                Label stageNotice = Get<Label>(form, "modeNotice");
-                Require(stageNotice.Text == "Stage pictures need SF6 Native Core · click to install it" && stageNotice.Cursor == Cursors.Hand, "notice without the Native Core: " + stageNotice.Text);
+                Func<string> stageNotice = delegate { return StartChecks.SetupRow(form); };
+                Require(stageNotice() == "[Install Native Core for stage pictures]", "row without the Native Core: " + stageNotice());
                 Render(form, Path.Combine(root, "extra-stage-no-core-" + form.DeviceDpi + ".png"));
                 string corePlugin = Path.Combine(game, "reframework", "plugins", "sf6core_native.dll");
                 Directory.CreateDirectory(Path.GetDirectoryName(corePlugin)); File.WriteAllBytes(corePlugin, new byte[16]);
                 form.UpdateModeUi();
-                Require(stageNotice.Text.StartsWith("Each ticked option becomes a variant", StringComparison.Ordinal) && stageNotice.Cursor == Cursors.Default, "notice: " + stageNotice.Text);
+                Require(stageNotice() == "" && toggle.Descriptions[0] == MainForm.StageModeDescription, "row with everything there: " + stageNotice());   // 1.8: what a tick does is the toggle's hover text
                 // Both alternatives ticked (in Extra outfit they would untick each other): both install as variants.
                 List<string> both = shown().Components.Where(c => !c.IsDummy && c.Assets.Count > 0).Select(c => c.Id).ToList();
                 var nodes = Get<Dictionary<string, OptionNode>>(form, "componentNodes");
                 foreach (string id in both) nodes[id].Checked = true;
                 Application.DoEvents();
                 Require(Get<List<string>>(form, "selectedOrder").Count == 2 && install.Enabled && Get<Label>(form, "planSummary").Text == "Ready to install · 2 variants", "ticking both alternatives: " + String.Join(",", Get<List<string>>(form, "selectedOrder")) + " / " + Get<Label>(form, "planSummary").Text);
+                // 1.8: the stage names are read after the start; a stage mod opened before that must not keep the file's code
+                var namesBefore = MainForm.StageNames; string code = Get<Label>(form, "planDetails").Text; Require(code.StartsWith("Stage ess", StringComparison.Ordinal), "a stage without a name: " + code);
+                var named = new PortraitReport { Cache = "miss" }; named.StageNames[code.Substring(9, 4)] = "Night Beach";
+                Call(form, "FinishPortraits", named, null); Require(Get<Label>(form, "planDetails").Text == "Night Beach", "the stage's name after it was read: " + Get<Label>(form, "planDetails").Text);
+                MainForm.StageNames = namesBefore; Call(form, "UpdateFooter");
                 install.PerformClick(); WaitIdle(form);
                 string folder = Path.Combine(StageMods.Root(game), "Night Pack");
                 Require(Directory.Exists(Path.Combine(folder, "Dusk")) && Directory.Exists(Path.Combine(folder, "Midnight")) && Get<List<GameModRow>>(form, "gameRows").Count(r => r.Stage != null) == 1, "install: " + Get<Label>(form, "statusText").Text);

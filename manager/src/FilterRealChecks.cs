@@ -54,7 +54,7 @@ namespace SlotsInstaller
                 Require(missing.Count == 0, "fighters without a portrait: " + String.Join(", ", missing.Select(id => id + " " + FighterPortraits.DisplayName(id) + " (" + String.Join("; ", cold.Fighters.Where(f => f.Id == id).Select(f => f.Status + " " + f.Note)) + ")")));
                 Require(tiles == cold.Fighters.Count && known.All(id => File.Exists(Path.Combine(cacheDir, id + ".png"))), "tiles/PNGs missing");
                 using (Bitmap sample = FighterPortraits.LoadPng(Path.Combine(cacheDir, "009.png")))
-                    Require(sample != null && sample.Width == FighterPortraits.TileWidth && sample.Height == FighterPortraits.TileHeight && Opaque(sample) > 0.25, "Cammy's tile is not a 300x420 portrait with an opaque figure");
+                    Require(sample != null && sample.Width == FighterPortraits.TileWidth && sample.Height == FighterPortraits.TileHeight && Opaque(sample) > 0.25, "Cammy's tile is not a whole portrait tile with an opaque figure");
                 Require(cold.StageNames.Count >= 10 && cold.StageNames.ContainsKey("0000"), "stage names were not read from the game: " + cold.StageNames.Count + " (" + cold.StageSource + ")");
                 report.Add("  " + cold.Fighters.Count(f => f.Ok) + "/" + known.Count + " known fighters; candidates: " + String.Join(", ", cold.Fighters.GroupBy(f => f.Candidate).Select(g => g.Key + " " + g.Count())) + "; " + cold.Fighters.Count(f => !known.Contains(f.Id)) + " fighters newer than this build; " + cold.TotalMs + " ms cold; " + cold.StageNames.Count + " stage names");
             });
@@ -290,9 +290,9 @@ namespace SlotsInstaller
                         while (form.Working && DateTime.UtcNow < until) { Application.DoEvents(); Thread.Sleep(20); }
                         Application.DoEvents();
                         var listed = (List<LibraryEntry>)Field("library").GetValue(form);
-                        string expected = MainForm.LibraryFoundText(listed.Count, RealLibraries.Length);
+                        string expected = "";   // 1.8: a start says nothing about it (the header has the count); only Refresh does
                         statusLines.Add(pass + " load (" + (Library.CacheMisses - misses) + " sources read past the index (folders are always read), " + clock.ElapsedMilliseconds + " ms): status \"" + status.Text + "\"");
-                        Require(!form.Working && listed.Count == library.Count && status.Text.StartsWith(expected), pass + " load status \"" + status.Text + "\" (expected \"" + expected + " …\")");
+                        Require(!form.Working && listed.Count == library.Count && status.Text == expected, pass + " load status \"" + status.Text + "\" (expected \"" + expected + " …\")");
                     }
                 }
                 finally { Library.IdentityCacheDirectory = previousIndex; try { Directory.Delete(fresh, true); } catch (IOException) { } catch (UnauthorizedAccessException) { } }

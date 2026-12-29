@@ -18,7 +18,7 @@ namespace SlotsInstaller
     {
         private StageInfo stageInfo;
         internal const string StageModeLabel = "Extra stage";
-        internal const string StageModeDescription = "Extra stage (Slots Loader): adds each ticked option as a variant of its stage; the original stays.";
+        internal const string StageModeDescription = "Adds each ticked option as a variant of its stage. The original stays.";
         internal const string StageSearchWords = " stage stages";
 
         // Extra stage is what INSTALL AS shows: a stage mod is open and Replace original is not chosen.
@@ -71,7 +71,8 @@ namespace SlotsInstaller
         }
 
         // 26 Nov 2026: a missing Slots Loader or Native Core is one click away (RunGameSetup); people without the Native
-        // Core got stages without their pictures (the loader draws stage thumbnails and tiles through it).
+        // Core got stages without their pictures (the loader draws stage thumbnails and tiles through it). 1.8: null when all
+        // is there; a clickable one is shown as a button (UpdateSetupNotice).
         private string StageNotice(ToolStatus tools, out bool clickable)
         {
             clickable = false;
@@ -79,15 +80,15 @@ namespace SlotsInstaller
             {
                 // Only when the one-click setup would install it: an older Slotsloader without stage support is there already
                 clickable = tools != null && tools.GameFound && !tools.SlotsLoader;
-                if (tools != null && tools.SlotsLoader) return "This Slotsloader can't load stages, so Extra stage is off · use Replace original";
-                return "Wael's Slots Loader isn't in the game folder, so Extra stage is off · " + (clickable ? "click to install it" : "use Replace original");
+                if (tools != null && tools.SlotsLoader) return "This Slotsloader can't load stages. Use Replace original.";
+                return "Extra stages need Slotsloader. Use Replace original.";
             }
             if (tools != null && tools.GameFound && !tools.NativeCore && LoaderRelease.CorePin != null)
             {
                 clickable = true;
-                return "Stage pictures need SF6 Native Core · click to install it";
+                return "Stage pictures need SF6 Native Core";
             }
-            return "Each ticked option becomes a variant of its stage · the original stays";
+            return null;
         }
         private string StagesText(int most)
         {
@@ -103,18 +104,18 @@ namespace SlotsInstaller
             GameModRow installedRow = LinkedStageRows(package.SourcePath).FirstOrDefault();
             if (!StageLoaderReady)
             {
-                planSummary.Text = "Needs Wael's Slots Loader"; planSummary.ForeColor = Palette.Accent;
-                planDetails.Text = "Install it, or use Replace original"; planDetails.ForeColor = Palette.Muted;
+                planSummary.Text = "Needs Slotsloader"; planSummary.ForeColor = Palette.Accent;
+                planDetails.Text = "Install it, or use Replace original."; planDetails.ForeColor = Palette.Muted;
             }
             else if (options.Count == 0)
             {
                 planSummary.Text = "Select options"; planSummary.ForeColor = Palette.Text;
-                planDetails.Text = "Tick the options to add · each one is a variant of its stage"; planDetails.ForeColor = Palette.Muted;
+                planDetails.Text = "Each one is a variant of its stage."; planDetails.ForeColor = Palette.Muted;
             }
             else
             {
                 planSummary.Text = "Ready to install · " + ReplacePlanner.N(StageMods.VariantCount(package, options), "variant"); planSummary.ForeColor = Palette.Green;
-                planDetails.Text = installedRow != null ? "Installed with " + ReplacePlanner.N(installedRow.Stage.Record.Variants, "variant") + " · Install updates it" : StagesText(2) + " · added to stage_mods";
+                planDetails.Text = installedRow != null ? "Installed with " + ReplacePlanner.N(installedRow.Stage.Record.Variants, "variant") + " · Install updates it" : StagesText(2);
                 planDetails.ForeColor = installedRow != null ? Palette.Accent : Palette.Muted;
             }
             UpdateStageInstallButton();
@@ -135,14 +136,14 @@ namespace SlotsInstaller
             Work("Installing extra stage…", delegate { return StageMods.Install(current, ids, game, sevenZip, name); }, delegate(InstallResult result)
             {
                 bool core = ToolStatus.Detect(game).NativeCore || LoaderRelease.CorePin == null;
-                RefreshInstalled("✓ " + result.Message + (core ? "" : " Its pictures need SF6 Native Core: click the line under INSTALL AS to install it."));
+                RefreshInstalled("✓ " + result.Message + (core ? "" : " Its pictures need Native Core: the button under INSTALL AS installs it."));
             });
         }
 
         internal static string StageRowText(GameModRow row)
         {
             StageInstallRecord r = row.Stage.Record;
-            return "Extra stage   ·   " + ReplacePlanner.N(r.Variants, "variant") + "   ·   " + Utilities.FriendlyBytes(r.Bytes) + "   ·   stage_mods";
+            return "Extra stage   ·   " + ReplacePlanner.N(r.Variants, "variant") + "   ·   " + Utilities.FriendlyBytes(r.Bytes);
         }
 
         private void ShowStageRow(GameModRow row)
@@ -153,7 +154,7 @@ namespace SlotsInstaller
             AddAuthorChip(chips, s.Record.SourcePath);
             string gone = SourceGoneNote(s.Record.SourcePath);
             if (gone != null) chips.Add(ChipStrip.Quiet(gone));
-            if (!StageMods.LoaderReady(config.GameRoot)) chips.Add(ChipStrip.Warn("Slots Loader missing"));
+            if (!StageMods.LoaderReady(config.GameRoot)) chips.Add(ChipStrip.Warn("Slotsloader missing"));
             else if (!ToolStatus.Detect(config.GameRoot).NativeCore) chips.Add(ChipStrip.Warn("No pictures: Native Core missing"));
             installedChips.SetChips(chips);
             installedChips.Cursor = Cursors.Default;
@@ -161,9 +162,9 @@ namespace SlotsInstaller
             installedSectionCaption.Text = "EXTRA STAGE";
             var lines = new List<string>
             {
-                "In the game's stage_mods folder. Wael's Slots Loader makes each option a variant of the stage it changes: on the stage select, UP / DOWN picks it, and the original stays one of the choices. A whole new stage built over another gets a cell of its own in Battle Settings, Training and Replays.",
+                "On the stage select, UP / DOWN picks a variant. A whole new stage has a cell of its own.",
                 "",
-                "Uninstall deletes this folder; the stage goes back to the original at the next start of SF6. Open the mod in the Mod library to change its options (Install updates this folder).",
+                "To change its options, open the mod in the Mod library.",
                 "",
                 "VARIANTS",
             };

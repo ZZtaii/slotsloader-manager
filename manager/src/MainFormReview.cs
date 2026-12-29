@@ -219,7 +219,12 @@ namespace SlotsInstaller
             reviewGeneration++;
             if (package == null) { appliedGeneration = reviewGeneration; return; }
             if (reviewCancel != null) try { reviewCancel.Cancel(); } catch (ObjectDisposedException) { }
-            if (StageMode) { if (reviewTimer != null) reviewTimer.Stop(); appliedGeneration = reviewGeneration; return; }   // 25 Nov 2026: Extra stage copies the ticked options as they are; nothing to compose
+            if (StageMode)
+            {
+                if (reviewTimer != null) reviewTimer.Stop(); appliedGeneration = reviewGeneration;
+                if (screenshotFile != null && !reviewScreenshotTaken) { reviewScreenshotTaken = true; BeginInvoke((Action)CaptureScreenshot); }   // checks builds only: no review, no picture before
+                return;
+            }   // 25 Nov 2026: Extra stage copies the ticked options as they are; nothing to compose
             EnsureReviewTimer();
             reviewTimer.Stop(); reviewTimer.Interval = Math.Max(1, delay); reviewTimer.Start();
             reviewDue = Environment.TickCount + Math.Max(1, delay);
@@ -335,16 +340,10 @@ namespace SlotsInstaller
         {
             appliedGeneration = r.Generation; ReviewApplied++; LastReviewMilliseconds = r.Milliseconds;
             LastReviewSelection = String.Join("|", r.Selection);
-            plan = r.Composition; replacePlan = r.Health; FillFiles(); UpdateFooter();
-            // Keep the result of an action the user just took (install, uninstall, Undo) in the status strip.
+            plan = r.Composition; replacePlan = r.Health; UpdateTargetFighters(); FillFiles(); UpdateFooter();
+            // 1.8: the result is the footer's; the status strip only loses its "Checking ..." and keeps what an action said.
             KeyValuePair<string, Color> shown;
-            bool keepStatus = pageStatus.TryGetValue(libraryPage, out shown) && shown.Key.Length > 0 && !(shown.Key.StartsWith("Health check") || shown.Key.StartsWith("Checking") || shown.Key.StartsWith("Ready to compose") || shown.Key.StartsWith("Merged outfit preview") || shown.Key.EndsWith(LibraryFoundText(-1, config.Libraries.Count)) || shown.Key.Contains(" libraries · drop an archive"));
-            if (keepStatus) { }
-            else if (IsReplaceMode)
-            {
-                if (replacePlan != null) SetPageStatus(libraryPage, replacePlan.CanInstall ? "Health check done · " + replacePlan.AffectsText + " · " + Seconds(r.Milliseconds) : "Health check found problems · " + replacePlan.Errors.First(), replacePlan.CanInstall ? Palette.Green : Palette.Red);
-            }
-            else if (plan.CanInstall) SetPageStatus(libraryPage, "Merged outfit preview ready · " + ReplacePlanner.N(plan.Files.Count, "file"));
+            if (pageStatus.TryGetValue(libraryPage, out shown) && shown.Key.StartsWith("Checking")) ClearPageStatus(libraryPage);
             if (screenshotFile != null && !reviewScreenshotTaken)
             {
                 reviewScreenshotTaken = true;
@@ -357,8 +356,6 @@ namespace SlotsInstaller
             if (pendingLoaderUpdate != null) BeginInvoke((Action)ContinueLoaderUpdate);   // 2.4.0
             if (pendingOneOutfit != null) BeginInvoke((Action)ContinueOneOutfit);   // 3 Dec 2026: Install as one outfit (MainFormAddonMode.cs)
         }
-
-        private static string Seconds(long ms) { return ms < 1000 ? "checked in " + ms + " ms" : "checked in " + (ms / 1000.0).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " s"; }
 
         // Report / Review files: a view of the computed result. While a check runs it opens when ready.
         private void ShowReviewOrWait(bool open)
@@ -424,7 +421,7 @@ namespace SlotsInstaller
         private void SizeReplacesPanel()
         {
             if (replacesPanel == null || conflictView == null) return;
-            int baseHeight = Px(70), width = Math.Max(Px(100), replacesPanel.ClientSize.Width);
+            int baseHeight = OverlayScroller.OwnVisible(replacesDetail) ? Px(70) : Px(50), width = Math.Max(Px(100), replacesPanel.ClientSize.Width);
             conflictView.Compact = !inspectorDetailsOpen; conflictView.LimitLines(0);
             int want = conflictView.Entries.Count == 0 ? 0 : conflictView.PreferredHeightFor(width), room = Int32.MaxValue;
             if (!inspectorDetailsOpen)
@@ -494,7 +491,7 @@ namespace SlotsInstaller
         {
             if (package == null || IsReplaceMode || installed == null) return null;
             // 1.0.16: the main mod's own ids; PR #22 review (F3): and the addons' ticks against the outfit's added parts
-            AddonSplit split = CurrentSplit(); var selection = new HashSet<string>(split.MainIds, StringComparer.OrdinalIgnoreCase);
+            AddonSplit split = CurrentSplit(); var selection = new HashSet<string>(TargetTicks(split.MainIds), StringComparer.OrdinalIgnoreCase);
             return installed.FirstOrDefault(o => o.Managed && String.Equals(o.SourcePath, package.SourcePath, StringComparison.OrdinalIgnoreCase) && o.SelectedIds != null && Composer.MatchesSavedSelection(SourcePackage, selection, o.SelectedIds, true) && AddonPartsMatch(split, o));
         }
         internal static string DuplicateText(InstalledOutfit o)

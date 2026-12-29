@@ -166,6 +166,8 @@ namespace SlotsInstaller
                     if (fill == null) throw new InvalidOperationException("Layout check could not locate FillComponents.");
                     fill.Invoke(form, new object[] { Composer.DefaultSelection(package) });
                 }
+                else Field("package").SetValue(form, new ModPackage { SourcePath = @"C:\fixture\open.zip", Name = "Open mod" });   // 1.8: with no mod open its parts are not there (StartChecks.cs)
+                typeof(MainForm).GetMethod("UpdateFooter", PrivateInstance).Invoke(form, null);
                 OptionTree tree = ControlField<OptionTree>(form, "componentTree");
                 tree.ExpandAll();
                 LayoutChildren(layoutHost);
@@ -225,6 +227,7 @@ namespace SlotsInstaller
                     Require(AllNodes(tree.Nodes).Where(n => n.Nodes.Count > 0).All(n => n.IsExpanded), context + ": an option group did not expand.");
                 }
                 CheckChoiceTabs(form, context, report);
+                PaneSplitChecks.Panes(form, layoutHost, context, report);   // 1.8
                 CheckNavigation(form, layoutHost, settings, context);
                 CheckLibraryUninstall(form, layoutHost, context, report);
                 if (logicalSize.Width == 1232) CheckLibraryContextMenu(form, context, report);
@@ -287,8 +290,8 @@ namespace SlotsInstaller
             // 2.4.1: a separator and Delete (to the Recycle Bin) follow, last.
             // 1.0.18: New outfit recipe after Reorder bundle (RecipeBuilder.cs).
             // 1.0.15: Reorder bundle after Rename.
-            Require(contextMenu != null && contextMenu.Items.Count == 13 && contextMenu.Items[2].Text == "Rename" && contextMenu.Items[3].Text == "Reorder bundle" && contextMenu.Items[4].Text.Equals("New outfit recipe", StringComparison.Ordinal) && contextMenu.Items[5].Text == "Add to recipe" && contextMenu.Items[6] is ToolStripSeparator && contextMenu.Items[8].Text == "Uninstall replacement" && contextMenu.Items[9].Text == "Uninstall selection" && contextMenu.Items[10].Text == "Uninstall mod (external manager)" && contextMenu.Items[11] is ToolStripSeparator && contextMenu.Items[12].Text.StartsWith("Delete", StringComparison.Ordinal), context + ": uninstall context action is missing.");
-            ToolStripMenuItem contextAction = contextMenu.Items[7] as ToolStripMenuItem;
+            Require(contextMenu != null && contextMenu.Items.Count == 14 && contextMenu.Items[2].Text == "Rename" && contextMenu.Items[3].Text == "Reorder bundle" && contextMenu.Items[4].Text.Equals("New outfit recipe", StringComparison.Ordinal) && contextMenu.Items[5].Text == "Add to recipe" && contextMenu.Items[6].Text == "Use its portraits here" && !contextMenu.Items[6].Available && contextMenu.Items[7] is ToolStripSeparator && contextMenu.Items[9].Text == "Uninstall replacement" && contextMenu.Items[10].Text == "Uninstall selection" && contextMenu.Items[11].Text == "Uninstall mod (external manager)" && contextMenu.Items[12] is ToolStripSeparator && contextMenu.Items[13].Text.StartsWith("Delete", StringComparison.Ordinal), context + ": uninstall context action is missing.");
+            ToolStripMenuItem contextAction = contextMenu.Items[8] as ToolStripMenuItem;
             Require(contextAction != null && contextAction.Text == "Uninstall outfit", context + ": uninstall context action has changed.");
             ModPackage oldPackage = (ModPackage)Field("package").GetValue(form);
             List<InstalledOutfit> oldInstalled = (List<InstalledOutfit>)Field("installed").GetValue(form);
@@ -399,8 +402,8 @@ namespace SlotsInstaller
             ListView list = ControlField<ListView>(form, "modList");
             System.Windows.Forms.ContextMenuStrip menu = list.ContextMenuStrip;
             Require(menu != null, context + ": library context menu is missing.");
-            Require(menu.Items.Count == 13 && menu.Items[9].Text == "Uninstall selection" && menu.Items[10].Text == "Uninstall mod (external manager)" && menu.Items[0].Text == "Open" && menu.Items[1].Text == "Open in Explorer" && menu.Items[2].Text == "Rename" && menu.Items[3].Text == "Reorder bundle" && menu.Items[5].Text == "Add to recipe" && menu.Items[6] is ToolStripSeparator && menu.Items[7].Text == "Uninstall outfit" && menu.Items[8].Text == "Uninstall replacement"
-                && menu.Items[11] is ToolStripSeparator && menu.Items[12].Text.StartsWith("Delete", StringComparison.Ordinal) && menu.Items[12].ForeColor == Palette.Red, context + ": library context actions are missing.");   // 2.4.1: Delete last, danger colour; 1.0.5: Rename after Open in Explorer; 1.0.15: Reorder bundle after Rename
+            Require(menu.Items.Count == 14 && menu.Items[10].Text == "Uninstall selection" && menu.Items[11].Text == "Uninstall mod (external manager)" && menu.Items[0].Text == "Open" && menu.Items[1].Text == "Open in Explorer" && menu.Items[2].Text == "Rename" && menu.Items[3].Text == "Reorder bundle" && menu.Items[5].Text == "Add to recipe" && menu.Items[7] is ToolStripSeparator && menu.Items[8].Text == "Uninstall outfit" && menu.Items[9].Text == "Uninstall replacement"
+                && menu.Items[12] is ToolStripSeparator && menu.Items[13].Text.StartsWith("Delete", StringComparison.Ordinal) && menu.Items[13].ForeColor == Palette.Red, context + ": library context actions are missing.");   // 2.4.1: Delete last, danger colour; 1.0.5: Rename after Open in Explorer; 1.0.15: Reorder bundle after Rename
             LibraryEntry first = new LibraryEntry { Name = "First", Kind = "ZIP", SourcePath = @"C:\fixture\first.zip" };
             LibraryEntry second = new LibraryEntry { Name = "Second", Kind = "RAR", SourcePath = @"C:\fixture\second.rar" };
             list.Items.Add(new ListViewItem(first.Name) { Tag = first });
@@ -693,6 +696,8 @@ namespace SlotsInstaller
             report.Add("PASS: " + context + " managed full-row buffer; 24 immediate native hover/leave frames retain orange indicator; mouse/Space toggles, Home/Down/End navigation and checked accessibility state; hover/scroll roundtrip bitmap stable. Saved images are hidden-control renderings, not desktop captures.");
         }
 
+        // The last point of a row that is the row's: a long list's scroll bar, while it shows, has the edge for itself
+        private static int FarEdge(OptionTree tree) { return tree.ClientSize.Width-DpiMetrics.Px(tree,tree.ThumbShown ? 3+OptionTree.EdgeWidth : 3); }
         internal static void ClickOption(OptionTree tree, Point point, int downMessage)
         {
             IntPtr location=new IntPtr((point.Y<<16)|(point.X & 0xffff));
@@ -709,7 +714,7 @@ namespace SlotsInstaller
             {
                 OptionNode option=AllNodes(tree.Nodes).First(n=>!((ModComponent)n.Tag).IsDummy);
                 option.EnsureVisible();
-                foreach(int x in new[]{DpiMetrics.Px(tree,2),option.Bounds.X+DpiMetrics.Px(tree,7),option.Bounds.X+DpiMetrics.Px(tree,44),tree.ClientSize.Width-DpiMetrics.Px(tree,3)})
+                foreach(int x in new[]{DpiMetrics.Px(tree,2),option.Bounds.X+DpiMetrics.Px(tree,7),option.Bounds.X+DpiMetrics.Px(tree,44),FarEdge(tree)})
                 {
                     bool before=option.Checked;
                     Point point=new Point(x,option.Bounds.Y+tree.ItemHeight/2);
@@ -728,7 +733,7 @@ namespace SlotsInstaller
                     {
                         choice.EnsureVisible();
                         if(choice.Checked) choice.Checked=false;
-                        ClickOption(tree,new Point(tree.ClientSize.Width-DpiMetrics.Px(tree,3),choice.Bounds.Y+tree.ItemHeight/2),0x201);
+                        ClickOption(tree,new Point(FarEdge(tree),choice.Bounds.Y+tree.ItemHeight/2),0x201);
                     }
                     Require(!choices[0].Checked && choices[1].Checked,context+": full-row radio choice bypassed sibling exclusivity.");
                     string[] before=AllNodes(tree.Nodes).Where(n=>n.Checked).Select(n=>((ModComponent)n.Tag).Id).ToArray();
@@ -737,7 +742,7 @@ namespace SlotsInstaller
                     Require(group.IsExpanded!=expanded && !group.Checked,context+": disclosure arrow did not remain an expansion-only action.");
                     Require(AllNodes(tree.Nodes).Where(n=>n.Checked).Select(n=>((ModComponent)n.Tag).Id).SequenceEqual(before),context+": expanding a category changed checked options.");
                     group.EnsureVisible(); expanded=group.IsExpanded;
-                    ClickOption(tree,new Point(tree.ClientSize.Width-DpiMetrics.Px(tree,3),group.Bounds.Y+tree.ItemHeight/2),0x201);
+                    ClickOption(tree,new Point(FarEdge(tree),group.Bounds.Y+tree.ItemHeight/2),0x201);
                     Require(!group.Checked,context+": category text became a checked option.");
                     // 1.0.18: the whole header line expands or collapses (its text and far edge too), changing no ticks.
                     Require(group.IsExpanded!=expanded && AllNodes(tree.Nodes).Where(n=>n.Checked).Select(n=>((ModComponent)n.Tag).Id).SequenceEqual(before),context+": a click on the header line did not expand or collapse it.");
@@ -886,6 +891,7 @@ namespace SlotsInstaller
             try
             {
                 Require(details.ReadOnly && details.Multiline && details.WordWrap && details.ScrollBars==ScrollBars.Vertical,context+": installed mappings are not readable in the scrollable detail pane.");
+                ControlField<Panel>(form,"detailHelpCard").Visible=true;   // 1.8: hidden while nothing is selected
                 details.Text=String.Join(Environment.NewLine,Enumerable.Range(1,50).Select(i=>"Fixture mapping "+i+": Outfit III · Costume 3"));
                 details.Select(details.TextLength,0);details.ScrollToCaret();Application.DoEvents();
                 Require(SendMessage(details.Handle,0xCE,IntPtr.Zero,IntPtr.Zero).ToInt64()>0,context+": long installed mappings cannot scroll to their final lines.");
@@ -901,12 +907,9 @@ namespace SlotsInstaller
             System.Windows.Forms.ToolStripMenuItem settingsItem = menu.Items.OfType<System.Windows.Forms.ToolStripMenuItem>().FirstOrDefault(i => i.Text.StartsWith("Settings", StringComparison.OrdinalIgnoreCase));
             Require(settingsItem != null && settingsItem.Enabled, context + ": Settings menu item is unavailable.");
             // 2.5.9: gear menu without Open costume folder, Refresh libraries and Import external preset.
-            // 1.0.11 (the user): Help (F1); no Welcome (Settings → General) and no About (the Settings → About tab).
-            // 1.0.15: Take the tour at the end, with the three tours.
+            // 1.0.11 (the user): Help (F1); no About (the Settings → About tab). 1.8: no welcome, no tours.
             string[] gearItems = menu.Items.OfType<System.Windows.Forms.ToolStripMenuItem>().Select(i => i.Text).ToArray();
-            Require(gearItems.SequenceEqual(new[] { "Settings", "History", "Restore", "Keyboard shortcuts", "Help", "Take the tour", "Language" }), context + ": gear menu items: " + String.Join(" | ", gearItems));
-            string[] tours = menu.Items.OfType<System.Windows.Forms.ToolStripMenuItem>().Single(i => i.Text == "Take the tour").DropDownItems.OfType<System.Windows.Forms.ToolStripMenuItem>().Select(i => i.Text).ToArray();
-            Require(tours.SequenceEqual(new[] { "Mod library", "Installed page", "Settings" }), context + ": tour menu items: " + String.Join(" | ", tours));
+            Require(gearItems.SequenceEqual(new[] { "Settings", "History", "Restore", "Keyboard shortcuts", "Help", "Language" }), context + ": gear menu items: " + String.Join(" | ", gearItems));
             System.Windows.Forms.ToolStripMenuItem helpItem = menu.Items.OfType<System.Windows.Forms.ToolStripMenuItem>().Single(i => i.Text == "Help");
             helpItem.PerformClick(); menu.Close(); Application.DoEvents(); LayoutChildren(layoutHost);
             Panel helpPage = ControlField<Panel>(form, "helpPage");

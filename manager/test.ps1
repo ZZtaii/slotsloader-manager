@@ -3,7 +3,7 @@
 # real ones included), lean unless -Full is given too.
 # Real-archive checks read your folders from -LocalConfig (default tests.local.json beside this script; untracked,
 # see tests.local.example.json): GameRoot, Libraries, FluffyRoots, Archives.juri and so on. Nothing personal is in the source.
-param([string]$OutputDirectory = '', [switch]$RealArchives, [switch]$Full, [string[]]$Only, [string]$LocalConfig = '')
+param([string]$OutputDirectory = '', [switch]$RealArchives, [switch]$Full, [switch]$Assistant, [string[]]$Only, [string]$LocalConfig = '')
 $ErrorActionPreference = 'Stop'
 $testProject = Split-Path -Parent $PSCommandPath
 if (-not $OutputDirectory) { $OutputDirectory = Join-Path $testProject ('out\tests-' + (Get-Date -Format 'yyyyMMdd-HHmmss')) }
@@ -11,7 +11,7 @@ if (-not $OutputDirectory) { $OutputDirectory = Join-Path $testProject ('out\tes
 $testWorkspace = Split-Path -Parent ([IO.Path]::GetFullPath($OutputDirectory))
 if (Test-Path -LiteralPath $OutputDirectory) { throw 'Choose a new output directory for an isolated test run.' }
 # 1.0.28: the checks are only in the -Checks build; the released exe (a plain build.ps1) holds none of them.
-& (Join-Path $testProject 'build.ps1') -OutputDirectory $OutputDirectory -Checks
+& (Join-Path $testProject 'build.ps1') -OutputDirectory $OutputDirectory -Checks -Assistant:$Assistant
 $testExe = Join-Path $OutputDirectory 'Slotsloader Manager.exe'
 $testFixtures = Join-Path $OutputDirectory 'fixtures'
 if (-not $LocalConfig) { $LocalConfig = Join-Path $testProject 'tests.local.json' }
@@ -32,8 +32,6 @@ $testCases = @(
     @{ Name='layout'; Arguments=@('--layout-check') },
     @{ Name='fields'; Arguments=@('--field-check', ('"' + (Join-Path $OutputDirectory 'field-check') + '"')) },
     @{ Name='ui-polish'; Arguments=@('--polish-check', ('"' + $testFixtures + '"')) },
-    @{ Name='assistant'; Arguments=@('--assistant-check', ('"' + $testFixtures + '"')) },
-    @{ Name='assistant-ui'; Arguments=@('--assistant-ui-check', ('"' + $testFixtures + '"')) },
     @{ Name='replace'; Arguments=@('--replace-check', ('"' + $testFixtures + '"')) },
     @{ Name='replace-ui'; Arguments=@('--replace-ui-check', ('"' + $testFixtures + '"')) },
     @{ Name='filters'; Arguments=@('--filter-check', ('"' + (Join-Path $OutputDirectory 'filter-check') + '"')) },
@@ -48,9 +46,15 @@ $testCases = @(
     @{ Name='suite'; Arguments=@('--suite-check', ('"' + (Join-Path $OutputDirectory 'suite-check') + '"')) },
     @{ Name='queue'; Arguments=@('--queue-check', ('"' + (Join-Path $OutputDirectory 'queue-check') + '"')) },
     @{ Name='material'; Arguments=@('--material-check', ('"' + (Join-Path $OutputDirectory 'material-check') + '"')) },
+    @{ Name='music'; Arguments=@('--music-check', ('"' + (Join-Path $OutputDirectory 'music-check') + '"')) },
     @{ Name='wording'; Arguments=@('--wording-check', ('"' + $testFixtures + '"')) },
     @{ Name='languages'; Arguments=@('--lang-check', ('"' + (Join-Path $OutputDirectory 'lang-check') + '"')) }
 )
+# 1.8: the Assistant is only in a -Assistant build, so its checks run only with it.
+if ($Assistant) {
+    $testCases += @{ Name='assistant'; Arguments=@('--assistant-check', ('"' + $testFixtures + '"')) }
+    $testCases += @{ Name='assistant-ui'; Arguments=@('--assistant-ui-check', ('"' + $testFixtures + '"')) }
+}
 $realCases = @(
     @{Name='real-backend'; Arguments=@('--self-test', ('"' + $testFixtures + '"'))},
     @{Name='bundle-layout'; Arguments=@('--layout-check', ('"' + $realJuri + '"'))},
@@ -59,6 +63,7 @@ $realCases = @(
     @{Name='loader-real'; Arguments=@('--loader-real-check', ('"' + (Join-Path $OutputDirectory 'loader-real') + '"'))},
     @{Name='convert-real'; Arguments=@('--convert-real-check', ('"' + (Join-Path $OutputDirectory 'convert-real') + '"'), ('"' + $realRar + '"'))},
     @{Name='history-real'; Arguments=@('--history-real-check', ('"' + (Join-Path $OutputDirectory 'history-real') + '"'), ('"' + $realGame + '"'))},
+    @{Name='music-real'; Arguments=@('--music-real-check', ('"' + (Join-Path $OutputDirectory 'music-real') + '"'))},
     @{Name='material-real'; Arguments=@('--material-real-check', ('"' + (Join-Path $OutputDirectory 'material-real') + '"'), ('"' + $realGame + '"'))}
 )
 if ($Only) {

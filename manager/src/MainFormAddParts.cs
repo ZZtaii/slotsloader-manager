@@ -25,7 +25,7 @@ namespace SlotsInstaller
 
         // The ticked options' files (no main-file or choose-one rule: a lone hair option is fine).
         // 1.0.16: the open mod's own ticks only (addon options shown inside it are added by Install).
-        private CompositionPlan AddSelection() { return package == null ? null : Installer.SelectionFiles(SourcePackage, LibraryAddons.MainOnly(package, selectedOrder)); }
+        private CompositionPlan AddSelection() { return package == null ? null : Installer.ForFighter(Installer.SelectionFiles(SourcePackage, TargetTicks(LibraryAddons.MainOnly(package, selectedOrder))), FighterSplit.CodeOf(TargetCharacter())); }
 
         // Shown in Extra outfit mode for an open mod; usable once a ticked option has natives files.
         private void UpdateAddPartsButton()
@@ -285,11 +285,11 @@ namespace SlotsInstaller
             SuspendLayout();
             AutoScaleDimensions = new SizeF(96F, 96F); AutoScaleMode = AutoScaleMode.Dpi;
             Text = "Add to an installed outfit"; StartPosition = FormStartPosition.CenterParent;
-            BackColor = Palette.Surface; ForeColor = Palette.Text; ShowInTaskbar = false; Padding = new Padding(18, 14, 18, 14); MaximizeBox = false; MinimizeBox = false; FormBorderStyle = FormBorderStyle.FixedDialog;
+            BackColor = Palette.Surface; ForeColor = Palette.Text; ShowInTaskbar = false; Padding = new Padding(18, 14, 18, 14); MinimizeBox = false; Name = "addPartsForm";
             AppBranding.Apply(this);
             var title = new Label { UseMnemonic = false, Dock = DockStyle.Top, Height = 30, Font = new Font(Lang.UiFont, 12F, FontStyle.Bold), AutoEllipsis = true, Text = options };
             var source = new Label { UseMnemonic = false, Dock = DockStyle.Top, Height = 22, ForeColor = Palette.Muted, Font = Palette.Small, AutoEllipsis = true, Text = ReplacePlanner.N(fileCount, "file") + " from " + modName };
-            var note = new Label { UseMnemonic = false, Dock = DockStyle.Top, Height = 44, ForeColor = Palette.Muted, Font = Palette.Small, Padding = new Padding(0, 6, 0, 0), Text = "Copied into the outfit you pick; its files with the same names are replaced. Edit options and reinstalls of that outfit keep them." };
+            var note = new Label { UseMnemonic = false, Dock = DockStyle.Top, Height = 22, ForeColor = Palette.Muted, Font = Palette.Small, AutoEllipsis = true, Text = "Files with the same names are replaced." };
             var caption = new Label { UseMnemonic = false, Dock = DockStyle.Top, Height = 28, Font = new Font(Lang.UiFont, 8F, FontStyle.Bold), ForeColor = Palette.Muted, Text = character.ToUpperInvariant() + " OUTFITS", TextAlign = ContentAlignment.BottomLeft, Padding = new Padding(0, 0, 0, 4) };
             rows = new OutfitRows(rowHeight) { Dock = DockStyle.Top, Name = "addPartsOutfits", AccessibleName = character + " outfits", Empty = "No " + character + " outfit installed by the Manager yet. Install one first." };
             foreach (InstalledOutfit o in outfits)
@@ -303,7 +303,7 @@ namespace SlotsInstaller
                 rows.Add(o, o.Name, slot + (o.Enabled ? "" : " · disabled") + why, fit != null, fit == null ? 0 : fit.Count);
             }
             this.fileCount = fileCount;
-            var listHost = new Panel { Dock = DockStyle.Top, Height = rowHeight * Math.Max(1, Math.Min(visibleRows, outfits.Count)) + 2, AutoScroll = outfits.Count > visibleRows, BackColor = Palette.Background };
+            var listHost = new Panel { Dock = DockStyle.Fill, Height = rowHeight * Math.Max(1, Math.Min(visibleRows, outfits.Count)) + 2, AutoScroll = true, BackColor = Palette.Background };
             rows.Height = rowHeight * Math.Max(1, outfits.Count);
             listHost.Controls.Add(rows);
             summary = new Label { UseMnemonic = false, Dock = DockStyle.Fill, ForeColor = Palette.Muted, Font = Palette.Small, TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true };
@@ -311,13 +311,13 @@ namespace SlotsInstaller
             addButton = new FlatButton("Add " + ReplacePlanner.N(fileCount, "file"), true) { Width = 150, Dock = DockStyle.Right, Font = Palette.Small, Name = "addPartsAdd" }; addButton.Click += delegate { Accept(); };
             var cancel = new FlatButton("Cancel", false) { Width = 100, Dock = DockStyle.Right, Font = Palette.Small }; cancel.Click += delegate { DialogResult = DialogResult.Cancel; Close(); };
             footer.Controls.Add(summary); footer.Controls.Add(new Panel { Dock = DockStyle.Right, Width = 8 }); footer.Controls.Add(cancel); footer.Controls.Add(new Panel { Dock = DockStyle.Right, Width = 8 }); footer.Controls.Add(addButton);
-            Controls.Add(footer); Controls.Add(listHost); Controls.Add(caption); Controls.Add(note); Controls.Add(source); Controls.Add(title);
+            Controls.Add(listHost); Controls.Add(footer); Controls.Add(caption); Controls.Add(note); Controls.Add(source); Controls.Add(title);
             ClientSize = new Size(520, Padding.Vertical + title.Height + source.Height + note.Height + caption.Height + listHost.Height + footer.Height);
             rows.SelectionChanged += delegate { UpdateSummary(); };
             rows.Activated += delegate { Accept(); };
             KeyPreview = true;
             KeyDown += delegate(object s, KeyEventArgs e) { if (e.KeyCode == Keys.Escape) { DialogResult = DialogResult.Cancel; Close(); } else if (e.KeyCode == Keys.Enter && addButton.Enabled) { e.Handled = true; Accept(); } };
-            DarkTheme.Apply(this); ResumeLayout(true); PerformAutoScale();
+            DarkTheme.Apply(this); ResumeLayout(true); PerformAutoScale(); RememberedSize.Attach(this, new Size(460, 280));   // 1.8
             rows.SelectFirstUsable();
             ActiveControl = rows;
             UpdateSummary();

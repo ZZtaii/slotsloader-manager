@@ -15,7 +15,9 @@ namespace SlotsInstaller
     {
         private CheckBox settingsAutoUpdate, settingsPrereleases;
         private CheckBox[] settingsGameMenus;   // 1.0.19: one per LoaderMenu.Shown (LoaderFlags.cs)
-        private RadioButton[] settingsOthersSee;   // 13 Nov 2026: Outfit 1, DriveTech (LoaderFlags.OthersSee)
+        private RadioButton[] settingsOthersSee;   // 13 Nov 2026: LoaderFlags.OthersSeeChoices, in that order (LoaderFlags.OthersSee)
+        private CountPill[] settingsOthersSeeChances;   // 30 Dec 2026: how often each of the first five comes up with Random (LoaderFlags.OthersSeeChances)
+        private Label settingsOthersSeeNote;
         private NoteLabel settingsGameNote;
         private FlatButton settingsCheckUpdates;
         private Label settingsUpdateResult, settingsUpdateSkipped;
@@ -391,13 +393,13 @@ namespace SlotsInstaller
             // Docked left, the control added last stands first.
             var row = new Panel { Height = 32, Name = "settingsUpdatesRow" };
             row.Controls.Add(settingsCheckUpdates); row.Controls.Add(settingsPrereleases); row.Controls.Add(settingsAutoUpdate); add(row);
-            add(Rhythm.Gap(Rhythm.AfterAction));
-            settingsUpdateResult = new NoteLabel { Height = 26, MinLines = 1, ForeColor = Palette.Text, Font = Palette.Small, Name = "settingsUpdateResult" };
+            Panel resultGap = Rhythm.Gap(Rhythm.AfterAction); resultGap.Visible = false; add(resultGap);
+            settingsUpdateResult = new NoteLabel { Height = 0, ForeColor = Palette.Text, Font = Palette.Small, Name = "settingsUpdateResult" };
+            settingsUpdateResult.TextChanged += delegate { resultGap.Visible = settingsUpdateResult.Text.Length > 0; };
             add(settingsUpdateResult);
             settingsUpdateSkipped = new NoteLabel { Height = 0, ForeColor = Palette.Muted, Font = Palette.Small, Name = "settingsUpdateSkipped" };
             add(settingsUpdateSkipped);
-            add(Rhythm.Gap(Rhythm.Related));
-            add(new NoteLabel { Height = 26, ForeColor = Palette.Muted, Font = Palette.Small, Name = "settingsUpdatePrivacy", Text = "Checks GitHub (" + LoaderPin.Repo + ") at start and once a day. Nothing installs without your OK." });
+            IconHint(settingsAutoUpdate, "Asks GitHub at start and once a day. Nothing installs without your OK.");   // 1.8: was a line under the result
         }
         // 1.0.19: the choice is saved at once and written to the game folder when nothing else is changing it (else at
         // the next refresh, as after a change made while SF6 runs).
@@ -437,6 +439,27 @@ namespace SlotsInstaller
             catch (Exception ex) { if (ex is OutOfMemoryException) throw; Program.Log(ex); }
             LoadLoaderFlagFields();
         }
+        // 30 Dec 2026: how often each outfit comes up with Random. Kept at once, written to the game folder when the clicks have stopped.
+        private System.Windows.Forms.Timer othersSeeChancesTimer;
+        private void SaveOthersSeeChances()
+        {
+            if (loadingUpdateFields) return;
+            try
+            {
+                LoaderFlagChoices choices = LoaderFlags.Load(AppConfig.DataDir);
+                choices.OthersSeeChancesPending = settingsOthersSeeChances.Select(p => p.Count).ToArray();
+                LoaderFlags.Save(AppConfig.DataDir, choices);
+            }
+            catch (Exception ex) { if (ex is OutOfMemoryException) throw; Program.Log(ex); return; }
+            if (othersSeeChancesTimer == null) { othersSeeChancesTimer = new System.Windows.Forms.Timer { Interval = 600 }; othersSeeChancesTimer.Tick += delegate { WriteOthersSeeChances(); }; Disposed += delegate { othersSeeChancesTimer.Dispose(); }; }
+            othersSeeChancesTimer.Stop(); othersSeeChancesTimer.Start();
+        }
+        private void WriteOthersSeeChances()
+        {
+            othersSeeChancesTimer.Stop();
+            try { if (!busy && !GameReadOnly && !String.IsNullOrWhiteSpace(config.GameRoot) && Directory.Exists(config.GameRoot)) LoaderFlags.Sync(ReplaceEngine.ForConfig(config), true); }
+            catch (Exception ex) { if (ex is OutOfMemoryException) throw; Program.Log(ex); }
+        }
         // The boxes are offered only when the installed loader reads them: a suite-line Slotsloader.
         // 3 Dec 2026 (smooth tab switches): read (the install record, about 60 ms) and fill in two steps; the Slotsloader
         // tab reads on a worker thread (LoadLoaderFlagFieldsSoon), the other callers and the checks at once.
@@ -455,7 +478,8 @@ namespace SlotsInstaller
                 catch (InvalidOperationException) { }   // the window closed meanwhile
             });
         }
-        // { choices, a loader that reads the menus is installed, what others see }
+        // { choices, a loader that reads the menus is installed, what others see, Save space, the loader reads emptied textures,
+        //   the loader knows Outfit 2 to 4 and Random, Random's chances }
         private object[] ReadLoaderFlagFields()
         {
             LoaderFlagChoices choices = LoaderFlags.Load(AppConfig.DataDir);
@@ -471,7 +495,7 @@ namespace SlotsInstaller
             bool? reads = null;   // 25 Dec 2026: the installed Slotsloader reads emptied textures (OutfitLinks.cs)
             try { if (!String.IsNullOrWhiteSpace(config.GameRoot) && Directory.Exists(config.GameRoot)) { reads = OutfitLinks.LoaderReads(config.GameRoot); if (reads == null && (loader || LoaderCostumePak.LoaderPresent(config.GameRoot) || InstalledLoaderNow().Version != null)) reads = false; } }   // one from before the DLL is an old one, not none
             catch (Exception ex) { if (ex is OutOfMemoryException) throw; Program.Log(ex); }
-            return new object[] { choices, loader, seen, OutfitLinks.On(), reads };
+            return new object[] { choices, loader, seen, OutfitLinks.On(), reads, loader && LoaderFlags.KnowsOutfits(config.GameRoot), LoaderFlags.OthersSeeChances(config.GameRoot, AppConfig.DataDir) };
         }
         private void ApplyLoaderFlagFields(object[] read)
         {
@@ -479,6 +503,7 @@ namespace SlotsInstaller
             loadingUpdateFields = true;
             for (int i = 0; i < settingsGameMenus.Length; i++) settingsGameMenus[i].Checked = LoaderFlags.IsOn(LoaderMenu.Shown[i], choices, config.GameRoot);
             foreach (RadioButton radio in settingsOthersSee) radio.Checked = radio.Text == Lang.T(seen);
+            for (int i = 0; i < settingsOthersSeeChances.Length; i++) settingsOthersSeeChances[i].Count = ((int[])read[6])[i];
             settingsKeepOnce.Checked = (bool)read[3];
             loadingUpdateFields = false;
             bool? reads = (bool?)read[4];
@@ -494,7 +519,18 @@ namespace SlotsInstaller
                 if (LoaderMenu.Shown[i].Always) { settingsGameMenus[i].AutoCheck = false; settingsGameMenus[i].Cursor = Cursors.Default; }
             }
             UpdateMoreMenus();
-            foreach (RadioButton radio in settingsOthersSee) { radio.AutoCheck = loader; radio.TabStop = loader && radio.Checked; radio.ForeColor = loader ? Palette.Text : Palette.Muted; }
+            bool outfits = (bool)read[5];   // an older Slotsloader takes Outfit 2, 3, 4 and Random as Outfit 1: not offered
+            bool random = loader && outfits && seen == LoaderFlags.OthersSeeRandom;
+            foreach (CountPill pill in settingsOthersSeeChances) pill.Visible = random;
+            for (int i = 0; i < settingsOthersSee.Length; i++)
+            {
+                RadioButton radio = settingsOthersSee[i]; bool offered = loader && (outfits || !LoaderFlags.OthersSeeNew(LoaderFlags.OthersSeeChoices[i]));
+                radio.AutoCheck = offered; radio.TabStop = offered && radio.Checked; radio.ForeColor = offered ? Palette.Text : Palette.Muted;
+                radio.AccessibleDescription = offered || !loader ? LoaderMenu.OthersSeeAbout : "Needs a newer Slotsloader than yours.";
+            }
+            // Outfit 2, 3, 4 or Random saved and an older Slotsloader now: none of the offered ones is marked, and Tab must still reach them
+            if (loader && !settingsOthersSee.Any(r => r.TabStop)) settingsOthersSee[0].TabStop = true;
+            settingsOthersSeeNote.Text = loader && !outfits ? "Only outfits you own. Outfit 2, 3, 4 and Random need a newer Slotsloader." : random ? "A random outfit you own. 0× = never." : "Only outfits you own. Otherwise they see Outfit 1.";
             settingsGameNote.Text = why ?? (loader ? "A change applies the next time SF6 starts." : "The installed Slotsloader adds no menus.");
             settingsGameNote.ForeColor = why != null && (bool)read[3] ? Palette.Accent : Palette.Muted;   // ticked, and it does nothing yet
         }
@@ -506,7 +542,7 @@ namespace SlotsInstaller
             UpdateSettings s = UpdateSettings.Load();
             loadingUpdateFields = true; settingsAutoUpdate.Checked = s.AutoCheck; settingsPrereleases.Checked = s.IncludePrereleases; loadingUpdateFields = false;
             if (settingsUpdateResult.Text.Length > 0) return;
-            if (s.Last == null) ShowUpdateResult(s.LastCheckUtc.Length == 0 ? "Not checked yet." : "The last check didn't reach GitHub.", "", true);
+            if (s.Last == null) ShowUpdateResult(s.LastCheckUtc.Length == 0 ? "" : "The last check didn't reach GitHub.", "", true);
             else ShowUpdateResult(UpdateSummary(s.Last), SkippedSummary(s.Last), true);
         }
     }

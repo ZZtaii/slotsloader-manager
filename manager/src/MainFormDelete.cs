@@ -402,7 +402,7 @@ namespace SlotsInstaller
                 finally { selectingMod = previous; }
             }
             FillInstalled(); installedList.Invalidate(); UpdateLibraryUninstall();
-            if (assistantPage != null) assistantPage.LibraryChanged();
+            AssistantLibraryChanged();
             SetSharedStatus(message, Palette.Green);
         }
 

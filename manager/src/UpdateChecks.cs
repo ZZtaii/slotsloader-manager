@@ -802,7 +802,7 @@ namespace SlotsInstaller
                     call("ShowPage", new[] { typeof(Panel) }, new[] { field("settingsPage") }); Application.DoEvents(); picture("3-settings-general");
                     call("ShowSettingsTab", new[] { typeof(bool) }, new object[] { true }); idle("the settings tab"); DateTime until = DateTime.UtcNow.AddSeconds(20);
                     var all = (FlatButton)field("installAllToolsButton"); while (!((Label)field("settingsToolStatus")).Text.Contains("7-Zip") && DateTime.UtcNow < until) { Application.DoEvents(); Thread.Sleep(20); }
-                    Require(((Label)field("settingsToolStatus")).Text.Contains(" · no 7-Zip for RAR and 7Z mods") && all.Text.StartsWith("Install"), "Settings tools: " + ((Label)field("settingsToolStatus")).Text + " [" + all.Text + "]");
+                    Require(((Label)field("settingsToolStatus")).Text.Contains("No 7-Zip for RAR and 7Z mods") && all.Text.StartsWith("Install"), "Settings tools: " + ((Label)field("settingsToolStatus")).Text + " [" + all.Text + "]");
                     picture("4-settings-tools");
                     // Convert says that it downloads 7-Zip; Cancel leaves everything.
                     form.ConvertArchives();
@@ -1163,21 +1163,50 @@ namespace SlotsInstaller
                     Require(whole.Count == 0, "labels cut off: " + String.Join(", ", whole));
                     // The update settings stand above the options, with a clear gap before the options' caption (the user: "so
                     // the ... options have some breathing space and don't immediately start on the tab").
-                    Control privacy = AllControls(loaderPanel).First(c => c.Name == "settingsUpdatePrivacy"), gameCaption = AllControls(loaderPanel).First(c => c.Name == "settingsGameCaption");
+                    Control privacy = checkNow, gameCaption = AllControls(loaderPanel).First(c => c.Name == "settingsGameCaption");
                     int breathing = gameCaption.PointToScreen(Point.Empty).Y - privacy.PointToScreen(new Point(0, privacy.Height)).Y;
                     Require(privacy.Visible && breathing >= DpiMetrics.Px(form, 16) && gameCaption.PointToScreen(Point.Empty).Y - loaderPanel.PointToScreen(Point.Empty).Y >= DpiMetrics.Px(form, 100),
                         "the options must start under the update settings, after a gap: " + breathing + " px");
                     // 13 Nov 2026: "Outfit Others See" as two choices under the boxes. With a Slotsloader that does not read it:
                     // muted, neither marked, and a click takes nothing.
                     RadioButton[] othersSee = (RadioButton[])typeof(MainForm).GetField("settingsOthersSee", Any).GetValue(form);
-                    Require(othersSee.Length == 2 && othersSee[0].Text == "Outfit 1" && othersSee[1].Text == "DriveTech" && othersSee.All(r => r.Visible && r.Enabled && !r.Checked && !r.AutoCheck && r.ForeColor == Palette.Muted),
+                    Require(othersSee.Select(r => r.Text).SequenceEqual(new[] { "Outfit 1", "Outfit 2", "Outfit 3", "Outfit 4", "DriveTech", "Random" }) && othersSee.All(r => r.Visible && r.Enabled && !r.Checked && !r.AutoCheck && r.ForeColor == Palette.Muted),
                         "the outfit others see, not offered: " + String.Join(", ", othersSee.Select(r => r.Text + " " + r.Checked + "/" + r.AutoCheck)));
                     int menusBottom = gameMenus.Where(b => b != damageBox).Max(b => b.PointToScreen(new Point(0, b.Height)).Y);
-                    Require(othersSee[0].Top == othersSee[1].Top && othersSee[0].Left < othersSee[1].Left && othersSee[0].PointToScreen(Point.Empty).X == gameMenus[0].PointToScreen(Point.Empty).X
+                    Control othersNote = named("settingsOthersSeeNote");
+                    Require(othersNote.Visible && othersNote.Text.IndexOf("you own", StringComparison.Ordinal) > 0 && top(othersNote) >= othersSee[5].PointToScreen(new Point(0, othersSee[5].Height)).Y && top(othersNote) < top(named("settingsOtherCaption")) && ((NoteLabel)othersNote).LineCount == 1, "the notice about owning the outfit stands under the choices: " + othersNote.Text);
+                    Require(Enumerable.Range(0, 6).All(i => othersSee[i].Top == othersSee[i / 3 * 3].Top && othersSee[i].Left == othersSee[i % 3].Left) && othersSee[3].Top >= othersSee[0].Bottom && othersSee[0].Right <= othersSee[1].Left && othersSee[1].Right <= othersSee[2].Left && othersSee[0].PointToScreen(Point.Empty).X == gameMenus[0].PointToScreen(Point.Empty).X
                         && othersSee.All(r => r.PointToScreen(Point.Empty).Y >= menusBottom && r.PointToScreen(new Point(0, r.Height)).Y <= noteTop && r.Width >= r.PreferredSize.Width && r.Height >= r.PreferredSize.Height - DpiMetrics.Px(form, 2)),
-                        "the two choices stand under the boxes, side by side, above the note, their words whole");
+                        "the choices stand under the boxes, in two rows of three, above the note, their words whole: " + String.Join(", ", othersSee.Select(r => r.Width + " for " + r.PreferredSize.Width)));
                     typeof(RadioButton).GetMethod("OnClick", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(othersSee[1], new object[] { EventArgs.Empty }); Application.DoEvents();
                     Require(!othersSee[1].Checked && LoaderFlags.Load(AppConfig.DataDir).OthersSeePending == null, "a choice that is not offered must not be taken");
+                    // An older Slotsloader with Outfit 3 saved, then one that knows Outfit 2 to 4
+                    object[] was = (object[])typeof(MainForm).GetMethod("ReadLoaderFlagFields", Any).Invoke(form, null); object[] fields = (object[])was.Clone(); fields[1] = true; fields[2] = "Outfit 3";
+                    Func<string> seenAs = () => String.Concat(othersSee.Select(r => r.AutoCheck ? r.Checked ? "X" : "o" : r.Checked ? "x" : "-")) + othersSee.Count(r => r.TabStop);
+                    fields[5] = false; typeof(MainForm).GetMethod("ApplyLoaderFlagFields", Any).Invoke(form, new object[] { fields });
+                    Require(seenAs() == "o-x-o-1" && othersNote.Text.IndexOf("you own", StringComparison.Ordinal) > 0 && othersNote.Text.IndexOf("newer Slotsloader", StringComparison.Ordinal) > 0 && ((NoteLabel)othersNote).LineCount == 1, "Outfit 3 saved, an older Slotsloader: " + seenAs() + " " + othersNote.Text);
+                    fields[5] = true; typeof(MainForm).GetMethod("ApplyLoaderFlagFields", Any).Invoke(form, new object[] { fields });
+                    Require(seenAs() == "ooXooo1", "Outfit 3 saved, a Slotsloader that knows it: " + seenAs());
+                    // Random: how often each outfit comes up stands beside it, and only then
+                    CountPill[] pills = (CountPill[])typeof(MainForm).GetField("settingsOthersSeeChances", Any).GetValue(form);
+                    Require(pills.Length == 5 && pills.All(p => !p.Visible), "the chances show without Random");
+                    fields[2] = "Random"; fields[6] = new[] { 1, 0, 3, 1, 20 }; typeof(MainForm).GetMethod("ApplyLoaderFlagFields", Any).Invoke(form, new object[] { fields }); Application.DoEvents();
+                    Require(seenAs() == "oooooX1" && othersNote.Text.StartsWith("A random outfit you own", StringComparison.Ordinal) && ((NoteLabel)othersNote).LineCount == 1 && String.Join(",", pills.Select(p => p.Count)) == "1,0,3,1,20", "Random: " + seenAs() + " " + othersNote.Text);
+                    Require(pills.Select((p, i) => p.Visible && p.Left >= othersSee[i].Right && p.Top >= othersSee[i].Top - 1 && p.Bottom <= othersSee[i].Bottom + 1 && p.Width >= DpiMetrics.Px(form, 60) && p.Right <= (i % 3 == 2 ? p.Parent.ClientSize.Width : othersSee[i % 3 + 1].Left)).All(ok => ok),
+                        "each chance beside its outfit: " + String.Join(", ", pills.Select((p, i) => othersSee[i].Bounds + "/" + p.Bounds)));
+                    // The arrows go from choice to choice and change no count (none is offered in this fixture but by hand)
+                    MethodInfo keyDown = typeof(Control).GetMethod("OnKeyDown", Any); bool loadingWas = (bool)typeof(MainForm).GetField("loadingUpdateFields", Any).GetValue(form);
+                    typeof(MainForm).GetField("loadingUpdateFields", Any).SetValue(form, true);
+                    Func<int, Keys, int> arrow = (from, k) => { var e = new KeyEventArgs(k); keyDown.Invoke(othersSee[from], new object[] { e }); return e.Handled ? Array.FindIndex(othersSee, r => r.Checked) : -1; };
+                    int[] walked = { arrow(5, Keys.Left), arrow(4, Keys.Left), arrow(3, Keys.Right), arrow(4, Keys.Down), arrow(5, Keys.Right), arrow(0, Keys.Up), arrow(5, Keys.Tab) };
+                    Require(String.Join(",", walked) == "4,3,4,5,0,5,-1" && String.Join(",", pills.Select(p => p.Count)) == "1,0,3,1,20", "the arrows between the choices: " + String.Join(",", walked) + ", counts " + String.Join(",", pills.Select(p => p.Count)));
+                    typeof(MainForm).GetField("loadingUpdateFields", Any).SetValue(form, loadingWas);
+                    MethodInfo pressPill = typeof(CountPill).GetMethod("OnMouseDown", Any); Action<CountPill, Point> hit = (p, at) => pressPill.Invoke(p, new object[] { new MouseEventArgs(MouseButtons.Left, 1, at.X, at.Y, 0) });
+                    hit(pills[0], pills[0].PlusPointForTest); hit(pills[1], pills[1].MinusPointForTest); hit(pills[2], pills[2].MinusPointForTest); hit(pills[4], pills[4].PlusPointForTest);
+                    int[] kept = LoaderFlags.Load(AppConfig.DataDir).OthersSeeChancesPending;
+                    Require(String.Join(",", pills.Select(p => p.Count)) == "2,0,2,1,20" && kept != null && String.Join(",", kept) == "2,0,2,1,20", "the clicks: " + String.Join(",", pills.Select(p => p.Count)) + " kept " + (kept == null ? "nothing" : String.Join(",", kept)));
+                    var clear = LoaderFlags.Load(AppConfig.DataDir); clear.OthersSeeChancesPending = null; LoaderFlags.Save(AppConfig.DataDir, clear); typeof(MainForm).GetMethod("ShowLoaderPreview", Any).Invoke(form, new object[] { LoaderMenu.Shown[0].Id });   // (a click on a chance shows its option)
+                    typeof(MainForm).GetMethod("ApplyLoaderFlagFields", Any).Invoke(form, new object[] { was });
                     // The picture, name and words of one option beside the list (the user: "help users learn what is what"): the
                     // first option when the tab opens, then the one the pointer or the keyboard is on.
                     LoaderPreviewPanel preview = (LoaderPreviewPanel)typeof(MainForm).GetField("settingsLoaderPreview", Any).GetValue(form);

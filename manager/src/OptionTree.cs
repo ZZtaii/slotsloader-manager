@@ -10,8 +10,46 @@ namespace SlotsInstaller
     // This is deliberately a managed control, not an owner-drawn native
     // TreeView. The entire row is composed in one buffer: native hot tracking
     // can no longer erase an indicator between custom-draw notifications.
-    internal sealed class OptionTree : ScrollableControl
+    // 1.8 (the user: "can 2nd pane scroll bar be hidden when not in use"): the list scrolls itself, without Windows' bar
+    // and its strip. The details column's thumb (OverlayScroll.cs) shows over the right edge while the list scrolls, for a
+    // moment after a mod with more options than fit opens, and while the pointer is at that edge.
+    internal sealed class OptionTree : Control, IThumbOwner
     {
+        internal const int EdgeWidth=12;
+        private readonly ScrollThumb thumb;
+        private readonly Timer hideTimer=new Timer {Interval=OverlayScroller.HideDelayMs};
+        private int offset, shownRows;
+        internal int MaxOffset {get {return Math.Max(0,rows.Count*itemHeight-ClientSize.Height);}}
+        internal bool ThumbShown {get {return OverlayScroller.OwnVisible(thumb);}}
+        internal Rectangle ThumbBounds {get {return thumb.Bounds;}}
+        public int Offset {get {return offset;}}
+        // As ScrollableControl had it: read as a negative offset, set with a positive one.
+        internal Point AutoScrollPosition {get {return new Point(0,-offset);} set {ScrollTo(value.Y,true);}}
+        public bool ScrollTo(int value,bool show)
+        {
+            int next=Math.Max(0,Math.Min(value,MaxOffset)); if(next==offset) return false;
+            offset=next; thumb.Place(this,rows.Count*itemHeight,offset); if(show) ShowThumb();
+            Invalidate(); return true;
+        }
+        private void ShowThumb()
+        {
+            if(MaxOffset==0) return;
+            PlaceThumb(); if(!ThumbShown) {thumb.Visible=true; thumb.BringToFront();}
+            HideThumbSoon();
+        }
+        public void PlaceThumb() {thumb.Place(this,rows.Count*itemHeight,offset);}
+        public void HideThumbSoon() {hideTimer.Stop(); hideTimer.Start();}
+        public int OffsetForThumbTravel(int startOffset,int travel) {return startOffset+thumb.Travel(this,MaxOffset,travel);}
+        private bool AtEdge(Point p) {return ClientRectangle.Contains(p) && p.X>=ClientSize.Width-DpiMetrics.Px(this,EdgeWidth);}
+        private void KeepOffset()
+        {
+            offset=Math.Max(0,Math.Min(offset,MaxOffset)); PlaceThumb();
+            if(MaxOffset==0) {thumb.Visible=false; hideTimer.Stop();}
+        }
+        protected override void OnResize(EventArgs e) {base.OnResize(e); KeepOffset();}
+        protected override void OnMouseMove(MouseEventArgs e) {if(AtEdge(e.Location)) ShowThumb(); base.OnMouseMove(e);}
+        protected override void Dispose(bool disposing) {if(disposing) hideTimer.Dispose(); base.Dispose(disposing);}
+
         internal readonly OptionNodeCollection Nodes;
         internal event EventHandler<OptionNodeEventArgs> AfterCheck, AfterSelect;
         internal event EventHandler<OptionDrawEventArgs> DrawNode;
@@ -46,7 +84,13 @@ namespace SlotsInstaller
         internal OptionTree()
         {
             Nodes=new OptionNodeCollection(this,null);
-            AutoScroll=true; TabStop=true;
+            TabStop=true;
+            thumb=new ScrollThumb(this,"Scroll the options") {Visible=false}; Controls.Add(thumb);
+            hideTimer.Tick+=delegate
+            {
+                if(thumb.Dragging || thumb.Hovering || (IsHandleCreated && Visible && AtEdge(PointToClient(Cursor.Position)))) return;
+                hideTimer.Stop(); thumb.Visible=false;
+            };
             SetStyle(ControlStyles.UserPaint|ControlStyles.AllPaintingInWmPaint|ControlStyles.OptimizedDoubleBuffer|ControlStyles.ResizeRedraw|ControlStyles.Selectable,true);
             AccessibleName="Outfit options"; AccessibleRole=AccessibleRole.Outline;
         }
@@ -74,8 +118,7 @@ namespace SlotsInstaller
             if(updates>0) return;
             rows.Clear(); AddRows(Nodes);
             rowIndex.Clear(); for(int i=0;i<rows.Count;i++) rowIndex[rows[i]]=i;
-            AutoScrollMinSize=new Size(0,rows.Count*itemHeight);
-            VerticalScroll.SmallChange=itemHeight; VerticalScroll.LargeChange=Math.Max(itemHeight,ClientSize.Height);
+            KeepOffset(); if(rows.Count!=shownRows) {shownRows=rows.Count; ShowThumb();}
             if(selected!=null && selected.TreeView!=this) selected=null;
             if(selected!=null && !rows.Contains(selected)) {var ancestor=selected.Parent;while(ancestor!=null && !rows.Contains(ancestor))ancestor=ancestor.Parent;SelectedNode=ancestor;}
             Invalidate();
@@ -135,7 +178,9 @@ namespace SlotsInstaller
             if(Enabled && e.Button==MouseButtons.Left && e.Clicks==1)
             {
                 Focus(); var node=GetNodeAt(e.Location);
-                if(node!=null)
+                // Beside the thumb: a page up or down, never an option ticked by a missed grab
+                if(ThumbShown && AtEdge(e.Location)) ScrollTo(offset+(e.Y<thumb.Top ? -1 : 1)*Math.Max(itemHeight,ClientSize.Height-itemHeight),true);
+                else if(node!=null)
                 {
                     Rectangle bounds=node.Bounds;
                     var component=node.Tag as ModComponent;
@@ -181,13 +226,12 @@ namespace SlotsInstaller
             if(next>=0 && next<rows.Count && next!=index) {SelectedNode=rows[next]; SelectedNode.EnsureVisible(); e.Handled=true;}
             base.OnKeyDown(e);
         }
-        protected override void OnScroll(ScrollEventArgs se) {base.OnScroll(se); Invalidate();}
         protected override void OnMouseWheel(MouseEventArgs e)
         {
             wheelRemainder+=e.Delta;int steps=wheelRemainder/120;wheelRemainder%=120;
             int lines=SystemInformation.MouseWheelScrollLines;
             int distance=lines<0 ? ClientSize.Height : lines*itemHeight;
-            if(steps!=0 && distance>0) AutoScrollPosition=new Point(0,Math.Max(0,Math.Min(Math.Max(0,rows.Count*itemHeight-ClientSize.Height),-AutoScrollPosition.Y-steps*distance)));
+            if(steps!=0 && distance>0) {ScrollTo(offset-steps*distance,true); ShowThumb();}
             var handled=e as HandledMouseEventArgs;if(handled!=null)handled.Handled=true;
             Invalidate();
         }

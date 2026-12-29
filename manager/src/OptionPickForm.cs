@@ -79,11 +79,12 @@ namespace SlotsInstaller
             SuspendLayout();
             AutoScaleDimensions = new SizeF(96F, 96F); AutoScaleMode = AutoScaleMode.Dpi;
             Text = "Options"; StartPosition = FormStartPosition.CenterParent; Name = "optionPickForm";
-            BackColor = Palette.Surface; ForeColor = Palette.Text; ShowInTaskbar = false; Padding = new Padding(18, 14, 18, 14); MaximizeBox = false; MinimizeBox = false; FormBorderStyle = FormBorderStyle.FixedDialog;
+            BackColor = Palette.Surface; ForeColor = Palette.Text; ShowInTaskbar = false; Padding = new Padding(18, 14, 18, 14); MinimizeBox = false;
             AppBranding.Apply(this);
             ClientSize = new Size(920, 560);
             var heading = new Label { UseMnemonic = false, Dock = DockStyle.Top, Height = 30, Font = new Font(Lang.UiFont, 12F, FontStyle.Bold), AutoEllipsis = true, Text = title };
-            var note = new Label { UseMnemonic = false, Dock = DockStyle.Top, Height = 40, ForeColor = Palette.Muted, Font = Palette.Small, Text = hint };
+            var note = new Label { UseMnemonic = false, Dock = DockStyle.Top, Height = 28, ForeColor = Palette.Muted, Font = Palette.Small, Padding = new Padding(0, 0, 0, 10), Text = hint };
+            note.SizeChanged += delegate { RememberedSize.FitNote(note); };
             var side = new Panel { Dock = DockStyle.Right, Width = 340, Padding = new Padding(14, 0, 0, 0) };
             previewCaption = new Label { UseMnemonic = false, Dock = DockStyle.Bottom, Height = 44, ForeColor = Palette.Muted, Font = Palette.Small, Padding = new Padding(0, 6, 0, 0), AutoEllipsis = true };
             preview = new PictureBox { Dock = DockStyle.Fill, SizeMode = PictureBoxSizeMode.Zoom, BackColor = Palette.Background, Name = "optionPickPreview", AccessibleName = "Preview of the option" };
@@ -106,7 +107,8 @@ namespace SlotsInstaller
             KeyPreview = true;
             KeyDown += delegate(object s, KeyEventArgs e) { if (e.KeyCode == Keys.Escape) { DialogResult = DialogResult.Cancel; Close(); } };
             Disposed += delegate { preview.Image = null; foreach (Image image in images.Values) if (image != null) image.Dispose(); images.Clear(); };
-            DarkTheme.Apply(this); ResumeLayout(true); PerformAutoScale();
+            DarkTheme.Apply(this); ResumeLayout(true); PerformAutoScale(); RememberedSize.Attach(this, new Size(640, 380));   // 1.8
+            Resize += delegate { side.Width = ClientSize.Width * 37 / 100; }; RememberedSize.FitNote(note);
             list.BackColor = preview.BackColor = Palette.Background; list.ItemHeight = Math.Min(255, DpiMetrics.Px(this, 32));   // a ListBox's item height is in pixels
             int first = rows.FindIndex(r => !r.Header); if (first >= 0) list.SelectedIndex = first;
             ShowPreview(first); Check();

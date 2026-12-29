@@ -30,7 +30,7 @@ namespace SlotsInstaller
                     foreach(string name in new[]{"navLibrary","navInstalled","navSettings"}) {var button=Get<Control>(form,name);Require(button.Parent.ClientRectangle.Contains(button.Bounds),name+" text/active underline is clipped by its header.");}
                     results.Add("PASS: navigation buttons and active underline fit the header interior.");
                     foreach(string name in new[]{"packageTitle","componentTitle","packageDescription","targetPath","installedTitle","installedDetail","settingsStatus"})Require(!Get<Label>(form,name).UseMnemonic,name+" interprets data ampersands as mnemonics.");
-                    Show(form,"libraryPage");
+                    Show(form,"libraryPage");StartChecks.OpenMod(form);   // 1.8: the outfit name shows only with a mod open
                     CheckField(form,"search",results);CheckField(form,"outfitName",results);
                     var search=Get<PaddedTextField>(form,"search");
                     Require(search.PlaceholderText=="Search or is:bundle" && search.TrailingSpace>=26,"Search placeholder/trailing clear space missing.");

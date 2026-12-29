@@ -57,7 +57,9 @@ namespace SlotsInstaller
                 check("Slotsloader log backfill: fixture log with several runs (built, up to date, a slot left out, variants, an ignored add-on, a manual archive, a stray folder); slots mapped to installed outfits through the history and the current manifests; replacements enabled at the time count; incremental by byte offset; a half-written run waits; a rewritten (truncated) log restarts without recording a launch twice; the log is never written", "backfill", Backfill);
                 check("compaction past the size cap: the newest events are kept, older ones fold into one summary line per mod plus one for launches; every per-mod total (plays, last played, install dates, installed and enabled state, event counts) and the launch/slot totals are identical before and after; a launch is never split; uninstalled and deleted sources keep their rows", "compact", Compaction);
                 check("Last used sort from history: last played, else the last install or switch, else the older install records; the sort order and the row meta text (\"played 3d ago\" / \"installed 12 Oct\"); 2,667 lookups without file access", "lastused", LastUsedSort);
+#if ASSISTANT
                 check("get_history (Assistant): strict schema (every property required, \"\" / 0 = default), filters by character, kind, install state, not_used_days, used_within_days and query, orders, current installs predating the history, ids for the actions, no local paths; tool count 17", "assistant", AssistantTool);
+#endif
                 if (TestTier.Full) check("History view: reachable from the Installed page (History icon button) and gear → History; timeline rows (played, installs, switches, uninstalls, enable/disable, moves, undo); filters by mod (Installed-page matching), character and kind; the × clear; empty state; no tooltips; fits at 1232 and 1110 logical; render at the device DPI", "view", View);
             }
             finally
@@ -464,6 +466,7 @@ namespace SlotsInstaller
             }
         }
 
+#if ASSISTANT
         // ---- Assistant
         private static void AssistantTool(string dir)
         {
@@ -523,6 +526,7 @@ namespace SlotsInstaller
             Require(s.IndexOf("Cammy Classic Boots", StringComparison.Ordinal) < s.IndexOf("Cammy Barefoot Pack", StringComparison.Ordinal) && s.IndexOf("Cammy Barefoot Pack", StringComparison.Ordinal) < s.IndexOf("Ingrid Evening Dress", StringComparison.Ordinal), "search_mods last_used order: " + s);
             Note("bootsInstall " + bootsInstall.Utc.ToString("o"));
         }
+#endif
 
         // ---- the window
         private static void View(string dir)

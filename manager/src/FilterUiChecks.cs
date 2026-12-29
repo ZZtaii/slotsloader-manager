@@ -169,10 +169,10 @@ namespace SlotsInstaller
                 ListView list = Get<ListView>(form, "modList");
                 OptionTree tree = Get<OptionTree>(form, "componentTree");
                 Require(!panel.Visible && tree.Visible, ctx + ": the panel must start closed");
-                form.ShowFilters(true, false); Settle(host);
+                StartChecks.OpenMod(form); form.ShowFilters(true, false); Settle(host);
                 Rectangle p = In(panel, host), l = In(list, host);
                 Require(panel.Visible && list.Visible && !tree.Visible && host.ClientRectangle.Contains(p) && p.Left >= l.Right && l.Width >= DpiMetrics.Px(form, 180), ctx + ": panel " + p + " list " + l);
-                foreach (string name in new[] { "preview", "packageTitle", "targetCharacter", "outfitName", "installButton", "previewButton", "libraryUninstallButton", "filterButton", "search" })
+                foreach (string name in new[] { "preview", "targetCharacter", "outfitName", "installButton", "previewButton", "libraryUninstallButton", "filterButton", "search" })
                 {
                     Control c = Get<Control>(form, name); Rectangle r = In(c, host);
                     Require(c.Visible && host.ClientRectangle.Contains(r) && !r.IntersectsWith(p), ctx + ": " + name + " " + r + " overlaps the panel " + p + " or is hidden/outside");
@@ -180,7 +180,7 @@ namespace SlotsInstaller
                 Require(!panel.Controls.Cast<Control>().Concat(panel.Body.Controls.Cast<Control>()).Any(c => c is ComboBox || c is CheckBox || c is TableLayoutPanel), ctx + ": a dropdown, checkbox or filter table is still in the panel");
                 FighterGrid grid = panel.Grid, kinds = panel.Kinds;
                 int cw = grid.CardWidth, ch = grid.CardHeight, cols = grid.ColumnCount;
-                Require(cw >= DpiMetrics.Px(form, FighterGrid.MinCardWidth) - 1 && cw <= DpiMetrics.Px(form, FighterGrid.MaxCardWidth) + 1 && Math.Abs(ch - cw * 7.0 / 5.0) <= 1.5 && cols >= 4, ctx + ": cards " + cw + "x" + ch + " in " + cols + " columns");
+                Require(Math.Abs(Math.Log(cw / (double)DpiMetrics.Px(form, FighterGrid.DefaultSize))) < 0.2 && Math.Abs(ch - cw * FighterGrid.Tall) <= 1.5 && cols >= 4, ctx + ": cards " + cw + "x" + ch + " in " + cols + " columns");
                 Require(grid.Height >= grid.ItemBounds(grid.ItemCount - 1).Bottom && grid.ItemBounds(cols - 1).Right <= grid.ClientSize.Width, ctx + ": the grid must show every card (the panel scrolls, not the grid)");
                 Require(kinds.ItemCount == 5 && kinds.Cards[0].Name == FilterPanel.CodeTile && kinds.Cards[1].Name == "Misc" && kinds.Cards[2].Name == "Installed" && kinds.Cards[3].Name == "filters" && kinds.Cards[4].Name == "other"
                     && kinds.CardWidth == cw && kinds.CardHeight == ch && kinds.Cards.All(c => c.Portrait != null), ctx + ": tiles are not face-sized tiles with placeholder art (" + String.Join(",", kinds.Cards.Select(c => c.Name)) + ")");
@@ -191,9 +191,9 @@ namespace SlotsInstaller
                 for (int i = 0; i < kinds.ItemCount; i++) Require(kinds.ItemBounds(i).Right <= kinds.ClientSize.Width && kinds.ItemBounds(i).Bottom <= kinds.Height, ctx + ": tile " + i + " outside the row");
                 Rectangle g = In(grid, host), k = In(kinds, host), title = In(panel.Title, host);
                 Require(g.Bottom <= k.Top && title.Bottom <= g.Top, ctx + ": parts out of order: grid " + g + " tiles " + k + " heading " + title);
-                // 2.4.1: the FIGHTERS row is only the heading (no summary text, no Clear); the summary is the grid's description.
+                // 2.4.1: the FIGHTERS row has no summary text and no Clear; the summary is the grid's description. 1.8: the size slider at its right end.
                 Control fightersRow = panel.Title.Parent;
-                Require(fightersRow.Controls.Count == 1 && panel.Title.Text == "FIGHTERS" && !AllIn(panel).OfType<FlatButton>().Any(b => b.Text == "Clear") && !String.IsNullOrEmpty(grid.AccessibleDescription), ctx + ": FIGHTERS row: " + String.Join(", ", fightersRow.Controls.Cast<Control>().Select(c => c.GetType().Name + " " + c.Text)) + " / description " + grid.AccessibleDescription);
+                Require(fightersRow.Controls.Count == 2 && panel.Sizer.Parent == fightersRow && panel.Sizer.Right == fightersRow.ClientSize.Width && panel.Title.Right <= panel.Sizer.Left && panel.Title.Text == "FIGHTERS" && !AllIn(panel).OfType<FlatButton>().Any(b => b.Text == "Clear") && !String.IsNullOrEmpty(grid.AccessibleDescription), ctx + ": FIGHTERS row: " + String.Join(", ", fightersRow.Controls.Cast<Control>().Select(c => c.GetType().Name + " " + c.Text)) + " / description " + grid.AccessibleDescription);
                 // The only Clear sits left of Filters above the mod list, appears with the first active filter, and moves neither Filters nor the count.
                 FlatButton filtersButton = Get<FlatButton>(form, "filterButton"), headerClear = Get<FlatButton>(form, "filterClearButton");
                 Label countLabel = Get<Label>(form, "libraryCount");

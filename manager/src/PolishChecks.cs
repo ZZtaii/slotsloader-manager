@@ -62,14 +62,14 @@ namespace SlotsInstaller
                         CheckShortcuts(form, archive, report);
                         CheckInstalledDetails(form, report, root);
                         CheckSettingsLibraries(form, root, report);
+                        PaneSplitChecks.Folders(form, root, report);   // 1.8
                         if (TestTier.Full) CheckTiming(form, report);   // informational
                         CheckNoTooltips(form, report);
                         CheckPopupAllowList(report);
-                        CheckWelcome(form, root, report);
                         CheckHelp(form, root, report);
-                        CheckTours(form, root, report);
                         form.Close();
                     }
+                    StartChecks.Run(root, report);   // 1.8
                 }
                 report.Add("ALL PASS");
                 File.WriteAllLines(Path.Combine(root, "polish-checks.txt"), report);
@@ -208,7 +208,7 @@ namespace SlotsInstaller
             Require(summary.Text.StartsWith("Ready to install"), "The automatic review did not finish with Ready to install: " + summary.Text);
             Get<ComboBox>(form, "targetCharacter").SelectedIndex = -1; Get<PaddedTextField>(form, "outfitName").Text = "";
             Call(form, "BuildPlan", false); WaitIdle(form);
-            Require(!Get<Button>(form, "installButton").Enabled && summary.Text.StartsWith("Ready to install") && Get<Label>(form, "planDetails").Text.Contains("character and outfit name"), "Missing destination was not explained inline: " + Get<Label>(form, "planDetails").Text);
+            Require(!Get<Button>(form, "installButton").Enabled && summary.Text.StartsWith("Ready to install") && Get<Label>(form, "planDetails").Text.Contains("Choose a character and an outfit name."), "Missing destination was not explained inline: " + Get<Label>(form, "planDetails").Text);
             Get<ComboBox>(form, "targetCharacter").SelectedItem = "Ingrid"; Get<PaddedTextField>(form, "outfitName").Text = "Polish fixture";
             Require(Get<Button>(form, "installButton").Enabled && summary.Text.StartsWith("Ready to install"), "A complete, reviewed fixture selection did not enable Install: " + summary.Text);
             Require(!Get<FlatButton>(form, "previewButton").Emphasis, "Review files stayed emphasised after review.");
@@ -329,7 +329,10 @@ namespace SlotsInstaller
         {
             var expected = new Dictionary<Keys, ShortcutAction> {
                 { Keys.Control | Keys.F, ShortcutAction.FocusSearch }, { Keys.Escape, ShortcutAction.ClearSearch },
-                { Keys.Control | Keys.D1, ShortcutAction.LibraryPage }, { Keys.Control | Keys.D2, ShortcutAction.InstalledPage }, { Keys.Control | Keys.D3, ShortcutAction.AssistantPage },
+                { Keys.Control | Keys.D1, ShortcutAction.LibraryPage }, { Keys.Control | Keys.D2, ShortcutAction.InstalledPage },
+#if ASSISTANT
+                { Keys.Control | Keys.D3, ShortcutAction.AssistantPage },
+#endif
                 { Keys.Control | Keys.Oemcomma, ShortcutAction.SettingsPage }, { Keys.F5, ShortcutAction.RefreshLibraries },
                 { Keys.Control | Keys.O, ShortcutAction.OpenArchive }, { Keys.Control | Keys.Shift | Keys.O, ShortcutAction.OpenFolder },
                 { Keys.Control | Keys.Shift | Keys.F, ShortcutAction.ToggleFilters }, { Keys.Tab, ShortcutAction.SwitchMode },   // 1.0.1: Tab flips INSTALL AS in the Mod library
@@ -354,7 +357,9 @@ namespace SlotsInstaller
             MethodInfo process = typeof(MainForm).GetMethod("ProcessCmdKey", PrivateInstance);
             Func<Keys, bool> press = delegate(Keys keys) { var message = new Message(); return (bool)process.Invoke(form, new object[] { message, keys }); };
             Require(press(Keys.Control | Keys.D2) && installed.Visible, "Ctrl+2 did not open Installed outfits."); WaitIdle(form);
+#if ASSISTANT
             Require(press(Keys.Control | Keys.D3) && Get<Panel>(form, "assistantPage").Visible && !installed.Visible, "Ctrl+3 did not open the Assistant.");
+#endif
             Require(press(Keys.Control | Keys.Oemcomma) && settings.Visible, "Ctrl+, did not open Settings.");
             Require(press(Keys.Control | Keys.D1) && library.Visible, "Ctrl+1 did not open Mod library.");
             form.Activate(); Application.DoEvents();
@@ -460,7 +465,7 @@ namespace SlotsInstaller
             MethodInfo status = typeof(MainForm).GetMethod("LibraryFolderStatus", PrivateInstance);
             object[] found = { root, null }, missing = { Path.Combine(root, "no such library"), null };
             string a = (string)status.Invoke(form, found), b = (string)status.Invoke(form, missing);
-            Require(a.StartsWith("Found") && (Color)found[1] == Palette.Green && b == "Folder not found" && (Color)missing[1] == Palette.Red, "Library folder status is wrong: " + a + " / " + b);
+            Require(a == "Read after Save settings" && (Color)found[1] == Palette.Green && b == "Folder not found" && (Color)missing[1] == Palette.Red, "Library folder status is wrong: " + a + " / " + b);
             var remove = Get<FlatButton>(form, "removeLibraryButton");
             libraries.SelectedIndex = -1; Application.DoEvents();
             Require(!remove.Enabled, "Remove is enabled without a selected library.");
@@ -539,11 +544,9 @@ namespace SlotsInstaller
             "ConvertForm.AskRecycle",       // 1.0.20 the second question before the originals go to the Recycle Bin (the user: "offer the user to delete the original RARs")
         };
         // 2.4.1: modal windows (Form.ShowDialog). Each is opened by the user's own click to view or edit something,
-        // except OutfitSetsForm.Confirm (a saved copy deleted for good, no Undo). Only the welcome opens on its own, once.
+        // except OutfitSetsForm.Confirm (a saved copy deleted for good, no Undo). None opens on its own (1.8: no welcome, no tours).
         internal static readonly string[] WindowAllowList =
         {
-            "WelcomeForm.ShowWelcome",      // 1.0.11 the welcome: once at the first start, then gear → Welcome (Esc / Close)
-            "TourForm.Run",                 // 1.0.15 the tours: once per page at first use, then gear → Take the tour (Esc / Skip tour)
             "AddPartsForm.Choose",          // 1.0.6 Add to outfit: pick the installed outfit and the parts (Cancel changes nothing)
             "AddedPartsForm.Choose",        // 1.0.18 Added parts: reorder or remove what other mods added to one outfit (Cancel changes nothing; Save has Undo)
             "RecipeBuilderForm.Choose",     // 1.0.18 New recipe: fighter, base, parts on top, what overrides what (Cancel saves nothing)
@@ -563,6 +566,9 @@ namespace SlotsInstaller
             "MainForm.ShowCurrentReport",   // Health (Replace original): the full report; the inspector shows the summary inline
             "MainForm.ShowPresetsWindow",   // Presets…
             "MainForm.ConvertArchives",     // 1.0.20 Convert RAR and 7Z to ZIP: the progress window (Cancel stops after the mod being converted)
+            "OutfitSetsForm.AskSwitch",     // 1.8 Switch to a preset: what turns on and off (Cancel changes nothing; Switch has Undo)
+            "OutfitSetsForm.AddMods",       // 1.8 a preset's Add mods: tick installed mods (Cancel changes nothing; Add has Undo)
+            "MainForm.NewPresetFromSelection", // 1.8 Installed → right-click → Add to preset → New preset: its name (Cancel saves nothing)
             "OutfitSetsForm.Confirm",       // Delete saved copy: permanent (no Undo)
             "OutfitSetsForm.ShowPresets",   // Presets… (older entry point kept for callers without the replace engine)
             "RecoveryForm.ShowRecovery",    // Recover…
@@ -580,125 +586,8 @@ namespace SlotsInstaller
             report.Add("PASS: popups only on the allow-list (" + sites.Count + " call sites: " + String.Join(", ", sites) + ")" + (gone.Count > 0 ? "; allow-list entries no longer used: " + String.Join(", ", gone) : ""));
         }
 
-        // 1.0.11 welcome: three topics (tabs, arrows, Back / Next / Done), sized for the tallest topic so nothing is cut;
-        // never opens by itself in a headless window. Renders each topic for review.
-        private static void CheckWelcome(MainForm form, string root, List<string> report)
-        {
-            Require(Application.OpenForms.OfType<WelcomeForm>().Count() == 0, "the welcome opened by itself in a check window");
-            using (var welcome = new WelcomeForm())
-            {
-                welcome.ShowInTaskbar = false; welcome.Opacity = 0; welcome.Show(form); Application.DoEvents();
-                var page = (WelcomePage)welcome.Controls.Find("welcomePage", true).Single();
-                Func<string, FlatButton> button = delegate(string name) { return (FlatButton)welcome.Controls.Find(name, true).Single(); };
-                Require(page.Height >= page.TallestHeight(), "welcome cut short: " + page.Height + " < " + page.TallestHeight());
-                Require(welcome.FormBorderStyle == FormBorderStyle.None && welcome.Controls.Find("welcomeDismiss", true).Length == 1, "the welcome has window chrome or no ✕");
-                // The user's header: the app icon and a plain title with "(SLM)", not cut off.
-                Label title = (Label)welcome.Controls.Find("welcomeTitle", true).Single(); PictureBox icon = (PictureBox)welcome.Controls.Find("welcomeIcon", true).Single();
-                Require(title.Text == "Welcome to Slotsloader Manager (SLM)" && title.PreferredWidth <= title.Width && icon.Image != null && icon.Image.Width == DpiMetrics.Px(welcome, 20), "welcome header: '" + title.Text + "' " + title.PreferredWidth + "/" + title.Width + ", icon " + (icon.Image == null ? "none" : icon.Image.Width.ToString()));
-                // How it looks over the app: the main window under ShowWelcome's black layer (DimOpacity), the card centred.
-                if (TestTier.Render)
-                using (var shot = new Bitmap(form.ClientSize.Width, form.ClientSize.Height))
-                using (var card = new Bitmap(welcome.Width, welcome.Height))
-                {
-                    form.DrawToBitmap(shot, new Rectangle(Point.Empty, shot.Size)); welcome.DrawToBitmap(card, new Rectangle(Point.Empty, card.Size));
-                    using (Graphics g = Graphics.FromImage(shot))
-                    {
-                        using (var dim = new SolidBrush(Color.FromArgb((int)Math.Round(255 * WelcomeForm.DimOpacity), Color.Black))) g.FillRectangle(dim, 0, 0, shot.Width, shot.Height);
-                        g.DrawImage(card, (shot.Width - card.Width) / 2, (shot.Height - card.Height) / 2);
-                    }
-                    shot.Save(Path.Combine(root, "welcome-overlay-" + welcome.DeviceDpi + ".png"), ImageFormat.Png);
-                }
-                for (int i = 0; i < WelcomeForm.Topics.Length; i++)
-                {
-                    bool last = i == WelcomeForm.Topics.Length - 1;
-                    Require(welcome.Index == i && button("welcomeNext").Text == (last ? "Done" : "Next"), "welcome topic " + i + " button");
-                    Require(page.AccessibleName == WelcomeForm.Topics[i].Tab + ": " + WelcomeForm.Topics[i].Title, "welcome accessible name: " + page.AccessibleName);
-                    if (TestTier.Render) using (var b = new Bitmap(welcome.Width, welcome.Height)) { welcome.DrawToBitmap(b, new Rectangle(Point.Empty, b.Size)); b.Save(Path.Combine(root, "welcome-" + (i + 1) + "-" + welcome.DeviceDpi + ".png"), ImageFormat.Png); }
-                    if (!last) button("welcomeNext").PerformClick(); Application.DoEvents();
-                }
-                page.Index = 0; Application.DoEvents();
-                Require(welcome.Index == 0, "welcome back to the first topic");
-                // Only ✕ and Next / Done (1.0.11, the user), both compact.
-                Require(welcome.Controls.Find("welcomeBack", true).Length == 0 && welcome.Controls.Find("welcomeClose", true).Length == 0, "the welcome still has Back or Close");
-                Require(button("welcomeNext").Height <= DpiMetrics.Px(welcome, 32) && button("welcomeDismiss").Height <= DpiMetrics.Px(welcome, 26), "welcome buttons too tall: " + button("welcomeNext").Height + " / " + button("welcomeDismiss").Height);
-                button("welcomeNext").PerformClick(); button("welcomeNext").PerformClick(); button("welcomeNext").PerformClick(); Application.DoEvents();
-                Require(welcome.IsDisposed || !welcome.Visible, "Done did not close the welcome");
-            }
-            report.Add("PASS: welcome (1.0.11): a borderless card with ✕, three topics with tabs, Next / Done (no Back or Close); sized to the tallest topic; never opens by itself in a check window; renders welcome-1..3.png and welcome-overlay.png.");
-        }
-
-        // 1.0.15 tours (Tours.cs, MainFormTours.cs): every step outlines a visible control inside the window, its card fits
-        // the window without covering that control, Back from step 2 and Done on the last; never opens by itself in a
-        // check window. Renders each step over the window (tour-<id>-<n>-<dpi>.png) for review.
-        private static void CheckTours(MainForm form, string root, List<string> report)
-        {
-            Require(Application.OpenForms.OfType<TourForm>().Count() == 0, "a tour opened by itself in a check window");
-            var counts = new List<string>();
-            foreach (Tour tour in new[] { form.LibraryTour(), form.InstalledTour(), form.SettingsTour() })
-            {
-                List<TourStep> steps = TourForm.Applicable(form, tour);
-                int expected = tour.Id == MainForm.InstalledTourId ? 3 : tour.Steps.Count;   // Installed: rows from elsewhere and Reapply only when there are such rows
-                Require(steps.Count >= expected && steps.Count <= tour.Steps.Count, "tour " + tour.Id + ": " + steps.Count + " of " + tour.Steps.Count + " steps apply");
-                using (var card = new TourForm(form, steps))
-                {
-                    card.ShowInTaskbar = false; card.Opacity = 0; card.ShowStep(0); card.Show(form); Application.DoEvents();
-                    Func<string, Control> part = delegate(string name) { return card.Controls.Find(name, true).Single(); };
-                    for (int i = 0; i < steps.Count; i++)
-                    {
-                        card.ShowStep(i); Application.DoEvents();
-                        string context = "tour " + tour.Id + " step " + (i + 1) + " '" + steps[i].Title + "'";
-                        Rectangle client = form.ClientRectangle;
-                        Require(!card.Hole.IsEmpty && client.Contains(card.Hole), context + ": outline " + card.Hole + " outside the window " + client);
-                        Require(client.Contains(card.CardBounds), context + ": card " + card.CardBounds + " outside the window " + client);
-                        Require(!card.CardBounds.IntersectsWith(card.Hole), context + ": card " + card.CardBounds + " covers the outlined control " + card.Hole);
-                        Require(part("tourNext").Text == (i == steps.Count - 1 ? "Done" : "Next") && part("tourBack").Visible == (i > 0) && part("tourSkip").Visible, context + ": buttons");
-                        Require(steps[i].Body.All(line => !line.Contains("—")), context + ": an em-dash in the copy");
-                        if (TestTier.Render) RenderTour(form, card, Path.Combine(root, "tour-" + tour.Id + "-" + (i + 1) + "-" + form.DeviceDpi + ".png"));
-                    }
-                    ((FlatButton)part("tourNext")).PerformClick(); Application.DoEvents();
-                    Require(card.IsDisposed || !card.Visible, "tour " + tour.Id + ": Done did not close it");
-                }
-                counts.Add(tour.Id + " " + steps.Count);
-            }
-            report.Add("PASS: tours (1.0.15): every step outlines a control inside the window and its card fits without covering it; Back / Next / Done; never opens by itself (" + String.Join(", ", counts) + " steps); renders tour-<id>-<n>.png.");
-        }
-
-        // The window as the tour shows it: dimmed except the outlined control, the accent ring, the card (and pointer).
-        private static void RenderTour(MainForm form, TourForm card, string file)
-        {
-            using (var window = new Bitmap(form.Width, form.Height))
-            using (var shot = new Bitmap(form.ClientSize.Width, form.ClientSize.Height))
-            using (var cardImage = new Bitmap(card.Width, card.Height))
-            {
-                form.DrawToBitmap(window, new Rectangle(Point.Empty, window.Size));
-                Point origin = form.PointToScreen(Point.Empty); origin.Offset(-form.Left, -form.Top);
-                card.DrawToBitmap(cardImage, new Rectangle(Point.Empty, cardImage.Size));
-                using (Graphics g = Graphics.FromImage(shot))
-                {
-                    g.DrawImage(window, -origin.X, -origin.Y);
-                    g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-                    using (var cut = new System.Drawing.Drawing2D.GraphicsPath { FillMode = System.Drawing.Drawing2D.FillMode.Alternate })
-                    using (var hole = Glyphs.Rounded(card.Hole, DpiMetrics.Px(form, 8)))
-                    using (var dim = new SolidBrush(Color.FromArgb((int)Math.Round(255 * WelcomeForm.DimOpacity), Color.Black)))
-                    using (var ring = new Pen(Palette.Accent, Math.Max(2, DpiMetrics.Px(form, 3))))
-                    {
-                        cut.AddRectangle(new Rectangle(Point.Empty, shot.Size)); cut.AddPath(hole, false);
-                        g.FillPath(dim, cut); g.DrawPath(ring, hole);
-                    }
-                    Rectangle at = form.RectangleToClient(card.Bounds);
-                    using (var shape = (System.Drawing.Drawing2D.GraphicsPath)card.Shape.Clone())
-                    using (var move = new System.Drawing.Drawing2D.Matrix())
-                    {
-                        move.Translate(at.X, at.Y); shape.Transform(move);
-                        g.SetClip(shape); g.DrawImage(cardImage, at.X, at.Y); g.ResetClip();
-                    }
-                }
-                shot.Save(file, ImageFormat.Png);
-            }
-        }
-
         // 1.0.11 Help (gear → Help, F1): every topic of docs/HELP.md in the list and readable in the article (rendered for
-        // review), Previous / Next in order, search narrows the list, the welcome's Help link, Show welcome in Settings.
+        // review), Previous / Next in order, search narrows the list.
         private static void CheckHelp(MainForm form, string root, List<string> report)
         {
             List<HelpTopic> topics = HelpDocument.Topics;
@@ -757,21 +646,8 @@ namespace SlotsInstaller
             Call(form, "RunShortcut", ShortcutAction.HelpPage); Application.DoEvents();
             Require(article.Topic == topics[topics.Count / 2] && scroll.Offset == resumeOffset, "reopening Help: " + article.Topic.Title + " at " + scroll.Offset + " (was " + resumeOffset + ")");
             Require((string)typeof(MainForm).GetProperty("HelpResumeTopic", PrivateInstance).GetValue(form, null) == article.Topic.Title, "the view settings would not resume this topic");
-            // The welcome's footer link closes it and asks for Help; Settings → General has Show welcome.
-            using (var welcome = new WelcomeForm())
-            {
-                welcome.ShowInTaskbar = false; welcome.Opacity = 0; welcome.Show(form); Application.DoEvents();
-                Control link = welcome.Controls.Find("welcomeHelp", true).Single();
-                Require(link.Text == "Help and troubleshooting (F1)" && link.Visible, "the welcome's Help link: '" + link.Text + "'");
-                Control nextButton = welcome.Controls.Find("welcomeNext", true).Single();
-                int linkMiddle = link.Top + link.Height / 2, nextMiddle = nextButton.Top + nextButton.Height / 2;
-                Require(Math.Abs(linkMiddle - nextMiddle) <= DpiMetrics.Px(welcome, 2) && ((Label)link).PreferredWidth <= link.Width, "the Help link is not on Next's line or is cut: middles " + linkMiddle + " / " + nextMiddle);
-                typeof(Control).GetMethod("OnClick", PrivateInstance).Invoke(link, new object[] { EventArgs.Empty }); Application.DoEvents();
-                Require(welcome.HelpRequested && (welcome.IsDisposed || !welcome.Visible), "the welcome's Help link did not close it and ask for Help: requested " + welcome.HelpRequested + ", visible " + (!welcome.IsDisposed && welcome.Visible));
-            }
-            Require(AllControls(Get<Panel>(form, "settingsPage")).OfType<FlatButton>().Any(b => b.Text == "Show welcome"), "Settings → General has no Show welcome");
             Call(form, "ShowPage", Get<Panel>(form, "libraryPage")); Application.DoEvents();
-            report.Add("PASS: Help (1.0.11): F1 / gear → Help opens " + topics.Count + " topics in " + topics.Select(t => t.Group).Distinct().Count() + " groups (rendered in help\\), each article whole, search narrows the list, the welcome's Help link, Settings → General → Show welcome.");
+            report.Add("PASS: Help (1.0.11): F1 / gear → Help opens " + topics.Count + " topics in " + topics.Select(t => t.Group).Distinct().Count() + " groups (rendered in help\\), each article whole, search narrows the list.");
         }
 
         private static void CheckNoTooltips(MainForm form, List<string> report)
@@ -802,7 +678,7 @@ namespace SlotsInstaller
                     Require(under.Top >= button.Bottom && under.Left == button.Left && seen.Contains(under), "a hover at " + under + ", button " + button);
                 }
             var found = new List<string>();
-            foreach (string page in new[] { "libraryPage", "installedPage", "settingsPage", "assistantPagePanel" })
+            foreach (string page in new[] { "libraryPage", "installedPage", "settingsPage" })
             {
                 FieldInfo field = typeof(MainForm).GetField(page, PrivateInstance);
                 if (field == null) continue;

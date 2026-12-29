@@ -18,7 +18,7 @@ namespace SlotsInstaller
         public string Format = "sf6-installer-view-v2";
         public int Dpi = 96;
         public bool HasBounds, Maximized, InstalledOnly, OverridesOnly;
-        public int X, Y, Width, Height, LibraryWidth, InstalledWidth;
+        public int X, Y, Width, Height, LibraryWidth, InstalledWidth, DetailsWidth;   // logical px; LibraryWidth and DetailsWidth 0 = automatic
         public string Page = "Library", Search = "", Character = "";
         // 2.2.0 library dropdown: read once into SelectedLibraries (when still configured), never written again.
         // The 2.2.0 ModType/ArchiveFormat and the 2.3.0 test-build Costume values are no longer read or written.
@@ -44,15 +44,12 @@ namespace SlotsInstaller
         public string InstallWay;   // 3 Dec 2026: what the split Install all variants button does, "one" = Install as one outfit; else all variants
         // 1.0.8: MY FILTERS chips showing only their matches / hiding them, by filter id (LibraryFilters.cs).
         public List<string> FiltersOnly = new List<string>(), FiltersHidden = new List<string>();
-        // 1.0.11: the welcome (WelcomeForm) was shown; missing in older files, so updating users see it once too.
-        public bool WelcomeSeen;
-        // 1.0.15: the tours that ran ("library", "installed", "settings"; MainFormTours.cs); missing in older files.
-        public List<string> ToursSeen = new List<string>();
         // 1.0.11: where Help resumes: the topic's title and the article's scroll offset (logical pixels).
         public string HelpTopic = "";
         public int HelpOffset;
         // 1.0.24 (the user: "by default just open last opened fighter"): the fighter the Random list showed last; missing = none.
         public string RandomListFighter = "";
+        public int TileSize;   // 1.8: the fighter tiles' width in logical pixels (FighterGrid.TileSize); 0 or missing = default
         internal static ViewPreferences Load(string file)
         {
             try
@@ -94,12 +91,11 @@ namespace SlotsInstaller
         // 1.0.15: the library starts at 330 (was 250; the user picked it from renders): few users find the splitter,
         // and long mod names were cut. Until the splitter is dragged the width follows the window (DefaultLibraryFor),
         // so a small window keeps room for the options.
-        internal const int DefaultLibraryWidth=330, OldDefaultLibraryWidth=250;
-        private int libraryLogicalWidth=DefaultLibraryWidth, installedLogicalWidth=650;
-        private bool libraryWidthChosen;
+        internal const int DefaultLibraryWidth=330, OldDefaultLibraryWidth=250, DefaultInstalledWidth=650;
+        private int installedLogicalWidth=DefaultInstalledWidth;
         private readonly List<Action> dpiLayouts = new List<Action>();
         private readonly List<Tuple<TableLayoutPanel,float[],float[]>> tableMetrics=new List<Tuple<TableLayoutPanel,float[],float[]>>();
-        private SplitContainer librarySplit, installedSplit;
+        private PaneSplit librarySplit, installedSplit, detailSplit;   // detailSplit: MainFormDetailSplit.cs
         private ViewPreferences viewPreferences;
         private bool rememberView, lastMaximized, viewSaveErrorLogged;
         private string lastMainPage = "Library";
@@ -152,6 +148,7 @@ namespace SlotsInstaller
         private ListView modList, installedList, fileList;
         private PaddedTextField search, outfitName, settingsGame, settingsSevenZip;
         private Action showSevenZipNote;   // 1.0.11
+        private Action showLibrariesNote;   // 1.8
         private NoteTextBox installedHelp;
         private Label installedSelectionCount;
         private FlatButton selectAllInstalledButton, clearInstalledSelectionButton, presetsButton;
@@ -190,24 +187,6 @@ namespace SlotsInstaller
         private readonly Dictionary<string, int> measuredWidths = new Dictionary<string, int>();
         private int measuredDpi;
         private readonly Dictionary<string, string> libraryFolderStatus = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        // 1.6 Assistant tab and its Settings section.
-        private AssistantPage assistantPage;
-        private FlatButton navAssistant;
-        private PaddedTextField settingsApiKey;
-        private Label settingsKeyStatus, settingsClaudeStatus;
-        private FlatButton saveKeyButton, removeKeyButton, testKeyButton;
-        private ComboBox settingsModel, settingsEffort;
-        private CheckBox settingsAutoApply;
-        private bool loadingClaudeSettings;
-        // 2.4.1: Settings → General → "Show Assistant tab". The page is built the first time it is shown while the
-        // tab is on; until then no conversation, tools or knowledge pack exist. The settings and key store are
-        // the window's, so the Settings card works without the page.
-        private AssistantSettings assistantSettings;
-        private AssistantKeyStore assistantKeys;
-        private bool assistantTabShown;
-        private CheckBox settingsShowAssistant;
-        private readonly List<Control> claudeDetails = new List<Control>(), claudeRows = new List<Control>();
-        private ToolStripItem assistantShortcutItem;
         private Panel pagesPanel;
 
         internal MainForm(AppConfig config)
@@ -215,8 +194,7 @@ namespace SlotsInstaller
             SuspendLayout();
             this.config = config;
             StageMods.LibraryGameRoot = delegate { return this.config.GameRoot; };   // 25 Nov 2026: PAK stage mods are listed as Stage (StageMods.cs)
-            assistantSettings = AssistantSettings.Load(AppConfig.DataDir); assistantKeys = new AssistantKeyStore(AppConfig.DataDir);
-            assistantTabShown = AssistantSettings.ResolveShowTab(AppConfig.DataDir, assistantSettings);
+            StartAssistant();   // MainFormAssistantHooks.cs
             // 1.1: the version as written (two parts allowed), like About.
             Text = "Slotsloader Manager · " + UpdateCheck.ShortVersion(SafeHttp.AppVersion());
             AppBranding.Apply(this);
@@ -241,7 +219,7 @@ namespace SlotsInstaller
             ApplyDpiMetrics();
             DpiChanged += delegate { BeginInvoke((MethodInvoker)delegate { pagesLaidOut.Clear(); ApplyDpiMetrics(); }); };
             UpdateLocation();
-            CloakUntilPainted();   // 1.0.11 (MainFormStartPaint.cs): its Shown hook must come before the welcome's
+            CloakUntilPainted();   // 1.0.11 (MainFormStartPaint.cs): its Shown hook comes first
             WireViewPersistence();
             WireDropTarget();
             WireUninstallKeys();   // 2.5.2 (MainFormKeys.cs)
@@ -251,14 +229,9 @@ namespace SlotsInstaller
             {
                 if (!Program.Headless && screenshotFile==null) { RestoreSplitters(); rememberView=true; }
                 if (firstLoad) { firstLoad = false; if (screenshotFile != null && !screenshotAvailableSize) ClientSize = new Size(Px(1460), Px(920)); RefreshLibrary(); }
-                // 1.0.11: the welcome once, over the opened window (marked seen first, so a crash doesn't bring it back).
-                // 1.0.15: then the Mod library tour, unless the welcome's Help link was used (it runs at the next start).
-                if (rememberView && viewPreferences != null && !viewPreferences.WelcomeSeen)
-                    BeginInvoke((MethodInvoker)delegate { viewPreferences.WelcomeSeen = true; SaveView(); if (!WelcomeForm.ShowWelcome(this, ShowHelp)) StartTour(LibraryTourId, true); });
-                else if (rememberView) BeginInvoke((MethodInvoker)delegate { StartTour(LibraryTourId, true); });
             };
-            FormClosing += delegate { SaveView(); if (assistantPage != null) assistantPage.Shutdown(); };
-            FormClosed += delegate { if (filterMatchCancel != null) filterMatchCancel.Cancel(); StopReadAhead(false); ClearPreviewCache(); if (previewImage != null) previewImage.Dispose(); if (hoverTimer != null) hoverTimer.Dispose(); if (portraitLoad != null) portraitLoad.Cancel(); };
+            FormClosing += delegate { SaveView(); AssistantShutdown(); };
+            FormClosed += delegate { StopMusic(); if (filterMatchCancel != null) filterMatchCancel.Cancel(); StopReadAhead(false); ClearPreviewCache(); if (previewImage != null) previewImage.Dispose(); if (hoverTimer != null) hoverTimer.Dispose(); if (portraitLoad != null) portraitLoad.Cancel(); };
             Disposed += delegate { if (hoverTimer != null) hoverTimer.Dispose(); viewSaveTimer.Dispose(); searchTimer.Dispose(); };
         }
 
@@ -302,12 +275,14 @@ namespace SlotsInstaller
         {
             if (componentVersion == null) return;
             Padding pad = componentTitle.Padding;
+            int music = OverlayScroller.OwnVisible(musicButton) ? musicButton.Width + Px(8) : 0;   // 30 Dec 2026: Play, right of it (MainFormMusic.cs)
+            musicButton.Location = new Point(componentTitle.ClientSize.Width - musicButton.Width, Math.Max(0, componentTitle.ClientSize.Height - musicButton.Height - Px(3)));
             int width = !componentVersion.Visible ? 0 : Math.Min(TextRenderer.MeasureText(componentVersion.Text, componentVersion.Font).Width + Px(4), componentTitle.ClientSize.Width * 2 / 5);
             // On the title's baseline (each font's ascent), never below the row: the row clips anything lower.
             int top = pad.Top + Math.Max(0, Ascent(componentTitle.Font) - Ascent(componentVersion.Font));
             top = Math.Max(0, Math.Min(top, componentTitle.ClientSize.Height - componentVersion.Font.Height));
-            componentVersion.Bounds = new Rectangle(componentTitle.ClientSize.Width - width, top, width, Math.Max(1, componentTitle.ClientSize.Height - top));
-            componentTitle.Padding = new Padding(pad.Left, pad.Top, width == 0 ? 0 : width + Px(10), pad.Bottom);   // a long title ends in "…" before it
+            componentVersion.Bounds = new Rectangle(componentTitle.ClientSize.Width - music - width, top, width, Math.Max(1, componentTitle.ClientSize.Height - top));
+            componentTitle.Padding = new Padding(pad.Left, pad.Top, width == 0 ? music : width + Px(10) + music, pad.Bottom);   // a long title ends in "…" before it
         }
         private void CaptureTableMetrics(Control root)
         {
@@ -325,7 +300,7 @@ namespace SlotsInstaller
             }
             // Invisible pages are docked only when first shown. Apply their
             // splitter minimums after they have a real client extent.
-            if(librarySplit.Width>=Px(952)) {librarySplit.SplitterWidth=Px(12);librarySplit.Panel1MinSize=Px(220);librarySplit.Panel2MinSize=Px(720);RestoreSplitter(librarySplit,Px(libraryWidthChosen ? libraryLogicalWidth : DefaultLibraryFor()));}
+            if(librarySplit.Width>=Px(952)) {librarySplit.SplitterWidth=Px(12);librarySplit.Panel1MinSize=Px(220);librarySplit.Panel2MinSize=Px(LeastDetailPanel);librarySplit.Place(DefaultLibraryFor());}
             if(installedSplit.Width>=Px(768)) {installedSplit.SplitterWidth=Px(18);installedSplit.Panel1MinSize=Px(460);installedSplit.Panel2MinSize=Px(290);RestoreSplitter(installedSplit,Px(installedLogicalWidth));}
             componentTree.ItemHeight=Px(32); componentTree.Indent=0;   // 1.0.19 (the user: "yes no indent")
             foreach(var list in new[]{modList,installedList,fileList,batchList})   // 1.0.6: the queue list too
@@ -336,8 +311,8 @@ namespace SlotsInstaller
             }
             if(settingsLibraries.ItemHeight!=Px(50)) settingsLibraries.ItemHeight=Px(50);
             foreach(Action layout in dpiLayouts) layout();
-            foreach(var field in new[]{search,installedSearch,outfitName,settingsGame,settingsSevenZip,settingsApiKey})field.LayoutEditor();
-            if (assistantPage != null) assistantPage.ApplyDpi();
+            foreach(var field in new[]{search,installedSearch,outfitName,settingsGame,settingsSevenZip})field.LayoutEditor();
+            AssistantDpi();
             componentTree.Invalidate(); modList.Invalidate(); installedList.Invalidate(); if(batchList!=null) batchList.Invalidate();
             applyingDpi=false;
         }
@@ -348,13 +323,15 @@ namespace SlotsInstaller
             viewSaveTimer.Tick+=delegate {SaveView();};
             LocationChanged+=delegate { QueueViewSave(); };
             SizeChanged+=delegate { if (WindowState!=FormWindowState.Minimized) lastMaximized=WindowState==FormWindowState.Maximized; QueueViewSave(); };
-            librarySplit.SplitterMoved+=delegate {if(!applyingDpi) libraryLogicalWidth=(int)Math.Round(librarySplit.SplitterDistance*96.0/DeviceDpi);QueueViewSave();};
-            // 1.0.15: SplitterMoving fires only for a drag (mouse or keyboard); until then the width follows the window.
-            librarySplit.SplitterMoving+=delegate {libraryWidthChosen=true;};
-            librarySplit.SizeChanged+=delegate {if(!libraryWidthChosen && dpiLayoutReady && !applyingDpi && librarySplit.Width>=Px(952)) {applyingDpi=true;try{RestoreSplitter(librarySplit,Px(DefaultLibraryFor()));}finally{applyingDpi=false;}}};
+            // 1.0.15: until the splitter is dragged the width follows the window; 1.8: a dragged one comes back with the room for it.
+            librarySplit.SplitterMoved+=delegate {QueueViewSave();};
+            librarySplit.SizeChanged+=delegate {if(dpiLayoutReady && !applyingDpi && librarySplit.Width>=Px(952)) librarySplit.Place(DefaultLibraryFor());};
+            librarySplit.AutoWidth+=delegate {librarySplit.Place(DefaultLibraryFor());QueueViewSave();};
+            detailSplit.SplitterMoved+=delegate {QueueViewSave();}; detailSplit.AutoWidth+=delegate {LayoutDetails();QueueViewSave();};
+            installedSplit.AutoWidth+=delegate {RestoreSplitter(installedSplit,Px(DefaultInstalledWidth));};
             installedSplit.SplitterMoved+=delegate {if(!applyingDpi) installedLogicalWidth=(int)Math.Round(installedSplit.SplitterDistance*96.0/DeviceDpi);QueueViewSave();};
             installedState.SelectedIndexChanged+=delegate {QueueViewSave();};
-            filterPanel.FiltersChanged+=delegate {QueueViewSave();};
+            filterPanel.FiltersChanged+=delegate {QueueViewSave();}; filterPanel.TileSizeChanged+=delegate {QueueViewSave();};
             search.TextChanged+=delegate {QueueViewSave();}; installedSearch.TextChanged+=delegate {QueueViewSave();};
             overridesOnly.CheckedChanged+=delegate {QueueViewSave();};
         }
@@ -380,7 +357,7 @@ namespace SlotsInstaller
             return new ViewPreferences {
                 Dpi=DeviceDpi, HasBounds=bounds.Width>0 && bounds.Height>0, X=bounds.X,Y=bounds.Y,Width=bounds.Width,Height=bounds.Height,
                 Maximized=WindowState==FormWindowState.Maximized || (WindowState==FormWindowState.Minimized && lastMaximized),
-                LibraryWidth=libraryWidthChosen ? (int)Math.Round(librarySplit.SplitterDistance*96.0/DeviceDpi) : 0,InstalledWidth=(int)Math.Round(installedSplit.SplitterDistance*96.0/DeviceDpi),Page=lastMainPage,
+                LibraryWidth=librarySplit.Chosen,DetailsWidth=detailSplit.Chosen,InstalledWidth=(int)Math.Round(installedSplit.SplitterDistance*96.0/DeviceDpi),Page=lastMainPage,
                 Search=search.Text,Character=SingleFighterName(),
                 InstalledOnly=filterPanel.InstalledOn,OverridesOnly=overridesOnly.Checked,
                 InstalledSearch=installedSearch.Text,InstalledCharacter=SavedInstalledCharacters(),InstalledState=Convert.ToString(installedState.SelectedItem),
@@ -390,10 +367,9 @@ namespace SlotsInstaller
                 CodeKinds=LibraryCode.Order.Where(CodeKindsSelectedOrPending().Contains).ToList(),
                 LibrarySort=LibrarySorting.Code(librarySort),LibrarySortOrder=librarySortAscending ? "asc" : "desc",InstalledSort=InstalledSortCode(installedSort),InstalledSortOrder=installedSortAscending ? "asc" : "desc",LibraryNames=libraryFileNames ? "file" : "name",DeepSearch=DeepSearchOn,HideAddons=hideAddonRows,AddonMode=addonMode,InstallWay=oneOutfitWay ? "one" : null,
                 FiltersOnly=CustomIds(CustomFilterState.Only),FiltersHidden=CustomIds(CustomFilterState.Hide),
-                WelcomeSeen=viewPreferences!=null && viewPreferences.WelcomeSeen,
-                ToursSeen=viewPreferences!=null && viewPreferences.ToursSeen!=null ? viewPreferences.ToursSeen : new List<string>(),
                 HelpTopic=HelpResumeTopic ?? "",HelpOffset=HelpResumeOffset,
-                RandomListFighter=LastRandomListFighter
+                RandomListFighter=LastRandomListFighter,
+                TileSize=filterPanel.TileSize==FighterGrid.DefaultSize ? 0 : filterPanel.TileSize
             };
         }
         // Older builds read one character name; keep it meaningful when exactly one fighter is selected.
@@ -425,16 +401,17 @@ namespace SlotsInstaller
             search.Text=saved.Search ?? "";
             overridesOnly.Checked=saved.OverridesOnly;
             installedSearch.Text=saved.InstalledSearch ?? ""; RestoreInstalledCharacters(saved.InstalledCharacter); SelectPreference(installedState,saved.InstalledState);
+            filterPanel.TileSize=saved.TileSize>0 ? saved.TileSize : FighterGrid.DefaultSize;   // 1.8
             RestoreFilterPanel(saved);
             RestoreLibraryView(saved);   // 1.0.6: Name · File and Deep search
             RestoreLibrarySort(saved);
             RestoreInstalledSort(saved);   // 2.5.5 (FillInstalled runs with the next refresh)
-            // 2.4.1: a saved Assistant view opens Mod library while the tab is hidden.
-            ShowPage(saved.Page=="Installed" ? installedPage : saved.Page=="Assistant" && assistantTabShown ? (Panel)EnsureAssistantPage() : libraryPage);
+            ShowPage(saved.Page=="Installed" ? installedPage : libraryPage);
+            RestoreAssistant(saved.Page);
             // 2.5.4: Filters are open at every start (the saved open/closed state is no longer used). On a saved Installed
-            // or Assistant page the panel is open, without switching page, for when the library is shown.
+            // page the panel is open, without switching page, for when the library is shown.
             if(currentPage==libraryPage) ShowFilters(true,false);
-            else {choicesHost.Visible=false;filterPanel.Visible=true;portraitsRequested=true;EnsurePortraits(false);UpdateFilterButton();}
+            else {choicesHost.Visible=false;filterPanel.Visible=true;packageTitle.Visible=false;portraitsRequested=true;EnsurePortraits(false);UpdateFilterButton();}
             if(saved.Maximized) WindowState=FormWindowState.Maximized;
             lastMaximized=saved.Maximized;
         }
@@ -454,7 +431,8 @@ namespace SlotsInstaller
             if(viewPreferences==null) return;
             // Until 1.0.15 every saved view had a width, dragged or not; one within DPI rounding of the old default was
             // never dragged. Since 1.0.15 an undragged library saves 0.
-            if(viewPreferences.LibraryWidth>0 && Math.Abs(viewPreferences.LibraryWidth-OldDefaultLibraryWidth)>2) {libraryLogicalWidth=viewPreferences.LibraryWidth;libraryWidthChosen=true;}
+            if(viewPreferences.LibraryWidth>0 && Math.Abs(viewPreferences.LibraryWidth-OldDefaultLibraryWidth)>2) librarySplit.Chosen=viewPreferences.LibraryWidth;
+            detailSplit.Chosen=Math.Max(0,Math.Min(viewPreferences.DetailsWidth,10000));
             if(viewPreferences.InstalledWidth>0) installedLogicalWidth=viewPreferences.InstalledWidth;
             ApplyDpiMetrics();
         }
@@ -466,7 +444,7 @@ namespace SlotsInstaller
 #if CHECKS
         internal void ConfigureScreenshot(string outputFile, string source, string page, bool availableSize)
         {
-            screenshotFile = Path.GetFullPath(outputFile);
+            screenshotFile = Path.GetFullPath(outputFile); ExtraWaitsForTools = true;
             screenshotSource = source;
             screenshotPage = page;
             screenshotAvailableSize = availableSize;
@@ -479,7 +457,7 @@ namespace SlotsInstaller
         private void BuildWindow()
         {
             Panel status = new Panel { Dock = DockStyle.Bottom, Height = 30, BackColor = Palette.Sidebar, Padding = new Padding(18, 0, 18, 0) };
-            statusText = new Label { UseMnemonic=false, Dock = DockStyle.Fill, Text = "Ready", TextAlign = ContentAlignment.MiddleLeft, ForeColor = Palette.Muted, Font = Palette.Small };
+            statusText = new Label { UseMnemonic=false, Dock = DockStyle.Fill, Text = "", TextAlign = ContentAlignment.MiddleLeft, ForeColor = Palette.Muted, Font = Palette.Small };
             statusProgress = new ProgressBar { Dock = DockStyle.Right, Width = 150, Height = 6, Style = ProgressBarStyle.Marquee, MarqueeAnimationSpeed = 30, Visible = false };
             cancelWork=Button("Cancel",false,78,delegate {if(activeOperation!=null) {activeOperation.Cancel();cancelWork.Enabled=false;statusText.Text="Cancelling… finishing the current safe step.";}});
             cancelWork.Dock=DockStyle.Right;cancelWork.Font=Palette.Small;cancelWork.Visible=false;
@@ -490,7 +468,6 @@ namespace SlotsInstaller
             FlowLayoutPanel headerActions = new FlowLayoutPanel { Dock = DockStyle.Left, Width = 448, FlowDirection = FlowDirection.LeftToRight, WrapContents = false, Padding = Padding.Empty };
             navLibrary = Button("Mod library", false, 116, delegate { ShowPage(libraryPage); });
             navInstalled = Button("Installed", false, 104, delegate { ShowPage(installedPage); RefreshInstalled(); });
-            navAssistant = Button("Assistant", false, 108, delegate { ShowAssistant(); });
             ContextMenuStrip toolsMenu = new ContextMenuStrip { BackColor = Palette.Surface, ForeColor = Palette.Text, ShowImageMargin = false, Font = Palette.Normal };
             toolsMenu.Renderer = new ToolStripProfessionalRenderer(new DarkMenuColors());
             ToolStripMenuItem settingsItem = new ToolStripMenuItem("Settings", null, delegate { RunShortcut(ShortcutAction.SettingsPage); }) { ShortcutKeyDisplayString = Shortcuts.Display(ShortcutAction.SettingsPage) };
@@ -517,23 +494,21 @@ namespace SlotsInstaller
                 ShortcutInfo item = shortcut;
                 var entry = new ToolStripMenuItem(item.Description, null, delegate { if (item.Action != ShortcutAction.ClearSearch) RunShortcut(item.Action); }) { ShortcutKeyDisplayString = item.Display, Tag = item, Enabled = item.Action != ShortcutAction.ClearSearch };
                 shortcutsItem.DropDownItems.Add(entry);
-                if (item.Action == ShortcutAction.AssistantPage) assistantShortcutItem = entry;
             }
             toolsMenu.Items.Add(shortcutsItem);
-            // 1.0.11 (the user): Help here (F1); no Welcome (Settings → General → Show welcome) and no About (Settings → About tab).
+            // 1.0.11 (the user): Help here (F1); no About (Settings → About tab). 1.8: no welcome and no tours any more.
             toolsMenu.Items.Add(new ToolStripMenuItem("Help", null, delegate { RunShortcut(ShortcutAction.HelpPage); }) { ShortcutKeyDisplayString = Shortcuts.Display(ShortcutAction.HelpPage) });
-            toolsMenu.Items.Add(BuildTourMenu());   // 1.0.15: the three tours again (MainFormTours.cs)
             toolsMenu.Items.Add(BuildLanguageMenu());   // 1.3: Automatic or a language (MainFormLanguage.cs)
             RoomyMenu(toolsMenu); RoomyMenu(shortcutsMenu); RoomyMenu(restoreMenu);   // 1.0.1: larger text and taller rows (the user)
-            toolsMenu.Opening+=delegate {if (assistantShortcutItem != null) assistantShortcutItem.Visible = assistantTabShown;};
             navSettings = Button("", false, 42, delegate { toolsMenu.Show(navSettings, new Point(0, navSettings.Height)); });
             navSettings.ContextMenuStrip = toolsMenu; navSettings.Glyph = ButtonGlyph.Gear;
             navSettings.Padding = new Padding(0);
             navSettings.AccessibleName = "Settings and tools";
             navSettings.Disposed += delegate { toolsMenu.Dispose(); };
-            foreach (FlatButton button in new[] { navLibrary, navInstalled, navAssistant, navSettings }) { button.Height = 36; button.Margin = new Padding(0, 0, 6, 0); }
-            headerActions.Controls.Add(navLibrary); headerActions.Controls.Add(navInstalled); headerActions.Controls.Add(navAssistant); headerActions.Controls.Add(navSettings);
-            navLibrary.Navigation = true; navInstalled.Navigation = true; navAssistant.Navigation = true; navSettings.Navigation = true; header.Controls.Add(headerActions);
+            foreach (FlatButton button in new[] { navLibrary, navInstalled, navSettings }) { button.Height = 36; button.Margin = new Padding(0, 0, 6, 0); }
+            headerActions.Controls.Add(navLibrary); headerActions.Controls.Add(navInstalled); headerActions.Controls.Add(navSettings);
+            AddAssistantTab(headerActions, toolsMenu, shortcutsItem);
+            navLibrary.Navigation = true; navInstalled.Navigation = true; navSettings.Navigation = true; header.Controls.Add(headerActions);
             // Library source actions live in the header, freeing a full row
             // above the panes for options. They show on the library page only.
             headerTools = new FlowLayoutPanel { Dock = DockStyle.Right, Width = 300, FlowDirection = FlowDirection.RightToLeft, WrapContents = false, Padding = new Padding(0, 2, 0, 0), Margin = Padding.Empty };
@@ -546,7 +521,6 @@ namespace SlotsInstaller
 
             Panel shell = new Panel { Dock = DockStyle.Fill };
             Panel pages = new Panel { Dock = DockStyle.Fill, Padding = new Padding(14, 10, 14, 10) };
-            // 2.4.1: the Assistant page is added on first show (EnsureAssistantPage).
             libraryPage = BuildLibraryPage(); installedPage = BuildInstalledPage(); settingsPage = BuildSettingsPage(); pagesPanel = pages;
             pages.Controls.Add(libraryPage); pages.Controls.Add(installedPage); pages.Controls.Add(settingsPage);
             shell.Controls.Add(pages);
@@ -564,7 +538,7 @@ namespace SlotsInstaller
         {
             Panel page = new Panel { Dock = DockStyle.Fill };
 
-            SplitContainer split = new SplitContainer { Size = new Size(1180, 680), Dock = DockStyle.Fill, SplitterDistance = DefaultLibraryWidth, SplitterWidth = 12, BackColor = Palette.Background, Panel1MinSize = 220, Panel2MinSize = 720, FixedPanel = FixedPanel.Panel1 };
+            PaneSplit split = new PaneSplit { Size = new Size(1180, 680), Dock = DockStyle.Fill, SplitterDistance = DefaultLibraryWidth, SplitterWidth = 12, BackColor = Palette.Background, Panel1MinSize = 220, Panel2MinSize = LeastDetailPanel, FixedPanel = FixedPanel.Panel1 };
             librarySplit=split;
             Panel browser = new Panel { Dock = DockStyle.Fill, BackColor = Palette.Surface, Padding = new Padding(10) };
             // 2.4.1: row 2 is the sort strip (LibrarySort.cs): 20 px chips and the Rhythm.Related gap to the list.
@@ -606,6 +580,7 @@ namespace SlotsInstaller
             // 2.3.1: no hover tooltips anywhere in the panel (the help text is in UI-REFERENCE.md); accessible names stay.
             // 2.4.1: the panel has no Clear of its own; the list header's Clear (filterClearButton) is the only one.
             filterPanel.SetLibraries(config.Libraries);
+            WirePortraitMenu();   // 1.8 (MainFormPortraits.cs)
             BuildCustomFilters();   // 1.0.8: MY FILTERS (MainFormCustomFilters.cs)
             // 2.3.0: the costume, format, library and mod-type dropdowns were removed; their search tokens remain
             // (c1 / costume:1, format:zip, is:bundle, is:normal, is:unreadable, is:tool). "Installed mods only" is the
@@ -675,7 +650,7 @@ namespace SlotsInstaller
                     return PackageReader.Load(entry.SourcePath, config.SevenZipPath);
                 }, delegate(ModPackage loaded)
                 {
-                    using (var editor = new BundleEditorForm(loaded, stamp, assistantTabShown, assistantKeys, assistantSettings))
+                    using (var editor = new BundleEditorForm(loaded, stamp))
                         if (editor.ShowDialog(this) == DialogResult.OK) LoadPackage(entry);
                 });
             });
@@ -684,6 +659,7 @@ namespace SlotsInstaller
             // 1.0.18: the saved recipes of the mod's fighter; shown only when there is one (RecipesForm.cs).
             ToolStripMenuItem addToRecipe = new ToolStripMenuItem("Add to recipe") { Visible = false };
             modMenu.Items.Add(addToRecipe);
+            ToolStripMenuItem portraitItem = LibraryPortraitItem(modMenu); modMenu.Items.Add(portraitItem);   // 1.8 (MainFormPortraits.cs)
             modMenu.Items.Add(new ToolStripSeparator());
             ToolStripMenuItem uninstallItem = new ToolStripMenuItem("Uninstall outfit");
             uninstallItem.Click += delegate { LibraryEntry entry = modMenu.Tag as LibraryEntry; if (entry != null) UninstallAllOutfits(entry.SourcePath); };   // 2.4.1: all of its extra outfits, Undo
@@ -738,6 +714,7 @@ namespace SlotsInstaller
                 editBundle.Visible = !multi && BundleLayout.CanEdit(source) && File.Exists(source);
                 editBundle.Enabled = !busy;
                 PopulateAddToRecipe(addToRecipe, multi ? null : entry);
+                PopulateLibraryPortraits(portraitItem, multi ? null : entry);   // 1.8
                 uninstallSelectionItem.Visible = multi;
                 uninstallSelectionItem.Enabled = multi && batchUninstallButton.Enabled;
                 if (multi) { uninstallReplacementItem.Visible = false; uninstallFluffyItem.Visible = false; }
@@ -753,7 +730,7 @@ namespace SlotsInstaller
             split.Panel2.Controls.Add(BuildBatchPanel()); batchPanel.BringToFront();   // 1.0.6: hidden until several mods are selected
             page.Controls.Add(BuildLibraryManagerBanner());   // 26 Nov 2026 (MainFormManagerNotice.cs)
             page.Controls.Add(BuildSevenZipBanner());   // 25 Dec 2026 (MainFormSevenZip.cs)
-            page.Controls.Add(split); split.BringToFront();
+            page.Controls.Add(split); split.BringToFront(); page.Controls.Add(BuildStartNote());   // 1.8 (MainFormStart.cs)
             return page;
         }
 
@@ -761,9 +738,8 @@ namespace SlotsInstaller
         {
             Panel detail = new Panel { Dock = DockStyle.Fill, BackColor = Palette.Surface, Padding = new Padding(12) };
             packageTitle = new Label { UseMnemonic=false, Text = "Choose a mod", Dock = DockStyle.Top, Height = 34, Font = new Font(Lang.UiFont, 15F, FontStyle.Bold), AutoEllipsis = true };
-            detail.Controls.Add(packageTitle);
 
-            Panel footer = new Panel { Dock = DockStyle.Bottom, Height = 64, BackColor = Palette.Background, Padding = new Padding(10, 6, 8, 5) };
+            Panel footer = new Panel { Dock = DockStyle.Bottom, Height = 64, BackColor = Palette.Background, Padding = new Padding(10, 6, 8, 5) }; detailFooter = footer;
             FlowLayoutPanel actions = new FlowLayoutPanel { Dock = DockStyle.Right, Width = 444, FlowDirection = FlowDirection.RightToLeft, WrapContents = false, Padding = new Padding(0, 7, 0, 0) };
             installButton = Button("Install", true, 136, delegate { InstallCurrent(); }); installButton.Enabled = false;
             installButton.MouseEnter += delegate { StartReviewNow(); };   // 1.0.12: heading for Install, the check need not wait
@@ -775,8 +751,8 @@ namespace SlotsInstaller
             actions.Controls.Add(installButton); actions.Controls.Add(previewButton); actions.Controls.Add(libraryUninstallButton);
             actions.MouseMove += delegate(object sender, MouseEventArgs e) { if (installButton.Bounds.Contains(e.Location)) StartReviewNow(); };   // a disabled Install gets no mouse events; its container does
             Panel summary = new Panel { Dock = DockStyle.Fill, Padding = new Padding(0, 1, 8, 0) };
-            planSummary = new Label { UseMnemonic=false, Text = "Review your selection", Dock = DockStyle.Top, Height = 23, Font = Palette.Strong, ForeColor = Palette.Text, AutoEllipsis = true };
-            planDetails = new Label { UseMnemonic=false, Text = "Select your main files and options.", Dock = DockStyle.Fill, ForeColor = Palette.Muted, Font = Palette.Small, AutoEllipsis = true };
+            planSummary = new Label { UseMnemonic=false, Text = "", Dock = DockStyle.Top, Height = 23, Font = Palette.Strong, ForeColor = Palette.Text, AutoEllipsis = true };
+            planDetails = new Label { UseMnemonic=false, Text = "", Dock = DockStyle.Fill, ForeColor = Palette.Muted, Font = Palette.Small, AutoEllipsis = true };
             summary.Controls.Add(planDetails); summary.Controls.Add(planSummary);
             planSummary.Cursor = Cursors.Hand; planDetails.Cursor = Cursors.Hand;
             // Unresolved required choices: the summary jumps to the first one.
@@ -787,17 +763,13 @@ namespace SlotsInstaller
             footer.Controls.Add(summary); footer.Controls.Add(actions);
             detail.Controls.Add(footer);
 
-            TableLayoutPanel body = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 1, Margin = new Padding(0), Padding = new Padding(0) };
-            body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            body.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 14));
-            body.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 250));
-            body.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            PaneSplit body = BuildDetailSplit();   // 1.8: options | details, the gap can be dragged (MainFormDetailSplit.cs)
 
             Panel choices = new Panel { Dock = DockStyle.Fill, Margin = new Padding(0), Padding = new Padding(0, 0, 0, 9) };
             Panel choiceTabs = new Panel { Dock = DockStyle.Top, Height = 36 };
             componentTab = Button("Options", false, 102, delegate { ShowDetailTab(false); });
             filesTab = Button("Merged files", false, 116, delegate { ShowDetailTab(true); if (plan == null && !ReviewPending && package != null) RequestReview(1); });
-            selectedLabel = new Label { UseMnemonic=false, Text = "0 selected", TextAlign = ContentAlignment.MiddleRight, ForeColor = Palette.Muted, Font = Palette.Small, Padding = new Padding(0, 0, 9, 0) };
+            selectedLabel = new Label { UseMnemonic=false, Text = "", TextAlign = ContentAlignment.MiddleRight, ForeColor = Palette.Muted, Font = Palette.Small, Padding = new Padding(0, 0, 9, 0) };
             choiceTabs.Controls.Add(selectedLabel);
             choiceTabs.Controls.Add(BuildResetOptions());
             choiceTabs.Controls.Add(BuildAddonModeButton());   // 3 Dec 2026 (MainFormAddonMode.cs)
@@ -809,7 +781,7 @@ namespace SlotsInstaller
             // level is indented; every arrow is in one column at the left edge, the tick boxes a little to its right
             // (DrawComponentNode).
             componentTree = new OptionTree { Dock = DockStyle.Fill, Indent = 0, ItemHeight = 32, BackColor = Palette.Surface, ForeColor = Palette.Text, Font = new Font(Lang.UiFont, 10.5F) };
-            componentTree.EmptyText = NoModText;
+            componentTree.EmptyText = NoModHint;
             componentTree.DrawNode += DrawComponentNode;
             componentTree.ContextMenuStrip = BuildOptionMenu();   // 1.0.18: open the option's archive (an addon's own) in Explorer
             // OptionTree paints the background, indicator and text together;
@@ -825,7 +797,7 @@ namespace SlotsInstaller
                 if (option != null && !option.IsDummy) node.Checked = !node.Checked;
             };
             componentTree.AfterCheck += ComponentChecked;
-            componentTree.AfterSelect += delegate(object s, OptionNodeEventArgs e) { ModComponent c = e.Node.Tag as ModComponent; if (c != null) ShowComponent(c); };
+            componentTree.AfterSelect += delegate(object s, OptionNodeEventArgs e) { ModComponent c = e.Node.Tag as ModComponent; if (c == null) return; if (songPlaying != null && c.Id != songPlaying) StopMusic(); ShowComponent(c); };
             hoverTimer = new System.Windows.Forms.Timer { Interval = 220 };
             hoverTimer.Tick += delegate { hoverTimer.Stop(); PreviewOption(hoverNode); };
             componentTree.MouseMove += delegate(object s, MouseEventArgs e)
@@ -857,7 +829,9 @@ namespace SlotsInstaller
             filterPanel.Padding = new Padding(0, 0, 0, 9);
             centre.Controls.Add(choices); centre.Controls.Add(filterPanel); filterPanel.BringToFront();
             choicesHost = choices;
-            body.Controls.Add(centre, 0, 0);
+            // 1.8 (the user: "more efficient and better use of space. its fine if the file name gets cut"): the name is over the
+            // options only, so the picture starts at the top of its column.
+            body.Panel1.Controls.Add(centre); body.Panel1.Controls.Add(packageTitle);
 
             Panel inspector = new Panel { Dock = DockStyle.Fill, Margin = new Padding(0), BackColor = Palette.Surface, Padding = new Padding(8, 0, 0, 9) };
             // 1.0.6 (the user): no destination line under the fields; Add to outfit shares the Install all variants row.
@@ -865,7 +839,7 @@ namespace SlotsInstaller
             target.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 36)); target.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 64));
             target.RowStyles.Add(new RowStyle(SizeType.Absolute, 20)); target.RowStyles.Add(new RowStyle(SizeType.Absolute, 30));
             Label characterCaption = Caption("CHARACTER"); characterCaption.Dock = DockStyle.Fill; characterCaption.Margin=Padding.Empty;
-            targetCharacter = Combo(); targetCharacter.Dock = DockStyle.Fill; targetCharacter.Margin = new Padding(0, 0, 8, 0); targetCharacter.Items.AddRange(Characters.Names.Cast<object>().ToArray()); targetCharacter.SelectedIndexChanged += delegate { UpdateDestination(); ApplySuggestedName(); };
+            targetCharacter = Combo(); targetCharacter.Dock = DockStyle.Fill; targetCharacter.Margin = new Padding(0, 0, 8, 0); targetCharacter.Items.AddRange(Characters.Names.Cast<object>().ToArray()); targetCharacter.SelectedIndexChanged += delegate { TargetPicked(); UpdateDestination(); ApplySuggestedName(); };
             Label outfitCaption = Caption("OUTFIT NAME"); outfitCaption.Dock = DockStyle.Fill; outfitCaption.Margin=Padding.Empty;
             outfitName = TextField(); outfitName.Dock = DockStyle.Fill; outfitName.Margin = new Padding(0); outfitName.AccessibleName="Outfit name"; outfitName.TextChanged += delegate { OutfitNameEdited(); UpdateDestination(); UpdateInstallButton(); };   // 2.5.0: a typed name is kept (MainFormSlots.cs)
             targetPath = new Label { UseMnemonic=false, Dock = DockStyle.Fill, ForeColor = Palette.Muted, Font = Palette.Tiny, AutoEllipsis = true, Padding = new Padding(0, 5, 0, 0) };
@@ -879,11 +853,11 @@ namespace SlotsInstaller
             componentTitle = new Label { UseMnemonic=false, Text = "OPTION PREVIEW", Dock = DockStyle.Top, Height = 30, Font = Palette.Strong, AutoEllipsis = true, Padding = new Padding(0, 7, 0, 0) };
             // 1.0.5 (the user): the modinfo.ini version, right-aligned on the title row (SetVersion).
             componentVersion = new Label { UseMnemonic=false, Text = "", ForeColor = Palette.Muted, Font = Palette.Small, AutoEllipsis = true, TextAlign = ContentAlignment.TopRight, Anchor = AnchorStyles.Top | AnchorStyles.Right, Visible = false, AccessibleName = "Mod version" };
-            componentTitle.Controls.Add(componentVersion);
+            componentTitle.Controls.Add(componentVersion); componentTitle.Controls.Add(BuildMusicButton());
             componentTitle.Resize += delegate { PlaceVersion(); };
             // 2.5.9: the byline ("by Author") under the option name; hidden when the mod names no author.
             packageMeta = new Label { UseMnemonic=false, Text = "", Dock = DockStyle.Top, Height = 24, ForeColor = Palette.Muted, Font = Palette.Small, AutoEllipsis = true, Visible = false, AccessibleName = "Mod author" };
-            packageDescription = new Label { UseMnemonic=false, Text = "Hover an option to preview it.", Dock = DockStyle.Top, Height = 24, ForeColor = Palette.Text, Font = Palette.Small, AutoEllipsis = true };
+            packageDescription = new Label { UseMnemonic=false, Text = "", Dock = DockStyle.Top, Height = 24, ForeColor = Palette.Text, Font = Palette.Small, AutoEllipsis = true };
             packageHint = new Label { UseMnemonic=false, Text = "Main files first. Later selected options take precedence.", Dock = DockStyle.Top, Height = 50, ForeColor = Palette.Muted, Font = Palette.Small, AutoEllipsis = true, Padding = new Padding(0, 6, 0, 0) };
             info.Controls.Add(packageHint); info.Controls.Add(packageDescription); info.Controls.Add(packageMeta); info.Controls.Add(componentTitle); info.Controls.Add(visual);
             inspector.Controls.Add(info); inspector.Controls.Add(target); inspector.Controls.Add(BuildAllVariantsRow()); inspector.Controls.Add(BuildReplacesPanel()); inspector.Controls.Add(BuildModePanel()); info.BringToFront();   // 2.5.4: Install all variants between the name and INSTALL AS
@@ -894,17 +868,15 @@ namespace SlotsInstaller
             inspectorScroller.SetContent(inspector, InspectorNaturalHeight);
             inspectorScroller.Expand = ExpandInspectorDetails;   // compact until the user scrolls down over it
             inspectorScroller.Resize += delegate { if (!inspectorDetailsOpen) SizeReplacesPanel(); };   // compact notes fit the column's new height
-            body.Controls.Add(inspectorScroller, 2, 0);
+            body.Panel2.Controls.Add(inspectorScroller);
             detail.Controls.Add(body); body.BringToFront();
             Action sizeInspector = delegate
             {
-                // The preview takes what the text leaves, down to its minimum; below that the column scrolls.
                 packageHint.Visible = false; packageMeta.Visible = packageMeta.Text.Length > 0;
-                FitDescription();
-                visual.Height = Math.Max(Px(InspectorPreviewMin), info.ClientSize.Height - InspectorTextHeight());
+                ShareInspectorHeight(info, visual);
             };
             layoutInspectorInfo = sizeInspector;
-            Action sizeBody=delegate { body.ColumnStyles[2].Width = detail.Width >= Px(1050) ? Px(460) : detail.Width >= Px(900) ? Px(390) : Px(340); sizeInspector(); };
+            Action sizeBody=delegate { LayoutDetails(); sizeInspector(); };
             body.Resize += delegate { sizeBody(); }; dpiLayouts.Add(sizeBody);
             info.Resize += delegate { sizeInspector(); };
             packageDescription.TextChanged += delegate { sizeInspector(); };
@@ -934,16 +906,17 @@ namespace SlotsInstaller
             heading.Controls.Add(filters); heading.Controls.Add(presetAction); filters.BringToFront(); AttachHistoryButton(heading); page.Controls.Add(heading); page.Controls.Add(BuildGameBanner()); page.Controls.Add(BuildInstalledManagerBanner());   // 2.4.1: History (MainFormHistory.cs); 26 Nov 2026: the other mod manager's banner (MainFormManagerNotice.cs)
             // 1 Dec 2026: a new search or filter shows the first match, like the Mod library (installedToTop, FillInstalled).
             installedSearch.TextChanged += delegate { installedToTop = true; FillInstalled(); }; installedState.SelectedIndexChanged += delegate { installedToTop = true; if (!fillingInstalledFilters) FillInstalled(); }; installedKind.SelectionChanged += delegate { installedToTop = true; if (!fillingInstalledFilters) FillInstalled(); };
-            SplitContainer split = new SplitContainer { Size = new Size(1180, 680), Dock = DockStyle.Fill, SplitterDistance = 650, SplitterWidth = 18, Panel1MinSize = 460, Panel2MinSize = 290 };
+            PaneSplit split = new PaneSplit { Size = new Size(1180, 680), Dock = DockStyle.Fill, SplitterDistance = 650, SplitterWidth = 18, Panel1MinSize = 460, Panel2MinSize = 290 };
             installedSplit=split;
-            installedList = CreateList(62); installedList.MultiSelect=true; installedList.Columns.Add("Outfit", 620); installedList.DrawSubItem += DrawInstalledItem;
+            installedList = CreateList(62); installedList.MultiSelect=true; installedList.Columns.Add("Outfit", 620); installedList.DrawSubItem += DrawInstalledItem; AttachInstalledMenu();   // 1.8: Add to preset
+           
             Action sizeInstalled=delegate { ((BufferedModList)installedList).FitSingleColumn(true); };
             installedList.Resize += delegate { sizeInstalled(); }; dpiLayouts.Add(sizeInstalled);
             installedList.SelectedIndexChanged += delegate {if(!fillingInstalled)ShowInstalledSelection();};
             installedList.KeyDown+=delegate(object sender,KeyEventArgs e) {if(e.Control && e.KeyCode==Keys.A && !busy) {SelectInstalledRows(true);e.Handled=true;e.SuppressKeyPress=true;}};
-            split.Panel1.Controls.Add(installedList); WireGroupRows(); WireInstalledDrag(); WireGameNames();   // 3 Dec 2026: F2 / Name in game (MainFormGameNames.cs)   // 2.5.0 (MainFormSlots.cs); 1.0.24 drag (MainFormInstalledDrag.cs)
+            split.Panel1.Controls.Add(installedList); split.Panel1.Controls.Add(BuildInstalledEmpty()); WireGroupRows(); WireInstalledDrag(); WireGameNames();   // 3 Dec 2026: F2 / Name in game (MainFormGameNames.cs)   // 2.5.0 (MainFormSlots.cs); 1.0.24 drag (MainFormInstalledDrag.cs)
             Panel selectionRow=new Panel {Dock=DockStyle.Top,Height=34};
-            installedSelectionCount=new Label {UseMnemonic=false,Dock=DockStyle.Fill,Text="0 selected",TextAlign=ContentAlignment.MiddleLeft,Font=Palette.Small,ForeColor=Palette.Muted,AutoEllipsis=true};
+            installedSelectionCount=new Label {UseMnemonic=false,Dock=DockStyle.Fill,Text="",TextAlign=ContentAlignment.MiddleLeft,Font=Palette.Small,ForeColor=Palette.Muted,AutoEllipsis=true};
             FlowLayoutPanel selectionActions=new FlowLayoutPanel {Dock=DockStyle.Right,Width=211,WrapContents=false,Padding=Padding.Empty,Margin=Padding.Empty};
             selectAllInstalledButton=Button("Select all",false,100,delegate {SelectInstalledRows(true);});
             clearInstalledSelectionButton=Button("Clear",false,62,delegate {ClearInstalledFilters();SelectInstalledRows(false);});   // 2.5.4: also the three filters
@@ -952,7 +925,7 @@ namespace SlotsInstaller
             // Detail hierarchy: wrapped title, chips, compact copyable path,
             // aligned actions, then the loader result/help card.
             Panel info = new Panel { Dock = DockStyle.Fill, BackColor = Palette.Surface, Padding = new Padding(20, 18, 20, 12) };
-            installedTitle = new ClampedLabel { MaxLines = 2, Text = "Choose outfits", Font = new Font(Lang.UiFont, 14F, FontStyle.Bold), Dock = DockStyle.Top, Height = 34 };
+            installedTitle = new ClampedLabel { MaxLines = 2, Text = "", Font = new Font(Lang.UiFont, 14F, FontStyle.Bold), Dock = DockStyle.Top, Height = 34 };
             installedChips = new ChipStrip { Dock = DockStyle.Top, Height = 32, Padding = new Padding(0, 6, 0, 0) };
             // The "N shared files" chip opens the shared-files details in the card below.
             installedChips.Click += delegate { ShowSharedFilesDetails(); };
@@ -986,7 +959,7 @@ namespace SlotsInstaller
             installedActions.Resize += delegate { LayoutInstalledActions(); }; dpiLayouts.Add(LayoutInstalledActions);
             installedSectionCaption = Caption("ABOUT"); installedSectionCaption.Dock = DockStyle.Top; installedSectionCaption.Height = 34; installedSectionCaption.Padding = new Padding(0, 10, 0, 0); installedSectionCaption.AutoEllipsis = true;
             Panel helpCard = new Panel { Dock = DockStyle.Fill, BackColor = Palette.Background, Padding = new Padding(12, 10, 6, 10) }; detailHelpCard = helpCard;
-            installedHelp = new NoteTextBox { Dock = DockStyle.Fill, AutoSize = false, Multiline = true, ReadOnly = true, BorderStyle = BorderStyle.None, BackColor = Palette.Background, ForeColor = Palette.Muted, ScrollBars = ScrollBars.Vertical, Font = Palette.Small, Text = "Select an outfit to see its details and available actions." };
+            installedHelp = new NoteTextBox { Dock = DockStyle.Fill, AutoSize = false, Multiline = true, ReadOnly = true, BorderStyle = BorderStyle.None, BackColor = Palette.Background, ForeColor = Palette.Muted, ScrollBars = ScrollBars.Vertical, Font = Palette.Small, Text = "" };
             NativeDpiFont.Attach(installedHelp); WireHelpSelection();
             helpCard.Controls.Add(installedHelp);
             refreshHint = new Label { UseMnemonic=false, Text = "Restart SF6 to see changes.", ForeColor = Palette.Accent, Dock = DockStyle.Bottom, Height = 30, Font = Palette.Small, TextAlign = ContentAlignment.BottomLeft };
@@ -1004,28 +977,30 @@ namespace SlotsInstaller
         {
             Panel page = new Panel { Dock = DockStyle.Fill };
             Panel content = new Panel { Dock = DockStyle.Fill, BackColor = Palette.Surface, Padding = new Padding(20, 14, 20, 16) };
-            // The gear tab already names the page; one short muted line on the General tab only.
-            Label subtitle = new Label { UseMnemonic=false, Text = "Uses your mod libraries; settings and records stay separate.", Dock = DockStyle.Top, Height = 26, ForeColor = Palette.Muted, Font = Palette.Small, AutoEllipsis = true };
             Panel fields = new Panel { Dock = DockStyle.Fill, Padding = new Padding(0, 8, 0, 0) };
             TableLayoutPanel layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 13, Margin = new Padding(0) };
             layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); layout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 118));
             // Rhythm: caption, field, its note (Related gap above the text), then a group gap before the next caption.
-            // Mod libraries explain themselves under the caption instead (1.0.11; -1 = that line's row, sized by it).
-            int[] heights = { 24, 32, 20 + Rhythm.Related + 4, Rhythm.Group - 6, 24, 32, 20 + Rhythm.Related + 4, Rhythm.Group - 6, 24, -1, 0, Rhythm.AfterAction, 26 };
+            // 1.8: the notes (-1: the row is as tall as its line) are there only while they have something to say.
+            int[] heights = { 24, 32, -1, Rhythm.Group - 2, 24, 32, -1, Rhythm.Group - 2, 24, -1, 0, Rhythm.AfterAction, -1 };
+            int noteHeight = 20 + Rhythm.Related; AnchorStyles noteAnchor = AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Top;
+            Action<Label, string, Color> note = delegate(Label l, string text, Color color) { l.Text = text; l.ForeColor = color; if (OverlayScroller.OwnVisible(l) != (text.Length > 0)) l.Visible = text.Length > 0; };
             foreach (int h in heights) layout.RowStyles.Add(h < 0 ? new RowStyle(SizeType.AutoSize) : h == 0 ? new RowStyle(SizeType.Percent, 100) : new RowStyle(SizeType.Absolute, h));
             Label gameCaption = Caption("Game folder"); gameCaption.Dock = DockStyle.Fill; layout.Controls.Add(gameCaption, 0, 0); layout.SetColumnSpan(gameCaption, 2);
             settingsGame = TextField(); settingsGame.AccessibleName="Game folder"; settingsGame.Dock = DockStyle.Fill; settingsGame.Margin = new Padding(0, 0, 10, 0); layout.Controls.Add(settingsGame, 0, 1);
             FlatButton browseGame=Button("Browse", false, 108, delegate { ChooseSettingFolder(settingsGame); }); browseGame.Dock=DockStyle.Fill; browseGame.Margin=Padding.Empty; layout.Controls.Add(browseGame, 1, 1);
-            Label dest = new Label { UseMnemonic=false, Name = "settingsGameNote", Text = "", ForeColor = Palette.Muted, Font = Palette.Small, Dock = DockStyle.Fill, Padding = new Padding(0, Rhythm.Related, 0, 0), Margin = Padding.Empty, AutoEllipsis = true }; layout.Controls.Add(dest, 0, 2); layout.SetColumnSpan(dest, 2);
+            Label dest = new Label { UseMnemonic=false, Name = "settingsGameNote", Text = "", ForeColor = Palette.Muted, Font = Palette.Small, Height = noteHeight, Anchor = noteAnchor, Visible = false, Padding = new Padding(0, Rhythm.Related, 0, 0), Margin = Padding.Empty, AutoEllipsis = true }; layout.Controls.Add(dest, 0, 2); layout.SetColumnSpan(dest, 2);
             Label sevenCaption = Caption("7-Zip (RAR and 7Z)"); sevenCaption.Dock = DockStyle.Fill; layout.Controls.Add(sevenCaption, 0, 4); layout.SetColumnSpan(sevenCaption, 2);
             settingsSevenZip = TextField(); settingsSevenZip.AccessibleName="7-Zip executable"; settingsSevenZip.PlaceholderText = "Automatic"; settingsSevenZip.Dock = DockStyle.Fill; settingsSevenZip.Margin = new Padding(0, 0, 10, 0); layout.Controls.Add(settingsSevenZip, 0, 5);
-            FlatButton browseSevenZip=Button("Browse", false, 108, delegate { using (OpenFileDialog d = new OpenFileDialog { Filter = Lang.Filter("7-Zip executable|7z.exe|Executable|*.exe"), FileName = settingsSevenZip.Text }) { if (d.ShowDialog(this) == DialogResult.OK) settingsSevenZip.Text = d.FileName; } }); browseSevenZip.Dock=DockStyle.Fill; browseSevenZip.Margin=Padding.Empty; layout.Controls.Add(browseSevenZip, 1, 5);
-            Label sevenHint = new Label { UseMnemonic=false, Name = "settingsSevenZipNote", Text = "ZIP and folders work without 7-Zip.", ForeColor = Palette.Muted, Font = Palette.Small, Dock = DockStyle.Fill, Padding = new Padding(0, Rhythm.Related, 0, 0), Margin = Padding.Empty, AutoEllipsis = true }; layout.Controls.Add(sevenHint, 0, 6); layout.SetColumnSpan(sevenHint, 2);
-            settingsGame.TextChanged += delegate { dest.Text = Directory.Exists(settingsGame.Text) ? "Found · extra outfits install to reframework\\costume_mods" : "Folder not found"; dest.ForeColor = Directory.Exists(settingsGame.Text) ? Palette.Green : Palette.Red; };
-            // 1.0.11: empty = automatic (installed 7-Zip, else the copy beside the Manager); the note says which one runs.
-            showSevenZipNote = delegate { string typed = settingsSevenZip.Text.Trim(); sevenHint.Text = typed.Length > 0 && !File.Exists(typed) ? "Not found at that path · clear the field to find 7-Zip automatically" : SevenZipTool.Describe(typed);
-                bool offer = (typed.Length == 0 || File.Exists(typed)) && SevenZipTool.NeedsFetch(typed);   // 25 Dec 2026: the note is the button (like the line under INSTALL AS)
-                sevenHint.Cursor = offer ? Cursors.Hand : Cursors.Default; sevenHint.ForeColor = offer ? Palette.Accent : Palette.Muted; };
+            FlatButton browseSevenZip=Button("Browse", false, 108, delegate { using (OpenFileDialog d = new OpenFileDialog { Filter = Lang.Filter("7-Zip executable|7z.exe|Executable|*.exe"), FileName = settingsSevenZip.Text, InitialDirectory = SevenZipFolder() }) { if (d.ShowDialog(this) == DialogResult.OK) settingsSevenZip.Text = d.FileName; } }); browseSevenZip.Dock=DockStyle.Fill; browseSevenZip.Margin=Padding.Empty; layout.Controls.Add(browseSevenZip, 1, 5);
+            Label sevenHint = new Label { UseMnemonic=false, Name = "settingsSevenZipNote", Text = "", ForeColor = Palette.Muted, Font = Palette.Small, Height = noteHeight, Anchor = noteAnchor, Visible = false, Padding = new Padding(0, Rhythm.Related, 0, 0), Margin = Padding.Empty, AutoEllipsis = true }; layout.Controls.Add(sevenHint, 0, 6); layout.SetColumnSpan(sevenHint, 2);
+            Action showGameNote = delegate { string typed = settingsGame.Text.Trim(); note(dest, typed.Length == 0 ? "Choose the folder with StreetFighter6.exe." : File.Exists(Path.Combine(typed, "StreetFighter6.exe")) ? "" : Directory.Exists(typed) ? "StreetFighter6.exe isn't in this folder." : "Folder not found", Palette.Red); };
+            settingsGame.TextChanged += delegate { try { showGameNote(); } catch (ArgumentException) { note(dest, "Folder not found", Palette.Red); } };
+            // 1.0.11: empty = automatic (installed 7-Zip, else the copy beside the Manager). 1.8: the note only when none can
+            // be used; which one runs is its hover text.
+            showSevenZipNote = delegate { string typed = settingsSevenZip.Text.Trim(); bool wrong = typed.Length > 0 && !File.Exists(typed), offer = !wrong && SevenZipTool.NeedsFetch(typed); string found = wrong ? "" : SevenZipTool.Describe(typed);   // 25 Dec 2026: the note is the button
+                note(sevenHint, wrong ? "Not found at that path · clear the field to find 7-Zip automatically" : offer ? found : "", wrong ? Palette.Red : Palette.Accent);
+                sevenHint.Cursor = offer ? Cursors.Hand : Cursors.Default; IconHint(sevenCaption, offer ? "" : found); };
             sevenHint.Click += delegate { if (sevenHint.Cursor == Cursors.Hand) InstallSevenZip(); };
             settingsSevenZip.TextChanged += delegate { showSevenZipNote(); };
             // 26 Nov 2026 (the user): "Hide add-ons" on the caption's line, so the library list keeps its height on short
@@ -1038,10 +1013,9 @@ namespace SlotsInstaller
             Panel libCaptionRow = new Panel { Dock = DockStyle.Fill, Margin = Padding.Empty, Padding = Padding.Empty };
             libCaptionRow.Controls.Add(libCaption); libCaptionRow.Controls.Add(settingsHideAddons);
             layout.Controls.Add(libCaptionRow, 0, 8); layout.SetColumnSpan(libCaptionRow, 2);
-            // The line gives way on short windows, so the list keeps at least two rows (100 px).
-            int hintHeight = 20 + Rhythm.Related, roomy = heights.Where(h => h > 0).Sum() + hintHeight + 104;
-            Label libHint = new Label { UseMnemonic=false, Name = "settingsLibrariesNote", Text = "Folders where you keep downloaded mods. Everything in them shows in the Mod library tab.", ForeColor = Palette.Muted, Font = Palette.Small, AutoSize = false, Height = hintHeight, Anchor = AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Top, Margin = Padding.Empty, AutoEllipsis = true }; layout.Controls.Add(libHint, 0, 9); layout.SetColumnSpan(libHint, 2);
-            layout.Resize += delegate { libHint.Visible = layout.Height >= Px(roomy); };
+            // 1.8: said only while the list is empty.
+            Label libHint = new Label { UseMnemonic=false, Name = "settingsLibrariesNote", Text = "Add the folder where you keep the mods you download.", ForeColor = Palette.Muted, Font = Palette.Small, AutoSize = false, Height = noteHeight, Anchor = noteAnchor, Margin = Padding.Empty, AutoEllipsis = true, Visible = false }; layout.Controls.Add(libHint, 0, 9); layout.SetColumnSpan(libHint, 2);
+            showLibrariesNote = delegate { bool empty = settingsLibraries.Items.Count == 0; if (OverlayScroller.OwnVisible(libHint) != empty) libHint.Visible = empty; };
             // Padded, owner-drawn library rows with a found/missing state and
             // the mod count from the last scan, framed like the other fields.
             Panel librariesFrame = new Panel { Dock = DockStyle.Fill, BackColor = Palette.Border, Padding = new Padding(1), Margin = new Padding(0, 0, 10, 0) };
@@ -1049,274 +1023,30 @@ namespace SlotsInstaller
             NativeDpiFont.Attach(settingsLibraries);
             settingsLibraries.DrawItem += DrawLibraryFolder;
             settingsLibraries.HandleCreated += delegate { if (settingsLibraries.ItemHeight != Px(50)) settingsLibraries.ItemHeight = Px(50); };
-            settingsLibraries.SelectedIndexChanged += delegate { if (removeLibraryButton != null) removeLibraryButton.Enabled = settingsLibraries.SelectedIndex >= 0; };
+            settingsLibraries.SelectedIndexChanged += delegate { showLibrariesNote(); if (removeLibraryButton != null) removeLibraryButton.Enabled = settingsLibraries.SelectedIndex >= 0; };
             librariesFrame.Controls.Add(settingsLibraries);
             layout.Controls.Add(librariesFrame, 0, 10);
             Panel libActions = new Panel { Dock = DockStyle.Fill, Margin=Padding.Empty };
-            FlatButton addLibrary = Button("Add", false, 118, delegate { using (FolderBrowserDialog d = new FolderBrowserDialog { Description = Lang.T("Choose a library folder, such as your mod manager's Mods folder") }) { if (d.ShowDialog(this) == DialogResult.OK && !settingsLibraries.Items.Cast<string>().Contains(d.SelectedPath, StringComparer.OrdinalIgnoreCase)) { libraryFolderStatus.Remove(d.SelectedPath); settingsLibraries.Items.Add(d.SelectedPath); settingsLibraries.SelectedIndex = settingsLibraries.Items.Count - 1; } } });
+            FlatButton addLibrary = Button("Add", false, 118, delegate { AddLibraryRows(ChooseLibraryFolders()); }); settingsLibraries.KeyDown += LibraryRowsKey;   // 1.8 (MainFormFolders.cs)
             removeLibraryButton = Button("Remove", false, 118, delegate { if (settingsLibraries.SelectedIndex >= 0) { int index = settingsLibraries.SelectedIndex; settingsLibraries.Items.RemoveAt(index); if (settingsLibraries.Items.Count > 0) settingsLibraries.SelectedIndex = Math.Min(index, settingsLibraries.Items.Count - 1); } removeLibraryButton.Enabled = settingsLibraries.SelectedIndex >= 0; });
-            removeLibraryButton.Enabled = false; addLibraryButton = addLibrary;
+            removeLibraryButton.Enabled = false;
 
-            addLibrary.Dock = DockStyle.Top; removeLibraryButton.Dock = DockStyle.Top;
+            addLibrary.Name = "addLibraryButton"; addLibrary.Dock = DockStyle.Top; removeLibraryButton.Dock = DockStyle.Top;
             addLibrary.Height = 32; removeLibraryButton.Height = 32;
             libActions.Controls.Add(removeLibraryButton); libActions.Controls.Add(new Panel { Dock = DockStyle.Top, Height = 8 }); libActions.Controls.Add(addLibrary);
             layout.Controls.Add(libActions, 1, 10);
-            settingsStatus = new Label { UseMnemonic=false, ForeColor = Palette.Muted, Font = Palette.Small, Dock = DockStyle.Fill, AutoEllipsis = true }; layout.Controls.Add(settingsStatus, 0, 12); layout.SetColumnSpan(settingsStatus, 2);
+            settingsStatus = new Label { UseMnemonic=false, ForeColor = Palette.Muted, Font = Palette.Small, Height = 26, Anchor = noteAnchor, Margin = Padding.Empty, AutoEllipsis = true, Visible = false }; settingsStatus.TextChanged += delegate { settingsStatus.Visible = settingsStatus.Text.Length > 0; }; layout.Controls.Add(settingsStatus, 0, 12); layout.SetColumnSpan(settingsStatus, 2);
             FlowLayoutPanel actions = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 56, FlowDirection = FlowDirection.LeftToRight, Padding = new Padding(0, 8, 0, 0) };
             actions.Controls.Add(Button("Save settings", true, 154, delegate { SaveSettings(); }));
-            actions.Controls.Add(Button("Open Data folder", false, 168, delegate { OpenPath(AppConfig.DataDir); }));
-            actions.Controls.Add(Button("Show welcome", false, 150, delegate { WelcomeForm.ShowWelcome(this, ShowHelp); }));   // 1.0.11 (the user): here, not in the gear menu
+            FlatButton openData = Button("Open Data folder", false, 168, delegate { OpenPath(AppConfig.DataDir); }); IconHint(openData, "Settings, install records and the log"); actions.Controls.Add(openData);
             // 1.0.20 (MainFormConvert.cs): RAR and 7Z both; the short label keeps the row to one line at the usual window size.
             actions.Controls.Add(Button("Convert RAR to ZIP", false, 168, delegate { ConvertArchives(); }));
             fields.Controls.Add(actions); fields.Controls.Add(layout);
             layout.BringToFront();
-            Panel settingsGap = new Panel { Dock = DockStyle.Right, Width = 24 }; Panel claudeCard = BuildClaudeSettings();
-            content.Controls.Add(fields); content.Controls.Add(settingsGap); content.Controls.Add(claudeCard); content.Controls.Add(BuildSettingsTabs(subtitle, new Control[] { fields, settingsGap, claudeCard }, content)); page.Controls.Add(content);
+            var general = new List<Control> { fields };
+            AddAssistantSettings(general);
+            content.Controls.AddRange(general.ToArray()); content.Controls.Add(BuildSettingsTabs(general.ToArray(), content)); page.Controls.Add(content);
             return page;
-        }
-
-        // ---- Assistant -------------------------------------------------------------
-        private AssistantPage BuildAssistantPage()
-        {
-            var host = new AssistantPageHost
-            {
-                Config = config,
-                Library = delegate { return library.Count > 0 ? library : null; },
-                OutfitsChanged = delegate { if (!busy && !IsDisposed) RefreshInstalled(); },
-                Status = delegate(string text, Color color) { SetPageStatus(assistantPage, text, color); },
-                HostBusy = delegate { return busy; },
-                BeginWork = BeginExternalWork,
-                ReportProgress = ReportExternalProgress,
-                EndWork = EndExternalWork,
-                OpenSettings = delegate { RunShortcut(ShortcutAction.SettingsPage); },
-                Saved = assistantSettings,
-                KeyStore = assistantKeys
-            };
-            return new AssistantPage(host);
-        }
-
-        // 2.4.1: the page is built on its first show. It was not there when the form scaled its pages in the
-        // constructor, so it gets the window's DPI scale and the dark theme here.
-        private AssistantPage EnsureAssistantPage()
-        {
-            if (assistantPage != null) return assistantPage;
-            AssistantPage page = BuildAssistantPage();
-            page.Visible = false;
-            if (dpiLayoutReady && DeviceDpi != 96) page.Scale(new SizeF(DeviceDpi / 96F, DeviceDpi / 96F));
-            DarkTheme.Apply(page);
-            pagesPanel.Controls.Add(page);
-            assistantPage = page;
-            return page;
-        }
-
-        private void ShowAssistant()
-        {
-            if (!assistantTabShown) return;   // 2.4.1: the tab is off in Settings: no page, no requests
-            AssistantPage page = EnsureAssistantPage();
-            ShowPage(page);
-            page.UpdateEmptyState();
-            if (!Program.Headless && !page.Running) page.Prompt.Editor.Focus();
-        }
-
-        // 2.4.1: Settings → General → "Show Assistant tab" takes effect at once. While it is off the saved key and
-        // the Assistant's settings stay stored; turning it on brings the tab and the whole card back.
-        private void SetAssistantTabShown(bool show, bool save)
-        {
-            if (show == assistantTabShown) return;
-            assistantTabShown = show; assistantSettings.ShowTab = show;
-            if (save)
-            {
-                try { AssistantSettings.SaveShowTab(AppConfig.DataDir, show); }
-                catch (Exception ex) { if (ex is OutOfMemoryException) throw; Program.Log(ex); SetPageStatus(settingsPage, "Couldn't save the Assistant tab option: " + ex.Message, Palette.Red); }
-            }
-            ApplyAssistantTab();
-            if (show) ShowKeyStatus();
-        }
-
-        // The header tab, the Settings card rows below the option, and leaving the Assistant when it is turned off.
-        private void ApplyAssistantTab()
-        {
-            navAssistant.Visible = assistantTabShown;
-            foreach (Control row in claudeDetails) row.Visible = assistantTabShown;
-            // A row whose window is created only now is re-indexed to its native z-order, which reverses the
-            // docking: put the rows back in their order (each added row goes to the front, as when built).
-            if (claudeRows.Count > 0)
-            {
-                Control card = claudeRows[0].Parent; card.SuspendLayout();
-                try { foreach (Control row in claudeRows) row.BringToFront(); } finally { card.ResumeLayout(true); }
-            }
-            if (settingsShowAssistant != null && settingsShowAssistant.Checked != assistantTabShown)
-            {
-                bool loading = loadingClaudeSettings; loadingClaudeSettings = true;
-                try { settingsShowAssistant.Checked = assistantTabShown; } finally { loadingClaudeSettings = loading; }
-            }
-            if (assistantTabShown) return;
-            if (assistantPage != null && assistantPage.Running) assistantPage.Stop();
-            if (assistantPage != null && currentPage == assistantPage) ShowPage(libraryPage);
-            if (lastMainPage == "Assistant") { lastMainPage = "Library"; QueueViewSave(); }
-        }
-
-        // Screenshots of the Assistant and of its key show the tab for that run only (nothing is saved).
-        private void ShowAssistantTabForScreenshot() { if (!assistantTabShown) { assistantTabShown = true; ApplyAssistantTab(); } }
-
-        // Work started outside Work<T> (approved Assistant actions) still locks the
-        // window and uses the status strip's progress and Cancel.
-        internal bool BeginExternalWork(string message, CancellationTokenSource cancellation)
-        {
-            if (busy) return false;
-            activeOperation = cancellation; SetBusy(true, message);
-            return true;
-        }
-        internal void ReportExternalProgress(OperationProgress progress)
-        {
-            if (IsDisposed || activeOperation == null) return;
-            cancelWork.Enabled = progress.CanCancel && !activeOperation.IsCancellationRequested;
-            statusProgress.Style = progress.Total > 0 ? ProgressBarStyle.Continuous : ProgressBarStyle.Marquee;
-            int percent = progress.Total > 0 ? (int)Math.Max(0, Math.Min(100, progress.Completed * 100.0 / progress.Total)) : 0;
-            if (progress.Total > 0) statusProgress.Value = percent;
-            statusText.Text = activeOperation.IsCancellationRequested && progress.CanCancel ? "Cancelling… finishing the current safe step." : progress.Stage + (progress.Total > 0 ? " · " + percent + "%" : "…");
-        }
-        internal void EndExternalWork(CancellationTokenSource cancellation)
-        {
-            if (IsDisposed) return;
-            if (activeOperation == cancellation) activeOperation = null;
-            if (busy) SetBusy(false, "Ready");
-        }
-
-        private Panel BuildClaudeSettings()
-        {
-            var card = new Panel { Dock = DockStyle.Right, Width = 430, Padding = new Padding(0) };
-            // 2.4.1: "Show Assistant tab" and its note head the card; every row after them is a detail that
-            // collapses (takes no space) while the tab is off.
-            bool detail = false;
-            Action<Control> add = delegate(Control row) { row.Dock = DockStyle.Top; card.Controls.Add(row); row.BringToFront(); claudeRows.Add(row); if (detail) claudeDetails.Add(row); };
-            add(Caption("Assistant"));
-            settingsShowAssistant = new CheckBox { Text = "Show Assistant tab", Height = 28, ForeColor = Palette.Text, Font = Palette.Small, Padding = new Padding(2, 0, 0, 0), Checked = assistantTabShown, AccessibleName = "Show the Assistant tab in the header" };
-            settingsShowAssistant.CheckedChanged += delegate { if (!loadingClaudeSettings) SetAssistantTabShown(settingsShowAssistant.Checked, true); };
-            add(settingsShowAssistant);
-            add(new NoteLabel { Text = "The Assistant finds, checks and installs mods from your libraries. It runs on Claude by Anthropic with your own API key (api.anthropic.com).", ForeColor = Palette.Muted, Font = Palette.Small, Height = 40, Padding = new Padding(0, Rhythm.Related, 0, 0) });
-            detail = true;
-            add(Rhythm.Gap(Rhythm.Group - 8));
-            Label keyCaption = Caption("API key"); add(keyCaption);
-            settingsApiKey = TextField(); settingsApiKey.AccessibleName = "Anthropic API key"; settingsApiKey.Height = 32; settingsApiKey.Editor.UseSystemPasswordChar = true; settingsApiKey.PlaceholderText = "Paste a key";
-            settingsApiKey.Editor.ShortcutsEnabled = true;
-            add(settingsApiKey);
-            var keyActions = new FlowLayoutPanel { Height = 32 + 8, WrapContents = false, Padding = new Padding(0, 8, 0, 0) };
-            saveKeyButton = Button("Save key", false, 110, delegate { SaveApiKey(); });
-            removeKeyButton = Button("Remove", false, 96, delegate { RemoveApiKey(); });
-            testKeyButton = Button("Test key", false, 110, delegate { TestApiKey(); });
-            removeKeyButton.AccessibleName = "Remove the saved key"; testKeyButton.AccessibleName = "Test the key (one small request)";
-            foreach (FlatButton b in new[] { saveKeyButton, removeKeyButton, testKeyButton }) { b.Height = 32; b.Font = Palette.Small; b.Margin = new Padding(0, 0, 8, 0); keyActions.Controls.Add(b); }
-            add(keyActions);
-            add(Rhythm.Gap(Rhythm.AfterAction - 4));
-            settingsKeyStatus = new Label { UseMnemonic = false, Height = 22, Font = Palette.Small, ForeColor = Palette.Muted, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft };
-            add(settingsKeyStatus);
-            add(Rhythm.Gap(Rhythm.Group - 8));
-            var choices = new TableLayoutPanel { Height = 56, ColumnCount = 2, RowCount = 2, Margin = Padding.Empty, Padding = Padding.Empty };
-            choices.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 60)); choices.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 40));
-            choices.RowStyles.Add(new RowStyle(SizeType.Absolute, 24)); choices.RowStyles.Add(new RowStyle(SizeType.Absolute, 30));
-            Label modelCaption = Caption("Default model"); modelCaption.Dock = DockStyle.Fill; choices.Controls.Add(modelCaption, 0, 0);
-            Label effortCaption = Caption("Default effort"); effortCaption.Dock = DockStyle.Fill; choices.Controls.Add(effortCaption, 1, 0);
-            settingsModel = Combo(); settingsModel.Dock = DockStyle.Fill; settingsModel.Margin = new Padding(0, 0, 10, 0); settingsModel.AccessibleName = "Default Assistant model";
-            foreach (AssistantModel m in AssistantModels.All) settingsModel.Items.Add(m.DisplayName + (m.Id == AssistantModels.DefaultModel ? " (default)" : ""));
-            settingsEffort = Combo(); settingsEffort.Dock = DockStyle.Fill; settingsEffort.Margin = Padding.Empty; settingsEffort.AccessibleName = "Default effort";
-            foreach (string label in AssistantModels.EffortLabels) settingsEffort.Items.Add(label);
-            choices.Controls.Add(settingsModel, 0, 1); choices.Controls.Add(settingsEffort, 1, 1);
-            add(choices);
-            add(Rhythm.Gap(Rhythm.Related));
-            settingsAutoApply = new CheckBox { Text = "Apply changes without asking (not recommended)", Height = 28, ForeColor = Palette.Text, Font = Palette.Small, Padding = new Padding(2, 0, 0, 0), AccessibleName = "Apply the Assistant's changes without asking (not recommended)" };
-            add(settingsAutoApply);
-            add(Rhythm.Gap(Rhythm.Group - 8));
-            settingsClaudeStatus = new NoteLabel { Height = 60, ForeColor = Palette.Muted, Font = Palette.Tiny, Text = "Sent to Anthropic: your messages, mod and option names and descriptions, installed outfit names. Not sent: images, folder paths. Model and effort save as you change them." };
-            add(settingsClaudeStatus);
-            settingsModel.SelectedIndexChanged += delegate { SaveClaudePreferences(); };
-            settingsEffort.SelectedIndexChanged += delegate { SaveClaudePreferences(); };
-            settingsAutoApply.CheckedChanged += delegate { SaveClaudePreferences(); };
-            return card;
-        }
-
-        private void LoadClaudeSettings()
-        {
-            loadingClaudeSettings = true;
-            try
-            {
-                if (assistantPage != null) assistantPage.ReloadSavedSettings();
-                else { AssistantSettings fresh = AssistantSettings.Load(AppConfig.DataDir); assistantSettings.Model = fresh.Model; assistantSettings.Effort = fresh.Effort; assistantSettings.AutoApply = fresh.AutoApply; }
-                AssistantSettings saved = assistantSettings;
-                settingsShowAssistant.Checked = assistantTabShown;
-                settingsModel.SelectedIndex = Math.Max(0, AssistantModels.All.FindIndex(m => m.Id == saved.Model));
-                settingsEffort.SelectedIndex = Math.Max(0, Array.IndexOf(AssistantModels.Efforts, saved.Effort));
-                settingsAutoApply.Checked = saved.AutoApply;
-                settingsApiKey.Clear();
-                if (assistantTabShown) ShowKeyStatus();   // 2.4.1: the key is not read while the card is collapsed
-            }
-            finally { loadingClaudeSettings = false; }
-        }
-
-        private void ShowKeyStatus()
-        {
-            string status; try { status = assistantKeys.Status(); } catch (Exception ex) { status = "Key status unavailable: " + ex.Message; }
-            settingsKeyStatus.Text = status;
-            settingsKeyStatus.ForeColor = status.StartsWith("Saved") || status.StartsWith("Using") ? Palette.Green : status == "No key" ? Palette.Muted : Palette.Red;
-            removeKeyButton.Enabled = assistantKeys.HasSavedKey;
-        }
-
-        private void SaveClaudePreferences()
-        {
-            if (loadingClaudeSettings || settingsModel.SelectedIndex < 0 || settingsEffort.SelectedIndex < 0) return;
-            AssistantSettings saved = assistantSettings;
-            saved.Model = AssistantModels.All[settingsModel.SelectedIndex].Id; saved.Effort = AssistantModels.Efforts[settingsEffort.SelectedIndex];
-            saved.AutoApply = settingsAutoApply.Checked;
-            try
-            {
-                saved.Save(AppConfig.DataDir);
-                if (assistantPage != null) assistantPage.ReloadSavedSettings();
-                settingsKeyStatus.Text = "Assistant settings saved."; settingsKeyStatus.ForeColor = Palette.Green;
-            }
-            catch (Exception ex) { Error(ex); }
-        }
-
-        private void SaveApiKey()
-        {
-            try
-            {
-                string key = settingsApiKey.Text.Trim();
-                if (key.Length == 0) { settingsKeyStatus.Text = "Paste a key first."; settingsKeyStatus.ForeColor = Palette.Accent; return; }
-                assistantKeys.Save(key);
-                settingsApiKey.Clear(); key = null;
-                ShowKeyStatus(); if (assistantPage != null) assistantPage.UpdateEmptyState();
-            }
-            catch (ArgumentException ex) { settingsKeyStatus.Text = ex.Message; settingsKeyStatus.ForeColor = Palette.Red; }
-            catch (Exception ex) { Error(new IOException("Couldn't save the key: " + ex.Message)); }
-        }
-
-        private void RemoveApiKey()
-        {
-            if (!Program.Headless && ThemedMessageBox.Show(this, "Remove the saved API key from this PC?", "Remove API key", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
-            try { assistantKeys.Remove(); ShowKeyStatus(); if (assistantPage != null) assistantPage.UpdateEmptyState(); }
-            catch (Exception ex) { Error(ex); }
-        }
-
-        private void TestApiKey()
-        {
-            if (!assistantTabShown) return;   // 2.4.1: no request while the Assistant is off
-            string typed = settingsApiKey.Text.Trim(), source;
-            string key = typed.Length > 0 ? typed : assistantKeys.Load(out source);
-            if (String.IsNullOrEmpty(key)) { settingsKeyStatus.Text = "Paste or save a key first."; settingsKeyStatus.ForeColor = Palette.Accent; return; }
-            string model = settingsModel.SelectedIndex >= 0 ? AssistantModels.All[settingsModel.SelectedIndex].Id : AssistantModels.DefaultModel;
-            testKeyButton.Enabled = false; settingsKeyStatus.Text = "Testing " + AssistantModels.Find(model).DisplayName + "…"; settingsKeyStatus.ForeColor = Palette.Muted;
-            Func<string, ClaudeClient> factory = EnsureAssistantPage().ClientFactory;   // the page's factory (diagnostics; tests point it at a mock)
-            var worker = new BackgroundWorker();
-            worker.DoWork += delegate(object s, DoWorkEventArgs e) { e.Result = AssistantConnection.Test(factory(key), model); };
-            worker.RunWorkerCompleted += delegate(object s, RunWorkerCompletedEventArgs e)
-            {
-                key = null; worker.Dispose();
-                if (IsDisposed) return;
-                testKeyButton.Enabled = true;
-                if (e.Error != null) { settingsKeyStatus.Text = e.Error.Message; settingsKeyStatus.ForeColor = Palette.Red; SetPageStatus(currentPage, e.Error.Message, Palette.Red); }
-                else { settingsKeyStatus.Text = (string)e.Result; settingsKeyStatus.ForeColor = Palette.Green;  }
-            };
-            worker.RunWorkerAsync();
         }
 
         // 1.0.1: the gear menu and its Keyboard shortcuts submenu: 11 pt text, more room around each item.
@@ -1390,7 +1120,7 @@ namespace SlotsInstaller
             int searchRank; string costume = LibraryRowLabel(entry, libraryRanks.TryGetValue(entry, out searchRank) ? searchRank : (int?)null);
             string subtitle = entry.Pending   // 1.0.6: not read yet (background indexing)
                 ? (String.IsNullOrEmpty(entry.Character) ? "" : entry.Character + "   ·   ") + "Reading…   ·   " + entry.Kind.ToUpperInvariant() + (entry.Size > 0 ? "   ·   " + Utilities.FriendlyBytes(entry.Size) : "")
-                : LibraryCharacterLabel(entry) + (costume.Length > 0 ? "   ·   " + costume : "") + "   ·   " + entry.Kind.ToUpperInvariant() + (entry.Size > 0 ? "   ·   " + Utilities.FriendlyBytes(entry.Size) : "");
+                : LibraryRowDetail(entry, costume);
             // 1.0.1: "Extra · " before the state when the mod is installed as an extra outfit (the user).
             bool extra = installState != LibraryInstallState.None && InstalledAsExtra(entry);   // 1.0.1: "Extra" alone when fully installed (the user: no "Full" next to it)
             string badge = installState == LibraryInstallState.None ? "" : extra && installState == LibraryInstallState.Full ? "Extra" : (extra ? "Extra · " : "") + (installState == LibraryInstallState.Full ? "✓ Full" : installState == LibraryInstallState.Partial ? "◐ Partial" : "Disabled");
@@ -1412,7 +1142,7 @@ namespace SlotsInstaller
             if (groupedSlots.ContainsKey(outfit)) { using (Brush bg = new SolidBrush(selected ? Palette.Selected : Palette.Surface)) e.Graphics.FillRectangle(bg, r); r = new Rectangle(r.Left + Px(20), r.Top, r.Width - Px(20), r.Height); }   // a slot of an expanded group
             using (Brush bg = new SolidBrush(selected ? Palette.Selected : Palette.Surface)) e.Graphics.FillRectangle(bg, r);
             TextRenderer.DrawText(e.Graphics, outfit.Name, Palette.Strong, new Rectangle(r.Left + Px(14), r.Top + Px(10), r.Width - Px(25), Px(24)), Palette.Text, TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
-            string sub = outfit.Character + "   ·   " + (outfit.Enabled ? "Enabled" : "Disabled") + "   ·   " + (outfit.Managed ? "Managed" : outfit.WholeArchive ? "All variants" : "Manual");
+            string sub = outfit.Character + "   ·   " + (outfit.Enabled ? "Enabled" : "Disabled") + (outfit.Managed ? "" : "   ·   " + (outfit.WholeArchive ? "All variants" : "Manual"));   // 1.8: no "Managed": it is the usual case
             if(!String.IsNullOrEmpty(outfit.LoaderOutfitName)) sub=outfit.Character+"   ·   "+(outfit.LoaderStatus=="Loaded" ? outfit.LoaderOutfitName : "Last: "+outfit.LoaderOutfitName)+"   ·   "+outfit.LoaderStatus;
             if (groupedSlots.ContainsKey(outfit)) sub = SlotOptions(outfit) + (String.IsNullOrEmpty(outfit.LoaderOutfitName) ? "" : "   ·   " + (outfit.LoaderStatus == "Loaded" ? outfit.LoaderOutfitName : "Last: " + outfit.LoaderOutfitName)) + "   ·   " + (outfit.Enabled ? (String.IsNullOrEmpty(outfit.LoaderStatus) ? "Enabled" : outfit.LoaderStatus) : "Disabled");   // 2.5.0: a slot shows its options
             string addedParts = AddedPartsShort(outfit); if (addedParts != null) sub += "   ·   " + addedParts;   // 1.0.18: Add to outfit shows on the row
@@ -1514,7 +1244,7 @@ namespace SlotsInstaller
 
         private void ShowPage(Panel page)
         {
-            bool changed = currentPage != page;
+            bool changed = currentPage != page; if (changed) StopMusic();
             Control pages = page.Parent;
             Action swap = delegate
             {
@@ -1523,7 +1253,7 @@ namespace SlotsInstaller
                 {
                     // 1.0.1: the new page is shown on top first, then the others are hidden: no empty frame in between.
                     page.Visible = true; page.BringToFront();
-                    libraryPage.Visible = page == libraryPage; installedPage.Visible = page == installedPage; settingsPage.Visible = page == settingsPage; if (assistantPage != null) assistantPage.Visible = page == assistantPage; if (historyPage != null) historyPage.Visible = page == historyPage; if (helpPage != null) helpPage.Visible = page == helpPage; navLibrary.SetActive(page == libraryPage); navInstalled.SetActive(page == installedPage || (historyPage != null && page == historyPage)); navAssistant.SetActive(assistantPage != null && page == assistantPage); navSettings.SetActive(page == settingsPage);
+                    libraryPage.Visible = page == libraryPage; installedPage.Visible = page == installedPage; settingsPage.Visible = page == settingsPage; if (historyPage != null) historyPage.Visible = page == historyPage; if (helpPage != null) helpPage.Visible = page == helpPage; navLibrary.SetActive(page == libraryPage); navInstalled.SetActive(page == installedPage || (historyPage != null && page == historyPage)); navSettings.SetActive(page == settingsPage);
                     if (headerTools != null) headerTools.Visible = page == libraryPage;
                     currentPage = page;
                 }
@@ -1532,18 +1262,13 @@ namespace SlotsInstaller
             swap();
             if (changed) UpdateGameFilesToast();   // 1.0.10: hidden on Installed, where the banner says it
             if (changed && SettingsReplaceShown) LoadReplaceSettingsFieldsSoon();   // 1.0.16: installs and uninstalls happen on other pages
-            if(page==libraryPage || page==installedPage || page==assistantPage) {lastMainPage=page==installedPage ? "Installed" : page==assistantPage ? "Assistant" : "Library"; QueueViewSave();}
+            if(page==libraryPage || page==installedPage) {lastMainPage=page==installedPage ? "Installed" : "Library"; QueueViewSave();}
+            AssistantShown(page);
             // A page needs DPI metrics once per DPI after it first has a real
             // size; repeating the full pass on every tab switch only re-laid
             // out unchanged controls.
             LayOutPageOnce(page);
             ShowPageStatus();
-            // 1.0.15: the first visit of Installed or Settings runs its tour (MainFormTours.cs; not while restoring the view).
-            if (changed && AutoToursAllowed && (page == installedPage || page == settingsPage))
-            {
-                string tour = page == installedPage ? InstalledTourId : SettingsTourId;
-                if (!TourSeen(tour)) BeginInvoke((MethodInvoker)delegate { StartTour(tour, true); });
-            }
         }
 
         // The DPI pass a page needs once per DPI after it first has a real size
@@ -1554,7 +1279,7 @@ namespace SlotsInstaller
                 if (pagesLaidOutDpi != DeviceDpi) { pagesLaidOut.Clear(); pagesLaidOutDpi = DeviceDpi; }
                 page.PerformLayout(); ApplyDpiMetrics();
                 // Splitter minimums need a real extent; retry until the page has one.
-                bool complete = page == libraryPage ? librarySplit.Width >= Px(952) : page == installedPage ? installedSplit.Width >= Px(768) : page == assistantPage ? assistantPage.Split.Width >= Px(732) : true;
+                bool complete = page == libraryPage ? librarySplit.Width >= Px(952) : page == installedPage ? installedSplit.Width >= Px(768) : true; AssistantLaidOut(page, ref complete);
                 if (complete) pagesLaidOut.Add(page);
             }
         }
@@ -1573,11 +1298,8 @@ namespace SlotsInstaller
         private void SetSharedStatus(string text, Color color) { SetPageStatus(libraryPage, text, color); SetPageStatus(installedPage, text, color); }
         internal string DefaultStatus(Panel page)
         {
-            if (page == installedPage) return ReplacePlanner.N(installed.Count, "extra outfit") + (gameRows.Count(r => r.Mod != null) > 0 ? " · " + ReplacePlanner.ReplacementsAndToolMods(gameRows.Count(r => r.Mod != null)) : "");
-            if (page == settingsPage) return "Change paths or libraries, then Save settings.";
-            if (assistantPage != null && page == assistantPage) return assistantPage.Running ? "The Assistant is working…" : "Describe what you want · the Assistant's changes wait in the Plan for approval";
-            if (package != null) return "Ready to compose " + package.Name;
-            return ReplacePlanner.N(library.Count, "mod") + " in " + ReplacePlanner.N(config.Libraries.Count, "library") + " · drop an archive or folder to open it";
+            string own = null; AssistantStatus(page, ref own); if (own != null) return own;
+            return "";   // 1.8: a page with nothing to say says nothing (counts are in the lists' headers)
         }
         private void ShowPageStatus()
         {
@@ -1597,6 +1319,7 @@ namespace SlotsInstaller
         private void SetBusy(bool value, string message)
         {
             if (value && hoverTimer != null) { hoverTimer.Stop(); hoverNode = null; }
+            if (value) StopMusic();
             if (value) StopReadAhead(true);   // 1.0.12: the archive read ahead may be the one this work renames, deletes or installs
             busy = value; statusProgress.Visible = value;
             // While busy the strip shows the operation; afterwards it returns to the page's own status.
@@ -1609,7 +1332,7 @@ namespace SlotsInstaller
             targetCharacter.Enabled = !value; outfitName.Enabled = !value;
             previewButton.Enabled = !value && package != null;
             UpdateInstallButton(); UpdateLibraryUninstall(); ShowInstalledSelection(); UpdateRefreshButton(); if (BatchVisible) UpdateBatchUi();
-            if (assistantPage != null) assistantPage.UpdateButtons();
+            AssistantButtons();
             if (!value && portraitRetry && portraitsRequested) EnsurePortraits(false);
             if (!value) RunWaitingReload();   // MainFormSourceWatch.cs
         }
@@ -1647,7 +1370,7 @@ namespace SlotsInstaller
                 cancellation.Dispose();
                 if (IsDisposed) {if(!e.Cancelled && e.Error==null) {var abandoned=e.Result as IDisposable;if(abandoned!=null)abandoned.Dispose();} worker.Dispose(); return; }
                 SetBusy(false, "Ready");
-                if(e.Cancelled) SetPageStatus(currentPage,"Cancelled. No pending changes were committed.");
+                if(e.Cancelled) SetPageStatus(currentPage,"Cancelled.");
                 else if (e.Error != null) Error(e.Error);
                 else
                 {
@@ -1676,6 +1399,7 @@ namespace SlotsInstaller
         private sealed class ScanResult { internal List<LibraryEntry> Entries, Pending, NamesPending; internal List<InstalledOutfit> Installed; internal GameRowsResult Game; internal List<UsageRecord> Removed; internal HashSet<string> Changed; internal string Linked; }
         // 25 Dec 2026: the outfits whose textures are kept once (OutfitLinks.cs), looked after with every scan, before the list is read
         private static string RefreshLinked(string root, string sevenZip) { return GameReadOnly ? null : OutfitLinks.Refresh(root, sevenZip); }
+        private static string WithSkipped(string linked, List<string> skipped) { return skipped.Count == 0 ? linked : (linked == null ? "" : linked + " · ") + "Left out, can't be read: " + skipped[0] + (skipped.Count > 1 ? " (+" + (skipped.Count - 1) + ")" : ""); }
         private static ScanResult WithChangedSources(ScanResult s) { s.Changed = ChangedSources(s.Installed, s.Game == null ? null : s.Game.Rows); return s; }   // 2.4.1
 
         // 2.5.2: toTop (F5, the ↻ button, gear → Refresh libraries) scrolls the list back to the top when it is sorted by Added ↓, so the newest mods show.
@@ -1684,7 +1408,7 @@ namespace SlotsInstaller
             string[] libraries = config.Libraries.ToArray(); string root = config.CostumeRoot; string sevenZip = config.SevenZipPath;
             // 1.0.6: the quick listing (what the index knows); the rest is read in the background (MainFormIndexing.cs).
             StopIndexing();
-            Work("Scanning libraries and installed outfits…", delegate { string linked = RefreshLinked(root, sevenZip); List<LibraryEntry> pending, names; List<LibraryEntry> entries = Library.ScanQuick(libraries, sevenZip, out pending, out names); return WithChangedSources(new ScanResult { Linked = linked, Entries = entries, Pending = pending, NamesPending = names, Installed = Installer.ListInstalled(root), Game = LoadGameRows(true), Removed = ReadRemovedUsage(root) }); }, delegate(ScanResult result)
+            Work("Scanning libraries and installed outfits…", delegate { string linked = RefreshLinked(root, sevenZip); var skipped = new List<string>(); List<LibraryEntry> pending, names; List<LibraryEntry> entries = Library.ScanQuick(libraries, sevenZip, out pending, out names); List<InstalledOutfit> outfits = Installer.ListInstalled(root, skipped); return WithChangedSources(new ScanResult { Linked = WithSkipped(linked, skipped), Entries = entries, Pending = pending, NamesPending = names, Installed = outfits, Game = LoadGameRows(true), Removed = ReadRemovedUsage(root) }); }, delegate(ScanResult result)
             {
                 // 1.0.6: LibraryNames.Apply gives the entries the names typed in the Name view.
                 library = result.Entries; LibraryNames.Apply(library); installed = result.Installed; KeepModWords(); UseRemovedUsage(result.Removed); changedSources = result.Changed ?? changedSources; ApplyGameRows(result.Game); UpdateModeUi();
@@ -1693,22 +1417,22 @@ namespace SlotsInstaller
                 libraryScanned = true; UpdateLibraryEmpty();   // 1.0.12 (23 Oct)
                 if (toTop && librarySort == LibrarySortKey.Added && !librarySortAscending && modList.Items.Count > 0) modList.EnsureVisible(0);
                 StartIndexing(result.Pending, result.NamesPending);   // 1.0.6: two background passes (MainFormIndexing.cs)
-                // A game update or PAK-method install since the last read changes the PAK identity: re-check.
-                if (portraitsRequested) EnsurePortraits(true);
-                SetPageStatus(libraryPage, libraries.Length == 0 ? "No mod libraries yet · add one in gear → Settings" : LibraryFoundText(library.Count, libraries.Length) + (package == null ? " · drop an archive or folder to open it" : ""));
-                // 2.4.3: nothing is compiled in; when Steam didn't reveal SF6 on the first start, say where to set it.
-                if (String.IsNullOrWhiteSpace(config.GameRoot)) SetPageStatus(libraryPage, "SF6 game folder not found. Choose it in gear → Settings → Game folder.", Palette.Accent);
+                // 1.8: only Refresh says what it found; no game folder or no mods is the page's own next step (MainFormStart.cs).
+                SetPageStatus(libraryPage, toTop && libraries.Length > 0 ? LibraryFoundText(library.Count, libraries.Length) : "");
                 ClearPageStatus(installedPage);
                 if (statusAfterScan != null) { SetPageStatus(libraryPage, statusAfterScan, Palette.Green); statusAfterScan = null; }
                 if (result.Linked != null) SetSharedStatus(result.Linked, Palette.Accent);
                 UpdateSevenZipBanner();   // 25 Dec 2026 (MainFormSevenZip.cs)
                 RefreshLibraryFolderStatus();
-                if (assistantPage != null) assistantPage.LibraryChanged();
+                AssistantLibraryChanged();
                 if (package != null && screenshotFile == null) BeginInvoke((Action)delegate { CheckOpenPackage(); });   // 2.4.1: F5 / Refresh also reload a changed open mod
                 if (screenshotFile != null)
                 {
+#if ASSISTANT
                     if (screenshotPage != null && screenshotPage.IndexOf("assistant", StringComparison.OrdinalIgnoreCase) >= 0) CaptureScreenshot();
-                    else if (!String.IsNullOrWhiteSpace(screenshotSource)) LoadPackage(new LibraryEntry { SourcePath = screenshotSource, Name = Path.GetFileNameWithoutExtension(screenshotSource) });
+                    else
+#endif
+                    if (!String.IsNullOrWhiteSpace(screenshotSource)) LoadPackage(new LibraryEntry { SourcePath = screenshotSource, Name = Path.GetFileNameWithoutExtension(screenshotSource) });
                     else if (library.Count > 0) LoadPackage(library[0]);
                     else CaptureScreenshot();
                 }
@@ -1724,7 +1448,7 @@ namespace SlotsInstaller
         {
             if (modList == null || filterPanel == null) return;
             if (!Object.ReferenceEquals(facetRowsSource, library)) RefreshFacetRows();
-            // Shared with the Assistant: characters, name words, is:/format:/costume: tokens and costume terms (c1, costume 1).
+            // Characters, name words, is:/format:/costume: tokens and costume terms (c1, costume 1).
             LibrarySearch.Query query = LibraryQuery();   // 1.0.6: with Deep search
             HashSet<string> searchedCodes = LibrarySearch.CodesFor(query.Characters);
             // 2.3.0: fighters are OR-ed, the kind tiles (Code tools, Misc with its kinds) OR-ed, the library tiles OR-ed;
@@ -1966,7 +1690,7 @@ namespace SlotsInstaller
             if (filterPanel.Visible != open)
             {
                 bool hadFocus = filterPanel.ContainsFocus;
-                choicesHost.Visible = !open; filterPanel.Visible = open;
+                choicesHost.Visible = !open; filterPanel.Visible = open; packageTitle.Visible = !open;   // 1.8: the tiles take the name's row too
                 if (!open && hadFocus && modList.CanFocus) modList.Focus();
             }
             if (open) { portraitsRequested = true; EnsurePortraits(false); if (focusPanel && filterPanel.Grid.CanFocus) filterPanel.Grid.Focus(); ApplyFilters(); }
@@ -2133,11 +1857,13 @@ namespace SlotsInstaller
             if (!recheck && portraitsLoaded && String.Equals(portraitGame, game, StringComparison.OrdinalIgnoreCase)) return;
             if (portraitLoad != null)
             {
-                if (String.Equals(portraitGame, game, StringComparison.OrdinalIgnoreCase)) return;
+                if (String.Equals(portraitGame, game, StringComparison.OrdinalIgnoreCase)) { portraitAgain |= recheck; return; }   // 1.8: checked again after this read
                 portraitLoad.Cancel(); portraitLoad = null;
             }
             if (!IsHandleCreated) { portraitRetry = true; return; }
-            var cancellation = new CancellationTokenSource(); portraitLoad = cancellation; portraitGame = game; portraitRetry = false;
+            // 1.8: unchanged pictures are not read again; an explicit portrait mod comes before the game's own.
+            string shown = String.Equals(portraitGame, game, StringComparison.OrdinalIgnoreCase) ? portraitsShown : null; PortraitMod mod = PortraitModInUse();
+            var cancellation = new CancellationTokenSource(); portraitLoad = cancellation; portraitGame = game; portraitRetry = portraitAgain = false; portraitsShown = null;
             List<string> ids = GridFighters().Select(kv => kv.Key).ToList(); string cacheDir = PortraitCacheDirectory;
             Func<bool> changing = delegate { return ReplaceEngine.ActiveLocks > 0; };
             ThreadPool.QueueUserWorkItem(delegate
@@ -2151,17 +1877,18 @@ namespace SlotsInstaller
                         {
                             if (cancellation.IsCancellationRequested || IsDisposed) { if (bitmap != null) bitmap.Dispose(); return; }
                             if (!filterPanel.Grid.Cards.Any(c => c.Code == info.Id)) { discoveredFighters[info.Id] = info.Name; quietFilters++; try { filterPanel.Grid.SetFighters(GridFighters()); } finally { quietFilters--; } }
-                            if (installedFighters != null && bitmap != null) { if (!installedFighters.Cards.Any(c => c.Code == info.Id)) installedFighters.SetFighters(GridFighters()); installedFighters.SetPortrait(info.Id, (Bitmap)bitmap.Clone(), info.Ok ? info.Candidate : info.Note); QueueCharacterRenders(); }   // 1.0.1: the Installed picker's copy
+                            ForgetDetailPortrait(info.Id);   // 1.8
+                            if (installedFighters != null) { if (!installedFighters.Cards.Any(c => c.Code == info.Id)) installedFighters.SetFighters(GridFighters()); installedFighters.SetPortrait(info.Id, bitmap == null ? null : (Bitmap)bitmap.Clone(), info.Ok ? info.Candidate : info.Note); QueueCharacterRenders(); }   // 1.0.1: the Installed picker's copy
                             filterPanel.Grid.SetPortrait(info.Id, bitmap, info.Ok ? info.Candidate : info.Note);
                         }) && bitmap != null) bitmap.Dispose();
-                    }, changing);
+                    }, changing, mod, shown);
                 }
                 catch (OperationCanceledException) { }
                 catch (Exception ex) { failure = ex; }
                 PostToUi(delegate
                 {
                     if (portraitLoad == cancellation) portraitLoad = null;
-                    if (!cancellation.IsCancellationRequested && !IsDisposed) FinishPortraits(report, failure);
+                    if (!cancellation.IsCancellationRequested && !IsDisposed) { FinishPortraits(report, failure); if (portraitAgain) EnsurePortraits(true); }
                     cancellation.Dispose();
                 });
             });
@@ -2175,10 +1902,11 @@ namespace SlotsInstaller
         {
             if (failure != null) { Program.Log(failure); portraitsLoaded = true; return; }
             if (report == null) return;
+            if (report.Cache == "current") { portraitsShown = report.Shown; portraitsLoaded = true; return; }   // 1.8
             LastPortraitReport = report;
             portraitsLoaded = !report.Discarded && report.Cache != "deferred";
-            if (!portraitsLoaded) portraitRetry = true;
-            if (report.StageNames.Count > 0 || StageNames.Count > 0) { StageNames = new Dictionary<string, string>(report.StageNames, StringComparer.Ordinal); RefreshFacetRows(); ApplyFilters(); modList.Invalidate(); }
+            if (portraitsLoaded) portraitsShown = report.Shown; else portraitRetry = true;
+            if (report.StageNames.Count > 0 || StageNames.Count > 0) { StageNames = new Dictionary<string, string>(report.StageNames, StringComparer.Ordinal); RefreshFacetRows(); ApplyFilters(); modList.Invalidate(); if (StageMode) UpdateFooter(); }
             Program.LogLine("Portraits: cache " + report.Cache + ", " + report.Fighters.Count(f => f.Ok) + "/" + report.Fighters.Count + " fighters, " + report.StageNames.Count + " stage names, " + report.TotalMs + " ms" + (report.Discarded ? " (the game changed while reading; not cached)" : ""));
         }
 
@@ -2267,10 +1995,17 @@ namespace SlotsInstaller
         internal static string LibraryCharacterLabel(LibraryEntry entry)
         {
             if (entry.Detection == "Ambiguous") return "Multiple characters";
-            if (entry.Detection == "UnknownNative") return "Unmapped ESF code";
+            if (entry.Detection == "UnknownNative") return "Unknown fighter";
             if (entry.NeedsSevenZip) return "Needs 7-Zip";
             if (entry.Detection == "Error") return "Source unreadable";
-            return String.IsNullOrEmpty(entry.Character) ? "No character detected" : entry.Character;
+            return entry.Character ?? "";
+        }
+
+        // 1.8 (the user: "unnecessary info no?"): the small line of a library row. The fighter only when there is one; then the
+        // costume or kind ("C3", "UI", "REFramework script"), the file type and the size, whichever there are.
+        internal static string LibraryRowDetail(LibraryEntry entry, string costume)
+        {
+            return String.Join("   ·   ", new[] { LibraryCharacterLabel(entry), costume, (entry.Kind ?? "").ToUpperInvariant(), entry.Size > 0 ? Utilities.FriendlyBytes(entry.Size) : "" }.Where(x => !String.IsNullOrEmpty(x)));
         }
 
         private sealed class PackageResult : IDisposable { internal ModPackage Package; internal PreviewImageResult Preview; internal List<string> Defaults; internal string Stamp; internal StageInfo Stage; internal bool NoOutfit; public void Dispose() {if(Preview!=null)Preview.Dispose();} }
@@ -2291,9 +2026,11 @@ namespace SlotsInstaller
             }
             List<string> replaced = gameRows.Where(r => r.Mod != null && same(r.Mod.SourcePath) && r.Mod.SelectedIds != null && r.Mod.SelectedIds.Count > 0)
                 .Select(r => r.Mod).OrderByDescending(m => m.Enabled).ThenByDescending(m => m.InstalledUtc ?? "", StringComparer.Ordinal).Select(m => m.SelectedIds).FirstOrDefault();
-            InstalledOutfit extraOutfit = installed.Where(o => o.Managed && same(o.SourcePath) && o.SelectedIds != null && o.SelectedIds.Count > 0)
-                .OrderByDescending(o => o.Enabled).ThenByDescending(o => o.InstalledUtc).FirstOrDefault();
-            List<string> extra = extraOutfit == null ? null : extraOutfit.SelectedIds;
+            List<InstalledOutfit> extras = installed.Where(o => o.Managed && same(o.SourcePath) && o.SelectedIds != null && o.SelectedIds.Count > 0)
+                .OrderByDescending(o => o.Enabled).ThenByDescending(o => o.InstalledUtc).ToList();
+            InstalledOutfit extraOutfit = extras.FirstOrDefault();
+            // 1.8: installed for several fighters: each one's newest outfit (MainFormFighters.cs)
+            List<string> extra = extraOutfit == null ? null : extras.Where(o => o.Enabled == extraOutfit.Enabled).GroupBy(o => o.Character ?? "", StringComparer.OrdinalIgnoreCase).SelectMany(g => g.First().SelectedIds).ToList();
             bool replaceMode = IsReplaceMode;
             bool fromReplace = replaceMode ? replaced != null : extra == null && replaced != null;
             List<string> ids = (fromReplace ? replaced : extra) ?? new List<string>();
@@ -2358,7 +2095,7 @@ namespace SlotsInstaller
                 // 1.0.1 (the user): INSTALL AS is what you last clicked. A PAK-only or tool mod shows Replace original with
                 // Extra outfit faded, only while it is open (never remembered); Edit options opens in the edited outfit's
                 // own mode for that edit only. 25 Nov 2026: a stage mod shipped as a PAK may be an Extra stage too.
-                forcedReplaceReason = IsPakPackage(package) && stageInfo == null ? PakModReason : IsToolPackage(package) ? "Tool mods install into the game folder" : restoreReplace != null ? "Editing an installed replacement" : null;
+                forcedReplaceReason = IsPakPackage(package) && stageInfo == null ? PakModReason : IsToolPackage(package) ? ToolModReason : restoreReplace != null ? EditingReason : null;
                 // 19 Dec 2026: a mod with no outfit opens in Replace original; the toggle stays free and nothing is remembered.
                 noOutfitOpened = result.NoOutfit && forcedReplaceReason == null;
                 string wantedMode = forcedReplaceReason != null ? InstallModes.Replace : restore != null ? InstallModes.Slot : reload != null ? reload.Mode : noOutfitOpened ? InstallModes.Replace : remembered;
@@ -2400,14 +2137,14 @@ namespace SlotsInstaller
                 componentTitle.Text = primary == null ? "OPTION PREVIEW" : primary.Name;
                 SetByline(PackageAuthors()); SetVersion(primary == null || String.IsNullOrWhiteSpace(primary.Version) ? PackageVersion() : primary.Version);
                 packageDescription.Text = primary == null ? "No options found in this mod." : primary.Description;
-                if (String.IsNullOrWhiteSpace(packageDescription.Text)) packageDescription.Text = "Hover an option to preview it. Check its box to include it.";
+                if (String.IsNullOrWhiteSpace(packageDescription.Text)) packageDescription.Text = "";
                 packageHint.Text = package.Warnings.Count > 0 ? String.Join("\n", package.Warnings.Take(2)) : "Main files first. Options selected later take precedence when they replace the same file.";
                 if (package.AddonParts != null) packageHint.Text = "With options from " + String.Join(", ", package.AddonParts.Select(p => p.FileName)) + " (an addon of this mod)." + (package.Warnings.Count > 0 ? "\n" + package.Warnings[0] : "");
                 SetPreview(result.Preview.TakeImage()); previewComponentId = result.Defaults.FirstOrDefault(); inspectedComponentId = previewComponentId;
                 if (previewComponentId != null) previewCache.Add(previewComponentId, previewImage);
                 outfitNameTyped = false; outfitNameLocked = restore != null;   // 2.5.0: Edit options keeps the outfit's name; otherwise the name is suggested (ApplySuggestedName)
                 SetOutfitName(restore == null ? CleanName(package.Name) : restore.Name);
-                targetCharacter.SelectedIndex = targetCharacter.Items.IndexOf(restore == null ? package.Character : restore.Character);
+                OpenTarget(restore == null ? package.Character : restore.Character, restore != null);   // 1.8 (MainFormFighters.cs)
                 if (reload == null) shownAddonRecords.Clear();   // 1.0.16 (PR #22 review, F1): per open; a reload keeps them
                 var savedSelection = restoreReplace != null ? restoreReplace.SelectedIds : restore != null ? restore.SelectedIds : reload == null ? InstalledSelection(package) : null;
                 string savedNote = "";
@@ -2416,11 +2153,12 @@ namespace SlotsInstaller
                     try { savedSelection = Composer.RestoreSelection(package, savedSelection, out savedNote, restoreReplace == null && !IsReplaceMode); }   // 3 Dec 2026: an Extra outfit keeps several picks
                     catch (IOException ex) { savedNote = ex.Message; } // retain original IDs: missing/multi-pick validation blocks installation
                 }
+                FindSongs();   // MainFormMusic.cs
                 FillComponents(savedSelection ?? result.Defaults); ResetPlan(); ShowDetailTab(false); UpdateDestination(); UpdateModeUi();
                 // 1.0.12: the health check (extraction, fixes) waits until browsing settles on this mod; the merged-files
                 // review of Extra outfit is only a composition and keeps the short delay.
                 if (IsReplaceMode) RequestReview(BrowseReviewDelay);
-                previewButton.Enabled = !StageMode; UpdateLibraryUninstall(); SetPageStatus(libraryPage, savedNote.Length > 0 ? savedNote : StageMode ? "Tick the options to add as variants of " + StagesText(2) : "Ready to compose " + package.Name);
+                previewButton.Enabled = !StageMode; UpdateLibraryUninstall(); SetPageStatus(libraryPage, savedNote);
                 if (reload == null) ShowPage(libraryPage);   // 2.4.1: a reload in the background keeps the page you are on
                 if (reload != null) ApplyReload(reload);
                 componentTree.BeginInvoke((MethodInvoker)delegate { if (package.Components.Count <= 40) componentTree.ExpandAll(); else { foreach (OptionNode root in componentTree.Nodes) root.Expand(); foreach (string id in selectedOrder) foreach (OptionNode ancestor in Ancestors(componentNodes[id])) ancestor.Expand(); } if (componentTree.Nodes.Count > 0) componentTree.TopNode = componentTree.Nodes[0]; });
@@ -2578,7 +2316,7 @@ namespace SlotsInstaller
         {
             if (package == null || busy) return;
             int generation = ++previewGeneration;
-            inspectedComponentId = component.Id;
+            inspectedComponentId = component.Id; UpdateMusicButton();
             componentTitle.Text = component.Name;
             packageDescription.Text = (String.IsNullOrWhiteSpace(component.Description) ? component.Name : component.Description) + AddonSourceLine(component);
             List<string> own = Library.CleanAuthors(new[] { component.Author });
@@ -2652,6 +2390,7 @@ namespace SlotsInstaller
             preview.Image = next; Image old = previewImage; previewImage = next; if (old != null) old.Dispose();
             noPreview.Visible = next == null;
             noPreview.Text = "No preview";
+            if (layoutInspectorInfo != null) layoutInspectorInfo();   // 1.8: the box follows the picture's shape
         }
 
         private void EnlargePreview()
@@ -2676,7 +2415,7 @@ namespace SlotsInstaller
             return viewer;
         }
 
-        private void UpdateSelectedCount() { selectedLabel.Text = Lang.IsEnglish ? selectedOrder.Count + " selected" : Lang.T(selectedOrder.Count == 1 ? "1 option selected" : "{0} options selected", selectedOrder.Count); UpdateResetOptions(); }   // 1.3: a counter word in each language
+        private void UpdateSelectedCount() { selectedLabel.Text = selectedOrder.Count < 2 ? "" : Lang.IsEnglish ? selectedOrder.Count + " selected" : Lang.T(selectedOrder.Count == 1 ? "1 option selected" : "{0} options selected", selectedOrder.Count); UpdateResetOptions(); }   // 1.3: a counter word in each language
 
         private void ShowCompositionReport()
         {
@@ -2714,7 +2453,7 @@ namespace SlotsInstaller
             plan = null; replacePlan = null; ClearFileRows();
             // Selection changed: the previous review result no longer applies.
             KeyValuePair<string, Color> stale;
-            if (pageStatus.TryGetValue(libraryPage, out stale) && (stale.Key.StartsWith("Merged outfit preview ready") || stale.Key.StartsWith("Review the composition") || stale.Key.StartsWith("Make the required choices") || stale.Key.StartsWith("Choose one option in") || stale.Key.StartsWith("Health check done") || stale.Key.StartsWith("Health check found"))) ClearPageStatus(libraryPage);
+            if (pageStatus.TryGetValue(libraryPage, out stale) && stale.Key.StartsWith("Choose one option in")) ClearPageStatus(libraryPage);
             RequestReview(ReviewDelay);
             ApplySuggestedName();   // 2.5.0: the next slot's name follows the ticks (MainFormSlots.cs)
             UpdateFooter();
@@ -2759,15 +2498,15 @@ namespace SlotsInstaller
         private void UpdateFooter()
         {
             if (planSummary == null) return;
-            if (openRecipe != null && package == null) { UpdateRecipeFooter(); return; }   // 1.0.18
+            UpdateStart();   // 1.8 (MainFormStart.cs)
+            if (openRecipe != null && package == null) { UpdateRecipeFooter(); ShowBlockedFooter(); return; }   // 1.0.18
             if (IsReplaceMode && package != null) { UpdateReplaceFooter(); UpdateManagerBanners(); return; }   // 26 Nov 2026: the plan's method can change the banner
             if (StageMode) { UpdateStageFooter(); return; }   // 25 Nov 2026 (MainFormStages.cs)
             string tip = ""; Color detailColor = Palette.Muted;
             if (conflictView != null) UpdateConflictView();
             if (package == null)
             {
-                planSummary.Text = "Choose a mod to begin"; planSummary.ForeColor = Palette.Text;
-                planDetails.Text = "Select a library mod, use Open archive, or drop a file or folder here.";
+                planSummary.Text = planDetails.Text = "";   // 1.8: the footer is not shown (UpdateStart)
             }
             else if (missingRestoredOptions.Count > 0 && plan == null)
             {
@@ -2778,7 +2517,7 @@ namespace SlotsInstaller
             else if (choicesBlock)   // 1.0.19: only while nothing is ticked; with a selection an empty group is a note (MainFormNeeds.cs)
             {
                 planSummary.Text = RequiredChoiceSummary(); planSummary.ForeColor = Palette.Accent;
-                planDetails.Text = unresolvedChoices.All(g => g.InferredChoice) ? "Select an option to install · click to choose" : "Required before Install · click to jump to the first choice" + (plan != null && plan.Errors.Count > 0 ? " · " + plan.Errors.Count + " required changes" : "");
+                planDetails.Text = unresolvedChoices.All(g => g.InferredChoice) ? "" : "Required before Install";
                 tip = "Unresolved choices:" + Environment.NewLine + String.Join(Environment.NewLine, unresolvedChoices.Select(g => g.Name));
             }
             else if (ReviewPending)
@@ -2790,7 +2529,7 @@ namespace SlotsInstaller
             else if (plan == null)
             {
                 planSummary.Text = "Select options"; planSummary.ForeColor = Palette.Text;
-                planDetails.Text = "Select main files and any options to compose an outfit.";
+                planDetails.Text = "";
             }
             else if (plan.Errors.Count > 0)
             {
@@ -2798,13 +2537,16 @@ namespace SlotsInstaller
                 planDetails.Text = plan.Errors[0] + " · View details";
                 tip = String.Join(Environment.NewLine, plan.Errors.Concat(plan.Warnings));
             }
+            else if (ShowBlockedFooter()) { }   // 1.8 (MainFormModeNotice.cs)
             else
             {
-                planSummary.Text = "Ready to install · " + ReplacePlanner.N(plan.Files.Count, "file"); planSummary.ForeColor = Palette.Green;
+                bool every = ForEveryFighter; CompositionPlan part = every ? plan : TargetPlan();   // 1.8 (MainFormFighters.cs)
+                planSummary.Text = every ? "Ready to install · " + ReplacePlanner.N(FighterSplit.Codes(plan).Count, "fighter") : "Ready to install"; planSummary.ForeColor = Palette.Green;
                 string inGameTip; string inGameText = InGameMenuFooter(out inGameTip);   // 3 Dec 2026: "1 choice of 5 in the game menu" (MainFormAddonMode.cs)
                 bool named = targetCharacter.SelectedIndex >= 0 && !String.IsNullOrWhiteSpace(outfitName.Text);
                 InstalledOutfit duplicate = DuplicateExtraOutfit();
-                planDetails.Text = !named ? "Choose a character and outfit name to install." : duplicate != null ? DuplicateText(duplicate) + (String.Equals(duplicate.Name, outfitName.Text.Trim(), StringComparison.OrdinalIgnoreCase) ? " · Install updates it" : " · installing again adds another extra outfit") : (needs.Count > 0 ? NeedsText() + " · " : Utilities.FriendlyBytes(plan.TotalBytes) + " · " + (inGameText ?? plan.Overrides.Count + " overrides") + " · ") + (plan.Warnings.Count > 0 ? "View notes" : "Selection reviewed");
+                planDetails.Text = !named ? "Choose a character and an outfit name." : duplicate != null ? DuplicateText(duplicate) + (String.Equals(duplicate.Name, outfitName.Text.Trim(), StringComparison.OrdinalIgnoreCase) ? " · Install updates it" : " · installing again adds another extra outfit") : String.Join(" · ", new[] { needs.Count > 0 ? NeedsText() : ReplacePlanner.N(part.Files.Count, "file") + " · " + Utilities.FriendlyBytes(part.TotalBytes), needs.Count > 0 ? null : inGameText ?? (part.Overrides.Count > 0 ? ReplacePlanner.N(part.Overrides.Count, "override") : null), plan.Warnings.Count > 0 ? "View notes" : null }.Where(x => x != null));   // 1.8: only what is there
+                if (every && named && needs.Count == 0) planDetails.Text = EveryFighterText();
                 // What the ticks leave out no longer blocks Install (1.0.19), so it is said where it is seen.
                 if (named && (duplicate != null || needs.Count > 0)) detailColor = Palette.Accent;
                 if (named && duplicate == null && needs.Count == 0 && plan.Unfit.Count > 0) { planDetails.Text = FitCheck.SeeReport(plan.Unfit); detailColor = Palette.Accent; }
@@ -2869,8 +2611,8 @@ namespace SlotsInstaller
         }
         private void UpdateDestination()
         {
-            string character = Convert.ToString(targetCharacter.SelectedItem); string name = outfitName.Text.Trim();
-            targetPath.Text = String.IsNullOrEmpty(character) || String.IsNullOrEmpty(name) ? "Choose a character and outfit name." : @"costume_mods\" + character + "\\" + name + @"\natives";
+            string character = TargetCharacter(); string name = outfitName.Text.Trim();
+            targetPath.Text = String.IsNullOrEmpty(character) || String.IsNullOrEmpty(name) ? "Choose a character and an outfit name." : @"costume_mods\" + character + "\\" + name + @"\natives";
             if (plan != null) UpdateFooter(); else UpdateInstallButton();
             UpdateAllVariants();
         }
@@ -2878,17 +2620,18 @@ namespace SlotsInstaller
         private void UpdateInstallButton()
         {
             UpdateAddPartsButton();   // 1.0.6
-            if (openRecipe != null && package == null) { UpdateRecipeButtons(); UpdateSlotHint(); return; }   // 1.0.18: a recipe is open (RecipesForm.cs)
+            if (openRecipe != null && package == null) { UpdateRecipeButtons(); if (ExtraBlocked) installButton.Enabled = false; UpdateSlotHint(); return; }   // 1.0.18: a recipe is open (RecipesForm.cs)
             if (IsReplaceMode) { UpdateReplaceButtons(); UpdateSlotHint(); return; }
             if (StageMode) { UpdateStageInstallButton(); return; }   // 25 Nov 2026 (MainFormStages.cs)
             UpdateSlotHint();
-            if (installButton != null) installButton.Enabled = !busy && !ReviewPending && missingRestoredOptions.Count==0 && plan != null && plan.CanInstall && targetCharacter.SelectedIndex >= 0 && !String.IsNullOrWhiteSpace(outfitName.Text);
+            if (installButton != null) installButton.Enabled = !busy && !ReviewPending && missingRestoredOptions.Count==0 && !ExtraBlocked && plan != null && plan.CanInstall && targetCharacter.SelectedIndex >= 0 && !String.IsNullOrWhiteSpace(outfitName.Text);
             // Since 2.0.1 the review runs automatically: Review files is a view, never a required step.
             if (previewButton != null) previewButton.Emphasis = false;
         }
 
         private void InstallCurrent()
         {
+            if (ExtraBlocked) return;   // 1.8
             if (openRecipe != null && package == null) { InstallOpenRecipe(); return; }   // 1.0.18
             if (busy || package == null || ReviewPending) return;
             WithFreshPackage(delegate
@@ -2899,8 +2642,9 @@ namespace SlotsInstaller
 
         private void InstallSlot(bool everyOptionInGame = false)   // 3 Dec 2026: true = Install as one outfit (MainFormAddonMode.cs)
         {
+            if (ForEveryFighter) { InstallEveryFighter(); return; }   // 1.8 (MainFormFighters.cs)
             if (busy || ReviewPending || missingRestoredOptions.Count>0 || plan == null || !plan.CanInstall) return;
-            string character = Convert.ToString(targetCharacter.SelectedItem); string name = outfitName.Text.Trim();
+            string character = TargetCharacter(); string name = outfitName.Text.Trim();
             InstalledOutfit existing = installed.FirstOrDefault(o => String.Equals(o.Character, character, StringComparison.OrdinalIgnoreCase) && String.Equals(o.Name, name, StringComparison.OrdinalIgnoreCase));
             bool replace = false;
             if (existing != null)
@@ -2933,7 +2677,7 @@ namespace SlotsInstaller
             }, delegate(InstallResult result)
             {
                 string inGame = InGameChoices.Summary(InGameChoices.Of(current, everyOptionInGame));   // 3 Dec 2026
-                RefreshInstalled("✓ Installed " + name + " · " + ReplacePlanner.N(result.FileCount, "file") + (inGame == null ? "" : " · " + inGame) + result.PartsNote + ". Restart SF6 to see changes.");   // 1.0.6: added parts kept/removed
+                RefreshInstalled("✓ Installed " + name + (inGame == null ? "" : " · " + inGame) + result.PartsNote + ". Restart SF6 to see changes.");   // 1.0.6: added parts kept/removed
             });
         }
 
@@ -2941,7 +2685,7 @@ namespace SlotsInstaller
         {
             string root = config.CostumeRoot, gameRoot = config.GameRoot, sevenZip = config.SevenZipPath;
             keepUndo = true;   // the refresh reports a result; it is not a new change
-            try { Work("Reading installed outfits…", delegate { SyncGameNameDefaults(gameRoot, root, sevenZip); string linked = RefreshLinked(root, sevenZip); using (InstallMetrics.Measure("installed refresh")) return WithChangedSources(new ScanResult { Linked = linked, Installed = Installer.ListInstalled(root), Game = LoadGameRows(true), Removed = ReadRemovedUsage(root) }); }, RefreshInstalledDone(completionStatus)); }
+            try { Work("Reading installed outfits…", delegate { SyncGameNameDefaults(gameRoot, root, sevenZip); string linked = RefreshLinked(root, sevenZip); var skipped = new List<string>(); using (InstallMetrics.Measure("installed refresh")) { List<InstalledOutfit> outfits = Installer.ListInstalled(root, skipped); return WithChangedSources(new ScanResult { Linked = WithSkipped(linked, skipped), Installed = outfits, Game = LoadGameRows(true), Removed = ReadRemovedUsage(root) }); } }, RefreshInstalledDone(completionStatus)); }
             finally { keepUndo = false; }
         }
         private Action<ScanResult> RefreshInstalledDone(string completionStatus)
@@ -2955,7 +2699,7 @@ namespace SlotsInstaller
                     SetSharedStatus(completionStatus, shown);
                     if (currentPage == settingsPage) SetPageStatus(settingsPage, completionStatus, shown);   // 22 Dec 2026: started from a Settings button: the result shows there too
                 }
-                else SetPageStatus(installedPage, ReplacePlanner.N(installed.Count, "extra outfit"));
+                else ClearPageStatus(installedPage);
                 if (scan.Linked != null) SetSharedStatus((completionStatus == null ? "" : completionStatus + " · ") + scan.Linked, Palette.Accent);
                 ShowInstalledSelection();
                 if (BatchVisible) UpdateBatchUi();
@@ -3068,6 +2812,7 @@ namespace SlotsInstaller
                 finally { fillingInstalled = false; }
             }
             else if (changed) installedList.Invalidate();
+            UpdateInstalledEmpty();   // 1.8 (MainFormStart.cs)
             ShowInstalledSelection();
         }
         private bool installedToTop;
@@ -3110,6 +2855,13 @@ namespace SlotsInstaller
         }
         private bool fillingInstalledFilters;
 
+        // 1.8: "12 mods", or "2 of 12 selected"
+        private string SelectionCount(int selected)
+        {
+            int rows = installedList.Items.Count;
+            return rows == 0 ? "" : selected == 0 ? ReplacePlanner.N(rows, "mod") : String.Format("{0} of {1} selected", selected, rows);
+        }
+
         private void ShowInstalledSelection()
         {
             if (installedList == null) return;
@@ -3124,13 +2876,13 @@ namespace SlotsInstaller
             moveUpButton.Visible = moveDownButton.Visible = movable.Count > 0;
             removePartButton.Visible = false;   // only one selected outfit with added parts shows it (set below)
             loadOrderButton.Visible = false; gameNameButton.Visible = false;
-            recipesButton.Visible = InstalledActionShown(recipesButton); recipesButton.Enabled = !busy;
+            openInstalledButton.Visible = InstalledActionShown(openInstalledButton); recipesButton.Visible = InstalledActionShown(recipesButton); recipesButton.Enabled = !busy;
             bool canMoveNow = movable.Count > 0 && (RowChangesAllowed || (busy && MovePending));   // Move up/down keep working while the order is saved (MainFormMove.cs)
             moveUpButton.Enabled = canMoveNow && CanMoveSelection(-1); moveDownButton.Enabled = canMoveNow && CanMoveSelection(1);
             if (gameRow != null)
             {
                 bool idle = RowChangesAllowed;
-                installedSelectionCount.Text = "1 selected · " + installedList.Items.Count + " visible";
+                installedSelectionCount.Text = SelectionCount(1);
                 selectAllInstalledButton.Enabled = !busy && installedList.Items.Count > 0; clearInstalledSelectionButton.Enabled = !busy; presetsButton.Enabled = !busy;
                 openInstalledButton.Enabled = !busy;
                 bool own = gameRow.Mod != null;
@@ -3152,11 +2904,11 @@ namespace SlotsInstaller
             {
                 bool supported = selectedGameRows.All(r => r.Mod != null);
                 int count = installedList.SelectedItems.Count;
-                installedSelectionCount.Text = count + " selected · " + installedList.Items.Count + " visible";
+                installedSelectionCount.Text = SelectionCount(count);
                 installedTitle.Text = count + " entries selected";
                 installedDetail.Text = ReplacePlanner.N(selectedGameRows.Count(r => r.Mod != null), "replacement") + " · " + ReplacePlanner.N(selected.Count, "extra outfit");
                 string blocker = supported ? ReplacementUninstallBlocker(selectedGameRows) : "Deselect external mods, leftover PAKs and extra stages to uninstall this selection.";
-                installedHelp.Text = blocker ?? "Uninstall the selected copies from the game. Their library sources stay available.";
+                installedHelp.Text = (blocker == null ? "" : blocker + "\r\n\r\n") + String.Join("\r\n", installedList.SelectedItems.Cast<ListViewItem>().Select(row => row.Text));   // 1.8: what is selected
                 // 4 Dec 2026: their places carry the arrows (▲ #5, #8 ▼), as one mod's place does.
                 installedChips.SetChips(movable.Count > 0 ? new[] { ChipStrip.Stepper(MovePlaces(movable)) } : new ChipStrip.Chip[0]);
                 removeInstalledButton.Visible = true; removeInstalledButton.Text = "Uninstall selection"; removeInstalledButton.Enabled = !busy && blocker == null;
@@ -3168,7 +2920,7 @@ namespace SlotsInstaller
                 openInstalledButton.Enabled = false; clearInstalledSelectionButton.Enabled = selectAllInstalledButton.Enabled = presetsButton.Enabled = !busy;
                 LayoutInstalledActions(); return;
             }
-            installedSelectionCount.Text=selected.Count+" selected · "+installedList.Items.Count+" visible";   // 2.4.1: the multi-select hint is in the detail line
+            installedSelectionCount.Text=SelectionCount(installedList.SelectedItems.Count);   // 2.4.1: the multi-select hint is in the detail line
             selectAllInstalledButton.Enabled=!busy && installedList.Items.Count>0;clearInstalledSelectionButton.Enabled=!busy && (selected.Count>0 || InstalledFiltersSet);presetsButton.Enabled=!busy;
             openInstalledButton.Enabled = !busy && outfit != null; editInstalledButton.Enabled = !busy && outfit != null && outfit.Managed && outfit.Enabled && !String.IsNullOrEmpty(outfit.SourcePath); toggleInstalledButton.Enabled = !busy && outfit != null && outfit.Managed; removeInstalledButton.Enabled = !busy && selected.Count>0;
             editInstalledButton.Visible = toggleInstalledButton.Visible = outfit != null && outfit.Managed;removeInstalledButton.Visible=selected.Count>0;
@@ -3187,21 +2939,23 @@ namespace SlotsInstaller
             if(selected.Count>1)
             {
                 installedTitle.Text=selected.Count+" outfits selected";
-                installedChips.SetChips(new[] {
-                    ChipStrip.Neutral(selected.Count(o=>o.Enabled)+" enabled"), ChipStrip.Quiet(selected.Count(o=>!o.Enabled)+" disabled"),
-                    ChipStrip.Neutral(selected.Count(o=>o.Managed)+" managed"), ChipStrip.Quiet(selected.Count(o=>!o.Managed)+" manual") });
+                var counted = new List<ChipStrip.Chip>();   // 1.8: only what there is
+                if (selected.Any(o=>o.Enabled)) counted.Add(ChipStrip.Neutral(selected.Count(o=>o.Enabled)+" enabled"));
+                if (selected.Any(o=>!o.Enabled)) counted.Add(ChipStrip.Quiet(selected.Count(o=>!o.Enabled)+" disabled"));
+                if (selected.Any(o=>!o.Managed)) counted.Add(ChipStrip.Quiet(selected.Count(o=>!o.Managed)+" manual"));
+                installedChips.SetChips(counted);
                 installedDetail.Text=selected.Count(o=>o.Enabled)+" enabled · "+selected.Count(o=>!o.Enabled)+" disabled · "+selected.Count(o=>o.Managed)+" managed · "+selected.Count(o=>!o.Managed)+" manual";
                 installedPathRow.Visible=false;
                 installedSectionCaption.Text="SELECTED OUTFITS";
-                installedHelp.Text=RemovedCopyHelp(selected)+" Libraries are not changed.\r\n\r\n"+String.Join("\r\n",selected.Select(o=>o.Character+" · "+o.Name+(o.Enabled ? "" : " (disabled)")));
+                installedHelp.Text=(selected.All(OutfitSetStore.HasSource) ? "" : RemovedCopyHelp(selected)+"\r\n\r\n")+String.Join("\r\n",selected.Select(o=>o.Character+" · "+o.Name+(o.Enabled ? "" : " (disabled)")));
                 installedHelp.Select(0,0);return;
             }
             if (outfit == null)
             {
-                installedTitle.Text = "Choose outfits"; installedChips.SetChips(new ChipStrip.Chip[0]);
-                installedDetail.Text = "Ctrl-click or Shift-click to select several."; installedPathRow.Visible = false;
-                installedSectionCaption.Text = "TIPS";
-                installedHelp.Text = "Uninstall deletes outfits; reinstall them from the Mod library. Manual outfits, which have no source there, go to the Recycle Bin. Save a preset to restore your enabled outfits later.";
+                // 1.8: nothing selected: no tips to read, and no card for them
+                installedTitle.Text = installedList.Items.Count == 0 ? "" : "Nothing selected"; installedChips.SetChips(new ChipStrip.Chip[0]);
+                installedDetail.Text = ""; installedPathRow.Visible = false;
+                installedSectionCaption.Text = ""; installedHelp.Text = ""; detailHelpCard.Visible = false;
                 return;
             }
             installedTitle.Text = outfit.Name;
@@ -3212,7 +2966,7 @@ namespace SlotsInstaller
             string state = String.IsNullOrEmpty(outfit.LoaderStatus) ? (outfit.Enabled ? "Enabled" : "Disabled") : outfit.LoaderStatus;
             chips.Add(state == "Loaded" || state == "Enabled" ? ChipStrip.Good(state) : state == "Pending restart" ? ChipStrip.Warn(state) : ChipStrip.Quiet(state));
             if (!outfit.Enabled && state != "Disabled") chips.Add(ChipStrip.Quiet("Disabled"));
-            chips.Add(outfit.Managed ? ChipStrip.Neutral("Managed") : outfit.WholeArchive ? ChipStrip.Neutral("All variants") : ChipStrip.Quiet("Manual"));   // 2.5.4
+            if (!outfit.Managed) chips.Add(outfit.WholeArchive ? ChipStrip.Neutral("All variants") : ChipStrip.Quiet("Manual"));   // 2.5.4; 1.8: no "Managed", it is the usual case
             if (outfit.Managed && SourceChanged(outfit.SourcePath)) chips.Add(ChipStrip.Warn("Source changed"));   // 2.4.1
             string sourceGone = outfit.Managed || outfit.WholeArchive ? SourceGoneNote(outfit.SourcePath) : null;
             if (sourceGone != null) chips.Add(ChipStrip.Quiet(sourceGone));   // 2.4.1 Delete: still installed, its source is gone
@@ -3220,23 +2974,40 @@ namespace SlotsInstaller
             if (addedDetails.Length > 0) chips.Add(ChipStrip.Neutral(ReplacePlanner.N(outfit.Parts.Count(g => g != null), "added part")));
             installedChips.SetChips(chips);
             installedDetail.Text = outfit.Folder; installedPathRow.Visible = true;
-            string help = (outfit.Managed ? (outfit.Enabled ? "Report checks the outfit files against the install record. " : "Enable outfit makes it available to Slotsloader again. ") : outfit.WholeArchive ? "Every variant, copied by the Manager from " + Path.GetFileName(outfit.SourcePath) + ". " : "Not installed by Manager. ") + RemovedCopyHelp(new List<InstalledOutfit> { outfit });
             // 3 Dec 2026 (the user: "rename slotsloader run to Last run"): the loader's result and this text are tabs of their
             // own (MainFormDetailTabs.cs); the added parts are listed in theirs, so Source names them only without it.
-            string source = (addedPartsOutfit != null ? "" : addedDetails) + help;
+            string source = (addedPartsOutfit != null ? "" : addedDetails) + OutfitSourceText(outfit, sourceGone);
             installedSectionCaption.Text = "SOURCE";
             // 4 Dec 2026 (the user: "just put the source info below the last run. Doesn't need a separate tab since it's
             // minimum information"): with a Last run, Source is its last block; without one it is still its own page.
-            if (String.IsNullOrEmpty(outfit.LoaderStatus)) ShowDetailTabs(new DetailPage(DetailTab.Source, null, source));
-            else ShowDetailTabs(new DetailPage(DetailTab.Run, null, LastRunText(outfit.LoaderGenerated, outfit.LoaderOutfitDetails) + SourceBlock(source)));
+            if (String.IsNullOrWhiteSpace(outfit.LoaderOutfitDetails)) ShowDetailTabs(new DetailPage(DetailTab.Source, null, source));
+            else ShowDetailTabs(new DetailPage(DetailTab.Run, null, FormatLoaderDetails(outfit.LoaderOutfitDetails) + SourceBlock(source)));
             ShowOutfitPicture(outfit);   // 4 Dec 2026 (MainFormDetailPictures.cs)
+        }
+
+        // 1.8: what can't be seen elsewhere: where it came from, the options it was installed with, and what Uninstall does
+        // when nothing in the library could bring it back.
+        private string OutfitSourceText(InstalledOutfit outfit, string sourceGone)
+        {
+            var lines = new List<string>();
+            if (!outfit.Managed && !outfit.WholeArchive) lines.Add("Added by hand, not by the Manager.");
+            else if (!String.IsNullOrEmpty(outfit.SourcePath)) lines.Add("From " + outfit.SourcePath + (sourceGone != null ? " (" + sourceGone.ToLowerInvariant() + ")" : "") + ".");
+            if (outfit.Managed && SourceChanged(outfit.SourcePath)) lines.Add("The source changed after the install: Reinstall applies the change.");
+            string options = outfit.WholeArchive ? "" : PickedOptionNames(outfit.SelectedIds);
+            if (options.Length > 0 && !String.Equals(options, outfit.Name, StringComparison.OrdinalIgnoreCase)) { lines.Add(""); lines.Add("Installed with: " + options + "."); }
+            if (!OutfitSetStore.HasSource(outfit)) { lines.Add(""); lines.Add(RemovedCopyHelp(new List<InstalledOutfit> { outfit })); }
+            return String.Join("\r\n", lines);
+        }
+        private static string PickedOptionNames(IEnumerable<string> ids)
+        {
+            return String.Join(", ", (ids ?? new string[0]).Select(id => (id ?? "").Replace('\\', '/').TrimEnd('/')).Select(id => id.Substring(id.LastIndexOf('/') + 1)).Where(n => n.Length > 0).Distinct());
         }
 
         // "esf013 · Outfit I · A.K.I/Archive.zip/01 Main files" becomes a short
         // heading line and an indented source line, one block per mapping.
         internal static string FormatLoaderDetails(string details)
         {
-            if (String.IsNullOrWhiteSpace(details)) return "No mapping in the last Slotsloader run.\r\n\r\n";
+            if (String.IsNullOrWhiteSpace(details)) return "";   // 1.8: the status chip says when it was not loaded
             var blocks = new List<string>();
             foreach (string line in details.Replace("\r\n", "\n").Split('\n').Where(l => l.Trim().Length > 0))
             {
@@ -3315,6 +3086,7 @@ namespace SlotsInstaller
         private bool InstalledActionShown(FlatButton button)
         {
             var outfit = GetInstalledSelection(); int count = installedList == null ? 0 : installedList.SelectedItems.Count;
+            if (count == 0) return false;   // 1.8: nothing selected, nothing to do with it (Recipes has its button at the top)
             if (button == openInstalledButton) return true;
             GameModRow gameRow = installedList == null ? null : GetGameRowSelection();
             // 1.0.18: several replacements or tool mods: Move up/down, Enable/Disable selection, Open folder (off), Uninstall selection.
@@ -3346,7 +3118,7 @@ namespace SlotsInstaller
             // here, so on a replacement row the button did nothing.
             string path = installedPathRow.Visible ? (installedDetail.Text ?? "").Trim() : "";
             if (path.Length == 0) return;
-            try { CopyText(path); SetPageStatus(installedPage, "Copied path: " + path); }
+            try { CopyText(path); SetPageStatus(installedPage, "Path copied."); }
             catch (Exception error) { SetPageStatus(installedPage, "Could not copy the path: " + error.Message, Palette.Red); }
         }
 
@@ -3424,10 +3196,6 @@ namespace SlotsInstaller
             return plan.CanInstall ? null : String.Join(" ", plan.Errors.DefaultIfEmpty("Tick an option that has files."));
         }
         // 4 Dec 2026: the Options window lists the whole mod, not only what is installed.
-        private string WholeModHint(string source, string what)
-        {
-            return "Every option in " + ModNameOf(source) + " is listed; \"installed\" marks what " + what + " has now.";
-        }
         internal void QuickEditOptions(InstalledOutfit outfit)
         {
             string source = outfit.SourcePath, sevenZip = config.SevenZipPath, root = config.CostumeRoot, name = outfit.Name, character = outfit.Character;
@@ -3437,7 +3205,7 @@ namespace SlotsInstaller
             catch (Exception ex) { if (ex is OutOfMemoryException) throw; Program.Log(ex); SetPageStatus(installedPage, "Couldn't read " + ModNameOf(source) + ": " + ex.Message, Palette.Red); return; }
             finally { Cursor = previous; }
             List<string> before = (outfit.SelectedIds ?? new List<string>()).ToList();
-            List<string> picked = OptionPickForm.Choose(this, "Options of " + name, WholeModHint(source, "this outfit") + " Save puts it together again; parts added from other mods stay on it.", opened, before, sevenZip,
+            List<string> picked = OptionPickForm.Choose(this, "Options of " + name, "", opened, before, sevenZip,
                 delegate(List<string> ids) { return OptionRules(opened, ids); }, null, before);
             if (picked == null) return;
             var optionIds = new HashSet<string>(RecipeDraft.Options(opened).Select(c => c.Id), StringComparer.OrdinalIgnoreCase);
@@ -3597,10 +3365,10 @@ namespace SlotsInstaller
         private void LoadSettingsFields()
         {
             RefreshLibraryFolderStatus();
-            settingsGame.Text = config.GameRoot; settingsSevenZip.Text = File.Exists(config.SevenZipPath ?? "") ? config.SevenZipPath : ""; showSevenZipNote(); settingsLibraries.Items.Clear(); settingsLibraries.Items.AddRange(config.Libraries.Cast<object>().ToArray()); settingsStatus.Text = "Settings folder: " + AppConfig.DataDir;
+            settingsGame.Text = config.GameRoot; settingsSevenZip.Text = File.Exists(config.SevenZipPath ?? "") ? config.SevenZipPath : ""; showSevenZipNote(); settingsLibraries.Items.Clear(); settingsLibraries.Items.AddRange(config.Libraries.Cast<object>().ToArray()); showLibrariesNote(); settingsStatus.Text = "";
             settingsStatus.ForeColor = Palette.Muted;
             if (removeLibraryButton != null) removeLibraryButton.Enabled = settingsLibraries.SelectedIndex >= 0;
-            LoadClaudeSettings();
+            LoadAssistantSettings();
         }
 
         // Found/missing and the mod count from the last scan, cached so that
@@ -3619,7 +3387,7 @@ namespace SlotsInstaller
                 string trimmed = folder.TrimEnd(Path.DirectorySeparatorChar);
                 bool configured = config.Libraries.Any(l => String.Equals(l.TrimEnd(Path.DirectorySeparatorChar), trimmed, StringComparison.OrdinalIgnoreCase));
                 int count = library.Count(e => String.Equals(e.LibraryFolder, trimmed, StringComparison.OrdinalIgnoreCase));
-                status = !exists ? "missing|Folder not found" : configured && library.Count > 0 ? "ok|Found · " + count + (count == 1 ? " mod" : " mods") : "ok|Found · scanned after Save settings";
+                status = !exists ? "missing|Folder not found" : configured && libraryScanned ? "ok|" + (count == 0 ? "No mods here yet" : ReplacePlanner.N(count, "mod")) : "ok|Read after Save settings";
                 libraryFolderStatus[folder] = status;
             }
             color = status.StartsWith("missing|") ? Palette.Red : Palette.Green;
@@ -3654,7 +3422,7 @@ namespace SlotsInstaller
                 string missing = paths.FirstOrDefault(p => !Directory.Exists(p));
                 if (missing != null) throw new InvalidOperationException("Library folder not found: " + missing);
                 config.GameRoot = Path.GetFullPath(game); config.SevenZipPath = seven; config.Libraries = paths; config.Save(); SevenZipTool.ClearCache(); OutfitLinks.Settle(config.GameRoot);
-                UpdateLocation(); UpdateDestination(); settingsStatus.Text = paths.Count == 1 ? "Saved · 1 library" : String.Format("Saved · {0} libraries", paths.Count); settingsStatus.ForeColor = Palette.Green;
+                UpdateLocation(); UpdateDestination(); settingsStatus.Text = "✓ Saved"; settingsStatus.ForeColor = Palette.Green;
                 RefreshLibrary();
             }
             catch (Exception e) { Error(e); }
@@ -3664,7 +3432,7 @@ namespace SlotsInstaller
 
         private void ChooseSettingFolder(PaddedTextField field)
         {
-            using (FolderBrowserDialog dialog = new FolderBrowserDialog { Description = Lang.T("Choose the SF6 game folder"), SelectedPath = Directory.Exists(field.Text) ? field.Text : "" }) if (dialog.ShowDialog(this) == DialogResult.OK) field.Text = dialog.SelectedPath;
+            string folder = FolderPicker.Pick(this, Lang.T("Choose the SF6 game folder"), field.Text); if (folder != null) field.Text = folder;
         }
 
         private void ChoosePackageFile()
@@ -3676,7 +3444,7 @@ namespace SlotsInstaller
         private void ChoosePackageFolder()
         {
             if (busy) return;
-            using (FolderBrowserDialog dialog = new FolderBrowserDialog { Description = Lang.T("Choose an extracted mod folder"), SelectedPath = config.Libraries.FirstOrDefault(Directory.Exists) ?? "" }) if (dialog.ShowDialog(this) == DialogResult.OK) OpenSource(dialog.SelectedPath);
+            string folder = FolderPicker.Pick(this, Lang.T("Choose an extracted mod folder"), config.Libraries.FirstOrDefault(Directory.Exists)); if (folder != null) OpenSource(folder);
         }
 
         // The single path used by Open archive, Open folder and drag and drop.
@@ -3699,6 +3467,7 @@ namespace SlotsInstaller
             {
                 HideDropOverlay();
                 if (installedDragging) return;   // 1.0.24: an Installed row dragged off the list (MainFormInstalledDrag.cs) is no mod
+                if (DropsLibraries(e.Data)) { AddLibraryRows(DroppedFolders(e.Data)); return; }   // 1.8 (MainFormFolders.cs)
                 string reason; string path = DropPaths.Accept(DropPaths.FromData(e.Data), out reason);
                 if (path == null) { SetPageStatus(currentPage, reason, Palette.Red); return; }
                 if (busy) { SetPageStatus(currentPage, "Wait for the current task to finish, then drop the mod again.", Palette.Red); return; }
@@ -3710,6 +3479,7 @@ namespace SlotsInstaller
         {
             // 1.0.24 (PR #52 review): an Installed row dragged off the list shows no "Can't open this" over the page
             if (installedDragging) { HideDropOverlay(); return DragDropEffects.None; }
+            if (DropsLibraries(data)) return PresentLibraryDrop(DroppedFolders(data));   // 1.8 (MainFormFolders.cs)
             string[] paths = DropPaths.FromData(data);
             string reason; string path = DropPaths.Accept(paths, out reason);
             bool accepting = path != null && !busy;
@@ -3806,7 +3576,9 @@ namespace SlotsInstaller
                 }
                 case ShortcutAction.LibraryPage: ShowPage(libraryPage); return true;
                 case ShortcutAction.InstalledPage: if (currentPage != installedPage) { ShowPage(installedPage); RefreshInstalled(); } return true;
+#if ASSISTANT
                 case ShortcutAction.AssistantPage: if (!assistantTabShown) return false; ShowAssistant(); return true;   // 2.4.1: inert while the tab is off
+#endif
                 case ShortcutAction.SettingsPage: ShowPage(settingsPage); LoadSettingsFields(); if (settingsAboutPanel != null && settingsAboutPanel.Visible) ShowSettingsTab(false); return true;   // 2.5.9: Settings after About = General
                 case ShortcutAction.HelpPage: ShowHelp(); return true;   // 1.0.11
                 case ShortcutAction.RefreshLibraries: if (!busy) RefreshLibrary(true); return true;
@@ -3943,21 +3715,6 @@ namespace SlotsInstaller
         }
 
         // Screenshot mode: a scripted conversation against a local mock and generated fixtures.
-        private void RunAssistantDemo()
-        {
-            string root = Path.Combine(Path.GetDirectoryName(screenshotFile), "assistant-demo-" + Guid.NewGuid().ToString("N").Substring(0, 8));
-            ShowAssistantTabForScreenshot();
-            using (AssistantDemo demo = AssistantDemo.Attach(EnsureAssistantPage(), root))
-            {
-                ShowAssistant();
-                assistantPage.Send(AssistantDemo.Prompt);
-                var clock = System.Diagnostics.Stopwatch.StartNew();
-                while (assistantPage.Running && clock.ElapsedMilliseconds < 30000) { Application.DoEvents(); Thread.Sleep(15); }
-                Application.DoEvents();
-                if (assistantPage.ActionList.Items.Count > 0) assistantPage.ActionList.SelectedIndex = 0;
-            }
-        }
-
         private void CaptureScreenshot()
         {
             if (String.IsNullOrEmpty(screenshotFile)) return;
@@ -3971,11 +3728,17 @@ namespace SlotsInstaller
                         screenshotPage = screenshotPage.Substring(4); MinimumSize = Size.Empty; WindowState = FormWindowState.Normal;
                         ClientSize = new Size(Px(1110), Px(610)); PerformLayout(); Application.DoEvents();
                     }
+                    // 1.8: "details=<logical width>-<page>" with the details pane dragged to that width.
+                    if (screenshotPage != null && screenshotPage.StartsWith("details=", StringComparison.OrdinalIgnoreCase))
+                    {
+                        int dash = screenshotPage.IndexOf('-'); detailSplit.Chosen = Int32.Parse(screenshotPage.Substring(8, dash - 8)); screenshotPage = screenshotPage.Substring(dash + 1); LayoutDetails();
+                    }
                     if (String.Equals(screenshotPage, "installed", StringComparison.OrdinalIgnoreCase))
                     {
                         ShowPage(installedPage);
                         if (installedList.Items.Count > 0) { installedList.Items[0].Selected = true; ShowInstalledSelection(); }
                     }
+                    else if (String.Equals(screenshotPage, "presets", StringComparison.OrdinalIgnoreCase)) CapturePresets();   // 1.8 (MainFormPresets.cs)
                     else if (String.Equals(screenshotPage, "installed-characters", StringComparison.OrdinalIgnoreCase))
                     {
                         // 1.0.1: the character picker's popup, saved beside the shot as <file>-characters.png (it is its own window).
@@ -4077,6 +3840,17 @@ namespace SlotsInstaller
                             recipesWindow.Close();
                         }
                     }
+                    else if (String.Equals(screenshotPage, "bundle-editor", StringComparison.OrdinalIgnoreCase))   // 1.8: Reorder bundle, over the window
+                    {
+                        string stamp = SourceReader.Stamp(package.SourcePath);
+                        using (var editor = new BundleEditorForm(PackageReader.Load(package.SourcePath, config.SevenZipPath), stamp))
+                        {
+                            string file = Path.Combine(Path.GetDirectoryName(screenshotFile), Path.GetFileNameWithoutExtension(screenshotFile) + "-bundle.png");
+                            editor.StartPosition = FormStartPosition.Manual; editor.Location = new Point(40, 40); editor.Show(this); Application.DoEvents();
+                            using (var picture = new Bitmap(editor.Width, editor.Height)) { editor.DrawToBitmap(picture, new Rectangle(0, 0, editor.Width, editor.Height)); picture.Save(file, ImageFormat.Png); }
+                            editor.Close();
+                        }
+                    }
                     else if (String.Equals(screenshotPage, "outfit-order", StringComparison.OrdinalIgnoreCase))
                     {
                         // 1.0.18: the Outfit order window with one row moved, saved beside the shot as <file>-order.png (its own window).
@@ -4093,6 +3867,31 @@ namespace SlotsInstaller
                             order.Close();
                         }
                     }
+                    else if (screenshotPage != null && screenshotPage.StartsWith("random-list", StringComparison.OrdinalIgnoreCase))
+                    {
+                        // 1.8: the Random outfit list window ("random-list=Lily"), some outfits ticked, saved as <file>-random.png.
+                        ShowPage(installedPage); string who = screenshotPage.IndexOf('=') > 0 ? screenshotPage.Substring(screenshotPage.IndexOf('=') + 1) : "Mai";
+                        using (var random = new RandomListForm(config.GameRoot, who, GridFighters(), filterPanel.Grid.Cards, OutfitOrder.Counts(config.GameRoot)))
+                        {
+                            random.StartPosition = FormStartPosition.Manual; random.Location = new Point(-32000, -32000); random.Show(); random.SetMode(1); Application.DoEvents();
+                            foreach (RandomEntry e in random.RowsForTest.Entries.Take(2)) e.InList = true;
+                            random.SetMode(1); Application.DoEvents();
+                            using (var shot = new Bitmap(random.Width, random.Height)) { random.DrawToBitmap(shot, new Rectangle(Point.Empty, random.Size)); shot.Save(Path.ChangeExtension(screenshotFile, null) + "-random.png", System.Drawing.Imaging.ImageFormat.Png); }
+                            random.Close();
+                        }
+                    }
+                    else if (String.Equals(screenshotPage, "world-tour", StringComparison.OrdinalIgnoreCase))
+                    {
+                        // 1.8: the World Tour masters window, saved as <file>-world-tour.png.
+                        ShowPage(installedPage); portraitsRequested = true; EnsurePortraits(false);
+                        for (DateTime until = DateTime.UtcNow.AddSeconds(8); !portraitsLoaded && DateTime.UtcNow < until; System.Threading.Thread.Sleep(20)) Application.DoEvents();
+                        using (var masters = new WorldTourMastersForm(config.GameRoot, config.CostumeRoot, GridFighters(), PortraitNow))
+                        {
+                            masters.StartPosition = FormStartPosition.Manual; masters.Location = new Point(-32000, -32000); masters.Show(); Application.DoEvents();
+                            using (var shot = new Bitmap(masters.Width, masters.Height)) { masters.DrawToBitmap(shot, new Rectangle(Point.Empty, masters.Size)); shot.Save(Path.ChangeExtension(screenshotFile, null) + "-world-tour.png", System.Drawing.Imaging.ImageFormat.Png); }
+                            masters.Close();
+                        }
+                    }
                     else if (String.Equals(screenshotPage, "mods-off", StringComparison.OrdinalIgnoreCase))
                     {
                         // 1.0.18: the banner while outfit mods are off (the state is only shown, nothing is changed).
@@ -4105,12 +3904,6 @@ namespace SlotsInstaller
                     else if (screenshotPage != null && screenshotPage.StartsWith("search=", StringComparison.OrdinalIgnoreCase)) { search.Text = screenshotPage.Substring(7); FlushLibraryFilter(); ApplyFilters(); if (modList.Items.Count > 0) modList.EnsureVisible(0); }
                     else if (String.Equals(screenshotPage, "settings", StringComparison.OrdinalIgnoreCase)) { ShowPage(settingsPage); LoadSettingsFields(); if (settingsLibraries.Items.Count > 0) settingsLibraries.SelectedIndex = 0; }
                     else if (String.Equals(screenshotPage, "about", StringComparison.OrdinalIgnoreCase)) { ShowPage(settingsPage); LoadSettingsFields(); ShowAboutTab(); }   // 1.0.11
-                    else if (String.Equals(screenshotPage, "settings-key", StringComparison.OrdinalIgnoreCase))
-                    {
-                        // Renders the Claude section with a fake saved key: only its last four characters appear.
-                        ShowAssistantTabForScreenshot(); assistantKeys.Save(AssistantDemo.DemoKey);
-                        ShowPage(settingsPage); LoadSettingsFields(); if (settingsLibraries.Items.Count > 0) settingsLibraries.SelectedIndex = 0;
-                    }
                     else if (String.Equals(screenshotPage, "installed-replace", StringComparison.OrdinalIgnoreCase))
                     {
                         ShowPage(installedPage);
@@ -4121,15 +3914,22 @@ namespace SlotsInstaller
                     else if (String.Equals(screenshotPage, "settings-about", StringComparison.OrdinalIgnoreCase)) { ShowPage(settingsPage); LoadSettingsFields(); ShowAboutTab(); }
                     else if (String.Equals(screenshotPage, "settings-updates", StringComparison.OrdinalIgnoreCase)) { ShowPage(settingsPage); LoadSettingsFields(); ShowLoaderTab(); }   // 1.0.19; 13 Nov 2026: the update settings are on the Slotsloader tab
                     else if (String.Equals(screenshotPage, "settings-loader", StringComparison.OrdinalIgnoreCase)) { ShowPage(settingsPage); LoadSettingsFields(); ShowLoaderTab(); }   // 13 Nov 2026
-                    else if (String.Equals(screenshotPage, "assistant", StringComparison.OrdinalIgnoreCase)) ShowPage(EnsureAssistantPage());
                     else if (String.Equals(screenshotPage, "installed-conflicts", StringComparison.OrdinalIgnoreCase))
                     {
                         ShowPage(installedPage);
                         foreach (ListViewItem row in installedList.Items) { var g = row.Tag as GameModRow; if (g != null && g.HasConflicts) { row.Selected = true; break; } }
                         ShowInstalledSelection(); ShowSharedFilesDetails();
                     }
+#if ASSISTANT
+                    else if (String.Equals(screenshotPage, "settings-key", StringComparison.OrdinalIgnoreCase))
+                    {
+                        // Renders the Claude section with a fake saved key: only its last four characters appear.
+                        ShowAssistantTabForScreenshot(); assistantKeys.Save(AssistantDemo.DemoKey);
+                        ShowPage(settingsPage); LoadSettingsFields(); if (settingsLibraries.Items.Count > 0) settingsLibraries.SelectedIndex = 0;
+                    }
                     else if (String.Equals(screenshotPage, "assistant", StringComparison.OrdinalIgnoreCase)) { ShowAssistantTabForScreenshot(); ShowAssistant(); }
                     else if (String.Equals(screenshotPage, "assistant-demo", StringComparison.OrdinalIgnoreCase)) RunAssistantDemo();
+#endif
                     componentTree.ExpandAll();
                     if (componentTree.Nodes.Count > 0) componentTree.TopNode = componentTree.Nodes[0];
                     if (String.Equals(screenshotPage, "drop", StringComparison.OrdinalIgnoreCase))
@@ -4139,6 +3939,10 @@ namespace SlotsInstaller
                     }
                     // 2.3.0: "filters" opens the Filters panel.
                     if (String.Equals(screenshotPage, "filters", StringComparison.OrdinalIgnoreCase)) ShowFilters(true, false);
+#if CHECKS
+                    // 1.8: the portraits load in the background: a picture of the Filters panel waits for them.
+                    if ((screenshotPage ?? "").StartsWith("filters", StringComparison.OrdinalIgnoreCase)) ShowPortraitsForScreenshot();
+#endif
                     PerformLayout(); Update();
                     string folder = Path.GetDirectoryName(screenshotFile); if (!String.IsNullOrEmpty(folder)) Directory.CreateDirectory(folder);
                     if (String.Equals(screenshotPage, "dropdown", StringComparison.OrdinalIgnoreCase))

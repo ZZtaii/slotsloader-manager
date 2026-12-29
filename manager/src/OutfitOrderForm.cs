@@ -78,7 +78,7 @@ namespace SlotsInstaller
         private readonly FighterGrid grid;
         private readonly Func<string, List<OutfitSlot>, List<string>> waiting;
         private readonly bool gameRunning;
-        private readonly Label hint;
+        private const int rowHeight = 36;
         private readonly FlatButton nameButton;
         private string fighterDir = "", fighterName = "";
         private List<int> original = new List<int>();
@@ -91,20 +91,18 @@ namespace SlotsInstaller
         internal Func<OutfitSlot, string> Rename
         {
             get { return rows.Rename; }
-            set { rows.Rename = value; hint.Text = HintText; nameButton.Visible = value != null; }
+            set { rows.Rename = value; nameButton.Visible = value != null; }
         }
         // Why a row's outfit can't be renamed (not installed by the Manager, an Install all variants copy), or null
         internal Func<OutfitSlot, string> RenameBlocked;
-        private string HintText { get { return "Drag a row by its grip to its place."; } }
-        // F2 / Name in game: renames the selected row's outfit, or says in the footer why it can't
+        // F2 / Name in game: renames the selected row's outfit, or says beside the fighter why it can't
         private void RenameRow()
         {
             OutfitSlot slot = rows.SelectedSlot;
             if (slot == null || rows.Rename == null || rows.Dragging) return;
             string why = RenameBlocked == null ? null : RenameBlocked(slot);
-            if (why != null) { hint.Text = why; hint.ForeColor = Palette.Accent; return; }
-            hint.Text = HintText; hint.ForeColor = Palette.Muted;
-            rows.RenameSelected();
+            if (why != null) { note.Text = why; note.ForeColor = Palette.Accent; return; }
+            UpdateState(); rows.RenameSelected();
         }
 
         internal static bool Choose(IWin32Window owner, string gameRoot, string fighter, IEnumerable<KeyValuePair<string, string>> fighters, IEnumerable<FighterCard> portraits, Dictionary<string, int> counts,
@@ -124,37 +122,36 @@ namespace SlotsInstaller
         internal OutfitOrderForm(string gameRoot, string fighter, IEnumerable<KeyValuePair<string, string>> fighters, IEnumerable<FighterCard> portraits, Dictionary<string, int> counts,
             Func<string, List<OutfitSlot>, List<string>> waiting, bool gameRunning)
         {
-            // As tall as the fighter with the most outfits needs, between 4 and 7 rows (more scroll).
-            const int rowHeight = 60; int visibleRows = Math.Max(4, Math.Min(7, (counts ?? new Dictionary<string, int>()).Values.DefaultIfEmpty(0).Max()));
+            // As tall as the fighter with the most outfits needs, between 4 and 12 rows the first time (more scroll).
+            // 1.8 (the user: "in the load order window, i see a lot of wasted space"): one line per outfit, the notes beside the
+            // fighter, no second title.
+            int visibleRows = Math.Max(4, Math.Min(12, (counts ?? new Dictionary<string, int>()).Values.DefaultIfEmpty(0).Max()));
             game = gameRoot; this.waiting = waiting; this.gameRunning = gameRunning;
             SuspendLayout();
             AutoScaleDimensions = new SizeF(96F, 96F); AutoScaleMode = AutoScaleMode.Dpi;
             Text = "Load order"; StartPosition = FormStartPosition.CenterParent; Name = "outfitOrderForm";
-            BackColor = Palette.Surface; ForeColor = Palette.Text; ShowInTaskbar = false; Padding = new Padding(18, 14, 18, 14); MaximizeBox = false; MinimizeBox = false; FormBorderStyle = FormBorderStyle.FixedDialog;
+            BackColor = Palette.Surface; ForeColor = Palette.Text; ShowInTaskbar = false; Padding = new Padding(18, 14, 18, 14); MinimizeBox = false;
             AppBranding.Apply(this);
-            var title = new Label { UseMnemonic = false, Dock = DockStyle.Top, Height = 30, Font = new Font(Lang.UiFont, 12F, FontStyle.Bold), AutoEllipsis = true, Text = "Load order of extra outfits" };
-            var pickRow = new Panel { Dock = DockStyle.Top, Height = 40, Padding = new Padding(0, 4, 0, 6) };
+            var pickRow = new Panel { Dock = DockStyle.Top, Height = 44, Padding = new Padding(0, 0, 0, 10) };
             fighterButton = new PickerButton { Dock = DockStyle.Left, Width = 220, Name = "outfitOrderFighter", AccessibleName = "Fighter" };
-            pickRow.Controls.Add(fighterButton);
-            note = new Label { UseMnemonic = false, Dock = DockStyle.Top, Height = 44, ForeColor = Palette.Muted, Font = Palette.Small, Padding = new Padding(0, 2, 0, 0),
-                Text = "Drag an outfit to the place it should have in the game's outfit list. The slots stay the same; the outfits change places." };
+            note = new Label { UseMnemonic = false, Dock = DockStyle.Fill, ForeColor = Palette.Muted, Font = Palette.Small, Padding = new Padding(14, 0, 0, 0), TextAlign = ContentAlignment.MiddleLeft, Name = "outfitOrderNote" };
+            pickRow.Controls.Add(note); pickRow.Controls.Add(fighterButton);
             rows = new OrderRows(rowHeight) { Dock = DockStyle.Top, Name = "outfitOrderRows", AccessibleName = "Extra outfits in slot order" };
-            listHost = new Panel { Dock = DockStyle.Top, Height = rowHeight * visibleRows + 2, AutoScroll = true, BackColor = Palette.Background };
+            listHost = new Panel { Dock = DockStyle.Fill, Height = rowHeight * visibleRows + 2, AutoScroll = true, BackColor = Palette.Background };
             listHost.Controls.Add(rows);
-            waitingNote = new Label { UseMnemonic = false, Dock = DockStyle.Top, Height = 40, ForeColor = Palette.Muted, Font = Palette.Small, Padding = new Padding(0, 6, 0, 0), AutoEllipsis = true };
+            waitingNote = new Label { UseMnemonic = false, Dock = DockStyle.Bottom, Height = 0, ForeColor = Palette.Muted, Font = Palette.Small, Padding = new Padding(0, 8, 0, 0), AutoEllipsis = true };
             var footer = new Panel { Dock = DockStyle.Bottom, Height = 48, Padding = new Padding(0, 14, 0, 0) };
             save = new FlatButton("Save order", true) { Width = 130, Dock = DockStyle.Right, Font = Palette.Small, Name = "outfitOrderSave" }; save.Click += delegate { Accept(); };
             var cancel = new FlatButton("Cancel", false) { Width = 100, Dock = DockStyle.Right, Font = Palette.Small }; cancel.Click += delegate { DialogResult = DialogResult.Cancel; Close(); };
             // 1.0.24 (the user): dragging is the way; Move up / Move down are gone (Alt+Up / Alt+Down still move a row)
-            hint = new Label { UseMnemonic = false, Dock = DockStyle.Fill, ForeColor = Palette.Muted, Font = Palette.Small, TextAlign = ContentAlignment.MiddleLeft, Text = "Drag a row by its grip to its place." };
-            footer.Controls.Add(hint);
             // 3 Dec 2026 (the user: a button, not a right-click action): Name in game for the selected row
             nameButton = new FlatButton("Name in game", false) { Width = 140, Dock = DockStyle.Left, Font = Palette.Small, Name = "outfitOrderName", Visible = false, AccessibleName = "Set the names the selected outfit shows in the game" };
             nameButton.Click += delegate { RenameRow(); };
-            footer.Controls.Add(new Panel { Dock = DockStyle.Left, Width = 12 }); footer.Controls.Add(nameButton);
+            footer.Controls.Add(nameButton);
             footer.Controls.Add(cancel); footer.Controls.Add(new Panel { Dock = DockStyle.Right, Width = 8 }); footer.Controls.Add(save);
-            Controls.Add(footer); Controls.Add(waitingNote); Controls.Add(listHost); Controls.Add(note); Controls.Add(pickRow); Controls.Add(title);
-            ClientSize = new Size(760, Padding.Vertical + title.Height + pickRow.Height + note.Height + listHost.Height + waitingNote.Height + footer.Height);
+            Controls.Add(listHost); Controls.Add(waitingNote); Controls.Add(footer); Controls.Add(pickRow);   // the list first: it fills what the others leave
+            int around = Padding.Vertical + pickRow.Height + footer.Height;
+            ClientSize = new Size(700, around + rowHeight * visibleRows + 2);
 
             // The fighter picker: the library's portrait grid, one fighter at a time; each card counts the outfits with a slot.
             var panel = new Panel { BackColor = Palette.Surface, Padding = new Padding(8), Name = "outfitOrderFighters" };
@@ -193,6 +190,7 @@ namespace SlotsInstaller
                 else if (e.KeyCode == Keys.F2 && e.Modifiers == Keys.None && !popup.Visible && rows.Rename != null) { e.Handled = true; RenameRow(); }
             };
             DarkTheme.Apply(this); ResumeLayout(true); PerformAutoScale();
+            RememberedSize.Attach(this, new Size(560, around + rowHeight * 4));
             string dir = null, shown = fighter ?? "";
             foreach (var kv in Characters.ByCode) if (String.Equals(kv.Value, fighter, StringComparison.OrdinalIgnoreCase)) { dir = "esf" + kv.Key; shown = kv.Value; }
             Load(dir ?? "", shown);
@@ -208,9 +206,10 @@ namespace SlotsInstaller
             original = slots.Select(s => s.CostumeNo).ToList();
             rows.Empty = fighterDir.Length == 0 ? "Choose a fighter." : fighterName + " has no extra outfit with a slot yet. Install one, then start SF6 once.";
             rows.SetSlots(slots, fighterName, game);
-            rows.Height = DpiMetrics.Px(this, 60) * Math.Max(1, slots.Count);
+            rows.Height = DpiMetrics.Px(this, rowHeight) * Math.Max(1, slots.Count);
             List<string> later = waiting == null || fighterName.Length == 0 ? new List<string>() : waiting(fighterName, slots);
             waitingNote.Text = later.Count == 0 ? "" : String.Format(later.Count == 1 ? "{0} more outfit gets a slot when SF6 has started once: {1}" : "{0} more outfits get a slot when SF6 has started once: {1}", later.Count, String.Join(", ", later));
+            waitingNote.Height = later.Count == 0 ? 0 : DpiMetrics.Px(this, 28);
             UpdateState();
         }
 
@@ -219,10 +218,9 @@ namespace SlotsInstaller
             bool changed = Changed;
             save.Enabled = changed && !gameRunning;
             nameButton.Enabled = rows.SelectedSlot != null && !rows.Dragging;
-
-            note.Text = gameRunning ? "Close SF6 to change the order: it reads the slots when it starts."
-                : changed ? "Applies when SF6 starts next. Replays and the outfit the game itself remembers keep pointing at the slot, so they show the outfit that sits there now."
-                : "Drag an outfit to the place it should have in the game's outfit list. The slots stay the same; the outfits change places.";
+            note.Text = gameRunning ? "Close SF6 to change the order."
+                : changed ? "Applies when SF6 starts next. Old replays show the outfit that is in the slot now."
+                : rows.Count > 1 ? "Drag the outfits into the order you want." : "";
             note.ForeColor = gameRunning ? Palette.Accent : Palette.Muted;
         }
         private void Accept() { if (!save.Enabled) return; DialogResult = DialogResult.OK; Close(); }
