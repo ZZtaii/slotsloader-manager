@@ -133,6 +133,8 @@ DPI checks use actual device DPI. The October 13 desktop runs at 288 DPI (300%).
 
 ## Assistant checks
 
+1.8: the Assistant is only in `build.ps1 -Assistant`; its suites run with `test.ps1 -Assistant` (without it, neither the code nor the checks exist).
+
 `--assistant-check <fixture root>` runs the engine suite (30 checks since 2.0.0) against a raw-socket loopback mock of `POST /v1/messages` with a fake key and generated fixtures. It covers:
 - request shape for every model;
 - strict schemas;

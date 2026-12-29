@@ -33,7 +33,8 @@ def read_langs():
 LANGS = read_langs()
 
 # Test harnesses, command-line output (stays English for scripts and agents), text sent to Claude, and pure data.
-SKIP_FILE = re.compile(r'(Checks|Tests|Mock|MockServer|Fixtures|Demo|LiveCheck)\.cs$')
+# WwiseAudio, SongPlayer: tags of sound files, and errors that go to the log only
+SKIP_FILE = re.compile(r'(Checks|Tests|Mock|MockServer|Fixtures|Demo|LiveCheck|WwiseAudio|SongPlayer)\.cs$')
 SKIP_NAMES = {
     'CommandLine.cs', 'ReplaceCommandLine.cs', 'AssistantTools.cs', 'AssistantAgent.cs', 'ClaudeClient.cs',
     'AssistantJson.cs', 'AssistantKnowledge.cs', 'Zstd.cs', 'TexDecode.cs', 'FastHash.cs', 'SharedOutfitParts.Data.cs',
@@ -97,7 +98,7 @@ def tokenize(text):
                 d = text[i:end].split('//')[0].strip()
                 if d.startswith('#if'):
                     cond = d[3:].strip()
-                    skip_this = cond in ('CLI', 'CHECKS') or cond.startswith('CHECKS') or cond.startswith('CLI')
+                    skip_this = cond in ('CLI', 'CHECKS', 'ASSISTANT') or cond.startswith('CHECKS') or cond.startswith('CLI')
                     stack.append((skip_this, skipping))
                     skipping = skipping or skip_this
                 elif d.startswith('#else') and stack:

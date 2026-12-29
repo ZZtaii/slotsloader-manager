@@ -75,18 +75,6 @@ If another tool replaced or deleted a file this app installed, the banner says w
   - replacing game executables;
   - the mod categories view (the Filters panel has fighters, REFramework & code and Misc).
 
-## Ask the Assistant
-
-1. In **Settings → Assistant**, paste your Anthropic API key and choose **Save key**. The default model is **Claude Haiku 5.5**; **Claude Sonnet 5.5** is the more capable, more expensive choice. **Test key** sends one tiny request, costing about $0.0002.
-2. Open **Assistant** (Ctrl+3), type a request and press Enter. Shift+Enter adds a new line, and **Stop** cancels a reply in progress.
-3. Review the **Plan**. Untick anything you do not want, then **Apply selected**. Changes run in order through the same install steps and stop at the first failure. Restart SF6 afterwards.
-
-What is sent to Anthropic:
-- Your messages.
-- Mod, option and outfit names and descriptions.
-- No images: since 2.0.2 preview images are never sent (the option was removed).
-
-Local folder paths are not sent. Mod text comes from downloaded files and is treated as data, never as instructions. Claude cannot change settings, delete presets or backups, or open folders. Uninstalls delete (manual outfits with no source go to the Recycle Bin).
 ## Manage and recover
 
 Installed includes manual directories and ZIP/RAR/7Z/PAK entries. Actual mappings come from Slotsloader's **last recorded run**, matched by exact source path; one archive may provide several numbers. New/changed outfits show "Restart SF6 to load". Missing/unreadable results remain explicit rather than guessing a slot.
