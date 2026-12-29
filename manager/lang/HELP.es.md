@@ -1,6 +1,5 @@
 <!--
-In-app Help (gear → Help, F1). Parsed by src/HelpDocument.cs and shown by the Help page; the Assistant's knowledge
-pack reads it too. Format:
+In-app Help (gear → Help, F1). Parsed by src/HelpDocument.cs and shown by the Help page. Format:
   # Group            a group in the topic list
   ## Topic           an article
   > Lead.            one line right after the topic title, shown muted under it
@@ -24,19 +23,21 @@ El Manager instala mods de Street Fighter 6 desde tus propias carpetas de mods: 
 - **Reemplazar original** sobrescribe los archivos del propio juego, como hacen los gestores de mods externos. Los mods de herramienta (scripts de REFramework, plugins y el propio Slotsloader) siempre se instalan así.
 
 ### Primer inicio
-- En el primer inicio, el Manager busca SF6 a través de Steam y, si encuentra la carpeta de mods de tu gestor de mods externo, la añade como biblioteca. Si no puede, configúralo en **Ajustes → General**: la **Carpeta del juego** y tus **Bibliotecas de mods** con **Añadir**; después pulsa **Guardar ajustes**.
+- En el primer inicio, el Manager busca SF6 a través de Steam y, si encuentra la carpeta de mods de tu gestor de mods externo, la añade como biblioteca. Lo que no encuentra lo pide la página Biblioteca: **Elegir carpeta** para el juego, **Añadir carpeta** para tus mods. Ambas están también en **Ajustes → General**, donde además puedes pegar una ruta o soltar carpetas.
 - Añade como biblioteca de mods cada carpeta donde guardes mods descargados.
-- Una breve bienvenida aparece una vez. Vuelve a abrirla con **Ajustes → General → Ver bienvenida**. Esta Ayuda se abre en cualquier momento con F1 o **Engranaje → Ayuda**.
-- Unos recorridos cortos señalan los controles reales: el de la Biblioteca después de la bienvenida, y los de la página Instalados y de Ajustes la primera vez que los abres. **Engranaje → Hacer el recorrido** vuelve a mostrar cualquiera de ellos. Esc o **Saltar recorrido** termina uno.
+- Muchos controles dicen lo que hacen cuando dejas el ratón sobre ellos, como los dos lados de **INSTALAR COMO**. Esta Ayuda se abre en cualquier momento con F1 o **Engranaje → Ayuda**.
 
 ### Tu primer atuendo extra
 - Abre **Biblioteca** y elige un mod. Ctrl+F busca, y Enter abre el primer resultado. También puedes soltar un archivo comprimido o una carpeta en la ventana.
+- Arrastra el espacio junto a la lista de mods o a los detalles para cambiar su tamaño; haz doble clic en él para volver al ancho automático. Las ventanas como **Orden de carga** conservan el tamaño que les des.
+- **Filtros** muestra una casilla con imagen para cada luchador. El control deslizante cambia el tamaño de las casillas (o mantén pulsada Ctrl y gira la rueda del ratón). Para ver en ellas las imágenes de un mod de retratos sin instalarlo, haz clic derecho en el mod y elige **Usar sus retratos aquí**; haz clic derecho en una casilla para volver a los anteriores.
 - La búsqueda también encuentra mods por lo que contienen: `color pack` muestra los packs de colores (mods que son sobre todo archivos de colores, se llamen como se llamen), y `cmd` muestra todos los mods con archivos de colores, primero los packs de colores.
 - Marca las opciones que quieras. En los grupos marcados como **Obligatorio** se marca una opción por ti.
 - **Archivos principales** marca una opción reconocida por su nombre: se marca por ti, pero no es obligatoria.
 - Para combinar a tu gusto, desmarca lo que quieras, también lo que el mod marca como obligatorio. Una línea bajo la imagen de vista previa dice «Puede no funcionar sin» y lo nombra, y **Instalar** sigue funcionando.
-- En **INSTALAR COMO**, elige **Atuendo extra**. Si la línea de debajo dice que falta REFramework o Slotsloader, haz clic en ella para instalar todo lo que falte. Si REFramework lo instaló tu gestor de mods externo, instálalo o actualízalo allí.
+- En **INSTALAR COMO**, elige **Atuendo extra**. Si falta REFramework o Slotsloader, un botón debajo los instala; **Instalar** espera hasta que estén. Si REFramework lo instaló tu gestor de mods externo, instálalo o actualízalo allí.
 - Revisa **PERSONAJE** y **NOMBRE DEL ATUENDO** y pulsa **Instalar** (o la tecla Espacio).
+- Un mod para varios luchadores se instala como un atuendo para cada uno: **PERSONAJE** muestra entonces «Los 9 luchadores». Elige ahí un luchador para instalar solo el suyo.
 - Pulsa **Iniciar SF6**. Los atuendos nuevos aparecen en la pantalla de selección de personaje cuando SF6 se ha iniciado.
 
 ¿Usas también un gestor de mods externo? Lee después [[Using it with your mod manager|Usarlo con tu gestor de mods]].
@@ -49,7 +50,7 @@ El Manager no toca los mods de ese gestor. No hay nada que cambiar: Atuendo extr
 ### Mientras tu gestor de mods tiene mods instalados
 - Las instalaciones como **Atuendo extra** funcionan como siempre.
 - Slotsloader, Native Core y REFramework también se instalan aquí. Si tu gestor de mods instaló REFramework o Native Core, actualízalos allí.
-- **Reemplazar original** está desactivado. Los mods PAK y los demás mods de herramienta también esperan, para que dos gestores nunca cambien los mismos archivos del juego. En el modo Atuendo extra, la línea de **INSTALAR COMO** dice «Reemplazo desactivado» y cuántos mods tiene tu gestor de mods.
+- **Reemplazar original** está desactivado. Los mods PAK y los demás mods de herramienta también esperan, para que dos gestores nunca cambien los mismos archivos del juego.
 - La página Instalados muestra sus mods como filas de **Gestor de mods externo**, marcadas con «desinstálalo allí». El Manager no los desinstala uno a uno; usa tu gestor de mods para eso. Solo **Dejar el juego sin mods** los quita todos.
 
 ### Mientras tu gestor de mods está abierto
@@ -153,7 +154,7 @@ El Manager comprueba automáticamente los cambios de personaje al instalar y rei
 > Ranuras de atuendo nuevas a través de Slotsloader, con los atuendos originales intactos.
 
 ### Antes de empezar
-Los atuendos extra necesitan REFramework y Slotsloader en la carpeta del juego. En el modo Atuendo extra, la línea bajo **INSTALAR COMO** indica cuándo falta alguno o está desactualizado. Un clic en la línea instala lo que falte de REFramework, Slotsloader, Native Core y 7-Zip (para los mods RAR y 7Z); si REFramework lo instaló tu gestor de mods externo, la línea indica que lo actualices allí. **Ajustes → Archivos del juego y reemplazos → REFramework y Slotsloader** tiene el mismo botón. **Desinstalar dependencias** quita ahí el Slotsloader y el Native Core que instaló este Manager, si solo reemplazas atuendos. REFramework, tus mods y los archivos de tus atuendos extra se quedan; **Instalar dependencias** los vuelve a poner.
+Los atuendos extra necesitan REFramework y Slotsloader en la carpeta del juego. En el modo Atuendo extra, aparece un botón bajo **INSTALAR COMO** mientras falte alguno o esté desactualizado, e **Instalar** está desactivado mientras falte alguno. Un clic en el botón instala lo que falte de REFramework, Slotsloader, Native Core y 7-Zip (para los mods RAR y 7Z); si REFramework lo instaló tu gestor de mods externo, una línea ahí indica que lo actualices allí. **Ajustes → Archivos del juego y reemplazos → REFramework y Slotsloader** tiene el mismo botón. **Desinstalar dependencias** quita ahí el Slotsloader y el Native Core que instaló este Manager, si solo reemplazas atuendos. REFramework, tus mods y los archivos de tus atuendos extra se quedan; **Instalar dependencias** los vuelve a poner.
 
 ### Ranuras y nombre del atuendo
 - **PERSONAJE** es el luchador para el que es el mod. El Manager no pasa un mod a otro luchador.
@@ -179,10 +180,12 @@ Selecciona un atuendo extra en **Instalados** (o una fila de **Orden de carga**)
 
 ### Escenario extra
 Un mod de escenario se abre con **INSTALAR COMO** mostrando **Escenario extra** (necesita el Slots Loader de Wael) y **Reemplazar original**.
-- Las imágenes de los escenarios necesitan SF6 Native Core; sin él, los escenarios cargan con las imágenes del juego. La línea bajo **INSTALAR COMO** lo ofrece.
+- Las imágenes de los escenarios necesitan SF6 Native Core; sin él, los escenarios cargan con las imágenes del juego. Un botón bajo **INSTALAR COMO** lo instala.
 - Cada opción marcada se convierte en una variante de su escenario: ARRIBA / ABAJO en la selección de escenario la elige, y el original sigue siendo una opción. Un escenario totalmente nuevo tiene su propia casilla en Ajustes de combate, Entrenamiento y Repeticiones.
 - Una opción empieza marcada; si hay varias, marca las variantes que quieras (todas, si quieres).
+- **Reproducir**, junto al nombre de una opción, reproduce la música que trae esa opción.
 - Va a `reframework\stage_mods\<Mod name>\`; al volver a instalar se actualiza. La página Instalados muestra una fila de **Escenario extra** cuyo **Desinstalar** lo elimina. Un script de REFramework que viene con el escenario va a `reframework\autorun` y se va con él, salvo que lo hayas cambiado; un script con el mismo nombre de otro mod se deja como está. Una opción de música que solo elige una canción del juego va junto con la opción de escenario que marques con ella, para que ese escenario la reproduzca.
+- Si otro mod reemplaza el mismo escenario, el escenario extra conserva su aspecto, con la escena, los objetos y la música del juego donde no tiene los suyos. Necesita un Slotsloader más nuevo que 1.47.1.4.
 - Los mods de escenario que vienen como `.pak` también aparecen al buscar «stage» en la biblioteca.
 
 ### Añadir al atuendo
@@ -197,7 +200,13 @@ En la página Instalados, selecciona un atuendo o un reemplazo y pulsa **Opcione
 Selecciona un atuendo extra y pulsa **Orden de carga**. Arrastra los atuendos del luchador a su sitio y pulsa **Guardar orden**. Se aplica la próxima vez que se inicie SF6; cierra antes SF6. Los atuendos que SF6 aún no ha cargado reciben una ranura tras un inicio.
 
 ### Lista aleatoria
-El icono del dado (**Lista aleatoria**) fija lo que elige Aleatorio: **En orden** o **Barajada**, con repeticiones y los colores que puede llevar cada atuendo (sin marcar ninguno: cualquiera). Arrastra las filas para ordenarlas. **Aleatorio** mantiene la elección habitual.
+El icono del dado (**Lista aleatoria**) fija lo que elige Aleatorio: **En orden** o **Barajada**, con repeticiones y los colores que puede llevar cada atuendo (sin marcar ninguno: cualquiera). Arrastra las filas para ordenarlas. **Aleatorio** mantiene la elección habitual. Los atuendos que añade una actualización del juego aparecen aquí por sí solos.
+
+### Maestros del World Tour
+El icono del globo (**Maestros del World Tour**) fija qué lleva el maestro de cada luchador en el World Tour: un atuendo del juego, lo tengas o no, o uno de tus atuendos extra. El Atuendo 1 sigue igual en todo lo demás. Se aplica en el siguiente inicio de SF6. Los atuendos hechos a partir del Atuendo 1 son los que mejor encajan; en otros, algunos detalles de la ropa pueden moverse menos. Los atuendos extra nuevos aparecen aquí después de iniciar SF6 una vez.
+
+### Lo que ven los demás jugadores
+Los demás jugadores no tienen tus mods: en línea ven tu atuendo extra como uno de los atuendos del juego. Elige cuál en **Ajustes → Slotsloader**, en **Los demás ven tus atuendos extra como**. Tienes que tenerlo; con un luchador sin él ven el Atuendo 1. **Aleatorio** elige uno de los que tienes, y el número junto a cada atuendo indica con qué frecuencia sale (0× = nunca).
 
 ### Recetas de atuendos
 Una receta anota un atuendo: su mod, sus opciones y las piezas añadidas encima, en orden. En la página Instalados, el icono **Recetas** (o **Recetas** en un atuendo) las muestra: **Instalar como atuendo extra** crea un atuendo nuevo a partir de una, y **Nueva receta** abre el editor con el atuendo seleccionado y sus piezas añadidas. Buscar «recipes» o «rc» encuentra los atuendos que coinciden con una.
@@ -206,7 +215,7 @@ Una receta anota un atuendo: su mod, sus opciones y las piezas añadidas encima,
 
 Slotsloader copia tus atuendos extra en su propio PAK de atuendos, así que sus archivos ocupan espacio dos veces. **Ajustes → Slotsloader → Ahorrar espacio: no guardar dos veces las texturas grandes** vacía las texturas grandes de `reframework\costume_mods` cuando ya están en ese PAK. Los atuendos se ven igual en el juego y el PAK es el mismo.
 
-- Conserva tus mods en la Biblioteca de mods. El Manager recupera una textura del PAK o de su mod siempre que hace falta: al desactivar un atuendo, guardar un preset, añadir piezas o eliminar su mod.
+- Conserva tus mods en la Biblioteca de mods. El Manager recupera una textura del PAK o de su mod siempre que hace falta: al desactivar un atuendo, guardar un preajuste, añadir piezas o eliminar su mod.
 - Un atuendo con piezas añadidas, o cuyo mod no está en la biblioteca, conserva todos sus archivos.
 - El espacio se libera en el siguiente inicio del juego que crea el PAK. Desmarca la casilla para recuperarlo todo. Necesita un Slotsloader reciente; una línea bajo la casilla lo indica si el tuyo es anterior. En un Slotsloader Manager nuevo está marcada desde el principio; si actualizas uno anterior, un aviso te lo ofrece una vez.
 - **Desactivar mods de atuendos** elimina ese PAK, así que antes el Manager recupera todas las texturas. Tarda un momento y necesita todo el espacio en la unidad del juego.
@@ -218,22 +227,27 @@ Ajustes → Archivos del juego y reemplazos → **Desactivar mods de atuendos** 
 ### Organizar un paquete
 En la biblioteca, haz clic derecho en un ZIP, RAR o 7Z con varias opciones y elige **Reorganizar paquete**. Selecciona una opción para cambiarle el nombre o la regla. Usa **Nuevo grupo** bajo el elemento seleccionado y arrastra opciones a él o usa **Mover dentro de**. Suelta una opción cerca del borde superior o inferior de una fila para colocarla encima o debajo de esa fila. Elige **Elegir una** para alternativas obligatorias o **Elegir hasta una** cuando el atuendo base funciona por sí solo. La línea bajo la lista indica cuándo una regla impediría guardar la organización.
 
-**Sugerir organización** funciona en local. Agrupa las alternativas reconocibles y explica qué reglas vienen del autor. Revisa los grupos dudosos antes de guardar. **Mejorar con el Asistente** envía los nombres, reglas y descripciones de las opciones al modelo de Claude que hayas configurado. Trabaja sobre el borrador actual, y **Cancelar mejora** lo detiene. Usa **Deshacer sugerencia** para volver al borrador anterior.
+**Sugerir organización** funciona en local. Agrupa las alternativas reconocibles y explica qué reglas vienen del autor. Revisa los grupos dudosos antes de guardar. Usa **Deshacer sugerencia** para volver al borrador anterior.
 
 **Guardar ZIP** guarda la organización en el comentario del ZIP; sus archivos no cambian, así que las copias instaladas no muestran «Origen modificado». **Guardar organización** (RAR, 7Z) la guarda en la carpeta `Data` y nunca cambia el archivo comprimido; una copia renombrada o movida la conserva. **Restaurar la del autor** te deja ver el menú original y volver a guardarlo. Un atuendo instalado usa sus archivos actuales hasta que lo reinstales. Si una organización guardada ya no encaja (archivos añadidos con otro programa), se muestra la del autor con una nota; abre **Reorganizar paquete** y guarda para reemplazarla.
 
 ## Preajustes
-> Guarda toda tu configuración como una lista y recupérala más tarde.
+> Guarda tu configuración como una lista, y cambia a ella o añádela más tarde.
 
-En la página Instalados, pulsa el icono **Preajustes**. Escribe un nombre, elige **Atuendos extra**, **Reemplazos** o **Ambos** y pulsa **Guardar**. Un preajuste guarda todo lo activado de ese tipo, sean cuales sean tu búsqueda, filtros o selección. Los atuendos desactivados se omiten.
+En la página Instalados, pulsa el icono **Preajustes**. Escribe un nombre, elige **Atuendos extra**, **Reemplazos** o **Ambos** y pulsa **Guardar**. Un preajuste guarda todo lo que está activado de ese tipo.
 
 ### Qué contiene un preajuste
-- Una lista, no copias: para cada atuendo y reemplazo, el mod de la biblioteca del que vino, sus opciones, su nombre de atuendo y su orden. La mayoría de los preajustes ocupan unos pocos KB.
-- Solo se copian en el preajuste los elementos sin mod en la biblioteca: una copia manual, o un mod que eliminaste, renombraste o moviste fuera del Manager. Después de **Guardar**, la línea de estado dice cuántos elementos se copiaron y su tamaño, y los detalles del preajuste muestran cada uno con el motivo («copia manual», «no se encontró en …»).
-- Una copia manual idéntica a un archivo comprimido de tus bibliotecas cuenta como ese mod de la biblioteca. Un mod que renombraste fuera del Manager se vuelve a encontrar por sus archivos cuando exactamente un mod de la biblioteca con un nombre parecido los contiene.
+- Una lista, no copias: el lugar de cada mod en tus bibliotecas, sus opciones, su nombre de atuendo y su orden. La mayoría de los preajustes ocupan unos pocos KB.
+- Solo se copian en él los mods que no están en tus bibliotecas: una copia manual, o un mod que eliminaste o moviste fuera del Manager. El preajuste marca cada copia con su tamaño.
 
-### Restaurar
-Selecciona el preajuste y pulsa **Restaurar**. Lo que falta se vuelve a instalar desde tus bibliotecas, y lo que ya está instalado se omite. Los reemplazos vuelven en su orden guardado. Lo que no puede volver (un mod que ya no está en tus bibliotecas, otro atuendo en su lugar, una instalación fallida) aparece bajo el preajuste, y el resto sigue adelante. Restaurar reemplazos necesita SF6 cerrado. Reinicia SF6 después.
+### Cambiar o añadir
+- **Cambiar a este** hace que el preajuste sea lo activo: sus mods se activan o se instalan y los demás se desactivan. Antes muestra lo que cambia. No se desinstala nada, y **Deshacer** recupera lo que estaba activado, en el mismo orden.
+- **Añadir a lo activo** solo activa o instala lo que falta.
+
+Un cambio solo afecta a los tipos que contiene el preajuste. Los demás mods de herramienta siguen activados salvo que marques la casilla de la pregunta; REFramework, Slotsloader y Native Core siempre se quedan, y también los atuendos que soltaste en la carpeta del juego o instalaste con **Instalar todas las variantes**. **En uso** marca el preajuste que está activado ahora. Los mods que no pueden volver se nombran, y el resto sigue adelante. Cierra SF6 antes de cambiar reemplazos.
+
+### Editar un preajuste
+Haz clic en la **×** junto a un mod para quitarlo, o usa **Añadir mods**, **Actualizar a lo activo** o **Renombrar**. Los cambios se guardan al momento, con **Deshacer**, y nunca cambian el juego. En la página Instalados, haz clic derecho en los mods seleccionados y elige **Añadir al preajuste**.
 
 **Eliminar** quita un preajuste tras una pregunta. No se puede deshacer.
 
@@ -287,9 +301,9 @@ Selecciona el atuendo. Su fila dice qué hizo Slotsloader con él:
 - «Resultado de Slotsloader ilegible»: inicia SF6 una vez más. Si sigue igual, pide ayuda y comparte el registro.
 
 ### Causas habituales
-- Falta REFramework, está desactualizado o SF6 aún no se ha iniciado con él. La línea bajo **INSTALAR COMO** (modo Atuendo extra) lo indica. Haz clic en ella para instalarlo o actualizarlo. Si REFramework lo instaló tu gestor de mods externo, la línea indica que lo instales o actualices allí.
-- Slotsloader no está instalado: la línea dice «Slotsloader no está instalado, así que los atuendos extra no se cargarán». Haz clic en ella.
-- Usaste **Engranaje → Restaurar → Quitar los mods de este Manager**. También quita el REFramework y el Slotsloader que instaló el Manager. **Deshacer** los recupera, pero solo mientras tu gestor de mods externo no tenga mods instalados. Si no, haz clic en la línea bajo **INSTALAR COMO** para volver a instalarlos. Consulta [[Restore and undo#Undo|Deshacer]].
+- Falta REFramework, está desactualizado o SF6 aún no se ha iniciado con él. Bajo **INSTALAR COMO** (modo Atuendo extra), un botón lo instala o lo actualiza, o una línea dice qué hacer: iniciar SF6 una vez, o instalar o actualizar REFramework en el gestor de mods externo que lo instaló.
+- Slotsloader no está instalado: un botón debajo de **INSTALAR COMO** lo instala.
+- Usaste **Engranaje → Restaurar → Quitar los mods de este Manager**. También quita el REFramework y el Slotsloader que instaló el Manager. **Deshacer** los recupera, pero solo mientras tu gestor de mods externo no tenga mods instalados. Si no, el botón bajo **INSTALAR COMO** los vuelve a instalar. Consulta [[Restore and undo#Undo|Deshacer]].
 - Las ranuras creadas sobre el Atuendo 2, 3 o 4 solo se ven si tienes ese atuendo. Las ranuras del Atuendo 1 y de Drive Tech (C5) se ven siempre.
 - Se eligió el **PERSONAJE** equivocado. El Manager no pasa un mod a otro luchador.
 - Hay una variante desactivada. Un archivo comprimido con varias variantes que soltaste en `costume_mods` tiene una lista **VARIANTES** en sus detalles de la página Instalados.
@@ -320,7 +334,7 @@ Esto también quita REFramework y Slotsloader si los instaló el Manager, así q
 **Engranaje → Restaurar → Limpiar los archivos del juego** deja limpia la carpeta del juego y conserva tus mods. Consulta [[Clean up game files|Limpiar los archivos del juego]]. Si SF6 se inicia después, reactiva tus mods y revísalos uno a uno.
 
 ### Paso 3: dejar el juego sin mods
-Si sigue sin iniciarse, **Engranaje → Restaurar → Dejar el juego sin mods** quita todos los mods (también los de tu gestor de mods externo), todos los PAK de parche y la carpeta `natives`. Los atuendos extra se quedan, y también REFramework y Slotsloader si los instaló el Manager. Un REFramework o Slotsloader que instaló tu gestor de mods externo se va con sus mods; vuelve a instalarlos desde la línea bajo **INSTALAR COMO**. No tiene Deshacer. Consulta [[Restore and undo#Restore game to vanilla|Dejar el juego sin mods]].
+Si sigue sin iniciarse, **Engranaje → Restaurar → Dejar el juego sin mods** quita todos los mods (también los de tu gestor de mods externo), todos los PAK de parche y la carpeta `natives`. Los atuendos extra se quedan, y también REFramework y Slotsloader si los instaló el Manager. Un REFramework o Slotsloader que instaló tu gestor de mods externo se va con sus mods; vuelve a instalarlos con el botón bajo **INSTALAR COMO**. No tiene Deshacer. Consulta [[Restore and undo#Restore game to vanilla|Dejar el juego sin mods]].
 
 ### Paso 4: verificar los archivos del juego
 Si el Manager dice que algunas entradas del juego «no se pudieron demostrar», o el juego sigue fallando, verifica los archivos de SF6 en Steam. Después, pulsa **Reaplicar** para volver a aplicar tus reemplazos.
@@ -350,7 +364,7 @@ Una actualización de SF6 o una comprobación de archivos de Steam vuelve a pone
 > Por qué el Manager no reemplaza archivos ahora mismo y cómo volver a activarlo.
 
 ### Tu gestor de mods externo tiene mods instalados
-Un aviso en la parte superior dice **Reemplazar original está desactivado** mientras tenga mods instalados, con **Migrar mods aquí**; el pie también lo dice. El Informe añade «…así que aquí solo se instalan Atuendo extra, Slotsloader, Native Core y REFramework». En el modo Atuendo extra, la línea de **INSTALAR COMO** muestra «Reemplazo desactivado» antes incluso de cambiar de modo.
+Un aviso en la parte superior dice **Reemplazar original está desactivado** mientras tenga mods instalados, con **Migrar mods aquí**; el pie también lo dice. El Informe añade «…así que aquí solo se instalan Atuendo extra, Slotsloader, Native Core y REFramework».
 
 Así se evita que dos gestores cambien los mismos archivos del juego. Mientras dure:
 
@@ -420,7 +434,7 @@ No se inicia mientras tu gestor de mods externo siga incluyendo mods (desinstál
 Los archivos ZIP y las carpetas funcionan sin 7-Zip. Los archivos RAR y 7Z se leen con 7-Zip. Si no está instalado, la Biblioteca muestra un botón **Instalar 7-Zip**: un clic descarga la copia propia del Manager en su carpeta `7-Zip`. **Instalar dependencias** en Ajustes también lo instala, o puedes instalar 7-Zip por tu cuenta.
 
 ### Qué 7-Zip se usa
-**Ajustes → General → 7-Zip (RAR y 7Z)** puede quedarse vacío («Automático»). La línea de debajo dice qué 7-Zip se ejecuta:
+**Ajustes → General → 7-Zip (RAR y 7Z)** puede quedarse vacío («Automático»). Deja el ratón sobre su título para ver qué 7-Zip se ejecuta; debajo solo aparece una línea cuando no se puede usar ninguno:
 
 - Una ruta que elijas tú siempre va primero.
 - Después, 7-Zip instalado con su instalador, encontrado por su entrada del registro o por `Program Files\7-Zip` («Usando tu 7-Zip instalado»). Para una copia portable, elígela en Ajustes.
@@ -548,6 +562,3 @@ Puedes mover o cambiar el nombre de la carpeta entera, `Data` incluida, con el M
 - Para un aviso de la página Instalados, haz clic en su texto para ver todos los detalles. Ctrl+C los copia.
 
 Antes de publicar, quita de las rutas cualquier dato personal, como tu nombre de usuario de Windows.
-
-### La pestaña Asistente
-Actívala con **Ajustes → General → Mostrar pestaña Asistente** y guarda tu clave de API en la misma tarjeta. Después abre **Asistente** (Ctrl+3). Responde preguntas sobre el Manager y Slotsloader a partir de esta documentación, lee tu configuración y puede buscar, revisar y planificar instalaciones. Cada cambio que propone espera en el **Plan** hasta que pulsas **Aplicar selección**.

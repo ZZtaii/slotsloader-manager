@@ -1,6 +1,5 @@
 <!--
-In-app Help (gear → Help, F1). Parsed by src/HelpDocument.cs and shown by the Help page; the Assistant's knowledge
-pack reads it too. Format:
+In-app Help (gear → Help, F1). Parsed by src/HelpDocument.cs and shown by the Help page. Format:
   # Group            a group in the topic list
   ## Topic           an article
   > Lead.            one line right after the topic title, shown muted under it
@@ -24,19 +23,21 @@ The Manager installs Street Fighter 6 mods from your own mod folders: ZIP, RAR a
 - **Replace original** overwrites the game's own files, the way external mod managers do. Tool mods (REFramework scripts, plugins, Slotsloader itself) always install this way.
 
 ### First start
-- On the first start the Manager looks for SF6 through Steam and adds your external mod manager's mod folder as a library when it finds one. If it can't, set them in **Settings → General**: the **Game folder**, and your **Mod libraries** with **Add**, then click **Save settings**.
+- On the first start the Manager looks for SF6 through Steam and adds your external mod manager's mod folder as a library when it finds one. What it can't find, the Mod library page asks for: **Choose folder** for the game, **Add folder** for your mods. Both are also in **Settings → General**, where you can paste a path or drop folders too.
 - Add every folder where you keep downloaded mods as a mod library.
-- A short welcome shows once. Open it again with **Settings → General → Show welcome**. This Help opens any time with F1 or **Gear → Help**.
-- Short tours point at the real controls: the Mod library's after the welcome, and the Installed page's and Settings' the first time you open them. **Gear → Take the tour** shows any of them again. Esc or **Skip tour** ends one.
+- Many controls say what they do when you rest the mouse on them, such as the two sides of **INSTALL AS**. This Help opens any time with F1 or **Gear → Help**.
 
 ### Your first extra outfit
 - Open **Mod library** and pick a mod. Ctrl+F searches, and Enter opens the top match. You can also drop an archive or folder on the window.
+- Drag the gap beside the mod list or the details to resize them; double-click it for the automatic width. Windows such as **Load order** keep the size you give them.
+- **Filters** shows a tile for each fighter. The slider sizes the tiles (or hold Ctrl and turn the mouse wheel). To see a portrait mod's art on them without installing it, right-click the mod and choose **Use its portraits here**; right-click a tile to go back.
 - Search also finds mods by what is in them: `color pack` lists the colour packs (mods that are mostly colour files, whatever their name), and `cmd` lists every mod with colour files, colour packs first.
 - Tick the options you want. Groups marked **Required** get one choice ticked for you.
 - **Main files** marks an option recognized by its name: ticked for you, but not required.
 - To mix and match, untick anything, also what the mod marks as required. A line under the preview picture says "May not work without" and names it, and **Install** still works.
-- Under **INSTALL AS**, choose **Extra outfit**. If the line under it says REFramework or Slotsloader is missing, click that line to install everything missing. If your external mod manager installed REFramework, install or update it there.
+- Under **INSTALL AS**, choose **Extra outfit**. If REFramework or Slotsloader is missing, a button under it installs them; **Install** waits until they are there. If your external mod manager installed REFramework, install or update it there.
 - Check **CHARACTER** and **OUTFIT NAME**, then click **Install** (or press Space).
+- A mod for several fighters goes in as one outfit for each: **CHARACTER** then reads "All 9 fighters". Pick a fighter there to install only theirs.
 - Click **Launch SF6**. New outfits show on the character select screen once SF6 has started.
 
 Using an external mod manager too? Read [[Using it with your mod manager]] next.
@@ -49,7 +50,7 @@ The Manager leaves that manager's mods alone. Nothing to switch: Extra outfit an
 ### While your mod manager has mods installed
 - **Extra outfit** installs work as usual.
 - Slotsloader, Native Core and REFramework install here too. If your mod manager installed REFramework or Native Core, update it there instead.
-- **Replace original** is off. PAK mods and other tool mods wait too, so two managers never change the same game files. In Extra outfit mode, the **INSTALL AS** line says "Replace off" and how many mods your mod manager has.
+- **Replace original** is off. PAK mods and other tool mods wait too, so two managers never change the same game files.
 - The Installed page lists its mods as **External mod manager** rows, marked "uninstall it there". The Manager doesn't uninstall them one by one; use your mod manager for that. Only **Restore game to vanilla** removes them all.
 
 ### While your mod manager is open
@@ -153,7 +154,7 @@ The Manager automatically checks character swaps during installation and reinsta
 > New costume slots through Slotsloader, with the original outfits left as they are.
 
 ### Before you start
-Extra outfits need REFramework and Slotsloader in the game folder. In Extra outfit mode, the line under **INSTALL AS** says when either one is missing or out of date. One click on the line installs whatever is missing of REFramework, Slotsloader, Native Core and 7-Zip (for RAR and 7Z mods); if your external mod manager installed REFramework, the line says to update it there. **Settings → Game files & replacements → REFramework and Slotsloader** has the same button. **Uninstall dependencies** there takes the Slotsloader and Native Core this Manager installed out again, if you only replace outfits. REFramework, your mods and your extra outfits' files stay; **Install dependencies** puts them back.
+Extra outfits need REFramework and Slotsloader in the game folder. In Extra outfit mode, a button under **INSTALL AS** shows while either one is missing or out of date, and **Install** is off while one is missing. One click on the button installs whatever is missing of REFramework, Slotsloader, Native Core and 7-Zip (for RAR and 7Z mods); if your external mod manager installed REFramework, a line there says to update it there. **Settings → Game files & replacements → REFramework and Slotsloader** has the same button. **Uninstall dependencies** there takes the Slotsloader and Native Core this Manager installed out again, if you only replace outfits. REFramework, your mods and your extra outfits' files stay; **Install dependencies** puts them back.
 
 ### Slots and the outfit name
 - **CHARACTER** is the fighter the mod is for. The Manager doesn't move a mod to another fighter.
@@ -179,10 +180,12 @@ Select an extra outfit on **Installed** (or a row in **Load order**) and click *
 
 ### Extra stage
 A stage mod opens with **INSTALL AS** showing **Extra stage** (needs Wael's Slots Loader) and **Replace original**.
-- Stage pictures need SF6 Native Core; without it stages load with the game's pictures. The line under **INSTALL AS** offers it.
+- Stage pictures need SF6 Native Core; without it stages load with the game's pictures. A button under **INSTALL AS** installs it.
 - Each ticked option becomes a variant of its stage: UP / DOWN on the stage select picks it, and the original stays a choice. A whole new stage gets its own cell in Battle Settings, Training and Replays.
 - One option starts ticked; with several, tick the variants you want (all of them if you like).
+- **Play** beside an option's name plays the music that option brings.
 - It goes to `reframework\stage_mods\<Mod name>\`; installing again updates it. The Installed page shows an **Extra stage** row whose **Uninstall** deletes it. A REFramework script that comes with the stage goes to `reframework\autorun` and leaves with it, unless you changed it; a script of the same name from another mod is kept as it is. A music option that only picks one of the game's songs goes in with the stage option you tick it with, so that stage plays it.
+- If another mod replaces the same stage, the extra stage still looks like itself, with the game's own scene, props and music where it has none. Needs a newer Slotsloader than 1.47.1.4.
 - Stage mods that come as a `.pak` are found by the library search "stage" too.
 
 ### Add to outfit
@@ -197,7 +200,13 @@ On the Installed page, select an outfit or a replacement and click **Options**. 
 Select an extra outfit and click **Load order**. Drag the fighter's outfits into place and click **Save order**. It applies when SF6 starts next; close SF6 first. Outfits SF6 has not loaded yet get a slot after one start.
 
 ### Random list
-The dice icon (**Random list**) sets what Random picks: **In order** or **Shuffled**, with repeats and the colours each outfit may wear (none ticked: any). Drag rows into order. **Random** keeps the usual draw.
+The dice icon (**Random list**) sets what Random picks: **In order** or **Shuffled**, with repeats and the colours each outfit may wear (none ticked: any). Drag rows into order. **Random** keeps the usual draw. Costumes a game update adds show up here by themselves.
+
+### World Tour masters
+The globe icon (**World Tour masters**) sets what each fighter's master wears in World Tour: one of the game's own outfits, owned or not, or one of your extra outfits. Outfit 1 stays the same everywhere else. It applies when SF6 starts next. Outfits made from Outfit 1 fit best; on others, small clothing details may move less. New extra outfits are listed after SF6 has started once.
+
+### What other players see
+Other players don't have your mods: online, an extra outfit looks to them like one of the game's outfits. Choose which on **Settings → Slotsloader**, under **Other players see your extra outfits as**. You must own it; for a fighter without it they see Outfit 1. **Random** draws one of those you own, and the number beside each outfit says how often it comes up (0× = never).
 
 ### Outfit recipes
 A recipe writes down one outfit: its mod, its options and the parts added on top, in order. On the Installed page, the **Recipes** icon (or **Recipes** on an outfit) lists them: **Install as extra outfit** makes a new outfit from one, and **New recipe** opens the builder, filled with the selected outfit and its added parts. Searching "recipes" or "rc" finds outfits that match one.
@@ -218,22 +227,27 @@ Settings → Game files & replacements → **Turn outfit mods off** switches rep
 ### Organize a bundle
 In the library, right-click a ZIP, RAR or 7Z with several options and choose **Reorder bundle**. Select an option to rename it or change its rule. Use **New group** under the selected item, then drag options onto it or use **Move under**. Drop an option near the top or bottom edge of a row to place it above or below that row. Pick **Choose one** for required alternatives or **Choose up to one** when the base outfit works on its own. The line under the list says when a rule would stop the layout from saving.
 
-**Suggest layout** works locally. It groups recognizable alternatives and explains which rules came from the author. Review any uncertain groups before saving. **Refine with Assistant** sends option names, rules and descriptions to your configured Claude model. It works on the current draft, and **Cancel refinement** stops it. Use **Undo suggestion** to return to the previous draft.
+**Suggest layout** works locally. It groups recognizable alternatives and explains which rules came from the author. Review any uncertain groups before saving. Use **Undo suggestion** to return to the previous draft.
 
 **Save ZIP** puts the layout in the ZIP's comment; its files stay as they are, so installed copies don't show "Source changed". **Save layout** (RAR, 7Z) keeps it in the `Data` folder and never changes the archive; a renamed or moved copy keeps it. **Restore author layout** lets you preview the original menu and save it again. An installed outfit uses its existing files until you reinstall it. If a saved layout no longer fits (files added in another program), the author's layout shows with a note; open **Reorder bundle** and save to replace it.
 
 ## Presets
-> Save your whole setup as a list and bring it back later.
+> Save your setup as a list, and switch to it or add it later.
 
-On the Installed page, click the **Presets** icon. Type a name, choose **Extra outfits**, **Replacements** or **Both**, and click **Save**. A preset saves everything enabled of that kind, whatever your search, filters or selection. Disabled outfits are left out.
+On the Installed page, click the **Presets** icon. Type a name, choose **Extra outfits**, **Replacements** or **Both**, and click **Save**. A preset saves everything of that kind that is on.
 
 ### What a preset holds
-- A list, not copies: for each outfit and replacement, the library mod it came from, its options, its outfit name and its order. Most presets take a few KB.
-- Only items with no library mod are copied into the preset: a manual drop, or a mod you deleted, renamed or moved outside the Manager. After **Save**, the status line says how many items were copied and their size, and the preset's details list each one with the reason ("manual drop", "not found at …").
-- A manual drop identical to an archive in your libraries counts as that library mod. A mod you renamed outside the Manager is found again by its files, when exactly one library mod with a similar name holds them.
+- A list, not copies: each mod's place in your libraries, its options, outfit name and order. Most presets take a few KB.
+- Only mods that aren't in your libraries are copied into it: a manual drop, or a mod you deleted or moved outside the Manager. The preset marks each copy with its size.
 
-### Restore
-Select the preset and click **Restore**. What is missing is installed again from your libraries, and what is already installed is skipped. Replacements go back in their saved order. Anything that can't come back (a mod no longer in your libraries, a different outfit in its place, a failed install) is listed under the preset, and the rest goes ahead. Restoring replacements needs SF6 closed. Restart SF6 afterwards.
+### Switch or add
+- **Switch to it** makes the preset what's on: its mods turn on or are installed, the others turn off. It first lists what changes. Nothing is uninstalled, and **Undo** brings back what was on, in the same order.
+- **Add to what's on** only turns on or installs what is missing.
+
+A switch touches only the kinds the preset holds. Other tool mods stay on unless you tick the box in the question; REFramework, Slotsloader and Native Core always stay, and so do outfits you dropped into the game folder or installed with **Install all variants**. **In use** marks the preset that is on now. Mods that can't come back are named, and the rest goes ahead. Close SF6 before changing replacements.
+
+### Edit a preset
+Click the **×** beside a mod to take it out, or use **Add mods**, **Update to what's on now** or **Rename**. Edits are saved at once, with **Undo**, and never change the game. On the Installed page, right-click the selected mods and choose **Add to preset**.
 
 **Delete** removes a preset after one question. It can't be undone.
 
@@ -287,9 +301,9 @@ Select the outfit. Its row says what Slotsloader did with it:
 - "Slotsloader result unreadable": start SF6 once more. If it stays, ask for help and share the log.
 
 ### Common causes
-- REFramework is missing, out of date, or SF6 hasn't started with it yet. The line under **INSTALL AS** (Extra outfit mode) says so. Click it to install or update. If your external mod manager installed REFramework, the line says to install or update it there.
-- Slotsloader isn't installed: the line reads "Slotsloader isn't installed, so extra outfits won't load". Click it.
-- You used **Gear → Restore → Remove this Manager's mods**. It also removes the REFramework and Slotsloader the Manager installed. **Undo** brings them back, but only while your external mod manager has no mods installed. Otherwise click the line under **INSTALL AS** to install them again. See [[Restore and undo#Undo]].
+- REFramework is missing, out of date, or SF6 hasn't started with it yet. Under **INSTALL AS** (Extra outfit mode) a button installs or updates it, or a line says what to do: start SF6 once, or install or update REFramework in the external mod manager that installed it.
+- Slotsloader isn't installed: a button under **INSTALL AS** installs it.
+- You used **Gear → Restore → Remove this Manager's mods**. It also removes the REFramework and Slotsloader the Manager installed. **Undo** brings them back, but only while your external mod manager has no mods installed. Otherwise the button under **INSTALL AS** installs them again. See [[Restore and undo#Undo]].
 - Slots built on Outfit 2, 3 or 4 only show if you own that outfit. Outfit 1 and Drive Tech (C5) slots always show.
 - The wrong **CHARACTER** was picked. The Manager doesn't move a mod to another fighter.
 - A variant is turned off. An archive you dropped into `costume_mods` with several variants has a **VARIANTS** list in its details on the Installed page.
@@ -320,7 +334,7 @@ This also removes REFramework and Slotsloader if the Manager installed them, so 
 **Gear → Restore → Clean up game files** gives a clean game folder and keeps your mods. See [[Clean up game files]]. If SF6 starts after it, turn your mods back on and check them one by one.
 
 ### Step 3: restore the game to vanilla
-If it still won't start, **Gear → Restore → Restore game to vanilla** removes all mods (your external mod manager's too), every patch PAK and the `natives` folder. Extra outfits stay, and so do REFramework and Slotsloader if the Manager installed them. A REFramework or Slotsloader your external mod manager installed goes with its mods; install them again from the line under **INSTALL AS**. It has no Undo. See [[Restore and undo#Restore game to vanilla]].
+If it still won't start, **Gear → Restore → Restore game to vanilla** removes all mods (your external mod manager's too), every patch PAK and the `natives` folder. Extra outfits stay, and so do REFramework and Slotsloader if the Manager installed them. A REFramework or Slotsloader your external mod manager installed goes with its mods; install them again with the button under **INSTALL AS**. It has no Undo. See [[Restore and undo#Restore game to vanilla]].
 
 ### Step 4: verify the game files
 If the Manager says some game entries "couldn't be proven", or the game still fails, verify SF6's files in Steam. Then **Reapply** your replacements.
@@ -350,7 +364,7 @@ An SF6 update or a Steam file check puts the game's original files back, so your
 > Why the Manager won't replace files right now, and how to turn it back on.
 
 ### Your external mod manager has mods installed
-A banner across the top says **Replace original is off** while it has mods installed, with **Migrate mods here**; the footer says it too. The Report adds "…so only Extra outfit, Slotsloader, Native Core and REFramework install here." In Extra outfit mode, the **INSTALL AS** line shows "Replace off" before you even switch.
+A banner across the top says **Replace original is off** while it has mods installed, with **Migrate mods here**; the footer says it too. The Report adds "…so only Extra outfit, Slotsloader, Native Core and REFramework install here."
 
 This keeps two managers from changing the same game files. While it lasts:
 
@@ -420,7 +434,7 @@ It won't start while your external mod manager still lists mods (uninstall them 
 ZIP files and folders work without 7-Zip. RAR and 7Z archives are read with 7-Zip. When none is installed, the Mod library shows an **Install 7-Zip** button: one click downloads the Manager's own copy into its `7-Zip` folder. **Install dependencies** in Settings takes it along too, or install 7-Zip yourself.
 
 ### Which 7-Zip is used
-**Settings → General → 7-Zip (RAR and 7Z)** can stay empty ("Automatic"). The line under it says which 7-Zip runs:
+**Settings → General → 7-Zip (RAR and 7Z)** can stay empty ("Automatic"). Rest the mouse on its caption to see which 7-Zip runs; a line shows under it only when none can be used:
 
 - A path you chose yourself always comes first.
 - Then 7-Zip installed with its installer, found through its registry entry or `Program Files\7-Zip` ("Using your installed 7-Zip"). Choose a portable copy in Settings.
@@ -548,6 +562,3 @@ Open it with **Settings → General → Open Data folder**.
 - For a banner on the Installed page, click its text to see every detail. Ctrl+C copies them.
 
 Before you post, remove anything personal from paths, such as your Windows user name.
-
-### The Assistant tab
-Turn it on with **Settings → General → Show Assistant tab** and save your API key in the same card. Then open **Assistant** (Ctrl+3). It answers questions about the Manager and Slotsloader from this documentation, reads your setup, and can search, inspect and plan installs. Every change it proposes waits in the **Plan** until you click **Apply selected**.
