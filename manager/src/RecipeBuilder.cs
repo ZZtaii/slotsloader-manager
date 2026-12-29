@@ -33,8 +33,9 @@ namespace SlotsInstaller
 
         private string WrongFighter(IEnumerable<string> paths)
         {
-            var codes = paths.SelectMany(p => Regex.Matches(p, @"/esf/esf(\d{3})/", RegexOptions.IgnoreCase).Cast<Match>().Select(m => m.Groups[1].Value)).Distinct().Where(c => c != Code).ToList();
-            return codes.Count == 0 ? null : "These files belong to " + String.Join(", ", codes.Select(c => Characters.ByCode.ContainsKey(c) ? Characters.ByCode[c] : "esf" + c)) + ", not " + Character + ".";
+            var codes = paths.SelectMany(p => Regex.Matches(p, @"/esf/esf(\d{3})/", RegexOptions.IgnoreCase).Cast<Match>().Select(m => m.Groups[1].Value))
+                .Distinct().ToList();
+            return codes.Count == 0 || codes.Contains(Code) ? null : "These files belong to " + String.Join(", ", codes.Select(c => Characters.ByCode.ContainsKey(c) ? Characters.ByCode[c] : "esf" + c)) + ", not " + Character + ".";
         }
         private static List<string> BodyFolders(IEnumerable<string> paths)
         {
@@ -79,6 +80,8 @@ namespace SlotsInstaller
             return keys.Count == 0 || keys.Any(k => k == "000" || slots.Contains(k) || slots.Any(s => SharedOutfitParts.TakesFrom(Code, s, k))
                 || (bodyless && slots.Any(s => SharedOutfitParts.TakesFrom(Code, k, s))));
         }
+        // An option with nothing for this fighter (a mod for several): its options picker leaves it out.
+        internal bool OtherFighters(ModComponent option) { return option != null && WrongFighter(option.Assets.Select(a => a.DestinationPath)) != null; }
         // An option that could be added on its own.
         internal bool Fits(ModComponent option)
         {
@@ -161,10 +164,12 @@ namespace SlotsInstaller
                 CompositionPlan own = Composer.Plan(package, defaults);
                 wanted = own.CanInstall ? own.Layers.Select(c => c.Id).ToList() : defaults.Where(id => { ModComponent c = package.Find(id); return c != null && !c.IsDummy && c.Assets.Count > 0; }).ToList();
                 if (wanted.Count == 0) wanted = Options(package).Select(c => c.Id).ToList();
+                // 1.8: of a mod for several fighters, this one's options
+                if (FighterSplit.Others(wanted.Select(id => package.Find(id)), Code) != null) wanted = FighterSplit.Layers(wanted.Select(id => package.Find(id)), Code).Select(c => c.Id).ToList();
                 if (wanted.Count == 0) return "This mod has no outfit files.";
             }
             else wanted = ids.ToList();
-            CompositionPlan selection = Installer.SelectionFiles(package, wanted, parts, SevenZip);
+            CompositionPlan selection = Installer.ForFighter(Installer.SelectionFiles(package, wanted, parts, SevenZip), Code);
             if (selection.Errors.Count > 0 || selection.Files.Count == 0) return String.Join(" ", selection.Errors.DefaultIfEmpty("These options have no outfit files."));
             string wrong = WrongFighter(selection.Files.Keys); if (wrong != null) return wrong;
             string misfit = Misfit(selection.Files.Keys, replacing, p => { using (var reader = new SourceReader(source, SevenZip)) return reader.ReadBytes(selection.Files[p].Asset.EntryPath, 16 << 20); }); if (misfit != null) return misfit;
@@ -175,13 +180,13 @@ namespace SlotsInstaller
         internal List<string> PartsOf(PartGraft layer)
         {
             ModPackage package = PackageReader.Load(layer.SourcePath, SevenZip, false);
-            return OutfitParts.In(Installer.SelectionFiles(package, layer.SelectedIds.Where(id => package.Find(id) != null)).Files.Keys);
+            return OutfitParts.In(Installer.ForFighter(Installer.SelectionFiles(package, layer.SelectedIds.Where(id => package.Find(id) != null)), Code).Files.Keys);
         }
         // How many files each part of the layer's options has (for the Parts picker).
         internal Dictionary<string, int> PartCounts(PartGraft layer)
         {
             ModPackage package = PackageReader.Load(layer.SourcePath, SevenZip, false);
-            return Installer.SelectionFiles(package, layer.SelectedIds.Where(id => package.Find(id) != null)).Files.Keys.GroupBy(OutfitParts.Of, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.Count(), StringComparer.OrdinalIgnoreCase);
+            return Installer.ForFighter(Installer.SelectionFiles(package, layer.SelectedIds.Where(id => package.Find(id) != null)), Code).Files.Keys.GroupBy(OutfitParts.Of, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.Count(), StringComparer.OrdinalIgnoreCase);
         }
         // Only these parts of a layer, in its place (none or all of them: the whole layer again). Returns why not, or null.
         internal string ChangeParts(PartGraft old, IList<string> parts)
@@ -378,7 +383,7 @@ namespace SlotsInstaller
         private readonly FighterGrid grid;
         private readonly PaddedTextField nameBox, searchBox;
         private readonly SmoothList mods;
-        private readonly Label notes, status, modsCaption, titleLabel;
+        private readonly Label notes, status, modsCaption;
         private readonly FlatButton showAllButton;
         private bool showAll;   // every mod of the fighter, also the ones that don't fit the recipe
         internal string ModsCaptionForTest { get { return modsCaption.Text; } }
@@ -439,11 +444,10 @@ namespace SlotsInstaller
             SuspendLayout();
             AutoScaleDimensions = new SizeF(96F, 96F); AutoScaleMode = AutoScaleMode.Dpi;
             Text = "New outfit recipe"; StartPosition = FormStartPosition.CenterParent; Name = "recipeBuilderForm";
-            BackColor = Palette.Surface; ForeColor = Palette.Text; ShowInTaskbar = false; Padding = new Padding(18, 14, 18, 14); MaximizeBox = false; MinimizeBox = false; FormBorderStyle = FormBorderStyle.FixedDialog;
+            BackColor = Palette.Surface; ForeColor = Palette.Text; ShowInTaskbar = false; Padding = new Padding(18, 14, 18, 14); MinimizeBox = false;
             AppBranding.Apply(this);
             ClientSize = new Size(1220, 640);
-            var title = titleLabel = new Label { UseMnemonic = false, Dock = DockStyle.Top, Height = 30, Font = new Font(Lang.UiFont, 12F, FontStyle.Bold), Text = "New outfit recipe" };
-            var top = new Panel { Dock = DockStyle.Top, Height = 42, Padding = new Padding(0, 4, 0, 8) };
+            var top = new Panel { Dock = DockStyle.Top, Height = 42, Padding = new Padding(0, 0, 0, 12) };
             fighterButton = new PickerButton { Dock = DockStyle.Left, Width = 200, Name = "recipeFighter", AccessibleName = "Fighter" };
             nameBox = new PaddedTextField { Dock = DockStyle.Fill, Name = "recipeName", AccessibleName = "Recipe name", PlaceholderText = "Name of the outfit" };
             var nameCaption = new Label { UseMnemonic = false, Dock = DockStyle.Left, Width = 70, Text = "Name", ForeColor = Palette.Muted, Font = Palette.Small, TextAlign = ContentAlignment.MiddleRight, Padding = new Padding(0, 0, 8, 0) };
@@ -501,7 +505,15 @@ namespace SlotsInstaller
             var cancel = new FlatButton("Cancel", false) { Width = 96, Dock = DockStyle.Right, Font = Palette.Small }; cancel.Click += delegate { DialogResult = DialogResult.Cancel; Close(); };
             status = new Label { UseMnemonic = false, Dock = DockStyle.Fill, ForeColor = Palette.Accent, Font = Palette.Small, TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true };
             footer.Controls.Add(status); footer.Controls.Add(cancel); footer.Controls.Add(new Panel { Dock = DockStyle.Right, Width = 8 }); footer.Controls.Add(save); footer.Controls.Add(new Panel { Dock = DockStyle.Right, Width = 8 }); footer.Controls.Add(saveInstall);
-            Controls.Add(right); Controls.Add(previewColumn); Controls.Add(left); Controls.Add(footer); Controls.Add(top); Controls.Add(title);
+            Controls.Add(right); Controls.Add(previewColumn); Controls.Add(left); Controls.Add(footer); Controls.Add(top);
+            // 1.8 (the user: "make outfit recipe window resizable and rememberable too"): the columns share the width, the recipe
+            // list takes the height its notes leave.
+            Action share = delegate
+            {
+                int inner = ClientSize.Width - Padding.Horizontal; if (inner <= 0) return;
+                left.Width = inner * 28 / 100; previewColumn.Width = inner * 32 / 100;
+                listHost.Height = Math.Max(DpiMetrics.Px(this, 52 * 3 + 2), right.Height - partsCaption.Height - partButtons.Height - DpiMetrics.Px(this, 160));
+            };
 
             // The fighter picker (one fighter), as in the Outfit order window.
             var panel = new Panel { BackColor = Palette.Surface, Padding = new Padding(8), Name = "recipeFighters" };
@@ -553,7 +565,7 @@ namespace SlotsInstaller
             saveInstall.Click += delegate { Accept(true); };
             KeyPreview = true;
             KeyDown += delegate(object s, KeyEventArgs e) { if (e.KeyCode == Keys.Escape && !popup.Visible && !rows.Dragging) { DialogResult = DialogResult.Cancel; Close(); } };   // during a drag Escape cancels the drag
-            DarkTheme.Apply(this); ResumeLayout(true); PerformAutoScale();
+            DarkTheme.Apply(this); ResumeLayout(true); PerformAutoScale(); share(); right.Resize += delegate { share(); }; RememberedSize.Attach(this, new Size(960, 520));
             previewFrame.BackColor = preview.BackColor = previewNote.BackColor = Palette.Background;
 
             string start = null, shownName = fighter ?? "";
@@ -735,7 +747,7 @@ namespace SlotsInstaller
         internal void LoadRecipe(OutfitRecipe recipe)
         {
             if (recipe == null) return;
-            Text = titleLabel.Text = "Edit outfit recipe";
+            Text = "Edit outfit recipe";
             string code = Characters.ByCode.Where(kv => String.Equals(kv.Value, recipe.Character, StringComparison.OrdinalIgnoreCase)).Select(kv => kv.Key).FirstOrDefault();
             if (code != null && (draft == null || draft.Code != code)) SetFighter(Characters.ByCode[code], code);
             nameBox.Text = recipe.Name;
@@ -757,7 +769,7 @@ namespace SlotsInstaller
         {
             if (recipe == null) return;
             LoadRecipe(recipe);
-            Text = titleLabel.Text = "New outfit recipe";
+            Text = "New outfit recipe";
         }
         // The user: "if i click a mod and select outfit recipe through it ... it should be selected ... already".
         // The mod the window was opened on is its first layer: with the options ticked in the Mod library when they
@@ -812,7 +824,7 @@ namespace SlotsInstaller
             List<ModComponent> fitting = RecipeDraft.Options(package).Where(draft.Fits).ToList();
             if (fitting.Count == 0) { UpdateState("Nothing in " + Shown(e) + " fits this recipe: its options are made for other outfits."); return; }
             if (fitting.Count == 1) { AddPart(e, new[] { fitting[0].Id }); return; }
-            List<string> picked = OptionPickForm.Choose(this, Shown(e), "Tick the options to add. Only their files go into the recipe, on top of what is there.", package, new string[0], sevenZip, null, draft.Fits);
+            List<string> picked = OptionPickForm.Choose(this, Shown(e), "Tick the options to add to the recipe.", package, new string[0], sevenZip, null, draft.Fits);
             if (picked == null) return;
             AddPart(e, picked);
         }
@@ -878,7 +890,7 @@ namespace SlotsInstaller
             ModPackage package = null;
             string why = Try(delegate { package = PackageReader.Load(layer.SourcePath, sevenZip, false); return null; });
             if (package == null) { UpdateState(why); return; }
-            List<string> picked = OptionPickForm.Choose(this, layer.Mod, "The options of this mod that go into the recipe.", package, layer.SelectedIds, sevenZip);
+            List<string> picked = OptionPickForm.Choose(this, layer.Mod, "", package, layer.SelectedIds, sevenZip, null, c => !draft.OtherFighters(c));
             if (picked == null) return;
             ChangeOptions(layer, picked);
         }
@@ -926,7 +938,7 @@ namespace SlotsInstaller
             // 1.0.18: who supplies the body, the hair and the head (the top layer that has each); Parts and the order change it.
             string suppliers = draft == null ? "" : draft.Suppliers();
             notes.Text = (suppliers.Length > 0 ? suppliers + Environment.NewLine : "") + (list.Count > 0 ? String.Join(Environment.NewLine, list.Select(n => "• " + n))
-                : !any ? "" : draft.Layers.Count == 1 ? "One mod so far. Add more: a mod higher in the list wins the files it shares with the ones below it."
+                : !any ? "" : draft.Layers.Count == 1 ? ""
                 : "Nothing overlaps. A mod higher in the list wins the files it shares with the ones below it.");
             bool named = !String.IsNullOrWhiteSpace(nameBox.Text);
             save.Enabled = saveInstall.Enabled = any && named;

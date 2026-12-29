@@ -18,7 +18,8 @@ namespace SlotsInstaller
         internal const string Install = "install", Update = "update", Uninstall = "uninstall", Enable = "enable", Disable = "disable",
             Reorder = "reorder", Recover = "recover", Undo = "undo", FluffyUninstall = "fluffy_uninstall",
             SessionStart = "session_start", SessionStop = "session_stop", Launch = "launch", Summary = "summary",
-            Rename = "rename";   // 1.0.5: a library source renamed in the Manager (Source = new path, PrevId = old path)
+            Rename = "rename",   // 1.0.5: a library source renamed in the Manager (Source = new path, PrevId = old path)
+            PresetSwitch = "preset_switch";   // 1.8: Name = the preset. Its mods' own events carry this as Via and have no row of their own
         internal static bool IsPlay(string kind) { return kind == SessionStart || kind == Launch; }
     }
     internal static class HistoryModes { internal const string Extra = "extra_outfit", Replace = "replace", Tool = "tool", Fluffy = "fluffy"; }
@@ -600,6 +601,11 @@ namespace SlotsInstaller
             return String.Join(", ", names);
         }
 
+        // 1.8: every event this thread records until the end belongs to one step (a preset switch): Via names it.
+        [ThreadStatic] private static string together;
+        internal static IDisposable Together(string via) { string before = together; together = via; return new Group(before); }
+        private sealed class Group : IDisposable { private readonly string before; internal Group(string before) { this.before = before; } public void Dispose() { together = before; } }
+
         // Records into a Data folder's history; logs and swallows every failure.
         internal static void Record(string dataDir, HistoryEvent e) { Record(dataDir, new List<HistoryEvent> { e }); }
         internal static void Record(string dataDir, List<HistoryEvent> batch)
@@ -607,7 +613,7 @@ namespace SlotsInstaller
             try
             {
                 if (batch == null || batch.Count == 0) return;
-                foreach (HistoryEvent e in batch) { if (e.Utc == DateTime.MinValue) e.Utc = Now; e.Source = Normalize(e.Source); }
+                foreach (HistoryEvent e in batch) { if (e.Utc == DateTime.MinValue) e.Utc = Now; if (together != null && e.Kind != together) e.Via = together; e.Source = Normalize(e.Source); }
                 (dataDir == null ? HistoryStore.Default : HistoryStore.For(dataDir)).Append(batch);
             }
             catch (Exception ex) { Program.Log(ex); }

@@ -61,9 +61,9 @@ namespace SlotsInstaller
                 ReplaceMod item = saved[i];
                 Func<ReplaceMod, bool> sameLayer = m => m.PresetLayer && item.PresetLayer && ReplacePlanner.SameSource(m.SourcePath, item.SourcePath)
                     && m.SelectedIds.SequenceEqual(item.SelectedIds, StringComparer.OrdinalIgnoreCase);
-                ReplaceMod same = state.Mods.FirstOrDefault(m => ((!item.PresetLayer && !m.PresetLayer) || sameLayer(m)) && SameFiles(m, item));
+                ReplaceMod same = state.Mods.OrderBy(m => m.Enabled ? 0 : 1).FirstOrDefault(m => ((!item.PresetLayer && !m.PresetLayer) || sameLayer(m)) && SameFiles(m, item));
                 if (same != null) { plan.Identical.Add(i); plan.Matched[i] = same.Id; }
-                else if (state.Mods.Any(m => sameLayer(m) || (!(item.PresetLayer && m.PresetLayer) && String.Equals((m.Name ?? "").Trim(), (item.Name ?? "").Trim(), StringComparison.OrdinalIgnoreCase)))) plan.Conflicts.Add(i);
+                else if (state.Mods.Any(m => sameLayer(m) || (m.Enabled && !(item.PresetLayer && m.PresetLayer) && String.Equals((m.Name ?? "").Trim(), (item.Name ?? "").Trim(), StringComparison.OrdinalIgnoreCase)))) plan.Conflicts.Add(i);
                 else plan.Missing.Add(i);
             }
             plan.InstallsNatives = plan.Missing.Any(i => saved[i].Files.Any(f => f.Path.StartsWith("natives/", StringComparison.OrdinalIgnoreCase)));

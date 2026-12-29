@@ -115,7 +115,7 @@ namespace SlotsInstaller
             // 3 Dec 2026: "that looks pretty bad").
             // 3 Dec 2026 (the user: "make the window longer/bigger so longer text fields can match"): as wide as 860 and
             // as tall as the screen allows (in 96 DPI units, scaled once at the end), so long names show whole.
-            const int rowHeight = 38, fixedHeight = 30 + 46 + 34 + 46 + 48 + 28 + 40;   // title, about, count, notes, footer, padding, title bar
+            const int rowHeight = 38, fixedHeight = 30 + 28 + 34 + 46 + 48 + 28 + 40;   // title, about, count, notes, footer, padding, title bar
             SuspendLayout();
             AutoScaleDimensions = new SizeF(96F, 96F); AutoScaleMode = AutoScaleMode.Dpi;
             Rectangle area = Screen.FromPoint(Cursor.Position).WorkingArea; double scale = Math.Max(1.0, DeviceDpi / 96.0);
@@ -123,12 +123,12 @@ namespace SlotsInstaller
             int visible = Math.Max(160, Math.Min(560, (int)(area.Height / scale) - fixedHeight - 40));
             Text = "Name in game"; StartPosition = FormStartPosition.CenterParent; Name = "gameNamesForm";
             BackColor = Palette.Surface; ForeColor = Palette.Text; Font = Palette.Normal; ShowInTaskbar = false; Padding = new Padding(18, 14, 18, 14);
-            MaximizeBox = false; MinimizeBox = false; FormBorderStyle = FormBorderStyle.FixedDialog; KeyPreview = true;
+            MinimizeBox = false; KeyPreview = true;
             AppBranding.Apply(this);
             var title = new Label { UseMnemonic = false, Dock = DockStyle.Top, Height = 30, Font = new Font(Lang.UiFont, 12F, FontStyle.Bold), AutoEllipsis = true, Text = o.Character + " · " + o.Name };
-            var about = new Label { UseMnemonic = false, Dock = DockStyle.Top, Height = 46, ForeColor = Palette.Muted, Font = Palette.Small, Padding = new Padding(0, 2, 0, 0),
-                Text = "What the game's costume lists and costume options show (with Mod names in the costume lists on). An empty box keeps the name in grey: the Manager's short name, else the mod's own." };
-            var list = new Panel { Dock = DockStyle.Top, AutoScroll = true, BackColor = Palette.Surface, Name = "gameNamesList" };
+            var about = new Label { UseMnemonic = false, Dock = DockStyle.Top, Height = 28, ForeColor = Palette.Muted, Font = Palette.Small, AutoEllipsis = true,
+                Text = "Shown in the game's costume lists. An empty box keeps the name in grey." };
+            var list = new Panel { Dock = DockStyle.Fill, AutoScroll = true, BackColor = Palette.Surface, Name = "gameNamesList" };
             int y = 0; string section = null;
             foreach (NameRow r in rows)
             {
@@ -136,7 +136,7 @@ namespace SlotsInstaller
                 if (heading != section)
                 {
                     section = heading; if (y > 0) y += 8;
-                    list.Controls.Add(new Label { UseMnemonic = false, Text = heading, Font = Palette.Small, ForeColor = Palette.Muted, Location = new Point(0, y), Size = new Size(fieldLeft + fieldWidth, 22), TextAlign = ContentAlignment.BottomLeft });
+                    list.Controls.Add(new Label { UseMnemonic = false, Text = heading, Font = Palette.Small, ForeColor = Palette.Muted, Location = new Point(0, y), Size = new Size(fieldLeft + fieldWidth, 22), TextAlign = ContentAlignment.BottomLeft, Tag = "heading" });
                     y += 26;
                 }
                 list.Controls.Add(new Label { UseMnemonic = false, Text = RowText(r), AutoEllipsis = true, Font = Palette.Small, ForeColor = Palette.Text, TextAlign = ContentAlignment.MiddleLeft, Location = new Point(0, y), Size = new Size(labelWidth, rowHeight - 8) });
@@ -150,24 +150,34 @@ namespace SlotsInstaller
                 y += rowHeight;
             }
             list.Height = Math.Min(y, visible);
-            count = new Label { UseMnemonic = false, Dock = DockStyle.Top, Height = 34, Padding = new Padding(0, 6, 0, 0), Font = Palette.Small, ForeColor = Palette.Muted, AutoEllipsis = true, TextAlign = ContentAlignment.BottomLeft, Name = "gameNameCount" };
+            count = new Label { UseMnemonic = false, Dock = DockStyle.Bottom, Height = 34, Padding = new Padding(0, 6, 0, 0), Font = Palette.Small, ForeColor = Palette.Muted, AutoEllipsis = true, TextAlign = ContentAlignment.BottomLeft, Name = "gameNameCount" };
             var notes = new List<string>();
             if (rows.Any(r => r.Kind == NameRow.Outfit) && InGameNames.HasGameOptions(o)) notes.Add("A new outfit name puts its costume options back to their defaults once in the game.");
             if (rows.Any(r => r.Kind != NameRow.Outfit)) notes.Add("Copies, rows and options need a Slotsloader that reads these names (in testing).");
             else if (InGameNames.HasGameOptions(o)) notes.Add("Its costume options rows are listed here once SF6 has started with it.");
             notes.Add("Applies at the next SF6 start.");
-            var after = new Label { UseMnemonic = false, Dock = DockStyle.Top, Height = 46, Font = Palette.Small, ForeColor = Palette.Muted, Padding = new Padding(0, 4, 0, 0), Text = String.Join(" ", notes) };
+            var after = new Label { UseMnemonic = false, Dock = DockStyle.Bottom, Height = 46, Font = Palette.Small, ForeColor = Palette.Muted, Padding = new Padding(0, 4, 0, 0), Text = String.Join(" ", notes) };
             var footer = new Panel { Dock = DockStyle.Bottom, Height = 48, Padding = new Padding(0, 14, 0, 0) };
             var save = new FlatButton("Save", true) { Width = 100, Dock = DockStyle.Right, Font = Palette.Small, DialogResult = DialogResult.OK, Name = "gameNameSave" };
             var cancel = new FlatButton("Cancel", false) { Width = 96, Dock = DockStyle.Right, Font = Palette.Small, DialogResult = DialogResult.Cancel };
             footer.Controls.Add(cancel); footer.Controls.Add(new Panel { Dock = DockStyle.Right, Width = 8 }); footer.Controls.Add(save);
-            Controls.Add(footer); Controls.Add(after); Controls.Add(count); Controls.Add(list); Controls.Add(about); Controls.Add(title);
+            Controls.Add(list); Controls.Add(count); Controls.Add(after); Controls.Add(footer); Controls.Add(about); Controls.Add(title);   // the list first: it fills what the others leave
             ClientSize = new Size(inner + Padding.Horizontal, Padding.Vertical + title.Height + about.Height + list.Height + count.Height + after.Height + footer.Height);
             AcceptButton = save; CancelButton = cancel;
             Shown += delegate { if (fields.Count > 0) { fields[0].Value.Focus(); fields[0].Value.Editor.SelectAll(); } };
             if (fields.Count > 0) UpdateCount(fields[0].Key, fields[0].Value);
             DarkTheme.Apply(this); ResumeLayout(true); PerformAutoScale();
-        }        // The row's words beside its box: the slot and the end of a copy's long label, the row an option is in
+            // 1.8: a wider window widens the boxes, a taller one shows more of them
+            Action fit = delegate
+            {
+                int width = list.ClientSize.Width - DpiMetrics.Px(this, 4) - (list.VerticalScroll.Visible ? 0 : DpiMetrics.Px(this, 18)), words = width * 36 / 100, at = words + DpiMetrics.Px(this, 12);
+                if (width <= 0) return;
+                foreach (Control c in list.Controls) { if (c is PaddedTextField) c.SetBounds(at, 0, width - at, 0, BoundsSpecified.X | BoundsSpecified.Width); else c.Width = (c.Tag as string) == "heading" ? width : words; }
+            };
+            fit(); list.Resize += delegate { fit(); };
+            RememberedSize.Attach(this, new Size(480, 340));
+        }
+        // The row's words beside its box: the slot and the end of a copy's long label, the row an option is in
         internal static string RowText(NameRow r)
         {
             if (r.Kind == NameRow.Outfit) return "Outfit name";

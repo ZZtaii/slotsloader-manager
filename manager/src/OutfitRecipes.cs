@@ -206,7 +206,7 @@ namespace SlotsInstaller
                 ModPackage package = PackageReader.Load(layer.SourcePath, sevenZipPath, false);
                 List<string> ids = layer.SelectedIds.Count > 0 ? layer.SelectedIds.ToList() : Composer.DefaultSelection(package, false);
                 if (ids.Any(id => package.Find(id) == null)) throw new IOException(layer.ModName + " changed: an option of this recipe is no longer in it.");
-                CompositionPlan selection = Installer.SelectionFiles(package, ids, layer.Parts, sevenZipPath);
+                CompositionPlan selection = Installer.ForFighter(Installer.SelectionFiles(package, ids, layer.Parts, sevenZipPath), FighterSplit.CodeOf(recipe.Character));
                 if (selection.Errors.Count > 0) throw new IOException(layer.ModName + ": " + String.Join(" ", selection.Errors));
                 packages.Add(package); chosen.Add(ids); selections.Add(selection);
             }

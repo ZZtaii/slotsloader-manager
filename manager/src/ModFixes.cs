@@ -111,13 +111,13 @@ namespace SlotsInstaller
         private static CmdDoc CmdParse(byte[] b)
         {
             if (b.Length < 48 || !Magic(b, "USR")) return null;
-            ulong rr = U64(b, 32); if (rr + 48 > (ulong)b.Length) return null;
+            ulong rr = U64(b, 32); if (rr > (ulong)b.Length - 48) return null;
             long R = (long)rr;
             if (b[R] != 'R' || b[R + 1] != 'S' || b[R + 2] != 'Z' || b[R + 3] != 0) return null;
             uint oc = U32(b, R + 8), ic = U32(b, R + 12), udc = U32(b, R + 16);
             ulong instOff = U64(b, R + 24), dataOff = U64(b, R + 32);
             if (udc != 0 || dataOff != U64(b, R + 40) || instOff != 48UL + 4UL * oc) return null;
-            if (ic == 0 || (ulong)R + instOff + 8UL * ic > (ulong)b.Length || (ulong)R + dataOff > (ulong)b.Length) return null;
+            if (ic == 0 || (ulong)R + instOff + 8UL * ic > (ulong)b.Length || dataOff > (ulong)(b.Length - R)) return null;
             var doc = new CmdDoc { R = R, Head = b.Take((int)R + 48).ToArray() };
             for (uint i = 0; i < oc; i++) doc.Objects.Add(U32(b, R + 48 + 4L * i));
             for (uint i = 0; i < ic; i++) doc.Inst.Add(new CmdInst { Type = U32(b, R + (long)instOff + 8L * i), Crc = U32(b, R + (long)instOff + 8L * i + 4) });
@@ -355,7 +355,7 @@ namespace SlotsInstaller
             try
             {
                 if (b == null || b.Length < 48 || !Magic(b, "USR")) return null;
-                ulong rr = U64(b, 32); if (rr + 48 > (ulong)b.Length) return null;
+                ulong rr = U64(b, 32); if (rr > (ulong)b.Length - 48) return null;
                 long r = (long)rr;
                 if (b[r] != 'R' || b[r + 1] != 'S' || b[r + 2] != 'Z' || b[r + 3] != 0) return null;
                 uint oc = U32(b, r + 8), ic = U32(b, r + 12), uc = U32(b, r + 16);
@@ -508,6 +508,9 @@ namespace SlotsInstaller
         internal byte[] ReferenceCmd;
         internal Dictionary<string, string> Suffixes = new Dictionary<string, string>(GameTables.Suffixes, StringComparer.OrdinalIgnoreCase);
         internal Dictionary<string, int> CostumeByFolder = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        // 1.8: every outfit the game has, "esf012=3" (0 = Outfit 1), also one that shares another's folder.
+        internal HashSet<string> Costumes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        internal List<int> CostumesOf(string fighterDir) { return Costumes.Where(c => c.StartsWith(fighterDir + "=", StringComparison.OrdinalIgnoreCase)).Select(c => Int32.Parse(c.Substring(c.IndexOf('=') + 1))).OrderBy(n => n).ToList(); }
         internal string SuffixSource = "built-in table (October 2026)";
         internal string CrcSource = "unavailable";
         internal string OfficialStamp = "";   // scene/physics recipes depend on files beyond the reference CMD
@@ -659,8 +662,32 @@ namespace SlotsInstaller
             foreach (string pair in GameTables.CostumeFolders.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries))
             {
                 int eq = pair.IndexOf('='); CostumeByFolder[pair.Substring(0, eq)] = Int32.Parse(pair.Substring(eq + 1));
+                Costumes.Add(pair.Substring(0, 6) + pair.Substring(eq));
             }
+            Costumes.UnionWith(GameTables.SharedCostumes.Split(' '));
             if (String.IsNullOrEmpty(gameRoot)) return;
+            LoadIndex(gameRoot); LoadNewCostumes(gameRoot);
+        }
+        // 1.8 (the user: "ideally we can detect these every new update"): the loader reads the game's own outfits again after every
+        // game update (game_swatches.json), also those its shipped index and this Manager are too old to know. An outfit's folder is its
+        // number: Outfit 4 is 004.
+        private static readonly Regex GameOutfit = new Regex("\"fighter_dir\"\\s*:\\s*\"(esf[0-9]{3})\"\\s*,\\s*\"costume_no\"\\s*:\\s*([0-9]{1,2})\\b", RegexOptions.CultureInvariant);
+        private void LoadNewCostumes(string gameRoot)
+        {
+            string file = Path.Combine(gameRoot, OutfitOrder.DataRelative, "game_swatches.json");
+            try
+            {
+                if (!File.Exists(file) || new FileInfo(file).Length > 8L * 1024 * 1024) return;
+                foreach (Match m in GameOutfit.Matches(File.ReadAllText(file)))
+                {
+                    int no = Int32.Parse(m.Groups[2].Value); string key = m.Groups[1].Value + "/" + (no + 1).ToString("000");
+                    if (Costumes.Add(m.Groups[1].Value + "=" + no) && !CostumeByFolder.ContainsKey(key)) CostumeByFolder[key] = no;
+                }
+            }
+            catch (Exception ex) { if (ex is OutOfMemoryException) throw; Program.Log(ex); }
+        }
+        private void LoadIndex(string gameRoot)
+        {
             string tsv = Path.Combine(gameRoot, "reframework", "data", "SF6_Costumes_Data", "loader", "vanilla_costume_index.tsv");
             try
             {
@@ -674,6 +701,7 @@ namespace SlotsInstaller
                     else if (section.StartsWith("#COSTUMES") && f.Length >= 4 && f[3].Length >= 10)
                     {
                         int no; if (!Int32.TryParse(f[2], out no)) continue;
+                        if (no < 100) Costumes.Add(f[1] + "=" + no);
                         string key = f[3].Substring(f[3].Length - 10); int old;
                         if (!folders.TryGetValue(key, out old) || no < old) folders[key] = no;
                     }

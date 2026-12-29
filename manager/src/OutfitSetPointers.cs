@@ -64,9 +64,9 @@ namespace SlotsInstaller
         private static PresetOutfitPointer OutfitPointer(InstalledOutfit o, out string why)
         {
             why = "";
-            if (o == null || !o.Enabled) return null;
+            if (o == null) return null;
             if (!HasSource(o)) { why = !o.Managed && !o.WholeArchive ? ManualDrop : SourceExists(o.SourcePath) ? "" : NotFound(o.SourcePath); return null; }
-            string source = System.IO.Path.GetFullPath(o.SourcePath), folder = System.IO.Path.GetFileName(o.Folder.TrimEnd('\\'));
+            string source = System.IO.Path.GetFullPath(o.SourcePath), folder = o.Managed ? o.Name : System.IO.Path.GetFileName(o.Folder.TrimEnd('\\'));   // 1.8: one that is off lies in a folder named by its id
             if (o.WholeArchive)
             {
                 // 1.0.18: a copy combined with addons comes back the same way only while every addon is there; else it is copied
@@ -256,21 +256,33 @@ namespace SlotsInstaller
 
         private static ReplaceMod PointerMatch(IEnumerable<ReplaceMod> installed, PresetReplacementPointer p)
         {
-            return installed.FirstOrDefault(m => m.PresetLayer == p.PresetLayer && ReplacePlanner.SameSource(m.SourcePath, p.SourcePath) &&
+            // 1.8: a switch keeps another version of a mod turned off beside the one that is on: the saved options first, then what is on.
+            return installed.Where(m => m.PresetLayer == p.PresetLayer && ReplacePlanner.SameSource(m.SourcePath, p.SourcePath) &&
                 (p.ArchiveSha == null || m.ArchiveSha == null || m.ArchiveSha == p.ArchiveSha) &&
-                (!p.PresetLayer || SameIds(m.SelectedIds, p.SelectedIds)));
+                (!p.PresetLayer || SameIds(m.SelectedIds, p.SelectedIds))).OrderBy(m => SameIds(m.SelectedIds, p.SelectedIds) ? 0 : 1).ThenBy(m => m.Enabled ? 0 : 1).FirstOrDefault();
         }
 
         private static void RestoreReplacementPointers(List<PresetReplacementPointer> saved, ReplaceEngine engine, string sevenZip, OutfitSetRestoreResult result, Dictionary<int, string> restored)
         {
             if (engine == null) throw new IOException("Replacements can't be restored without the game folder.");
             bool checkedGame = false;
+            Action checkGame = delegate
+            {
+                if (checkedGame) return;
+                GameProcesses.RequireGameClosed("restore replacements");
+                string locked = engine.ExternalLockReason();
+                if (locked != null) throw new IOException(locked);
+                // The PAK method waits for the external mod manager to close, as for an old-format preset.
+                if (GameProcesses.Probe.IsFluffyRunning() && engine.CurrentMethod(engine.LoadState()) == ReplaceMethods.Pak && saved.Any(x => x.Kind != "Tool")) throw new IOException(GameProcesses.FluffyPakMessage("restore replacements"));
+                checkedGame = true;
+            };
+            var turnOn = new List<string>();   // 1.8: installed already, but off
             // Lowest priority first, each on top; ArrangeReplacements then puts them next to their saved neighbours.
             for (int i = saved.Count - 1, n = 0; i >= 0; i--, n++)
             {
                 PresetReplacementPointer p = saved[i];
                 OperationContext.Report("Restoring replacement " + (n + 1) + " of " + saved.Count, n, saved.Count);
-                List<ReplaceMod> installed = engine.LoadState().Mods;
+                ReplaceState now = engine.LoadState(); List<ReplaceMod> installed = now.Mods;
                 ReplaceMod same = PointerMatch(installed, p);
                 if (same == null && p.ArchiveSha != null)
                 {
@@ -281,40 +293,31 @@ namespace SlotsInstaller
                 }
                 if (same != null)
                 {
-                    if (SameIds(same.SelectedIds, p.SelectedIds)) result.ReplacementsSkipped++;
-                    else result.ReplacementConflicts.Add(p.Name);
-                    continue;
+                    bool exact = SameIds(same.SelectedIds, p.SelectedIds), versionOn = installed.Any(m => m.Enabled && m.PresetLayer == p.PresetLayer && !p.PresetLayer && ReplacePlanner.SameSource(m.SourcePath, p.SourcePath));
+                    if (exact && (same.Enabled || now.ModsOff != null)) { result.ReplacementsSkipped++; continue; }
+                    if (versionOn || now.ModsOff != null) { result.ReplacementConflicts.Add(p.Name); continue; }
+                    if (exact) { checkGame(); turnOn.Add(same.Id); continue; }   // else only other versions, all off: the saved one goes in beside them
                 }
                 // Another archive or version under the saved name: skipped and reported, like a copied one (ClassifyPreset).
-                if (installed.Any(m => !(p.PresetLayer && m.PresetLayer) && SameName(m.Name, p.Name))) { result.ReplacementConflicts.Add(p.Name); continue; }
+                if (installed.Any(m => m.Enabled && !(p.PresetLayer && m.PresetLayer) && SameName(m.Name, p.Name))) { result.ReplacementConflicts.Add(p.Name); continue; }
                 if (!SourceExists(p.SourcePath)) { result.Notes.Add(p.Name + ": not in your libraries any more (" + p.SourcePath + ")."); continue; }
-                if (!checkedGame)
-                {
-                    GameProcesses.RequireGameClosed("restore replacements");
-                    string locked = engine.ExternalLockReason();
-                    if (locked != null) throw new IOException(locked);
-                    // The PAK method waits for the external mod manager to close, as for an old-format preset.
-                    if (GameProcesses.Probe.IsFluffyRunning() && engine.CurrentMethod(engine.LoadState()) == ReplaceMethods.Pak && saved.Any(x => x.Kind != "Tool")) throw new IOException(GameProcesses.FluffyPakMessage("restore replacements"));
-                    checkedGame = true;
-                }
+                checkGame();
                 try
                 {
-                    List<string> chosen = (p.SelectedIds ?? new List<string>()).ToList();
-                    ModPackage package = ModSuite.Again(PackageReader.Load(p.SourcePath, sevenZip), engine, ref chosen);
-                    List<string> dropped; List<string> ids = MapIds(package, chosen, out dropped);
-                    if (dropped.Count > 0) throw new IOException("Saved options are missing: " + String.Join(", ", dropped) + ". Review the mod's options.");
-                    if (p.PresetLayer)
+                    PresetLayer layer; CompositionPlan composition = PointerPlan(p, engine, sevenZip, out layer);
+                    if (layer != null)
                     {
-                        if (ids.Count != 1) throw new IOException("The saved preset option changed.");
-                        var layer = new PresetLayer { Package = package, Id = ids[0], Name = p.Name, Stamp = MainForm.SourceStamp(p.SourcePath) };
                         restored[i] = engine.ImportLayers(new List<PresetLayer> { layer }, sevenZip).Single().Id;
                         result.ReplacementsRestored++;
                         continue;
                     }
-                    CompositionPlan composition = ReplacePlanner.WithParts(package, ids, p.OnlyParts, sevenZip, Composer.SavedPlan(package, ids, true));
-                    if (!composition.CanInstall) throw new IOException(String.Join(" ", composition.Errors.DefaultIfEmpty("Its options changed.")));
-                    ReplacePlan plan;
-                    ReplaceMod done = ReplacePlanner.PrepareAndInstall(composition, sevenZip, engine, p.Name, false, null, out plan);
+                    ReplacePlan plan; ReplaceMod done;
+                    if (same == null || composition.Package.Suite != null) done = ReplacePlanner.PrepareAndInstall(composition, sevenZip, engine, p.Name, false, null, out plan);
+                    else
+                    {
+                        ReplacePlanner.PreparedInstall beside = ReplacePlanner.PrepareInstall(composition, sevenZip, engine, false, null, true);
+                        try { done = ReplacePlanner.CommitInstall(beside, engine, p.Name, false, null); } finally { ReplacePlanner.Discard(beside); }
+                    }
                     if (done != null) restored[i] = done.Id;
                     result.ReplacementsRestored++;
                     foreach (string note in composition.Warnings.Where(w => w.StartsWith("Saved selection resolves to", StringComparison.Ordinal))) result.Notes.Add(p.Name + ": " + note);
@@ -322,6 +325,26 @@ namespace SlotsInstaller
                 }
                 catch (Exception ex) { if (Fatal(ex)) throw; result.Notes.Add(p.Name + ": not restored. " + ex.Message); }
             }
+            TurnOn(engine, turnOn, result);
+        }
+
+        // What a listed replacement installs: its composition, or (an ordered preset's option) its layer.
+        private static CompositionPlan PointerPlan(PresetReplacementPointer p, ReplaceEngine engine, string sevenZip, out PresetLayer layer)
+        {
+            layer = null;
+            List<string> chosen = (p.SelectedIds ?? new List<string>()).ToList();
+            ModPackage package = ModSuite.Again(PackageReader.Load(p.SourcePath, sevenZip), engine, ref chosen);
+            List<string> dropped; List<string> ids = MapIds(package, chosen, out dropped);
+            if (dropped.Count > 0) throw new IOException("Saved options are missing: " + String.Join(", ", dropped) + ". Review the mod's options.");
+            if (p.PresetLayer)
+            {
+                if (ids.Count != 1) throw new IOException("The saved preset option changed.");
+                layer = new PresetLayer { Package = package, Id = ids[0], Name = p.Name, Stamp = MainForm.SourceStamp(p.SourcePath) };
+                return null;
+            }
+            CompositionPlan composition = ReplacePlanner.WithParts(package, ids, p.OnlyParts, sevenZip, Composer.SavedPlan(package, ids, true));
+            if (!composition.CanInstall) throw new IOException(String.Join(" ", composition.Errors.DefaultIfEmpty("Its options changed.")));
+            return composition;
         }
 
         // The saved priority order of a v3 preset's replacements, listed and copied together: (listed?, index in its
@@ -396,52 +419,70 @@ namespace SlotsInstaller
                     else result.Notes.Add(label + ": a different outfit is installed there; left as is.");
                     continue;
                 }
+                InstalledOutfit off = installed.FirstOrDefault(o => !o.Enabled && IsOutfit(o, p));   // 1.8: installed, but turned off
+                if (off != null)
+                {
+                    try { Installer.SetEnabled(off, root, true); result.Restored++; }
+                    catch (Exception ex) { if (Fatal(ex)) throw; result.Notes.Add(label + ": not restored. " + ex.Message); }
+                    continue;
+                }
                 if (!SourceExists(p.SourcePath)) { result.Notes.Add(label + ": its mod is not in your libraries any more (" + p.SourcePath + ")."); continue; }
                 try
                 {
                     var notes = new List<string>();
-                    // 1.0.10 review: Install all variants keeps one linked copy of a library archive per character (a second
-                    // install replaces it). A twin drop whose library archive is already linked under another name comes
-                    // back as the plain copy it was saved from.
-                    if (p.Mode == ModeAllVariants && installed.Any(o => o.WholeArchive && String.Equals(o.Character, p.Character, StringComparison.OrdinalIgnoreCase) && ReplacePlanner.SameSource(o.SourcePath, p.SourcePath) && !String.Equals(full(o.Folder), destination, StringComparison.OrdinalIgnoreCase)))
-                        CopyArchive(p.SourcePath, destination);
-                    else if (p.Mode == ModeAllVariants)
-                    {
-                        InstallResult copiedAll = ArchiveInstalls.Install(p.SourcePath, root, p.Character, p.Name, SavedArchiveName(p), p.AddonSources, sevenZip);
-                        if (!String.IsNullOrEmpty(copiedAll.PartsNote)) notes.Add(copiedAll.PartsNote.TrimEnd('.'));
-                    }
-                    else
-                    {
-                        ModPackage package = PackageReader.Load(p.SourcePath, sevenZip);
-                        List<string> dropped; List<string> ids = MapIds(package, p.SelectedIds, out dropped);
-                        if (dropped.Count > 0) throw new IOException("Saved options are missing: " + String.Join(", ", dropped) + ". Review the mod's options.");
-                        CompositionPlan plan = Composer.SavedPlan(package, ids, false);
-                        if (!plan.CanInstall) throw new IOException(String.Join(" ", plan.Errors.DefaultIfEmpty("Its options changed.")));
-                        InstallResult done = Installer.Install(plan, root, p.Character, p.Name, sevenZip, false);
-                        notes.AddRange(plan.Warnings.Where(w => w.StartsWith("Saved selection resolves to", StringComparison.Ordinal)));
-                        foreach (PresetPartPointer part in p.Parts)
-                        {
-                            string partName = String.IsNullOrWhiteSpace(part.Mod) ? System.IO.Path.GetFileName(part.SourcePath) : part.Mod;
-                            if (!SourceExists(part.SourcePath)) { notes.Add("the part from " + partName + " was left out: its mod is not in your libraries any more"); continue; }
-                            try
-                            {
-                                InstalledOutfit fresh = Installer.ListInstalled(root).FirstOrDefault(o => String.Equals(System.IO.Path.GetFullPath(o.Folder).TrimEnd('\\'), System.IO.Path.GetFullPath(done.Folder).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase));
-                                if (fresh == null) throw new IOException("the outfit was not found after installing it.");
-                                var partPackage = PackageReader.Load(part.SourcePath, sevenZip);
-                                string partNote;
-                                var partIds = Composer.RestoreSelection(partPackage, part.SelectedIds, out partNote);
-                                Installer.AddToOutfit(fresh, root, Installer.SelectionFiles(partPackage, partIds, part.OnlyParts, sevenZip), sevenZip);
-                                if (partNote.Length > 0) notes.Add(partNote);
-                            }
-                            catch (Exception ex) { if (Fatal(ex)) throw; notes.Add("the part from " + partName + " was not added: " + ex.Message); }
-                        }
-                    }
+                    InstallPointer(root, p, installed, sevenZip, notes);
                     result.Restored++;
-                    string changed = ChangedNote(p.SourceStamp, p.SourcePath); if (changed != null) notes.Add(changed);
                     if (notes.Count > 0) result.Notes.Add(label + ": " + String.Join("; ", notes) + ".");
                 }
                 catch (Exception ex) { if (Fatal(ex)) throw; result.Notes.Add(label + ": not restored. " + ex.Message); }
             }
+        }
+        private static string FullPath(string path) { return System.IO.Path.GetFullPath(path).TrimEnd('\\'); }
+        // One listed outfit installed into its place, which is free (Restore, and 1.8 a switch). `notes`: what came back changed.
+        // Returns where it is: an archive converted to ZIP since goes in under the ZIP's name.
+        private static string InstallPointer(string root, PresetOutfitPointer p, List<InstalledOutfit> installed, string sevenZip, List<string> notes)
+        {
+            string destination = Safety.Under(root, p.Character + "/" + p.Folder), installedAt = destination;
+            // 1.0.10 review: Install all variants keeps one linked copy of a library archive per character (a second
+            // install replaces it). A twin drop whose library archive is already linked under another name comes
+            // back as the plain copy it was saved from.
+            if (p.Mode == ModeAllVariants && installed.Any(o => o.WholeArchive && String.Equals(o.Character, p.Character, StringComparison.OrdinalIgnoreCase) && ReplacePlanner.SameSource(o.SourcePath, p.SourcePath) && !String.Equals(FullPath(o.Folder), destination, StringComparison.OrdinalIgnoreCase)))
+                CopyArchive(p.SourcePath, destination);
+            else if (p.Mode == ModeAllVariants)
+            {
+                InstallResult copiedAll = ArchiveInstalls.Install(p.SourcePath, root, p.Character, p.Name, SavedArchiveName(p), p.AddonSources, sevenZip);
+                installedAt = copiedAll.Folder;
+                if (!String.IsNullOrEmpty(copiedAll.PartsNote)) notes.Add(copiedAll.PartsNote.TrimEnd('.'));
+            }
+            else
+            {
+                ModPackage package = PackageReader.Load(p.SourcePath, sevenZip);
+                List<string> dropped; List<string> ids = MapIds(package, p.SelectedIds, out dropped);
+                if (dropped.Count > 0) throw new IOException("Saved options are missing: " + String.Join(", ", dropped) + ". Review the mod's options.");
+                CompositionPlan plan = Composer.SavedPlan(package, ids, false);
+                if (!plan.CanInstall) throw new IOException(String.Join(" ", plan.Errors.DefaultIfEmpty("Its options changed.")));
+                InstallResult done = Installer.Install(plan, root, p.Character, p.Name, sevenZip, false);
+                installedAt = done.Folder;
+                notes.AddRange(plan.Warnings.Where(w => w.StartsWith("Saved selection resolves to", StringComparison.Ordinal)));
+                foreach (PresetPartPointer part in p.Parts)
+                {
+                    string partName = String.IsNullOrWhiteSpace(part.Mod) ? System.IO.Path.GetFileName(part.SourcePath) : part.Mod;
+                    if (!SourceExists(part.SourcePath)) { notes.Add("the part from " + partName + " was left out: its mod is not in your libraries any more"); continue; }
+                    try
+                    {
+                        InstalledOutfit fresh = Installer.ListInstalled(root).FirstOrDefault(o => String.Equals(System.IO.Path.GetFullPath(o.Folder).TrimEnd('\\'), System.IO.Path.GetFullPath(done.Folder).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase));
+                        if (fresh == null) throw new IOException("the outfit was not found after installing it.");
+                        var partPackage = PackageReader.Load(part.SourcePath, sevenZip);
+                        string partNote;
+                        var partIds = Composer.RestoreSelection(partPackage, part.SelectedIds, out partNote);
+                        Installer.AddToOutfit(fresh, root, Installer.SelectionFiles(partPackage, partIds, part.OnlyParts, sevenZip), sevenZip);
+                        if (partNote.Length > 0) notes.Add(partNote);
+                    }
+                    catch (Exception ex) { if (Fatal(ex)) throw; notes.Add("the part from " + partName + " was not added: " + ex.Message); }
+                }
+            }
+            string changed = ChangedNote(p.SourceStamp, p.SourcePath); if (changed != null) notes.Add(changed);
+            return installedAt;
         }
 
         // The installed outfit in a pointer's place is the saved one: same source (and options); for all_variants also a
@@ -508,7 +549,8 @@ namespace SlotsInstaller
                 foreach (PresetReplacementPointer p in record.Pointers.Replacements)
                 {
                     ReplaceMod same = PointerMatch(installed, p);
-                    if (same == null && installed.Any(m => !(p.PresetLayer && m.PresetLayer) && SameName(m.Name, p.Name))) preview.ConflictReplacements.Add(p.Name);
+                    if (same != null && !same.Enabled && !installed.Any(m => m.Enabled && ReplacePlanner.SameSource(m.SourcePath, p.SourcePath))) same = null;   // 1.8: off, so it goes on
+                    if (same == null && installed.Any(m => m.Enabled && !(p.PresetLayer && m.PresetLayer) && SameName(m.Name, p.Name))) preview.ConflictReplacements.Add(p.Name);
                     else if (same == null) { preview.AddReplacements.Add(p.Name); if (p.Kind != "Tool" && p.Kind != "Pak") preview.InstallsNatives = true; }
                     else if (SameIds(same.SelectedIds, p.SelectedIds)) preview.SameReplacements.Add(p.Name);
                     else preview.ConflictReplacements.Add(p.Name);
@@ -594,5 +636,11 @@ namespace SlotsInstaller
             if (path.StartsWith(f + "\\", StringComparison.OrdinalIgnoreCase)) return t + path.Substring(f.Length);
             return path;
         }
+    }
+
+    internal sealed partial class ReplaceEngine
+    {
+        // 1.8: a preset turns these on again. As in a switch, a PAK mod whose patch number another PAK took meanwhile gets the next free one.
+        internal string TurnOnAgain(IList<string> ids) { int taken; RenumberTakenPaks(ids, out taken); return SetEnabled(ids, true); }
     }
 }

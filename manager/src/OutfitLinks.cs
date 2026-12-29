@@ -281,7 +281,7 @@ namespace SlotsInstaller
             using (var reader = new SourceReader(m.SourcePath, sevenZip))
             {
                 list.Stamp = MainForm.SourceStamp(m.SourcePath) ?? "";
-                CompositionPlan plan = Composer.Plan(PackageReader.Load(m.SourcePath, reader, false), m.SelectedIds);
+                CompositionPlan plan = Composer.Plan(PackageReader.Load(m.SourcePath, reader, false), m.SelectedIds, false, FighterSplit.CodeOf(m.Character));
                 Dictionary<string, uint> sums = Checksums(reader, plan);
                 var candidates = new List<LinkedFile>(); var unlisted = new List<LinkedFile>();
                 foreach (KeyValuePair<string, string> f in m.Sha256)
@@ -414,7 +414,7 @@ namespace SlotsInstaller
                         {
                             using (var reader = new SourceReader(m.SourcePath, sevenZip ?? SevenZip()))
                             {
-                                CompositionPlan plan = Composer.Plan(PackageReader.Load(m.SourcePath, reader, false), m.SelectedIds);
+                                CompositionPlan plan = Composer.Plan(PackageReader.Load(m.SourcePath, reader, false), m.SelectedIds, false, FighterSplit.CodeOf(m.Character));
                                 var known = new Dictionary<string, LinkedFile>(StringComparer.OrdinalIgnoreCase);
                                 foreach (LinkedFile f in rest) { PlannedFile p; if (plan.Files.TryGetValue(f.Path, out p) && p.Asset.Size == f.Size) known[f.Path] = f; }
                                 if (known.Count > 0)

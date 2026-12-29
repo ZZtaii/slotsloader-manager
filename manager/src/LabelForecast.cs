@@ -142,7 +142,7 @@ namespace SlotsInstaller
         // that ship a same file, or numbered with "!") is a choice of its own, unless the main files are in it.
         private static List<Group> TakeSteps(Group g)
         {
-            Func<Unit, System.Text.RegularExpressions.Match> step = u => System.Text.RegularExpressions.Regex.Match(u.Name, @"^(\d{1,2})[a-z]?([)!.\]])(?: |$)");
+            Func<Unit, System.Text.RegularExpressions.Match> step = u => System.Text.RegularExpressions.Regex.Match(u.Name, @"^([0-9]{1,2})[a-z]?([)!.\]])(?: |$)");
             var taken = new List<Group>();
             if (g.Members.Select(step).Where(m => m.Success).Select(m => Int32.Parse(m.Groups[1].Value)).Distinct().Count() < 2) return taken;
             List<Unit> plain = g.Members.Where(u => !Optional(u, g)).ToList();
