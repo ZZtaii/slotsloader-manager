@@ -72,7 +72,8 @@ namespace SlotsInstaller
         }
         internal static Point Place(Control target, Size box)
         {
-            System.Windows.Forms.Form form = target.FindForm(); Rectangle at = target.RectangleToScreen(target.ClientRectangle), screen = Screen.FromControl(target).WorkingArea;
+            System.Windows.Forms.Form form = target.FindForm(); var toggle = target as SegmentedToggle;   // 1.8: under the side it explains
+            Rectangle at = target.RectangleToScreen(toggle != null && toggle.HoverIndex >= 0 ? toggle.SegmentBounds(toggle.HoverIndex) : target.ClientRectangle), screen = Screen.FromControl(target).WorkingArea;
             return Place(at, box, form == null ? screen : form.Bounds, screen, 6 * DpiOf(target) / 96);
         }
         internal static void OnPopup(object sender, PopupEventArgs e)

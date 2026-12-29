@@ -56,6 +56,7 @@ namespace SlotsInstaller
                     if (args.Length > 2 && args[2] != "generated") throw new ArgumentException("--self-test takes `generated` or nothing after the directory.");
                     return IntegrationTests.Run(args[1], args.Length > 2);
                 }
+#if ASSISTANT
                 if (args.Length > 0 && args[0] == "--assistant-check")
                 {
                     Headless = true;
@@ -75,6 +76,7 @@ namespace SlotsInstaller
                     if (args.Length < 3) throw new ArgumentException("--assistant-live-check requires a fixture output directory and a step (connect or full).");
                     return AssistantLiveCheck.Run(args[1], args[2], args.Length > 3 ? args[3] : null);
                 }
+#endif
                 if (args.Length > 0 && args[0] == "--replace-check")
                 {
                     Headless = true;
@@ -183,6 +185,13 @@ namespace SlotsInstaller
                     Headless = true;
                     if (args.Length < 2) throw new ArgumentException("--convert-check requires a fixture output directory.");
                     return ConvertChecks.Run(args[1]);
+                }
+                if (args.Length > 0 && (args[0] == "--music-check" || args[0] == "--music-real-check"))
+                {
+                    // 30 Dec 2026: the songs of stage mods (hidden window, no sound).
+                    Headless = true;
+                    if (args.Length < 2) throw new ArgumentException(args[0] + " requires a fixture output directory.");
+                    return MusicChecks.Run(args[1], args[0] == "--music-real-check");
                 }
                 if (args.Length > 0 && args[0] == "--material-check")
                 {

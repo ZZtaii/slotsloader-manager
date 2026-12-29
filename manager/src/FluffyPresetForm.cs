@@ -80,7 +80,7 @@ namespace SlotsInstaller
             this.mappings = mappings;
             SuspendLayout();
             AutoScaleDimensions = new SizeF(96F, 96F); AutoScaleMode = AutoScaleMode.Dpi;
-            Text = "Import external preset · " + presetName; ClientSize = new Size(960, 600); MinimumSize = new Size(700, 420); StartPosition = FormStartPosition.CenterParent;
+            Name = "externalPresetForm"; Text = "Import external preset · " + presetName; ClientSize = new Size(960, 600); MinimumSize = new Size(700, 420); StartPosition = FormStartPosition.CenterParent;
             BackColor = Palette.Surface; ForeColor = Palette.Text; ShowInTaskbar = false; Padding = new Padding(16);
             AppBranding.Apply(this);
             var intro = new Label { UseMnemonic = false, Dock = DockStyle.Top, Height = 44, ForeColor = Palette.Muted, Font = Palette.Small, Text = "Each row is a preset entry, numbered in preset order; later entries win shared files. Selected replacements are enabled together at the top of Installed. Double-click an outfit row to install its archive as one extra outfit, or an ambiguous row to choose its archive." };
@@ -122,7 +122,7 @@ namespace SlotsInstaller
             var cancel = new FlatButton("Cancel", false) { Width = 110, Dock = DockStyle.Right, Font = Palette.Small }; cancel.Click += delegate { DialogResult = DialogResult.Cancel; Close(); };
             footer.Controls.Add(summary); footer.Controls.Add(new Panel { Dock = DockStyle.Right, Width = 8 }); footer.Controls.Add(cancel); footer.Controls.Add(new Panel { Dock = DockStyle.Right, Width = 8 }); footer.Controls.Add(install);
             Controls.Add(list); Controls.Add(footer); Controls.Add(intro);
-            DarkTheme.Apply(this); ResumeLayout(true); PerformAutoScale();
+            DarkTheme.Apply(this); ResumeLayout(true); PerformAutoScale(); RememberedSize.Attach(this, Size.Empty);
             UpdateSummary();
         }
 

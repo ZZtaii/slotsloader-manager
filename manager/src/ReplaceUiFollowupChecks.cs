@@ -67,13 +67,13 @@ namespace SlotsInstaller
                     string[] lines = label.Text.Replace("\r\n", "\n").Split('\n');
                     ReplaceState state = engine.LoadState();
                     string expected = MainForm.RemovedCopiesLine(removed.Count, removed.Sum(r => r.Bytes));
-                    Require(lines.Length == 3 && lines[0].EndsWith(" · " + ReplacePlanner.N(state.Mods.Count, "installed replacement")) && lines[1] == expected && lines[2] == engine.StoreRoot(state), "store note: " + label.Text);
+                    Require(lines.Last() == expected && lines.Length == (MainForm.InstalledStoreBytes(engine.StoreRoot(state)) > 0 ? 2 : 1) && (lines.Length == 1 || lines[0].EndsWith(" in use")), "store note: " + label.Text);   // 1.8: the folder is in the field above
                     Require(expected == "Removed copies: " + removed.Count + " · " + Utilities.FriendlyBytes(removed.Sum(r => r.Bytes)) + " · kept only while their Undo is available" && !label.Text.Contains("freed on uninstall"), "line: " + expected);
                     Panel panel = Get<Panel>(form, "settingsReplacePanel");
                     Label fluffy = AllControls(panel).OfType<Label>().First(l => l.Text == "External mod manager");
                     Label caption = AllControls(panel).OfType<Label>().First(l => l.Text == "Replacement store");
                     Rectangle note = BoundsIn(label, page), next = BoundsIn(fluffy, page);
-                    Require(page.ClientRectangle.Contains(note) && note.Bottom <= next.Top && ((NoteLabel)label).LineCount == 3, "store note clipped or overlapping at " + logical + ": " + note + " vs Fluffy " + next + ", lines " + ((NoteLabel)label).LineCount);
+                    Require(page.ClientRectangle.Contains(note) && note.Bottom <= next.Top && ((NoteLabel)label).LineCount == lines.Length, "store note clipped or overlapping at " + logical + ": " + note + " vs Fluffy " + next + ", lines " + ((NoteLabel)label).LineCount);
                     Render(form, Path.Combine(root, "settings-store-" + logical.Width + "x" + logical.Height + "-" + form.DeviceDpi + ".png"));
                     // The store block alone (caption to note), for the copy review.
                     Rectangle top = BoundsIn(caption, form), bottom = BoundsIn(label, form);

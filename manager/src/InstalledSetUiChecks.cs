@@ -109,12 +109,12 @@ namespace SlotsInstaller
                     var sets=Get<ListView>(manager,"sets");Require(sets.Items.Count==1,"Preset manager did not load saved fixture.");
                     sets.Items[0].Selected=true;Application.DoEvents();
                     Require(Get<Button>(manager,"restore").Enabled && Get<Button>(manager,"delete").Enabled,"Selected preset actions are unavailable.");
-                    Require(Get<TextBox>(manager,"details").Text.Contains("A Manual archive.zip"),"Preset details omit saved outfits.");
+                    Require(Rows(manager).Contains("|A Manual archive.zip (Juri)|"),"Preset details omit saved outfits.");
                     var name=Get<PaddedTextField>(manager,"nameInput");name.Text="Another preset";name.LayoutEditor();
                     Require(Math.Abs(name.Editor.Top-(name.Height-name.Editor.Bottom))<=1,"Preset name field is not centered.");
                     Save(manager,output,"presets");
                     manager.Size=manager.MinimumSize;Application.DoEvents();
-                    foreach(string field in new[]{"save","restore","delete","refresh","close","cancel"}) {var control=Get<Control>(manager,field);if(control.Visible)CheckFits(control,field);}
+                    foreach(string field in new[]{"save","switchTo","restore","addMods","update","rename","delete","close","cancel"}) {var control=Get<Control>(manager,field);if(control.Visible)CheckFits(control,field);}
                     Save(manager,output,"presets-minimum");
                     Require(sets.Height>DpiMetrics.Px(manager,100),"Preset list collapses at minimum size: size="+manager.Size+" minimum="+manager.MinimumSize+" client="+manager.ClientSize+" list="+sets.Size);
                     report.Add("PASS: preset manager loads complete named set, lists manual archive, enables selected actions, centers native name field and fits minimum geometry at "+manager.DeviceDpi+" DPI.");
@@ -171,35 +171,95 @@ namespace SlotsInstaller
                     Require(!restoreScope.Visible,"The restore choice shows for a preset holding one kind.");
                     foreach(ListViewItem item in sets.Items)item.Selected=false;
                     sets.Items.Cast<ListViewItem>().Single(i=>((OutfitSetInfo)i.Tag).Id==both.Id).Selected=true;Application.DoEvents();
-                    Require(restoreScope.Visible && restoreScope.SelectedIndex==(int)PresetScope.Both && Get<TextBox>(manager,"details").Text.Contains("1. Cammy Alt"),"The Both preset lacks its restore choice or contents.");
+                    Require(restoreScope.Visible && restoreScope.SelectedIndex==(int)PresetScope.Both && Rows(manager).Contains("|[Replacements and tool mods]|Cammy Alt|Cammy Colors|"),"The Both preset lacks its restore choice or contents.");
                     var scope=Get<SegmentedChoice>(manager,"scope");
                     Require(scope.Options.SequenceEqual(new[]{"Extra outfits","Replacements","Both"}) && scope.LabelsFit() && restoreScope.LabelsFit(),"Scope labels are clipped.");
-                    Require(Get<NoteLabel>(manager,"note").Text==OutfitSetsForm.NoteText,"Top note changed.");
-                    foreach(string field in new[]{"save","restore","delete","refresh","close"}) {var b=Get<Button>(manager,field);Require(b.AccessibleName==b.Text && b.Height==DpiMetrics.Px(manager,32),field+" is not a compact button with a matching accessible name.");}
+                    foreach(string field in new[]{"save","switchTo","restore","addMods","update","rename","delete","close"}) {var b=Get<Button>(manager,field);Require(b.AccessibleName==b.Text && b.Height==DpiMetrics.Px(manager,32),field+" is not a compact button with a matching accessible name.");}
                     Get<PaddedTextField>(manager,"nameInput").Text="Friday night";
                     Save(manager,output,"presets-scopes");
                     manager.Size=manager.MinimumSize;Application.DoEvents();
-                    foreach(string field in new[]{"nameInput","scope","save","restore","restoreScope","delete","refresh","close"}) CheckFits(Get<Control>(manager,field),field);
+                    foreach(string field in new[]{"nameInput","scope","save","switchTo","restore","restoreScope","addMods","update","rename","delete","close"}) CheckFits(Get<Control>(manager,field),field);
                     Require(scope.LabelsFit() && restoreScope.LabelsFit(),"Scope labels are clipped at the minimum size.");
                     Save(manager,output,"presets-scopes-minimum");
                     report.Add("PASS: one preset of each scope lists its counts (\"2 extra outfits · 2 replacements · …\"), the restore choice shows only for a Both preset, compact buttons with matching accessible names, everything fits at the minimum size at "+manager.DeviceDpi+" DPI.");
                     // 1.0.10: Save lists the manual archive's library twin and says what it still copies (the manual folder), with
                     // the size; the new preset is selected so its details list the copy.
-                    Require(Get<TextBox>(manager,"details").Text.Contains("2 items have no library mod and are copied (") && Get<TextBox>(manager,"details").Text.Contains("Juri/Juri Summer.zip · "),"The Both preset's details lack the copy list: "+Get<TextBox>(manager,"details").Text);
+                    Require(Rows(manager).Contains("|Goth Juri (Juri · copy · ") && Rows(manager).Contains("|Juri Summer.zip (Juri · copy · "),"The Both preset doesn't mark its copies: "+Rows(manager));
                     manager.Size=new Size(DpiMetrics.Px(manager,840),DpiMetrics.Px(manager,600));Application.DoEvents();
                     Get<PaddedTextField>(manager,"nameInput").Text="Friday night";Get<SegmentedChoice>(manager,"scope").SelectedIndex=(int)PresetScope.Both;Application.DoEvents();
                     Get<Button>(manager,"save").PerformClick();WaitIdle(manager);
                     Require(sets.Items.Count==4 && sets.SelectedItems.Count==1 && ((OutfitSetInfo)sets.SelectedItems[0].Tag).Name=="Friday night","The saved preset is not selected after Save.");
-                    var saved=(OutfitSetInfo)sets.SelectedItems[0].Tag;string status=Get<Label>(manager,"status").Text,details=Get<TextBox>(manager,"details").Text,size=Utilities.FriendlyBytes(saved.Copies.Sum(c=>c.Bytes));
+                    var saved=(OutfitSetInfo)sets.SelectedItems[0].Tag;string status=Get<Label>(manager,"status").Text,details=Rows(manager),size=Utilities.FriendlyBytes(saved.Copies.Sum(c=>c.Bytes));
                     Require(saved.Copies.Count==1 && saved.Copies[0].Name=="Juri/Goth Juri" && saved.Outfits.Contains("Juri/Juri Summer.zip"),"Save copied the archive that has a library twin: "+String.Join(", ",saved.Outfits));
-                    Require(status=="Saved “Friday night” · 2 extra outfits · 2 replacements · 1 copied ("+size+"), listed below.","Save status: "+status);
-                    Require(details.Contains("1 item has no library mod and is copied ("+size+"):\r\nJuri/Goth Juri · "+size+" · manual drop"),"Saved preset details: "+details);
+                    Require(status=="Saved “Friday night” · 2 extra outfits · 2 replacements · 1 copied ("+size+").","Save status: "+status);
+                    Require(details.Contains("|Goth Juri (Juri · copy · "+size+" · added by hand)|"),"Saved preset details: "+details);
                     Save(manager,output,"presets-saved");
-                    report.Add("PASS: Save in the window lists a manual archive identical to a library archive instead of copying it, says \"1 copied ("+size+"), listed below\" and selects the new preset, whose details list the copy with its size and reason.");
+                    report.Add("PASS: Save in the window lists a manual archive identical to a library archive instead of copying it, says \"1 copied ("+size+")\" and selects the new preset, whose details list the copy with its size and reason.");
+                    SwitchAndEdit(manager,sets,f,costumeRoot,output,report);
                     manager.Close();
                 }
+                InstalledMenu(output,report);   // here: a thread has one UI context, and disposing it ends them all
             }
             finally {GameProcesses.Probe=previousProbe;SynchronizationContext.SetSynchronizationContext(previousContext);WindowsFormsSynchronizationContext.AutoInstall=previousAutoInstall;}
+        }
+        // 1.8: the switch's question, its result, Undo, and every edit, in the window.
+        private static void SwitchAndEdit(OutfitSetsForm manager,ListView sets,ReplaceChecks.Fixture f,string costumeRoot,string output,List<string> report)
+        {
+            Func<string> status=()=>Get<Label>(manager,"status").Text,on=()=>String.Join("|",f.Engine.LoadState().Mods.Where(m=>m.Enabled).Select(m=>m.Name));Func<string> names=()=>String.Join("|",sets.Items.Cast<ListViewItem>().Select(i=>i.Text).OrderBy(n=>n,StringComparer.Ordinal));
+            Action<string,string[]> act=delegate(string what,string[] with) {manager.ActForTest(what,with);WaitIdle(manager);};Action<string> pick=delegate(string name) {manager.CaptureForTest(name);};string[] no=new string[0];var undo=Get<Button>(manager,"undo");
+            int asked=0;string seen="";bool answer=false;OutfitSetsForm.SwitchAnswer=delegate(PresetSwitchForm ask) {asked++;ask.ShowInTaskbar=false;ask.Opacity=0;ask.Show();Application.DoEvents();seen=String.Join("|",ask.ListForTest.Items.Cast<ListViewItem>().Select(i=>i.Text));Require(ask.CanApply,"Switch is disabled.");Save(ask,output,"preset-switch");return answer;};
+            OutfitSetsForm.AddAnswer=delegate(PresetAddForm add) {add.ShowInTaskbar=false;add.Opacity=0;add.Show();Application.DoEvents();add.SearchForTest.Text="alt";Application.DoEvents();Require(add.ListForTest.Items.Count==2,"The search in Add mods: "+add.ListForTest.Items.Count);add.Toggle(add.ListForTest.Items[1]);add.SearchForTest.Text="";Save(add,output,"preset-add");return true;};
+            try
+            {
+                f.Engine.SetEnabled(f.Engine.LoadState().Mods.Single(m=>m.Name=="Cammy Alt").Id,false);act("update",no);   // "Friday night" now lacks Cammy Alt
+                Require(((OutfitSetInfo)sets.SelectedItems[0].Tag).ReplacementCount==1 && status().StartsWith("Saved “Friday night” · ") && undo.Visible && names()=="Everything|Friday night|Replacements only|Weekend outfits","Update to what's on now: "+status()+" "+names());
+                pick("Replacements only");act("switch",no);Require(asked==1 && seen=="Turns on (1)|Cammy Alt" && on()=="Cammy Colors" && status()=="","Cancel of the question: "+seen+" / "+on()+" / "+status());
+                Require(undo.Visible,"Cancelling a switch dropped the edit's Undo.");
+                answer=true;act("switch",no);Require(on()=="Cammy Alt|Cammy Colors" && status().StartsWith("Switched to “Replacements only”. Restart SF6.") && manager.SwitchUndo!=null && manager.ReplacementsChanged,"Switch: "+on()+" / "+status());
+                act("switch",no);Require(asked==2 && status()=="“Replacements only” is already on.","Switch to what is on: "+asked+" "+status());
+                act("undo",no);Require(on()=="Cammy Colors" && manager.SwitchUndo==null && !undo.Visible,"Undo of the switch: "+on());
+                pick("Friday night");act("switch",no);Require(asked==2,"In use after Undo: "+status());
+                pick("Friday night");act("rename",new[]{"Saturday"});Require(names()=="Everything|Replacements only|Saturday|Weekend outfits" && sets.SelectedItems[0].Text=="Saturday","Rename: "+names());
+                act("add",no);Require(Rows(manager).EndsWith("|[Replacements and tool mods]|Cammy Alt|Cammy Colors|") && status()=="Added 1 mod to “Saturday”.","Add mods: "+Rows(manager)+" "+status());
+                act("remove",new[]{"Cammy Colors","Goth Juri"});Require(Rows(manager).EndsWith("|[Replacements and tool mods]|Cammy Alt|") && !Rows(manager).Contains("Goth Juri") && status()=="Removed 2 mods from the preset.","Remove: "+Rows(manager)+" "+status());
+                act("undo",no);Require(Rows(manager).Contains("|Goth Juri (") && Rows(manager).EndsWith("|Cammy Alt|Cammy Colors|"),"Undo of a removal: "+Rows(manager));
+                var contents=Get<BufferedModList>(manager,"contents");Rectangle cross=PresetRows.CrossBounds(contents,contents.Items[contents.Items.Count-1].Bounds);int at=((cross.Top+cross.Height/2)<<16)|(cross.Left+cross.Width/2);
+                contents.EnsureVisible(contents.Items.Count-1);PostMessage(contents.Handle,0x201,new IntPtr(1),new IntPtr(at));PostMessage(contents.Handle,0x202,IntPtr.Zero,new IntPtr(at));Application.DoEvents();WaitIdle(manager);
+                Require(Rows(manager).EndsWith("|[Replacements and tool mods]|Cammy Alt|"),"The row's × : "+Rows(manager));
+                var all=contents.Items.Cast<ListViewItem>().Where(i=>!((PresetRow)i.Tag).Header).Select(i=>i.Text).ToArray();act("remove",all);Require(status()=="A preset needs at least one mod. Delete the preset instead." && names().Contains("Saturday"),"Emptying: "+status());
+                report.Add("PASS: 1.8 the window asks before a switch (Cancel changes nothing), switches, says when a preset is already on, undoes it; update, rename, add with search, remove (also by the row's ×) and Undo of an edit work; an emptied preset is refused.");
+            }
+            finally {OutfitSetsForm.SwitchAnswer=null;OutfitSetsForm.AddAnswer=null;}
+        }
+        // 1.8: the Installed page's Add to preset, and the main window's Undo of a switch made in the Presets window.
+        private static void InstalledMenu(string output,List<string> report)
+        {
+            var config=new AppConfig {GameRoot=Path.Combine(output,"menu-game"),Libraries=new List<string>()};string character=Path.Combine(config.CostumeRoot,"Juri"),offId=Guid.NewGuid().ToString("N");
+            Directory.CreateDirectory(character);File.WriteAllText(Path.Combine(character,"A Manual archive.zip"),"opaque archive fixture");CreateManaged(Path.Combine(character,"C Managed outfit"),"C Managed outfit",Guid.NewGuid().ToString("N"));
+            CreateManaged(Path.Combine(Path.GetDirectoryName(config.CostumeRoot),".slotsloader-installer-disabled",offId),"E Disabled outfit",offId);
+            try
+            {
+                OutfitSetsForm.SwitchAnswer=delegate {return true;};
+                using(var form=new MainForm(config))
+                {
+                    Action idle=delegate {for(int i=0;i<1000 && (i<3 || Get<bool>(form,"busy"));i++){Application.DoEvents();Thread.Sleep(10);}Require(!Get<bool>(form,"busy"),"The main window stayed busy: "+Get<Label>(form,"statusText").Text);};
+                    Set(form,"firstLoad",false);form.ShowInTaskbar=false;form.Opacity=0;form.Show();Application.DoEvents();Set(form,"installed",Installer.ListInstalled(config.CostumeRoot));Call(form,"FillInstalled");Call(form,"ShowPage",Get<Panel>(form,"installedPage"));
+                    var list=Get<ListView>(form,"installedList");Action<string> pick=delegate(string name) {foreach(ListViewItem item in list.Items)item.Selected=item.Text==name;Application.DoEvents();Require(list.SelectedItems.Count==1,"No row "+name);};
+                    pick("A Manual archive.zip");form.NewPresetFromSelection("Picked");idle();
+                    var made=OutfitSetStore.PresetNames(config.CostumeRoot);Require(made.Count==1 && made[0].Value=="Picked","New preset from the selection: "+made.Count);
+                    pick("E Disabled outfit");var addMenu=(ToolStripMenuItem)list.ContextMenuStrip.Items[0];Require(form.FillPresetMenu(addMenu) && addMenu.DropDownItems.Count==3 && addMenu.DropDownItems[0].Text=="Picked","The Add to preset menu.");
+                    form.AddSelectionToPreset(made[0].Key);idle();OutfitSetInfo picked=OutfitSetStore.List(config.CostumeRoot).Entries.Single();Require(picked.OutfitCount==2 && form.UndoLabel=="Added 1 mod to “Picked”","Add to preset: "+picked.OutfitCount+" "+form.UndoLabel);
+                    form.PerformUndo();idle();Require(OutfitSetStore.List(config.CostumeRoot).Entries.Single().OutfitCount==1,"Undo of Add to preset.");
+                    pick("E Disabled outfit");form.AddSelectionToPreset(OutfitSetStore.PresetNames(config.CostumeRoot)[0].Key);idle();
+                    Func<string> state=()=>String.Join("|",Installer.ListInstalled(config.CostumeRoot).Select(o=>(o.Enabled ? "+" : "-")+o.Name).OrderBy(n=>n,StringComparer.Ordinal));string wasOn=state();
+                    using(var presets=new OutfitSetsForm(config.CostumeRoot)) {presets.ShowInTaskbar=false;presets.Opacity=0;presets.Show();WaitIdle(presets);presets.CaptureForTest("Picked");presets.ActForTest("switch");WaitIdle(presets);presets.Close();form.AfterPresets(presets);}
+                    idle();Require(state()=="+A Manual archive.zip|+E Disabled outfit|-C Managed outfit" && form.UndoLabel=="Switched to “Picked”","After the Presets window: "+state()+" "+form.UndoLabel);
+                    form.PerformUndo();idle();Require(state()==wasOn && form.UndoLabel=="","The main window's Undo of a switch: "+state());
+                    form.Close();
+                }
+                report.Add("PASS: 1.8 Installed rows (on or off) go into a new or an existing preset from their menu, with Undo; a switch made in the Presets window can be undone in the main window.");
+            }
+            finally {OutfitSetsForm.SwitchAnswer=null;}
         }
         private static void CreateManaged(string folder,string name,string id)
         {
@@ -213,6 +273,7 @@ namespace SlotsInstaller
             // queue both messages so that loop can consume the matching release.
             PostMessage(list.Handle,0x201,new IntPtr(modifiers|1),new IntPtr(point));PostMessage(list.Handle,0x202,new IntPtr(modifiers),new IntPtr(point));Application.DoEvents();
         }
+        private static string Rows(Form manager) {return "|"+String.Join("|",Get<ListView>(manager,"contents").Items.Cast<ListViewItem>().Select(i=>(PresetRow)i.Tag).Select(r=>r.Header ? "["+r.Text+"]" : r.Text+(r.Note.Length>0 ? " ("+r.Note+")" : "")))+"|";}
         private static void WaitIdle(Form form)
         {
             DateTime deadline=DateTime.UtcNow.AddSeconds(15);do {Application.DoEvents();Thread.Sleep(10);if(!Get<bool>(form,"busy"))return;}while(DateTime.UtcNow<deadline);

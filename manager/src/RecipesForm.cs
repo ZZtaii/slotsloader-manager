@@ -376,7 +376,6 @@ namespace SlotsInstaller
         private int recipePreviewTicket; private bool recipePreviewLoading;
         internal OutfitRecipe OpenRecipeForTest { get { return openRecipe; } }
         internal bool RecipeInstallReadyForTest { get { return openRecipe != null && installButton.Enabled; } }
-        internal const string NoModText = "Choose a mod from the library, or drop an archive (ZIP, RAR, 7Z) or mod folder anywhere in this window.\n\nCtrl+O opens an archive · Ctrl+F searches the library";
         // What the recipe is made of, where a mod shows its options (RecipeView.cs): one block per layer.
         private Panel recipeViewHost; private RecipeLayersView recipeView;
         internal string RecipeTextForTest { get { return recipeView == null || !recipeViewShown ? "" : recipeView.TextForTest; } }
@@ -731,13 +730,13 @@ namespace SlotsInstaller
             SuspendLayout();
             AutoScaleDimensions = new SizeF(96F, 96F); AutoScaleMode = AutoScaleMode.Dpi;
             Text = "Outfit recipes"; StartPosition = FormStartPosition.CenterParent; Name = "recipesForm";
-            BackColor = Palette.Surface; ForeColor = Palette.Text; ShowInTaskbar = false; Padding = new Padding(18, 14, 18, 14); MaximizeBox = false; MinimizeBox = false; FormBorderStyle = FormBorderStyle.FixedDialog;
+            BackColor = Palette.Surface; ForeColor = Palette.Text; ShowInTaskbar = false; Padding = new Padding(18, 14, 18, 14); MinimizeBox = false;
             AppBranding.Apply(this);
-            var title = new Label { UseMnemonic = false, Dock = DockStyle.Top, Height = 30, Font = new Font(Lang.UiFont, 12F, FontStyle.Bold), AutoEllipsis = true, Text = "Outfit recipes" };
-            note = new Label { UseMnemonic = false, Dock = DockStyle.Top, Height = 44, ForeColor = Palette.Muted, Font = Palette.Small, Padding = new Padding(0, 2, 0, 0) };
-            list = new ListBox { Dock = DockStyle.Top, Height = 52 * 6 + 4, DrawMode = DrawMode.OwnerDrawFixed, ItemHeight = 52, BorderStyle = BorderStyle.None, BackColor = Palette.Background, ForeColor = Palette.Text, IntegralHeight = false, Name = "recipesList", AccessibleName = "Saved outfit recipes" };
+            note = new Label { UseMnemonic = false, Dock = DockStyle.Top, Height = 30, ForeColor = Palette.Muted, Font = Palette.Small, Padding = new Padding(0, 0, 0, 10) };
+            note.SizeChanged += delegate { RememberedSize.FitNote(note); };
+            list = new ListBox { Dock = DockStyle.Fill, Height = 52 * 6 + 4, DrawMode = DrawMode.OwnerDrawFixed, ItemHeight = 52, BorderStyle = BorderStyle.None, BackColor = Palette.Background, ForeColor = Palette.Text, IntegralHeight = false, Name = "recipesList", AccessibleName = "Saved outfit recipes" };
             list.DrawItem += DrawRecipe;
-            var saveRow = new Panel { Dock = DockStyle.Top, Height = 44, Padding = new Padding(0, 10, 0, 0) };
+            var saveRow = new Panel { Dock = DockStyle.Bottom, Height = 44, Padding = new Padding(0, 10, 0, 0) };
             // 1.0.18 (the user: "Remove the instant save as recipe button", "oftentimes you want to rename it"): one
             // button. From an installed outfit it opens the builder with that outfit's mod and added parts already in
             // it; nothing is saved until the builder's Save.
@@ -752,13 +751,15 @@ namespace SlotsInstaller
             var close = new FlatButton("Close", false) { Width = 90, Dock = DockStyle.Right, Font = Palette.Small }; close.Click += delegate { DialogResult = DialogResult.Cancel; Close(); };
             delete = new FlatButton("Delete recipe", false) { Width = 130, Dock = DockStyle.Left, Font = Palette.Small, Name = "recipesDelete", Danger = true }; delete.Click += delegate { DeleteSelected(); };
             footer.Controls.Add(new Panel { Dock = DockStyle.Fill }); footer.Controls.Add(delete); footer.Controls.Add(close); footer.Controls.Add(new Panel { Dock = DockStyle.Right, Width = 8 }); footer.Controls.Add(install);
-            Controls.Add(footer); Controls.Add(saveRow); Controls.Add(list); Controls.Add(note); Controls.Add(title);
-            ClientSize = new Size(600, Padding.Vertical + title.Height + note.Height + list.Height + saveRow.Height + footer.Height);
+            Controls.Add(list); Controls.Add(saveRow); Controls.Add(footer); Controls.Add(note);   // the list first: it fills what the others leave
+            int around = Padding.Vertical + note.Height + saveRow.Height + footer.Height;
+            ClientSize = new Size(640, around + 52 * 7 + 4);
             list.SelectedIndexChanged += delegate { UpdateState(null); };
             list.DoubleClick += delegate { Accept(); };
             KeyPreview = true;
             KeyDown += delegate(object s, KeyEventArgs e) { if (e.KeyCode == Keys.Escape) { DialogResult = DialogResult.Cancel; Close(); } else if (e.KeyCode == Keys.Enter && install.Enabled) { e.Handled = true; Accept(); } };
-            DarkTheme.Apply(this); ResumeLayout(true); PerformAutoScale();
+            DarkTheme.Apply(this); ResumeLayout(true); PerformAutoScale(); RememberedSize.Attach(this, new Size(520, around + 52 * 3));   // 1.8 (the user)
+            list.Resize += delegate { list.Invalidate(); };
             list.BackColor = Palette.Background;
             list.ItemHeight = Math.Min(255, DpiMetrics.Px(this, 52));   // a ListBox's item height is in pixels: it does not scale with the form
             Reload(null);
@@ -788,10 +789,11 @@ namespace SlotsInstaller
             OutfitRecipe r = Selected;
             List<string> missing = r == null ? new List<string>() : OutfitRecipes.Missing(r);
             install.Enabled = r != null && missing.Count == 0; delete.Enabled = r != null; editRecipe.Enabled = r != null;
-            note.Text = said ?? (recipes.Count == 0 ? "No recipes yet. A recipe writes down one outfit: its mod, its options and the parts added on top, in order. New recipe starts one."
+            note.Text = said ?? (recipes.Count == 0 ? "A recipe saves one outfit to install again: its mod, options and added parts."
                 : missing.Count > 0 ? String.Format(missing.Count == 1 ? "Can't install this one: {0} is no longer in the library." : "Can't install this one: {0} are no longer in the library.", String.Join(", ", missing))
                 : about != null && uses != null ? (recipes.Any(uses) ? String.Format(recipes.Count(uses) == 1 ? "{0} recipe uses {1}, listed first. " : "{0} recipes use {1}, listed first. ", recipes.Count(uses), about) : "No recipe uses " + about + " yet. New recipe starts one with it. ") + "Installing a recipe makes a new extra outfit."
-                : "A recipe writes down one outfit: its mod, its options and the parts added on top, in order. Installing it makes a new extra outfit.");
+                : "Installing a recipe makes a new extra outfit.");
+            RememberedSize.FitNote(note);
             note.ForeColor = said == null && missing.Count > 0 ? Palette.Accent : Palette.Muted;
         }
         private void Accept() { if (!install.Enabled) return; DialogResult = DialogResult.OK; Close(); }

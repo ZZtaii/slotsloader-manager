@@ -30,7 +30,7 @@ namespace SlotsInstaller
         // Shows "message" with Undo until the next change.
         private void OfferUndo(string message, Action undo, Func<string> blocker = null)
         {
-            pendingUndo = undo; pendingUndoBlocker = blocker; UndoLabel = message ?? "";
+            pendingUndo = undo; pendingUndoBlocker = blocker; UndoLabel = message ?? ""; presetEditUndo = false;
             if (undoButton != null) { undoButton.Visible = true; undoButton.AccessibleName = "Undo: " + UndoLabel; }
         }
         // discardCopies: the Undo ends unused, so the .removed copies only it could put back are deleted (1.0.1, the

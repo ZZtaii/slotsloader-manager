@@ -129,7 +129,11 @@ namespace SlotsInstaller
         {
             w.State(health.CanInstall ? "Ready to install" : "Cannot install yet", health.CanInstall ? Palette.Green : Palette.Red);
             w.Fact("Replaces: " + (health.Affects.Count == 0 ? health.AffectsText : String.Join(", ", health.Affects)), true);
-            w.Fact(ReplacePlanner.N(health.Files.Count, "file") + " · " + Utilities.FriendlyBytes(health.Bytes) + " · " + (health.VanillaReplaced == 1 ? "1 replaces a game file · " : health.VanillaReplaced + " replace game files · ") + health.NewFiles + " new · " + health.RootFiles + " in the game folder · " + health.Fixed + " auto-fixed");
+            // 1.8: only what is there, no counts of zero; and how it goes in (it was under INSTALL AS)
+            w.Fact(String.Join(" · ", new[] { ReplacePlanner.N(health.Files.Count, "file"), Utilities.FriendlyBytes(health.Bytes),
+                health.VanillaReplaced == 0 ? null : health.VanillaReplaced == 1 ? "1 replaces a game file" : String.Format("{0} replace game files", health.VanillaReplaced),
+                health.NewFiles == 0 ? null : String.Format("{0} new", health.NewFiles), health.RootFiles == 0 ? null : String.Format("{0} in the game folder", health.RootFiles), health.Fixed == 0 ? null : String.Format("{0} auto-fixed", health.Fixed) }.Where(x => x != null)));
+            if (health.Files.Count > health.RootFiles) w.Fact(ReplaceMethods.Label(health.Method));
             var conflictTexts = new HashSet<string>(health.ConflictList.Select(c => c.Text));
             w.Section(HealthProblems, Palette.Red, health.Items.Where(i => i.Level == "error").Select(i => i.Text), Palette.Red);
             if (health.ConflictList.Count > 0 || health.UnknownLoose.Count > 0)
@@ -165,7 +169,6 @@ namespace SlotsInstaller
                         same.Key + Environment.NewLine + String.Join(Environment.NewLine, same.GroupBy(f => f.Path.Substring(0, f.Path.LastIndexOf('/') + 1)).Select(dir => "   " + dir.Key + String.Join(", ", dir.Select(f => f.Path.Substring(dir.Key.Length)))))));
                 if (pak) w.Fold("PAK entries to invalidate · " + health.InvalidationPreview.Count, health.InvalidationPreview.Take(200));
             }
-            if (health.Milliseconds > 0) w.Line("Checked automatically · " + Seconds(health.Milliseconds).Substring("checked in ".Length), Palette.Muted, false);
         }
 
         // ---- An installed replacement or tool mod: ReplaceEngine.CheckInstalledFiles' rows.
@@ -202,8 +205,9 @@ namespace SlotsInstaller
             // Nothing ticked (no errors, no files) still says what to do, as the old report did.
             if (!selection.CanInstall && selection.Errors.Count == 0) w.State("Complete your selection", Palette.Accent);
             else w.State(!selection.CanInstall ? "Cannot install yet" : incomplete ? "Compatibility check incomplete" : "Ready to install", !selection.CanInstall ? Palette.Red : incomplete ? Palette.Accent : Palette.Green);
-            w.Fact(ReplacePlanner.N(selection.Files.Count, "file") + " · " + Utilities.FriendlyBytes(selection.TotalBytes) + " · " + ReplacePlanner.N(selection.Overrides.Count, "override"), true);
-            if (health != null) w.Fact(PatchCounts(health, false) + " · " + ReplacePlanner.N(health.Warnings.Count, "warning") + " · " + ReplacePlanner.N(health.Errors.Count, "error"));
+            w.Fact(ReplacePlanner.N(selection.Files.Count, "file") + " · " + Utilities.FriendlyBytes(selection.TotalBytes) + (selection.Overrides.Count == 0 ? "" : " · " + ReplacePlanner.N(selection.Overrides.Count, "override")), true);
+            string counts = health == null ? "" : String.Join(" · ", new[] { PatchCounts(health, false), health.Warnings.Count == 0 ? "" : ReplacePlanner.N(health.Warnings.Count, "warning"), health.Errors.Count == 0 ? "" : ReplacePlanner.N(health.Errors.Count, "error") }.Where(x => x.Length > 0));   // 1.8: no counts of zero
+            if (counts.Length > 0) w.Fact(counts);
             if (selection.Errors.Count > 0 || incomplete)
             {
                 w.Heading(HealthProblems, Palette.Red);
@@ -221,11 +225,12 @@ namespace SlotsInstaller
             w.Section(HealthWarnings, Palette.Accent, selection.Unfit.Concat(health == null ? new List<string>() : health.Warnings).ToList(), Palette.Accent);
             if (health != null) PatchFolds(health, false, w);
             w.Section(HealthNotes, Palette.Text, selection.Warnings, Palette.Muted);
-            bool details = selection.Layers.Count > 0 || (health != null && (health.Unchanged.Count > 0 || health.Other.Count > 0));
+            bool named = selection.Layers.Count == 1 && (selection.Package == null || !String.Equals(selection.Layers[0].Name, selection.Package.Name, StringComparison.OrdinalIgnoreCase));   // 1.8: not the mod's own name again
+            bool details = named || selection.Layers.Count > 1 || (health != null && (health.Unchanged.Count > 0 || health.Other.Count > 0));
             if (!details) return;
             w.Heading(HealthDetails, Palette.Text);
-            if (selection.Layers.Count == 1) w.Line("Selected option · " + selection.Layers[0].Name, Palette.Muted, false);
-            else if (selection.Layers.Count > 1) w.Fold("Option order · " + ReplacePlanner.N(selection.Layers.Count, "option"), selection.Layers.Select((layer, i) => (i + 1) + ".  " + layer.Name));
+            if (named) w.Line("Selected option · " + selection.Layers[0].Name, Palette.Muted, false);
+            if (selection.Layers.Count > 1) w.Fold("Option order · " + ReplacePlanner.N(selection.Layers.Count, "option"), selection.Layers.Select((layer, i) => (i + 1) + ".  " + layer.Name));
             if (selection.Overrides.Count > 0) w.Fold(ReplacePlanner.N(selection.Overrides.Count, "override") + " · later option wins", selection.Overrides.Select(o => o.Path + " · " + o.Previous + " → " + o.Winner));
             if (health != null) FileFolds(health, w);
         }
@@ -241,7 +246,8 @@ namespace SlotsInstaller
             w.Fact(health.Integrity, true);
             if (!String.IsNullOrEmpty(installed.LoaderStatus))
                 w.Fact("Slotsloader · " + installed.LoaderStatus + (String.IsNullOrEmpty(installed.LoaderOutfitName) ? "" : " · " + ShortSlots(installed.LoaderOutfitName)) + (String.IsNullOrEmpty(installed.LoaderGenerated) ? "" : " (" + installed.LoaderGenerated + ")"));
-            w.Fact(PatchCounts(health, true) + (health.Applied.Count > 0 ? " · " + health.Applied.Count + " already patched" : ""));
+            string patched = String.Join(" · ", new[] { PatchCounts(health, true), health.Applied.Count > 0 ? String.Format("{0} already patched", health.Applied.Count) : "" }.Where(x => x.Length > 0));
+            if (patched.Length > 0) w.Fact(patched);
             w.Section(HealthProblems, Palette.Red, health.Errors, Palette.Red);
             w.Section(HealthWarnings, Palette.Accent, health.Warnings, Palette.Accent);
             PatchFolds(health, true, w);
@@ -255,8 +261,9 @@ namespace SlotsInstaller
         {
             int files = health.Patches.Select(p => p.Path).Distinct(StringComparer.OrdinalIgnoreCase).Count();
             int onReinstall = health.Patches.Where(p => ManagerPatch(p.Kind)).Select(p => p.Path).Distinct(StringComparer.OrdinalIgnoreCase).Count();
+            if (files == 0) return "";   // 1.8
             return !installed ? ReplacePlanner.N(files, "file") + " to patch"
-                : ReplacePlanner.N(files - onReinstall, "file") + " patched by Slotsloader" + (onReinstall > 0 ? " · " + ReplacePlanner.N(onReinstall, "file") + " fixed by Reinstall" : "");
+                : (files > onReinstall ? ReplacePlanner.N(files - onReinstall, "file") + " patched by Slotsloader" : "") + (onReinstall > 0 ? (files > onReinstall ? " · " : "") + ReplacePlanner.N(onReinstall, "file") + " fixed by Reinstall" : "");
         }
         // Fixed automatically: one fold per kind of patch, and the swatch files a reinstall already rebuilt.
         private static void PatchFolds(OutfitPatchReport health, bool installed, HealthWriter w)

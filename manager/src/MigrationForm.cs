@@ -303,6 +303,8 @@ namespace SlotsInstaller
             action.Invalidate();
         }
 
+        // The mod's last known folder, else the other manager's mod folder.
+        private string LocateStart(MigrationRow row) { return FolderPicker.StartFolder(row.Source, LibraryFolder); }
         private void Locate(bool directory)
         {
             var row = SelectedRow;
@@ -310,10 +312,10 @@ namespace SlotsInstaller
             string path;
             if (directory)
             {
-                using (var d = new FolderBrowserDialog { Description = Lang.T("Choose the mod folder it was installed from") })
-                { if (d.ShowDialog(this) != DialogResult.OK) return; path = d.SelectedPath; }
+                path = FolderPicker.Pick(this, Lang.T("Choose the mod folder it was installed from"), LocateStart(row));
+                if (path == null) return;
             }
-            else using (var d = new OpenFileDialog { Title = Lang.T("Locate the archive it was installed from"), Filter = Lang.Filter("Mod archives|*.zip;*.7z;*.rar") })
+            else using (var d = new OpenFileDialog { Title = Lang.T("Locate the archive it was installed from"), Filter = Lang.Filter("Mod archives|*.zip;*.7z;*.rar"), InitialDirectory = LocateStart(row) ?? "" })
             { if (d.ShowDialog(this) != DialogResult.OK) return; path = d.FileName; }
             SetStatus("Reading " + Path.GetFileName(path) + "…", false);
             // A download located for a skipped mod takes it back into the migration.

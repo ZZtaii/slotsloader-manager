@@ -70,7 +70,7 @@ namespace SlotsInstaller
                         Action<string, Action> fullRealDelays = delegate(string name, Action action) { full(name, delegate { RealReviewDelays(action); }); };
                         full("Migration wizard previews, pauses, resumes and completes a fixture handoff", delegate { MigrationWizard(Path.Combine(root,"migration")); });
                         check("Ctrl tap listener (2.5.5): registered as soon as the window is built, not on a later handle creation that the real app never has", delegate { Require(ctrlTapAtStart, "the Ctrl tap filter was not registered when the constructor returned"); });
-                        full("install-mode toggle: Extra outfit by default, switches the inspector and footer, remembers the last mode", delegate { Toggle(form); });
+                        full("install-mode toggle: Extra outfit by default, switches the inspector and footer, remembers the last mode", delegate { Toggle(form, f); });
                         full("INSTALL AS (2.3.0): one joined toggle, the selected half accent-filled with a check, radio-group accessibility, Left/Right keys, the choice remembered across a restart (no '· remembered' hint since 2.3.1), a tool mod forces Replace ('· locked for this mod', reason shown, remembered choice kept) and the next costume returns to it; no Default install mode in Settings", delegate { ModeToggle(form, f, root); });
                         if (!TestTier.Full) check("lean setup: Replace original, as the skipped toggle checks leave it", delegate { Call(form, "SetInstallMode", InstallModes.Replace, true); Application.DoEvents(); });
                 check("health check on a fixture mod: replaced outfit, fixes and Ready to install", delegate { Health(form, f); });
@@ -321,9 +321,10 @@ namespace SlotsInstaller
             using (var bitmap = new Bitmap(form.ClientSize.Width, form.ClientSize.Height)) { form.DrawToBitmap(bitmap, new Rectangle(0, 0, bitmap.Width, bitmap.Height)); bitmap.Save(file, ImageFormat.Png); }
         }
 
-        private static void Toggle(MainForm form)
+        private static void Toggle(MainForm form, ReplaceChecks.Fixture f)
         {
             Require(!form.IsReplaceMode, "Extra outfit must be the default mode.");
+            Call(form, "LoadPackage", new LibraryEntry { SourcePath = f.Mod("modB"), Name = "modB" }); WaitIdle(form);   // 1.8: INSTALL AS shows with a mod open
             var toggle = Get<SegmentedToggle>(form, "modeToggle");
             Require(toggle.SelectedIndex == 0 && !toggle.Locked && Get<Panel>(form, "targetPanel").Visible && !Get<Panel>(form, "replacesPanel").Visible, "slot-mode inspector state");
             typeof(Control).GetMethod("OnMouseDown", BindingFlags.NonPublic | BindingFlags.Instance).Invoke(toggle, new object[] { new MouseEventArgs(MouseButtons.Left, 1, toggle.Width * 3 / 4, toggle.Height / 2, 0) }); Application.DoEvents();
@@ -372,7 +373,7 @@ namespace SlotsInstaller
             }
             // A tool mod forces Replace (locked, reason in the notice) and keeps the remembered choice.
             Call(form, "LoadPackage", new LibraryEntry { SourcePath = f.Mod("tool"), Name = "tool" }); WaitIdle(form);
-            Require(form.IsReplaceMode && toggle.Locked && toggle.SelectedIndex == 1 && Get<Label>(form, "modeNotice").Text.StartsWith("Tool mods install into the game folder") && Get<Label>(form, "modeLockHint").Text == "· locked for this mod" && ReplaceSettings.Load().LastMode == InstallModes.Slot, "forced Replace: " + Get<Label>(form, "modeNotice").Text);
+            Require(form.IsReplaceMode && toggle.Locked && toggle.SelectedIndex == 1 && StartChecks.SetupRow(form) == "" && Get<Label>(form, "modeLockHint").Text == "· the only way for a tool mod" && ReplaceSettings.Load().LastMode == InstallModes.Slot, "forced Replace: " + StartChecks.SetupRow(form) + " / " + Get<Label>(form, "modeLockHint").Text);
             { Control r = Get<Label>(form, "modeLockHint"); form.PerformLayout(); Application.DoEvents(); Require(r.Visible && r.Width >= TextRenderer.MeasureText(r.Text, r.Font).Width && r.Parent.ClientRectangle.Contains(r.Bounds), "lock hint clipped"); }
             Require((option(0).State & AccessibleStates.Unavailable) != 0, "locked half not reported unavailable");
             shot("locked");
@@ -922,7 +923,12 @@ namespace SlotsInstaller
             int before = launcher.Count;
             Get<FlatButton>(form, "launchButton").PerformClick();
             Require(launcher.Count == before + 1, "launcher not called");
-            probe.Game = true; Call(form, "PollGame");
+            // 1.8: hovering the indicator names the program found, in the themed hover box; nothing while none runs
+            Func<string> hover = () => Get<ToolTip>(form, "supportTip").GetToolTip(Get<Label>(form, "gameStateLabel"));
+            string self = System.Reflection.Assembly.GetExecutingAssembly().Location, read = SystemProcessProbe.PathOf(System.Diagnostics.Process.GetCurrentProcess().Id);
+            Require(String.Equals(Path.GetFileName(read), Path.GetFileName(self), StringComparison.OrdinalIgnoreCase) && Path.IsPathRooted(read) && SystemProcessProbe.PathOf(-1) == null, "a program's path: " + read);
+            probe.Path = @"D:\Games\Street Fighter 6\StreetFighter6.exe";
+            probe.Game = true; Call(form, "PollGame"); Require(hover() == probe.Path, "the indicator's hover: " + hover());
             Require(Get<Label>(form, "gameStateLabel").Text.Contains("Game running") && !Get<FlatButton>(form, "launchButton").Enabled && !Get<FlatButton>(form, "installButton").Enabled, "running state");
             probe.Game = false; probe.Fluffy = true; Call(form, "PollGame");
             Require(Get<Label>(form, "gameStateLabel").Text.Contains("Mod manager running") && !Get<FlatButton>(form, "installButton").Enabled, "Fluffy running state");
@@ -930,7 +936,7 @@ namespace SlotsInstaller
             Require(form.IsReplaceMode && form.LibraryManagerNotice() == MainForm.ManagerOpenInstallText && Get<NoticeBanner>(form, "libraryManagerBanner").Visible,
                 "library banner while the other mod manager runs with no mods: replace mode " + form.IsReplaceMode + ", '" + form.LibraryManagerNotice() + "'");
             Render(form, Path.Combine(Path.GetDirectoryName(Get<AppConfig>(form, "config").GameRoot), "library-manager-open-" + form.DeviceDpi + ".png"));
-            probe.Fluffy = false; Call(form, "PollGame");
+            probe.Fluffy = false; Call(form, "PollGame"); Require(String.IsNullOrEmpty(hover()), "a closed game still names a path: " + hover());
             Require(form.LibraryManagerNotice() == null && !Get<NoticeBanner>(form, "libraryManagerBanner").Visible, "the library banner stays after the other mod manager closed");
             Require(Get<Label>(form, "gameStateLabel").Text == "Game closed", "closed state");
         }
@@ -1116,10 +1122,10 @@ namespace SlotsInstaller
                     Require(label != null && page.ClientRectangle.Contains(BoundsIn(label, page)), "caption missing or clipped: " + caption + " at " + logical);
                 }
                 Require(!AllControls(panel).OfType<Label>().Any(l => l.Text == "Default install mode") && !AllControls(panel).OfType<ComboBox>().Any(c => c.Items.Cast<object>().Any(i => Convert.ToString(i).Contains("Extra outfit"))), "Settings still shows Default install mode at " + logical);
-                Require(Get<FlatButton>(form,"migrateModsButton").Visible, "migration button missing from Settings");
+                Require(!Get<FlatButton>(form,"migrateModsButton").Visible, "nothing to migrate, but Settings offers it");   // 1.8: there only while an external manager has mods
                 foreach (Button b in AllControls(panel).OfType<Button>().Where(x => x.Visible)) Require(b.Parent.ClientRectangle.Contains(b.Bounds) && page.ClientRectangle.Contains(BoundsIn(b, page)), "button clipped: " + b.Text + " at " + logical);
-                Require(Get<Label>(form, "settingsFluffyStatus").Text.Contains("0 mods installed by an external mod manager"), "Fluffy summary (the fixture's external manager is empty since 1.0.1): " + Get<Label>(form, "settingsFluffyStatus").Text);
-                Require(Get<Label>(form, "settingsMethodStatus").Text.Contains("PAK method"), "method status: " + Get<Label>(form, "settingsMethodStatus").Text);
+                Require(Get<Label>(form, "settingsFluffyStatus").Text.StartsWith("0 mods installed there" + Environment.NewLine), "Fluffy summary (the fixture's external manager is empty since 1.0.1): " + Get<Label>(form, "settingsFluffyStatus").Text);
+                { string method = Get<Label>(form, "settingsMethodStatus").Text; Require(Get<ComboBox>(form, "settingsMethod").SelectedIndex == 0 ? method.Contains("PAK method") : method == "" || method.StartsWith("In use: "), "method status: " + method); }
                 Render(form, Path.Combine(root, "settings-replace-" + logical.Width + "x" + logical.Height + "-" + form.DeviceDpi + ".png"));
                 Call(form, "ShowSettingsTab", false); Application.DoEvents();
                 Require(!panel.Visible && Get<ListBox>(form, "settingsLibraries").Visible && Get<ListBox>(form, "settingsLibraries").Height >= DpiMetrics.Px(form, 100), "General tab after switching back");
@@ -1503,7 +1509,7 @@ namespace SlotsInstaller
                 Call(form, "InstallCurrent"); Application.DoEvents();
                 Require(!Get<bool>(form, "busy") && engine.LoadState().Mods.Count == before, "Install used a stale result");
                 Get<FlatButton>(form, "previewButton").PerformClick();
-                Require(Get<bool>(form, "openReportWhenReady") && Get<Label>(form, "statusText").Text.Contains("the report opens when done"), "Report did not wait for the running check");
+                Require(Get<bool>(form, "openReportWhenReady") && Get<Label>(form, "statusText").Text.Contains("eport opens when"), "Report did not wait for the running check");
             }
             finally { MainForm.ReviewTestDelay = 0; }
             WaitReview(form);
@@ -1616,7 +1622,7 @@ namespace SlotsInstaller
                 // 1.0.11 (the user): its own heading and a short line; Extra outfit mode says it above the toggle before switching.
                 Label lockHint = Get<Label>(form, "modeLockHint");
                 Require(Summary(form) == "Replace original is off" && Details(form) == "The external mod manager has 1 mod installed · uninstall it there or use Extra outfit · View report" && !Get<FlatButton>(form, "installButton").Enabled, "Fluffy footer: " + Summary(form) + " / " + Details(form));
-                Require(Get<Label>(form, "modeNotice").Text == "Off while the external mod manager has mods installed · use Extra outfit" && lockHint.Text == "", "Replace original strip: " + Get<Label>(form, "modeNotice").Text + " / hint " + lockHint.Text);
+                Require(StartChecks.SetupRow(form) == "" && lockHint.Text == "", "Replace original strip: " + StartChecks.SetupRow(form) + " / hint " + lockHint.Text);   // 1.8: the footer and the banner say it
                 // 26 Nov 2026: and a banner across the top of the page, with Why? and Migrate mods here.
                 NoticeBanner managerBanner = Get<NoticeBanner>(form, "libraryManagerBanner");
                 Require(managerBanner.Visible && managerBanner.Message.Text == MainForm.ManagerLockText(1) && managerBanner.Actions.Controls.Find("libraryManagerBannerMigrate", false).Single().Visible,
@@ -1634,14 +1640,15 @@ namespace SlotsInstaller
                 {
                     File.WriteAllBytes(dll, Encoding.ASCII.GetBytes("REFramework 01.01.2025")); Directory.CreateDirectory(dir);
                     Call(form, "SetInstallMode", InstallModes.Slot, true);
-                    Label notice = Get<Label>(form, "modeNotice");
-                    Require(notice.Text == "REFramework from 1 Jan 2025 is out of date · click to update it" && notice.Cursor == Cursors.Hand, "notice before the external manager lists dinput8.dll: " + notice.Text);
+                    // Out of date and no Slotsloader: one button for all of it.
+                    Func<string> notice = delegate { return StartChecks.SetupRow(form); };
+                    Require(notice().StartsWith("[Install REFramework, Slotsloader"), "notice before the external manager lists dinput8.dll: " + notice());
                     // The external manager starts listing the same dinput8.dll (the file doesn't change): the next poll follows (PR #9 review).
                     File.WriteAllText(ini, saved + "[Fluffy REFramework]\r\nModName=Fluffy REFramework\r\ninstalltype=normal\r\nfile=dinput8.dll\r\n");
                     Call(form, "CheckToolStamp");
-                    Require(notice.Text == "REFramework from 1 Jan 2025 is out of date · update it in the external mod manager" && notice.Cursor == Cursors.Default, "notice for the external manager's REFramework: " + notice.Text);
+                    Require(notice().StartsWith("[Install Slotsloader"), "REFramework that the external manager installed is offered: " + notice());
                     File.WriteAllText(ini, saved); Call(form, "CheckToolStamp");
-                    Require(notice.Text == "REFramework from 1 Jan 2025 is out of date · click to update it", "notice after the external manager stopped listing dinput8.dll: " + notice.Text);
+                    Require(notice().StartsWith("[Install REFramework, Slotsloader"), "notice after the external manager stopped listing dinput8.dll: " + notice());
                 }
                 finally
                 {
@@ -1813,13 +1820,13 @@ namespace SlotsInstaller
         {
             ShowLibrary(form);
             Call(form, "SetInstallMode", InstallModes.Slot, true);
-            Require(Get<Label>(form, "modeNotice").Text.StartsWith("REFramework isn't installed, so extra outfits won't load"), "notice without REFramework: " + Get<Label>(form, "modeNotice").Text);
+            Require(StartChecks.SetupRow(form).StartsWith("[Install REFramework, Slotsloader"), "button without REFramework: " + StartChecks.SetupRow(form));
             string dll = Path.Combine(f.Game, "dinput8.dll"), dir = Path.Combine(f.Game, "reframework"); bool hadDir = Directory.Exists(dir);
             try
             {
                 File.WriteAllBytes(dll, Encoding.ASCII.GetBytes("placeholder REFramework, no build date")); Directory.CreateDirectory(dir);
                 Call(form, "SetInstallMode", InstallModes.Slot, true);
-                Require(Get<Label>(form, "modeNotice").Text.Contains("Slotsloader isn't installed"), "notice: " + Get<Label>(form, "modeNotice").Text);
+                Require(StartChecks.SetupRow(form).StartsWith("[Install Slotsloader"), "button without Slotsloader: " + StartChecks.SetupRow(form));
             }
             finally { File.Delete(dll); if (!hadDir && Directory.Exists(dir)) Directory.Delete(dir, true); }
         }
@@ -1853,7 +1860,7 @@ namespace SlotsInstaller
             Require(ReplacePlanner.ReFrameworkUpdateTarget(new[] { bundleRecord, plainRecord }, plainZip) == null && ReplacePlanner.ReFrameworkUpdateTarget(new[] { bundleRecord }, plainZip) == null, "a bundle holding dinput8.dll would be replaced");
             Require(ReplacePlanner.ReFrameworkUpdateTarget(new[] { plainRecord }, new[] { "dinput8.dll", "reframework/plugins/x.dll" }) == null, "a bundle would replace the plain REFramework record");
             string dll = Path.Combine(f.Game, "dinput8.dll"), dir = Path.Combine(f.Game, "reframework"); bool hadDir = Directory.Exists(dir);
-            Func<string> notice = delegate { Call(form, "SetInstallMode", InstallModes.Slot, true); return Get<Label>(form, "modeNotice").Text; };
+            Func<string> notice = delegate { Call(form, "SetInstallMode", InstallModes.Slot, true); return StartChecks.SetupRow(form); };
             // One Random for every write: a new Random() per call is seeded from the tick count, so two writes inside one
             // timer tick got the same time (and these texts the same length), and the poll saw no change.
             var dllTimes = new Random();
@@ -1863,18 +1870,20 @@ namespace SlotsInstaller
                 try
                 {
                     ShowLibrary(form);
-                    Require(notice().StartsWith("REFramework isn't installed") && Get<Label>(form, "modeNotice").Cursor == Cursors.Hand, "missing: " + notice());
+                    Require(notice().StartsWith("[Install REFramework, Slotsloader"), "missing: " + notice());
                     putDll("REFramework 11.10.2026");
-                    Require(notice() == "Start SF6 once so REFramework can finish setting up; extra outfits load after that" && Get<Label>(form, "modeNotice").Cursor == Cursors.Default, "not started: " + notice());
+                    Require(notice().StartsWith("[Install Slotsloader"), "not started yet, no Slotsloader: " + notice());   // 1.8: what a click can mend comes first
+                    ToolStatus fresh = ToolStatus.Detect(f.Game, engine.Fluffy());
+                    Require(MainForm.ReFrameworkNotice(fresh) == "Start SF6 once so REFramework can finish setting up. Extra outfits load after that.", "not started: " + MainForm.ReFrameworkNotice(fresh));
                     Directory.CreateDirectory(dir);
-                    Require(notice().StartsWith("Slotsloader isn't installed"), "current build: " + notice());
+                    Require(notice().StartsWith("[Install Slotsloader"), "current build: " + notice());
                     putDll("REFramework 01.01.2025");
-                    Require(notice() == "REFramework from 1 Jan 2025 is out of date · click to update it", "old build: " + notice());
+                    Require(notice().StartsWith("[Install REFramework, Slotsloader"), "old build: " + notice());
                     // 1.0.10 (tester report): a dinput8.dll replaced outside the Manager updates the notice at the next poll.
                     putDll("REFramework 13.10.2026"); Call(form, "CheckToolStamp");
-                    Require(Get<Label>(form, "modeNotice").Text.StartsWith("Slotsloader isn't installed"), "a REFramework updated outside the Manager kept the old notice: " + Get<Label>(form, "modeNotice").Text);
+                    Require(StartChecks.SetupRow(form).StartsWith("[Install Slotsloader"), "a REFramework updated outside the Manager kept the old button: " + StartChecks.SetupRow(form));
                     putDll("REFramework 01.01.2025"); Call(form, "CheckToolStamp");
-                    Require(Get<Label>(form, "modeNotice").Text.StartsWith("REFramework from 1 Jan 2025 is out of date"), "poll after an older build: " + Get<Label>(form, "modeNotice").Text);
+                    Require(StartChecks.SetupRow(form).StartsWith("[Install REFramework, Slotsloader"), "poll after an older build: " + StartChecks.SetupRow(form));
                     // 1.0.16 (user report): Settings → Game files follows a change seen while another page was open, and
                     // one UpdateModeUi saw first while the tab was open.
                     Label toolLines = Get<Label>(form, "settingsToolStatus"); Panel settings = Get<Panel>(form, "settingsPage");
@@ -1882,12 +1891,12 @@ namespace SlotsInstaller
                     Require(toolLines.Text.StartsWith("REFramework out of date"), "Settings with an older build: " + toolLines.Text);
                     ShowLibrary(form); putDll("REFramework 13.10.2026"); Call(form, "CheckToolStamp");
                     Call(form, "ShowPage", settings); Application.DoEvents();
-                    Require(toolLines.Text.StartsWith("REFramework installed"), "Settings kept the old REFramework line after another page saw the change: " + toolLines.Text);
+                    Require(!toolLines.Text.Contains("REFramework out of date") && toolLines.Text.Contains("Slotsloader not installed"), "Settings kept the old REFramework line after another page saw the change: " + toolLines.Text);
                     putDll("REFramework 01.01.2025"); Call(form, "UpdateModeUi"); Call(form, "CheckToolStamp");
                     Require(toolLines.Text.StartsWith("REFramework out of date"), "Settings missed a change UpdateModeUi saw first: " + toolLines.Text);
                     ShowLibrary(form);
                     putDll("REFramework Upscaler 01.01.2025");
-                    Require(notice().StartsWith("Slotsloader isn't installed"), "an upscaler build was called old: " + notice());
+                    Require(notice().StartsWith("[Install Slotsloader"), "an upscaler build was called old: " + notice());
                     // One click: the pinned nightly downloaded, verified and opened in Replace original; Install puts it in.
                     putDll("REFramework 01.01.2025"); byte[] before = File.ReadAllBytes(dll);
                     byte[] first = ReFrameworkZip("REFramework fixture build one 12.10.2026");

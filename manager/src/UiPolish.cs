@@ -12,7 +12,7 @@ namespace SlotsInstaller
     // Vector glyphs drawn with anti-aliased GDI+ at the control's device DPI.
     // Font glyphs such as "⌄" fall back to a plain letter in Segoe UI.
     // 4 Dec 2026: Folder ... Parts are the Installed page's action tiles (MainForm.LayoutInstalledActions).
-    internal enum ButtonGlyph { None, Gear, Coffee, Chat, GitHub, Patreon, Nexus, ColorSync, History, Presets, Refresh, Recipes, Dice, Folder, Sliders, Report, Pause, Play, Order, Tag, Trash, Parts }
+    internal enum ButtonGlyph { None, Gear, Coffee, Chat, GitHub, Patreon, Nexus, ColorSync, History, Presets, Refresh, Recipes, Dice, Folder, Sliders, Report, Pause, Play, Order, Tag, Trash, Parts, Globe }
     internal enum ChevronDirection { Right, Down, Up }
 
     internal static class Glyphs
@@ -119,6 +119,18 @@ namespace SlotsInstaller
                 using (Brush dot = new SolidBrush(color))
                     foreach (var p in new[] { new PointF(-off, -off), new PointF(off, -off), new PointF(0, 0), new PointF(-off, off), new PointF(off, off) })
                         graphics.FillEllipse(dot, x + p.X - d / 2, y + p.Y - d / 2, d, d);
+                graphics.SmoothingMode = previous;
+            }
+            else if (glyph == ButtonGlyph.Globe)
+            {
+                // 1.8 Installed-page World Tour masters icon: a globe with a meridian and the equator, the die's size.
+                SmoothingMode previous = graphics.SmoothingMode; graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                float s = scale, x = center.X, y = center.Y, r = 7.6F * s, m = 3.4F * s;
+                using (var pen = new Pen(color, stroke))
+                {
+                    graphics.DrawEllipse(pen, x - r, y - r, r * 2, r * 2); graphics.DrawEllipse(pen, x - m, y - r, m * 2, r * 2);
+                    graphics.DrawLine(pen, x - r, y, x + r, y);
+                }
                 graphics.SmoothingMode = previous;
             }
             else if (glyph == ButtonGlyph.Presets)
@@ -582,7 +594,9 @@ namespace SlotsInstaller
             new ShortcutInfo(Keys.Escape, ShortcutAction.ClearSearch, "Esc", "Clear search"),
             new ShortcutInfo(Keys.Control | Keys.D1, ShortcutAction.LibraryPage, "Ctrl+1", "Mod library"),
             new ShortcutInfo(Keys.Control | Keys.D2, ShortcutAction.InstalledPage, "Ctrl+2", "Installed page"),
+#if ASSISTANT
             new ShortcutInfo(Keys.Control | Keys.D3, ShortcutAction.AssistantPage, "Ctrl+3", "Assistant"),
+#endif
             new ShortcutInfo(Keys.Control | Keys.Oemcomma, ShortcutAction.SettingsPage, "Ctrl+,", "Settings"),
             new ShortcutInfo(Keys.F1, ShortcutAction.HelpPage, "F1", "Help"),   // 1.0.11
             new ShortcutInfo(Keys.F5, ShortcutAction.RefreshLibraries, "F5", "Refresh libraries"),

@@ -83,7 +83,7 @@ namespace SlotsInstaller
             Shown+=delegate { ResizeColumns(); RefreshCopies(); };
             DpiChanged+=delegate { BeginInvoke((MethodInvoker)delegate { ResizeColumns(); }); };
             Disposed+=delegate { rowImages.Dispose(); };
-            ResumeLayout(true); PerformAutoScale(); UpdateSelection();
+            ResumeLayout(true); PerformAutoScale(); RememberedSize.Attach(this,Size.Empty,"recoveryForm"); UpdateSelection();
         }
         private void ResizeColumns()
         {

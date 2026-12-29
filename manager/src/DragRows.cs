@@ -48,7 +48,13 @@ namespace SlotsInstaller
                     return l;
                 }).ToList();
                 List<string> shortNames = LabelShortener.Short(names);
-                if (members.Count > 1 && group.Key.Length > 0) shortNames = ShortNames.ForGame(group.Key, members.Select(s => s.Label ?? "").ToList());
+                // 1.8: a label that is no path is the name the loader already shows (the short one it read): kept as it is
+                Func<OutfitSlot, bool> path = s => (s.Label ?? "").StartsWith(group.Key + "/", StringComparison.OrdinalIgnoreCase) || (s.Label ?? "").StartsWith(prefix, StringComparison.OrdinalIgnoreCase);
+                if (members.Count > 1 && group.Key.Length > 0)
+                {
+                    List<string> given = ShortNames.ForGame(group.Key, members.Select(s => s.Label ?? "").ToList());
+                    shortNames = members.Select((s, i) => path(s) || String.IsNullOrEmpty(s.Label) ? given[i] : s.Label).ToList();
+                }
                 List<NameRow> copies = String.IsNullOrEmpty(gameRoot) || members.Count < 2 ? new List<NameRow>() : GameNameMap.Rows(gameRoot, group.Key).Where(r => r.Kind == NameRow.Variant).ToList();
                 for (int i = 0; i < members.Count; i++)
                 {
@@ -62,13 +68,13 @@ namespace SlotsInstaller
         protected override void DrawRow(Graphics g, Rectangle r, OutfitSlot item, int place, bool selectedRow, bool lifted)
         {
             OutfitSlot slot = slots[Math.Max(0, Math.Min(slots.Count - 1, place))]; bool moved = item.CostumeNo != slot.CostumeNo;
-            int slotWidth = Px(110), x = r.Left + Px(14);
-            const TextFormatFlags one = TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine;
-            TextRenderer.DrawText(g, slot.Name, Palette.Small, new Rectangle(x, r.Top + Px(8), slotWidth, Px(22)), Palette.Text, one);
-            TextRenderer.DrawText(g, moved ? "was " + item.Name : "in place", Palette.Tiny, new Rectangle(x, r.Top + Px(32), slotWidth, Px(18)), moved ? Palette.Accent : Palette.Muted, one);
-            var text = new Rectangle(x + slotWidth, r.Top + Px(6), r.Width - slotWidth - Px(28), r.Height - Px(12));
+            // 1.8: one line, the slot, the outfit and, once it has moved, where it was.
+            int slotWidth = Px(92), wasWidth = moved ? Px(110) : 0, x = r.Left + Px(12);
+            const TextFormatFlags one = TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter;
+            TextRenderer.DrawText(g, slot.Name, Palette.Small, new Rectangle(x, r.Top, slotWidth, r.Height), Palette.Muted, one);
+            if (moved) TextRenderer.DrawText(g, "was " + item.Name, Palette.Tiny, new Rectangle(r.Right - wasWidth - Px(12), r.Top, wasWidth, r.Height), Palette.Accent, one | TextFormatFlags.Right);
             string label; if (!shown.TryGetValue(item, out label)) label = item.Label;
-            TextRenderer.DrawText(g, label, Palette.Small, text, Palette.Text, TextFormatFlags.WordBreak | TextFormatFlags.EndEllipsis | TextFormatFlags.TextBoxControl | TextFormatFlags.NoPrefix | TextFormatFlags.VerticalCenter);
+            TextRenderer.DrawText(g, label, Palette.Small, new Rectangle(x + slotWidth, r.Top, r.Right - x - slotWidth - wasWidth - Px(18), r.Height), Palette.Text, one);
         }
     }
 

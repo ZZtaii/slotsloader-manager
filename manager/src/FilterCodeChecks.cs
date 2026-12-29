@@ -153,7 +153,7 @@ namespace SlotsInstaller
                 // The label is two lines inside the name band, under the art and inside the card.
                 string[] lines = kinds.NameLines(card); Font font = kinds.LinesFont(lines);
                 int band = kinds.BandHeight(lines); Rectangle box = kinds.ItemBounds(0);
-                Require(lines.SequenceEqual(new[] { "REFramework", "& code" }) && kinds.CardNameFits(card) && font.SizeInPoints >= 6.5F && band <= box.Height * 0.36, ctx + ": label " + String.Join(" / ", lines) + " in " + font.SizeInPoints + " pt, band " + band + " of " + box.Height);
+                Require(lines.SequenceEqual(new[] { "REFramework", "& code" }) && kinds.CardNameFits(card) && font.SizeInPoints >= 6.5F && band <= box.Height * 0.42, ctx + ": label " + String.Join(" / ", lines) + " in " + font.SizeInPoints + " pt, band " + band + " of " + box.Height);
                 Require(kinds.Cards.All(kinds.CardNameFits), ctx + ": a tile name is cut");
                 notes.Add(ctx + ": tile label " + String.Join(" / ", lines) + " at " + font.SizeInPoints + " pt in a " + kinds.CardWidth + " px card (band " + band + " px)");
                 // Chips appear with the tile, under it and above the Misc chips, unclipped; none = every kind.

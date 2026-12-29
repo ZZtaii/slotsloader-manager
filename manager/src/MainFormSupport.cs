@@ -107,7 +107,6 @@ namespace SlotsInstaller
         internal void ShowAboutTab()
         {
             foreach (Control c in settingsGeneralParts) c.Visible = false;
-            if (settingsSubtitle != null) settingsSubtitle.Visible = false;
             settingsReplacePanel.Visible = false;
             HideLoaderTab();
             settingsAboutPanel.Visible = true; settingsAboutPanel.BringToFront();

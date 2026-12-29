@@ -218,6 +218,7 @@ namespace SlotsInstaller
         internal BufferedModList() { DoubleBuffered = true; }
         [StructLayout(LayoutKind.Sequential)] private struct NativeRect { public int Left, Top, Right, Bottom; }
         [DllImport("user32.dll")] private static extern bool GetClientRect(IntPtr window, out NativeRect rect);
+        [DllImport("user32.dll")] private static extern int GetWindowLong(IntPtr window, int index);
         internal void FitSingleColumn(bool rowsChanged = false)
         {
             if (Columns.Count != 1 || fittingColumn || !IsHandleCreated) return;
@@ -233,6 +234,13 @@ namespace SlotsInstaller
                 NativeRect rect;
                 int width = GetClientRect(Handle, out rect) ? rect.Right - rect.Left : ClientSize.Width;
                 Columns[0].Width = Math.Max(1, width - DpiMetrics.Px(this, 2));
+                // 1.8: a list made narrower can keep the horizontal scroll bar its old, wider column needed.
+                if ((GetWindowLong(Handle, -16) & 0x00100000) != 0)
+                {
+                    Columns[0].Width = 1;
+                    width = GetClientRect(Handle, out rect) ? rect.Right - rect.Left : ClientSize.Width;
+                    Columns[0].Width = Math.Max(1, width - DpiMetrics.Px(this, 2));
+                }
             }
             finally { fittingColumn = false; }
         }
@@ -294,6 +302,15 @@ namespace SlotsInstaller
             // The owner-drawn library rail is part of every row. A native
             // scroll can move old pixels without calling DrawSubItem again.
             if (scroll && IsHandleCreated && !IsDisposed) Invalidate();
+            if ((kind == 0x0F || kind == 0x318) && Columns.Count == 1 && View == View.Details && !VirtualMode) CoverColumnEdge(kind == 0x318 ? message.WParam : IntPtr.Zero);
+        }
+        // 1.8: the dark theme draws the column's right edge below the last row, a thin line in every short list
+        private void CoverColumnEdge(IntPtr dc)
+        {
+            if (!IsHandleCreated || IsDisposed) return;
+            int top = Items.Count == 0 ? 0 : GetItemRect(Items.Count - 1).Bottom, left = Columns[0].Width - 3;
+            if (top >= ClientSize.Height || left < 0) return;
+            using (Graphics g = dc == IntPtr.Zero ? Graphics.FromHwnd(Handle) : Graphics.FromHdc(dc)) using (Brush back = new SolidBrush(BackColor)) g.FillRectangle(back, left, Math.Max(0, top), 6, ClientSize.Height - top);
         }
     }
 
@@ -417,6 +434,9 @@ namespace SlotsInstaller
             options[index] = text; Descriptions[index] = description ?? ""; Invalidate(); AccessibilityNotifyClients(AccessibleEvents.NameChange, index);
         }
         internal readonly string[] Descriptions = { "", "" };
+        // 1.8: the side under the mouse (-1: none): its description is the hover text (MainFormModeNotice.cs)
+        internal int HoverIndex { get { return hover; } }
+        internal event EventHandler HoverChanged;
         internal int SelectedIndex { get { return selected; } set { int v = Math.Max(0, Math.Min(1, value)); if (v == selected) return; selected = v; Invalidate(); AccessibilityNotifyClients(AccessibleEvents.StateChange, 0); AccessibilityNotifyClients(AccessibleEvents.StateChange, 1); } }
         internal bool Locked { get { return locked; } set { if (locked == value) return; locked = value; Cursor = value ? Cursors.Default : Cursors.Hand; Invalidate(); } }
         internal Rectangle SegmentBounds(int index) { int half = Width / 2; return index == 0 ? new Rectangle(0, 0, half, Height) : new Rectangle(half, 0, Width - half, Height); }
@@ -428,7 +448,7 @@ namespace SlotsInstaller
         }
         private int Px(int logical) { return DpiMetrics.Px(this, logical); }
         protected override void OnMouseDown(MouseEventArgs e) { base.OnMouseDown(e); if (CanFocus) Focus(); if (e.Button == MouseButtons.Left) Choose(e.X < Width / 2 ? 0 : 1); }
-        protected override void OnMouseMove(MouseEventArgs e) { base.OnMouseMove(e); int h = e.X < Width / 2 ? 0 : 1; if (h != hover) { hover = h; Invalidate(); } }
+        protected override void OnMouseMove(MouseEventArgs e) { base.OnMouseMove(e); int h = e.X < Width / 2 ? 0 : 1; if (h != hover) { hover = h; Invalidate(); var handler = HoverChanged; if (handler != null) handler(this, EventArgs.Empty); } }
         protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); hover = -1; Invalidate(); }
         protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); Invalidate(); }
         protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); Invalidate(); }
