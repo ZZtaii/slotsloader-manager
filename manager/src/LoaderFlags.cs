@@ -40,6 +40,8 @@ namespace SlotsInstaller
         // as chosen in the Manager and not written to the game folder yet; null once written. Not a standing choice:
         // the game's own "Outfit Others See" row, when shown, writes the same key, and the last change wins.
         public string OthersSeePending;
+        // 30 Dec 2026: how often each of the five outfits comes up with Random, changed here and not written yet; null once written.
+        public int[] OthersSeeChancesPending;
     }
 
     // One thing a suite-line Slots Loader adds to the game's menus: its name on the command line, its key in the
@@ -94,7 +96,7 @@ namespace SlotsInstaller
         internal bool InMore { get { return IsRow && Array.IndexOf(Shown.Where(m => m.IsRow).ToArray(), this) >= AlwaysShown; } }
         // The outfit other players see (LoaderFlags.OthersSee): not a menu addition, but shown the same way.
         internal const string OthersSeeId = "others-see", OthersSeeLabel = "Outfit other players see";
-        internal const string OthersSeeAbout = "Other players see a game outfit in place of your extra outfit: DriveTech (Outfit 1 if the fighter has none), or Outfit 1. DriveTech until you choose.";
+        internal const string OthersSeeAbout = "Other players see this game outfit in place of your extra outfit. If you don't own it for a fighter, they see Outfit 1. Random picks one you own.";
         internal static LoaderMenu ById(string id) { return All.FirstOrDefault(m => String.Equals(m.Id, id, StringComparison.OrdinalIgnoreCase)); }
     }
 
@@ -122,10 +124,56 @@ namespace SlotsInstaller
         // Keys an earlier build of this Manager wrote and no loader reads any more: taken out of the plugin's settings.json
         // again ("menu_nsfw_row": the switch of the Display NSFW Outfits row, trial builds of 12 Nov 2026 only).
         internal static readonly string[] RetiredMenuKeys = { "menu_nsfw_row" };
-        // "Outfit Others See" (the plugin's settings.json, read at the game's start): "DriveTech" in any case is DriveTech,
-        // every other text and a missing key are Outfit 1, as the plugin reads it.
-        internal const string OthersSeeKey = "online_outfit", OthersSeeOutfit1 = "Outfit 1", OthersSeeDriveTech = "DriveTech";
-        internal static string OthersSeeValue(string text) { return String.Equals((text ?? "").Trim(), OthersSeeDriveTech, StringComparison.OrdinalIgnoreCase) ? OthersSeeDriveTech : OthersSeeOutfit1; }
+        // "Outfit Others See" (the plugin's settings.json, read at the game's start): "Outfit 1" to "Outfit 4", "DriveTech" or "Random" in
+        // any case, every other text and a missing key are Outfit 1, as the plugin reads it (carrier.hpp wanted_of). For a fighter
+        // whose outfit the account doesn't own the plugin sends Outfit 1.
+        internal const string OthersSeeKey = "online_outfit", OthersSeeOutfit1 = "Outfit 1", OthersSeeDriveTech = "DriveTech", OthersSeeRandom = "Random";
+        internal static readonly string[] OthersSeeChoices = { OthersSeeOutfit1, "Outfit 2", "Outfit 3", "Outfit 4", OthersSeeDriveTech, OthersSeeRandom };
+        internal static string OthersSeeValue(string text)
+        {
+            string plain = (text ?? "").Replace(" ", "");
+            return OthersSeeChoices.FirstOrDefault(c => String.Equals(c.Replace(" ", ""), plain, StringComparison.OrdinalIgnoreCase)) ?? OthersSeeOutfit1;
+        }
+        // Random (30 Dec 2026, the user: "allow to set probabilities too"): the plugin draws one of the five after each online set;
+        // this key holds how often each comes up, Outfit 1 to 4 then DriveTech (0 never; none in the file: 1 each; carrier.hpp chances_of).
+        internal const string OthersSeeChancesKey = "online_outfit_chances";
+        internal static int OthersSeeDrawn { get { return OthersSeeChoices.Length - 1; } }
+        internal static int[] OthersSeeChancesValue(object value)
+        {
+            int[] chances = Enumerable.Repeat(1, OthersSeeDrawn).ToArray(); var list = value as System.Collections.IList;
+            for (int i = 0; list != null && i < chances.Length && i < list.Count; i++) if (list[i] is int) chances[i] = Math.Max(0, Math.Min(RandomList.MaxRepeat, (int)list[i]));
+            return chances;
+        }
+        internal static int[] OthersSeeChances(string gameRoot, string dataDir)
+        {
+            int[] pending = Load(dataDir).OthersSeeChancesPending;
+            if (pending != null) return OthersSeeChancesValue(pending);
+            try
+            {
+                string path = String.IsNullOrEmpty(gameRoot) ? null : Path.Combine(gameRoot, PluginSettingsRelative); object v = null;
+                Dictionary<string, object> o = path != null && File.Exists(path) ? Parse(File.ReadAllText(path, Encoding.UTF8).TrimStart('\uFEFF')) : null;
+                if (o != null) o.TryGetValue(OthersSeeChancesKey, out v);
+                return OthersSeeChancesValue(v);
+            }
+            catch (Exception ex) { if (ex is IOException || ex is UnauthorizedAccessException) return OthersSeeChancesValue(null); throw; }
+        }
+        // Outfit 2, 3, 4 and Random (29, 30 Dec 2026): only a plugin that holds this text knows them; an older one takes them as Outfit 1.
+        internal const string OthersSeeMark = "SF6-OTHERS-SEE-OUTFITS-2";
+        internal static bool OthersSeeNew(string value) { return value != OthersSeeOutfit1 && value != OthersSeeDriveTech; }
+        private static volatile Tuple<string, bool> othersSeeKnown;   // the plugin file it was read from (path, size, time) and the answer, in one piece: two threads ask
+        internal static bool KnowsOutfits(string gameRoot)
+        {
+            try
+            {
+                string dll = Path.Combine(gameRoot, LoaderCostumePak.PluginPath.Replace('/', Path.DirectorySeparatorChar)); var info = new FileInfo(dll);
+                if (!info.Exists) return false;
+                string stamp = dll + "|" + info.Length + "|" + info.LastWriteTimeUtc.Ticks;
+                Tuple<string, bool> known = othersSeeKnown;
+                if (known == null || known.Item1 != stamp) othersSeeKnown = known = Tuple.Create(stamp, OutfitLinks.Holds(dll, OthersSeeMark));
+                return known.Item2;
+            }
+            catch (Exception ex) { if (ex is OutOfMemoryException) throw; Program.Log(ex); return false; }
+        }
         // The user, 13 Nov 2026: "by default, let the outfits others see as drive tech". The loader's own default is
         // Outfit 1 (a file without the key), so for a loader it installed the Manager writes DriveTech into a settings.json
         // that has no "online_outfit" key at all (Apply). A key that is there, whoever wrote it, is never replaced by this.
@@ -203,11 +251,12 @@ namespace SlotsInstaller
                 // The update check: always off, never a choice.
                 changed |= Sync(Path.Combine(gameRoot, UpdateStateRelative), gameRoot, loader || core,
                     new[] { new KeyValuePair<string, bool>(UpdateKey, false), new KeyValuePair<string, bool>(UpdateManagedKey, false) });
-                changed |= Sync(Path.Combine(gameRoot, PluginSettingsRelative), gameRoot, loader, MenuKeys(want), RetiredMenuKeys, new[] { OthersSeeKey, LoaderMenu.OnlineDamageKey });
-                if (loader && want.OnlineDamage != null && Read(Path.Combine(gameRoot, PluginSettingsRelative), LoaderMenu.OnlineDamageKey) == want.OnlineDamage) { want.OnlineDamage = null; Save(dataDir, want); }   // written: the file is the truth from now on
+                changed |= Sync(Path.Combine(gameRoot, PluginSettingsRelative), gameRoot, loader, MenuKeys(want), RetiredMenuKeys, new[] { OthersSeeKey, OthersSeeChancesKey, LoaderMenu.OnlineDamageKey });
+                if (loader && want.OnlineDamage != null && Read(Path.Combine(gameRoot, PluginSettingsRelative), LoaderMenu.OnlineDamageKey) == want.OnlineDamage) Written(dataDir, now => { if (now.OnlineDamage == want.OnlineDamage) now.OnlineDamage = null; });   // written: the file is the truth from now on
                 try { changed |= ModSuite.ApplySwitches(gameRoot, dataDir, state); }   // 25 Dec 2026: the Mod Suite's own switches
                 catch (Exception ex) { if (ex is OutOfMemoryException) throw; Program.LogLine("Mod Suite switches not written (" + ex.GetType().Name + ": " + ex.Message + ")."); }
                 string pluginSettings = Path.Combine(gameRoot, PluginSettingsRelative);
+                if (loader && want.OthersSeeChancesPending != null) changed |= WriteChances(pluginSettings, dataDir, want);
                 if (loader && want.OthersSeePending != null) changed |= WriteOthersSee(pluginSettings, dataDir, want);
                 else if (loader && !HasKey(pluginSettings, OthersSeeKey)) changed |= WriteOthersSee(pluginSettings, OthersSeeDefault);   // the Manager's default, once: the key is there from then on
                 return changed;
@@ -239,16 +288,25 @@ namespace SlotsInstaller
         {
             bool? wrote = WriteOthersSeeText(path, OthersSeeValue(want.OthersSeePending));
             if (wrote == null) return false;
-            want.OthersSeePending = null;
-            Save(dataDir, want);
+            Written(dataDir, now => { if (now.OthersSeePending == want.OthersSeePending) now.OthersSeePending = null; });
             return wrote.Value;
         }
+        private static bool WriteChances(string path, string dataDir, LoaderFlagChoices want)
+        {
+            bool? wrote = WriteValue(path, OthersSeeChancesKey, OthersSeeChancesValue(want.OthersSeeChancesPending));
+            if (wrote == null) return false;
+            Written(dataDir, now => { if (now.OthersSeeChancesPending != null && now.OthersSeeChancesPending.SequenceEqual(want.OthersSeeChancesPending)) now.OthersSeeChancesPending = null; });
+            return wrote.Value;
+        }
+        // The change is in the game's file: it waits no longer. Read again: Apply can take a while, and a click meanwhile is a newer change.
+        private static void Written(string dataDir, Action<LoaderFlagChoices> done) { LoaderFlagChoices now = Load(dataDir); done(now); Save(dataDir, now); }
         private static bool WriteOthersSee(string path, string value) { return WriteOthersSeeText(path, value) == true; }
         // True: the file was written; false: it already said so; null: it is not a settings object (left alone).
-        private static bool? WriteOthersSeeText(string path, string value)
+        private static bool? WriteOthersSeeText(string path, string value) { return WriteValue(path, OthersSeeKey, value); }
+        private static bool? WriteValue(string path, string key, object value)
         {
             string text = File.Exists(path) ? File.ReadAllText(path, Encoding.UTF8) : null;
-            string next = WithText(text, OthersSeeKey, value);
+            string next = value is int[] ? WithNumbers(text, key, (int[])value) : WithText(text, key, (string)value);
             if (next == null) return null;
             if (next == text) return false;
             Safety.NoReparseChain(path);
@@ -329,7 +387,14 @@ namespace SlotsInstaller
             if (value == null || !Regex.IsMatch(value, "^[A-Za-z0-9 ]*$")) throw new ArgumentException("A plain text is needed.", "value");
             return WithValues(text, new[] { new KeyValuePair<string, object>(key, value) });
         }
-        // What WithKeys and WithText share. A value is a bool or a plain text (nothing to escape). A key that already has
+        internal static string WithNumbers(string text, string key, int[] value) { return WithValues(text, new[] { new KeyValuePair<string, object>(key, value) }); }
+        // A value of the file is the one wanted (a list of numbers is read as object[])
+        private static bool Same(object read, object wanted)
+        {
+            var numbers = wanted as int[]; var list = read as System.Collections.IList;
+            return numbers == null ? Object.Equals(read, wanted) : list != null && list.Count == numbers.Length && !numbers.Where((n, i) => !Object.Equals(list[i], n)).Any();
+        }
+        // What WithKeys, WithText and WithNumbers share. A value is a bool, a plain text (nothing to escape) or whole numbers. A key that already has
         // a value of the same kind has it replaced in place; a new key goes first, in the file's own indentation. The
         // edit is checked by reading it back: when it does not give the wanted object, the whole object is written again
         // (layout lost, keys kept). Null: `text` is not a JSON object.
@@ -341,19 +406,20 @@ namespace SlotsInstaller
             if (before == null) return null;
             var expected = new HashSet<string>(before.Keys);
             if (before.Count == 0) t = "{\n}\n";
-            Func<object, string> json = v => v is bool ? ((bool)v ? "true" : "false") : "\"" + (string)v + "\"";
-            if (values.All(kv => { object v; return before.TryGetValue(kv.Key, out v) && Object.Equals(v, kv.Value); })) return text;   // already so: the file as it is
+            Func<object, string> json = v => v is int[] ? "[" + String.Join(", ", (int[])v) + "]" : v is bool ? ((bool)v ? "true" : "false") : "\"" + (string)v + "\"";
+            if (values.All(kv => { object v; return before.TryGetValue(kv.Key, out v) && Same(v, kv.Value); })) return text;   // already so: the file as it is
             foreach (KeyValuePair<string, object> kv in values)
             {
                 object old;
                 if (before.TryGetValue(kv.Key, out old))
                 {
-                    if (Object.Equals(old, kv.Value)) continue;
+                    if (Same(old, kv.Value)) continue;
                     string key = "\"" + Regex.Escape(kv.Key) + "\"\\s*:\\s*";
                     Match m = old is bool && kv.Value is bool ? Regex.Match(t, "(" + key + ")(true|false)\\b")
+                        : kv.Value is int[] ? Regex.Match(t, "(" + key + ")(\\[[^\\[\\]{}\"]*\\])")
                         : old is string && kv.Value is string ? Regex.Match(t, "(" + key + "\")((?:[^\"\\\\]|\\\\.)*)\"") : Match.Empty;
                     if (!m.Success) { t = null; break; }   // another type, or not where the pattern looks: rebuilt below
-                    string replaced = kv.Value is bool ? json(kv.Value) : (string)kv.Value;
+                    string replaced = !(kv.Value is string) ? json(kv.Value) : (string)kv.Value;
                     t = t.Substring(0, m.Groups[2].Index) + replaced + t.Substring(m.Groups[2].Index + m.Groups[2].Length);
                     continue;
                 }
@@ -364,7 +430,7 @@ namespace SlotsInstaller
                 before[kv.Key] = kv.Value; expected.Add(kv.Key);
             }
             Dictionary<string, object> after = t == null ? null : Parse(t);
-            if (after != null && after.Count == expected.Count && expected.All(after.ContainsKey) && values.All(kv => { object v; return after.TryGetValue(kv.Key, out v) && Object.Equals(v, kv.Value); })) return t;
+            if (after != null && after.Count == expected.Count && expected.All(after.ContainsKey) && values.All(kv => { object v; return after.TryGetValue(kv.Key, out v) && Same(v, kv.Value); })) return t;
             Dictionary<string, object> whole = (text ?? "").Trim().Length == 0 ? new Dictionary<string, object>() : Parse(text.TrimStart('\uFEFF'));
             if (whole == null) return null;
             foreach (KeyValuePair<string, object> kv in values) whole[kv.Key] = kv.Value;
@@ -445,10 +511,10 @@ namespace SlotsInstaller
                     else if (args[i] == "--others-see" && i + 1 < args.Length)
                     {
                         string seen = args[++i].Replace(" ", "").Replace("-", "").ToLowerInvariant();
-                        if (seen != "outfit1" && seen != "drivetech") throw new ArgumentException("--others-see takes outfit1 or drivetech.");
-                        othersSee = seen == "drivetech" ? LoaderFlags.OthersSeeDriveTech : LoaderFlags.OthersSeeOutfit1;
+                        othersSee = LoaderFlags.OthersSeeChoices.FirstOrDefault(c => c.Replace(" ", "").ToLowerInvariant() == seen);
+                        if (othersSee == null) throw new ArgumentException("--others-see takes outfit1, outfit2, outfit3, outfit4, drivetech or random.");
                     }
-                    else throw new ArgumentException("Unknown option: " + args[i] + ". Use --game <folder>, --menus on|off, --show <names>, --hide <names> (" + names + "), --others-see outfit1|drivetech.");
+                    else throw new ArgumentException("Unknown option: " + args[i] + ". Use --game <folder>, --menus on|off, --show <names>, --hide <names> (" + names + "), --others-see outfit1|outfit2|outfit3|outfit4|drivetech|random.");
                 }
             }
             catch (ArgumentException ex) { Console.Error.WriteLine(ex.Message); return 2; }
@@ -474,7 +540,8 @@ namespace SlotsInstaller
                 string settings = Path.Combine(engine.GameRoot, LoaderFlags.PluginSettingsRelative);
                 foreach (LoaderMenu m in LoaderMenu.Shown)
                     Console.WriteLine("  " + m.Id.PadRight(17) + (LoaderFlags.IsOn(m, choices, engine.GameRoot) ? "on " : "off") + " · " + InGame(LoaderFlags.Read(settings, m.Key)) + (m.Unchosen != null && m.Unchosen(choices) ? ", not chosen here" : "") + " · " + m.Label);
-                if (loader) Console.WriteLine("Other players see your extra outfits as: " + LoaderFlags.OthersSee(engine.GameRoot, engine.DataDir) + (LoaderFlags.Load(engine.DataDir).OthersSeePending != null ? " · not written yet" : ""));
+                string sees = loader ? LoaderFlags.OthersSee(engine.GameRoot, engine.DataDir) : null;
+                if (loader) Console.WriteLine("Other players see your extra outfits as: " + sees + (LoaderFlags.OthersSeeNew(sees) && !LoaderFlags.KnowsOutfits(engine.GameRoot) ? " · Outfit 1 with the installed Slotsloader, which is too old for it" : "") + (LoaderFlags.Load(engine.DataDir).OthersSeePending != null ? " · not written yet" : ""));
                 Console.WriteLine("Update check inside the game: always off · " + InGame(LoaderFlags.Read(Path.Combine(engine.GameRoot, LoaderFlags.UpdateStateRelative), LoaderFlags.UpdateKey)));
                 Console.WriteLine(loader ? "Slots Loader of the SF6 Mod Suite line installed by this Manager" + (core ? ", with the Native Core." : ".")
                     : core ? "Native Core installed by this Manager; the installed Slotsloader adds no menus."

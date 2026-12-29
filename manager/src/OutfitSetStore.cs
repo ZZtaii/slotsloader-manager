@@ -60,6 +60,7 @@ namespace SlotsInstaller
         internal int Copied;
         // 1.0.10: those entries (outfits, then replacements), each with its size and why it has no library mod.
         internal List<OutfitSetCopy> Copies=new List<OutfitSetCopy>();
+        internal List<PresetItem> Items=new List<PresetItem>();   // 1.8: its mods, outfits first (OutfitSetEdit.cs)
     }
     internal sealed class OutfitSetCopy { internal string Name, Reason; internal long Bytes; }
     internal sealed class OutfitSetListing
@@ -151,13 +152,13 @@ namespace SlotsInstaller
         internal static OutfitSetInfo CreatePreset(string costumeRoot,string name,PresetScope scope,ReplaceEngine engine,List<LibraryMod> library) { return CreatePreset(costumeRoot,name,scope,engine,true,library); }
         // Tests: the 2.4.1 format (v1/v2, everything copied).
         internal static OutfitSetInfo CreateCopyPreset(string costumeRoot,string name,PresetScope scope,ReplaceEngine engine) { return CreatePreset(costumeRoot,name,scope,engine,false,null); }
-        private static OutfitSetInfo CreatePreset(string costumeRoot,string name,PresetScope scope,ReplaceEngine engine,bool pointers,List<LibraryMod> library)
+        private static OutfitSetInfo CreatePreset(string costumeRoot,string name,PresetScope scope,ReplaceEngine engine,bool pointers,List<LibraryMod> library,string replacesId=null)
         {
             if (PresetScopes.Replacements(scope) && engine==null) throw new IOException("Replacements can't be saved without the game folder.");
             using (Installer.AcquireMutation(costumeRoot))
             {
                 string root=Root(costumeRoot); name=SetName(name);
-                if (List(root).Entries.Any(e=>e.Kind==OutfitSetKind.Preset && String.Equals(e.Name,name,StringComparison.OrdinalIgnoreCase)))
+                if (List(root).Entries.Any(e=>e.Kind==OutfitSetKind.Preset && e.Id!=replacesId && String.Equals(e.Name,name,StringComparison.OrdinalIgnoreCase)))
                     throw new IOException("A preset with that name already exists. Choose another name.");
                 if (pointers) Relink(root,scope,engine,library);
                 List<InstalledOutfit> enabled=PresetScopes.Outfits(scope) ? Installer.ListInstalled(root).Where(o=>o.Enabled).ToList() : new List<InstalledOutfit>();
@@ -386,7 +387,7 @@ namespace SlotsInstaller
             using (Installer.AcquireMutation(costumeRoot))
             {
                 string root=Root(costumeRoot); OutfitSetRecord record=Snapshot(root,selected);
-                var result=new OutfitSetRestoreResult(); var missing=new List<OutfitSetItem>(); var taken=new List<OutfitSetItem>();
+                var result=new OutfitSetRestoreResult(); var missing=new List<OutfitSetItem>(); var taken=new List<OutfitSetItem>(); var back=new List<InstalledOutfit>();
                 bool v3=record.Pointers!=null;
                 bool outfits=PresetScopes.Outfits(scope), replacements=PresetScopes.Replacements(scope) && record.Replacements!=null && record.Replacements.Mods.Count>0;
                 bool listedReplacements=v3 && PresetScopes.Replacements(scope) && record.Pointers.Replacements.Count>0;
@@ -395,7 +396,11 @@ namespace SlotsInstaller
                     foreach (OutfitSetItem item in record.Entries)
                     {
                         string destination=Destination(root,item); Safety.NoReparseChain(destination);
-                        if (!Exists(destination)) missing.Add(item);
+                        // 1.8: installed, but turned off (a switch does that): it goes back on
+                        InstalledOutfit off=Exists(destination) || record.Kind!=OutfitSetKind.Preset.ToString() || !item.Managed ? null : InstalledCopy(selected.Folder,item,Installer.ListInstalled(root).Where(o=>!o.Enabled));
+                        if (off!=null) back.Add(off);
+                        else if (!Exists(destination) && record.Kind==OutfitSetKind.Preset.ToString() && OtherVersion(item,Installer.ListInstalled(root))!=null) { result.Notes.Add(OutfitLabel(item)+": "+OtherWhy+"."); taken.Add(item); }
+                        else if (!Exists(destination)) missing.Add(item);
                         else if (WholeToCompare(destination,item) && Matches(Inventory(destination,item.Directory,true),item,true)) result.Skipped++;
                         else if (v3) { result.Notes.Add(item.RelativePath+": a different outfit is installed there; left as is."); taken.Add(item); }
                         else throw new IOException("A different outfit already exists at "+item.RelativePath+". Nothing was restored.");
@@ -405,7 +410,7 @@ namespace SlotsInstaller
                 {
                     List<OutfitSetReplacement> saved=record.Replacements.Mods;
                     PresetReplacementPlan done;
-                    result.ReplaceMessage=engine.RestorePresetReplacements(saved.Select(r=>r.Mod).ToList(),delegate(int i,string storeDir)
+                    result.ReplaceMessage=engine.RestorePresetReplacements(AsInstalled(engine,saved),delegate(int i,string storeDir)
                     {
                         OutfitSetItem item=ReplacementItem(saved[i]);
                         Copy(ReplacementPayload(selected.Folder,saved[i]),storeDir,item);
@@ -413,14 +418,18 @@ namespace SlotsInstaller
                     result.ReplacementsRestored=done.Missing.Count; result.ReplacementsSkipped=done.Identical.Count;
                     result.ReplacementConflicts=done.Conflicts.Select(i=>saved[i].Mod.Name).ToList();
                     copied=done;
+                    ReplaceState now=engine.LoadState();   // 1.8: identical, but turned off
+                    List<string> off=now.ModsOff!=null ? new List<string>() : done.Matched.Values.Where(id=>now.Find(id)!=null && !now.Find(id).Enabled).ToList();
+                    if (off.Count>0) { result.ReplacementsSkipped-=off.Count; TurnOn(engine,off,result); }
                 }
                 var listed=new Dictionary<int,string>();
                 if (listedReplacements) RestorePointers(root,record,false,true,engine,sevenZip,result,listed);
                 // 1.0.8: listed and copied replacements back in the preset's one saved priority order.
                 if (v3 && PresetScopes.Replacements(scope) && (listed.Count>0 || (copied!=null && copied.Created.Count>0))) ArrangeReplacements(record,copied,listed,engine,result);
+                foreach (InstalledOutfit o in back) { Installer.SetEnabled(o,root,true); result.Restored++; }
                 if (missing.Count>0)
                 {
-                    List<OutfitSetItem> considered=record.Entries.Where(e=>!taken.Contains(e)).ToList();
+                    List<OutfitSetItem> considered=record.Entries.Where(e=>!taken.Contains(e) && !back.Any(o=>o.Id==e.ManagedId || AtPlace(o,e.RelativePath.Split('/')[0],e.RelativePath.Split('/')[1]))).ToList();
                     if (v3)
                     {
                         try { RestoreOutfits(root,selected,record,considered,missing,result); }
@@ -436,6 +445,28 @@ namespace SlotsInstaller
                 }
                 if (v3 && outfits) RestorePointers(root,record,true,false,null,sevenZip,result,null);
                 return result;
+            }
+        }
+        // The saved replacements to compare with what is installed: a PAK mod whose patch number moved since is still that mod.
+        private static List<ReplaceMod> AsInstalled(ReplaceEngine engine,List<OutfitSetReplacement> saved)
+        {
+            List<ReplaceMod> mods=engine.LoadState().Mods; var used=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            return saved.Select(r=>
+            {
+                if (!r.Mod.Files.Any(f=>ReplaceEngine.IsPatchPakPath(f.Path)) || mods.Any(m=>ReplaceEngine.SameFiles(m,r.Mod))) return r.Mod;
+                return mods.Where(m=>m.PresetLayer==r.Mod.PresetLayer && !used.Contains(m.Id) && SameContents(m,r.Mod)).OrderBy(m=>m.Enabled ? 0 : 1).Take(1).Where(m=>used.Add(m.Id)).FirstOrDefault() ?? r.Mod;
+            }).ToList();
+        }
+        // Replacements of a preset that are installed but off go on, in one change; one that can't is named and stays off.
+        private static void TurnOn(ReplaceEngine engine,List<string> ids,OutfitSetRestoreResult result)
+        {
+            if (ids.Count==0) return;
+            try { engine.TurnOnAgain(ids); result.ReplacementsRestored+=ids.Count; }
+            catch (Exception ex)
+            {
+                if (Fatal(ex)) throw; Program.Log(ex);
+                if (ids.Count>1) { foreach (string id in ids) TurnOn(engine,new List<string> {id},result); return; }
+                ReplaceMod mod=engine.LoadState().Find(ids[0]); result.Notes.Add((mod==null ? ids[0] : mod.Name)+": not restored. "+ex.Message);
             }
         }
         // `considered`: the saved entries checked again before publishing (v3 leaves out those whose place is taken).
@@ -484,7 +515,7 @@ namespace SlotsInstaller
                             throw;
                         }
                     }
-                    result.Restored=moved.Count;
+                    result.Restored+=moved.Count;
                     // 2.4.1 history: a removed set (Undo, Recovery) comes back as recover; a preset's outfits as installs.
                     bool removedSet=record.Kind==OutfitSetKind.Removed.ToString();
                     foreach (OutfitSetItem item in missing) OutfitHistory.Restored(removedSet ? HistoryKinds.Recover : HistoryKinds.Install,Destination(root,item),item.RelativePath,item.Managed,removedSet ? "" : "from preset “"+record.Name+"”");
@@ -637,7 +668,7 @@ namespace SlotsInstaller
             return new OutfitSetInfo {Folder=folder,Id=record.Id,Name=record.Name,Kind=(OutfitSetKind)Enum.Parse(typeof(OutfitSetKind),record.Kind),CreatedUtc=DateTime.Parse(record.CreatedUtc,CultureInfo.InvariantCulture,DateTimeStyles.RoundtripKind).ToUniversalTime(),
                 Bytes=record.Entries.Sum(e=>e.Files.Sum(f=>f.Length))+mods.Sum(r=>r.Mod.Files.Sum(f=>f.Size))+(p==null ? 0 : RecordBytes(text)),OutfitCount=outfits.Count,Outfits=outfits,ManifestText=text,
                 Scope=PresetScopes.Of(outfits.Count>0,replacements.Count>0),ReplacementCount=replacements.Count,Replacements=replacements,ReplacementMethod=record.Replacements==null ? "" : record.Replacements.Method ?? "",
-                Pointers=p!=null,Copied=p==null ? 0 : record.Entries.Count+mods.Count,Copies=copies};
+                Pointers=p!=null,Copied=p==null ? 0 : record.Entries.Count+mods.Count,Copies=copies,Items=ItemsOf(record)};
         }
         // The saved reason when the record kept one per copy, else `fallback`.
         private static string CopyReason(List<string> saved,int index,int count,string fallback)
@@ -665,7 +696,7 @@ namespace SlotsInstaller
                 try
                 {
                     if (engine==null) throw new IOException("No game folder.");
-                    PresetReplacementPlan plan=engine.PlanPresetReplacements(saved);
+                    PresetReplacementPlan plan=engine.PlanPresetReplacements(AsInstalled(engine,record.Replacements.Mods));
                     preview.AddReplacements.AddRange(plan.Missing.Select(i=>saved[i].Name));
                     preview.SameReplacements.AddRange(plan.Identical.Select(i=>saved[i].Name));
                     preview.ConflictReplacements.AddRange(plan.Conflicts.Select(i=>saved[i].Name));

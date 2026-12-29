@@ -376,7 +376,7 @@ namespace SlotsInstaller
                     if (m.SelectedIds == null || m.SelectedIds.Any(id => own.Package.Find(id) == null) || menuIds.Any(id => !m.SelectedIds.Contains(id, StringComparer.OrdinalIgnoreCase)))
                         throw new IOException("the outfit's own mod no longer has the options it was installed with");
                     var menu = new List<KeyValuePair<PartGraft, bool>>();
-                    foreach (ModComponent c in Composer.Plan(own.Package, m.SelectedIds).Layers.Where(c => menuIds.Contains(c.Id)))
+                    foreach (ModComponent c in Composer.Plan(own.Package, m.SelectedIds, false, FighterSplit.CodeOf(m.Character)).Layers.Where(c => menuIds.Contains(c.Id)))
                     {
                         var g = new PartGraft { SourcePath = m.SourcePath, Mod = own.Package.Name ?? "", SelectedIds = new List<string> { c.Id }, Options = new List<string> { c.Name }, Files = c.Assets.Select(a => a.DestinationPath).Distinct(StringComparer.OrdinalIgnoreCase).ToList() };
                         menuParts.Add(g); menu.Add(new KeyValuePair<PartGraft, bool>(g, true));
@@ -397,7 +397,7 @@ namespace SlotsInstaller
                     if (selected.Any(id => own.Package.Find(id) == null)) throw new IOException("the outfit's own mod no longer has the options it was installed with");
                     selected = selected.Where(id => !menuIds.Contains(id)).ToList();   // the options switched in the game are parts
                     if (selected.Count == 0) throw new IOException("every option of the outfit is switched in the game, none is its own");
-                    CompositionPlan plan = Composer.Plan(own.Package, selected);
+                    CompositionPlan plan = Composer.Plan(own.Package, selected, false, FighterSplit.CodeOf(m.Character));
                     var ownFiles = new Dictionary<string, PlannedFile>(StringComparer.OrdinalIgnoreCase);
                     foreach (var kv in plan.Files) ownFiles[Norm(kv.Key)] = kv.Value;
                     if (ownFiles.Count == 0 || !new HashSet<string>(recorded.Keys, StringComparer.OrdinalIgnoreCase).SetEquals(ownFiles.Keys.Concat(owner.Keys)))

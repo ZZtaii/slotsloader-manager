@@ -133,7 +133,8 @@ namespace SlotsInstaller
 
     internal sealed class PortraitReport
     {
-        internal string Cache = "none";            // hit, miss, stale, none (no game folder), deferred
+        internal string Cache = "none";            // hit, miss, stale, none (no game folder), deferred, current (1.8: the tiles already show it)
+        internal string Shown = "";                // 1.8: what the tiles show after this load (identity and portrait mod)
         internal string Identity = "", Error = "";
         internal int PakCount;
         internal long OpenMs, ResolveMs, TotalMs;
@@ -144,12 +145,12 @@ namespace SlotsInstaller
     }
 
     // Fighter portraits for the Filters panel: the character-select face of each fighter, read from the
-    // user's own game PAKs (never shipped), cropped to a 5:7 tile and cached as PNG in Data\portraits\v1,
-    // keyed by the identity of every PAK. Also the stage names of the game's stage-name message file.
+    // user's own game PAKs or loose files (never shipped), cropped to a square tile and cached as PNG in Data\portraits\v2,
+    // keyed by the identity of every PAK and loose portrait. Also the stage names of the game's stage-name message file.
     internal static class FighterPortraits
     {
-        internal const string CacheVersion = "v1", ManifestFormat = "slotsloader-portraits-v1";
-        internal const int TileWidth = 300, TileHeight = 420;   // 5:7
+        internal const string CacheVersion = "v2", ManifestFormat = "slotsloader-portraits-v2";
+        internal const int TileWidth = 448, TileHeight = 448;   // 1.8: square, a face as a whole for the shorter cards (v1: 5:7)
         internal const string Root = "natives/stm/product/gui/data/character_image/";
         internal const string StageMessagePath = "natives/stm/product/message/cmn/001/wordlist/stagenamemessage.msg.";
         // Candidate kinds in order; {id} = three-digit fighter code. The first hit wins.
@@ -186,14 +187,19 @@ namespace SlotsInstaller
         // older fighters the original "caracterselect" spelling first.
         internal static List<KeyValuePair<string, string>> Candidates(string id, IList<string> versions)
         {
-            int number; Int32.TryParse(id, NumberStyles.None, CultureInfo.InvariantCulture, out number);
-            var templates = Templates.ToList();
-            if (number >= 30) { var t = templates[0]; templates[0] = templates[1]; templates[1] = t; }
             var result = new List<KeyValuePair<string, string>>();
-            foreach (string[] t in templates)
+            foreach (string[] t in Kinds(id))
                 foreach (string v in versions)
                     result.Add(new KeyValuePair<string, string>(t[0], Root + t[1].Replace("{id}", id) + ".tex." + v));
             return result;
+        }
+
+        internal static List<string[]> Kinds(string id)
+        {
+            int number; Int32.TryParse(id, NumberStyles.None, CultureInfo.InvariantCulture, out number);
+            var templates = Templates.ToList();
+            if (number >= 30) { var t = templates[0]; templates[0] = templates[1]; templates[1] = t; }
+            return templates;
         }
 
         internal static string DisplayName(string id)
@@ -272,17 +278,32 @@ namespace SlotsInstaller
         }
 
         // ---- Loading (background) ----------------------------------------------------------------------
+        // 1.8: `mod` (optional) gives its own pictures for the fighters it has (PortraitMods.cs); `shown` = the last report's
+        // Shown: nothing is read when the tiles would stay the same.
         // Calls `tile` once per fighter (with null for a name tile) as soon as its portrait is known. With a
         // valid cache only the PNGs are read. `changeInProgress` (optional) defers the read while this app is
         // changing the game's PAKs; the PAK identity is checked again afterwards and a read that overlapped a
         // change is not cached.
-        internal static PortraitReport Load(string gameRoot, IList<string> knownIds, string cacheDir, CancellationToken token, Action<PortraitInfo, Bitmap> tile, Func<bool> changeInProgress)
+        internal static PortraitReport Load(string gameRoot, IList<string> knownIds, string cacheDir, CancellationToken token, Action<PortraitInfo, Bitmap> tile, Func<bool> changeInProgress, PortraitMod mod = null, string shown = null)
         {
             var report = new PortraitReport();
+            if (mod != null && tile != null)
+            {
+                Action<PortraitInfo, Bitmap> show = tile;
+                tile = delegate(PortraitInfo info, Bitmap bitmap)
+                {
+                    Bitmap own = mod.Codes.Contains(info.Id) ? LoadPng(mod.PictureFile(info.Id)) : null;
+                    if (own != null) { if (bitmap != null) bitmap.Dispose(); bitmap = own; }
+                    show(info, bitmap);
+                };
+            }
             var clock = Stopwatch.StartNew();
             var ids = knownIds.Distinct().OrderBy(i => i, StringComparer.Ordinal).ToList();
             GamePakReader paks = GamePakReader.Open(gameRoot);
-            report.OpenMs = clock.ElapsedMilliseconds; report.PakCount = paks.Paks.Count; report.Identity = paks.Identity;
+            LoosePortraits loose = LoosePortraits.Find(paks.Paks.Count == 0 ? null : gameRoot);
+            report.OpenMs = clock.ElapsedMilliseconds; report.PakCount = paks.Paks.Count; report.Identity = paks.Identity + loose.Identity;
+            report.Shown = report.Identity + "|" + (mod == null ? "" : mod.Key);
+            if (shown != null && shown == report.Shown) { report.Cache = "current"; report.TotalMs = clock.ElapsedMilliseconds; return report; }
             if (paks.Paks.Count == 0)
             {
                 report.Cache = "none";
@@ -335,27 +356,22 @@ namespace SlotsInstaller
                 Bitmap bitmap = null;
                 foreach (var c in candidates[id])
                 {
-                    GamePakHit hit;
-                    if (!hits.TryGetValue(PakHash.PathHash(c.Value), out hit)) continue;
-                    info.Candidate = c.Key; info.Path = c.Value; info.Pak = hit.Pak.Name;
-                    try
+                    // 1.8: a loose file wins over the PAK's as in the game; with the loose file loader off the game ignores it.
+                    GamePakHit hit; bool packed = hits.TryGetValue(PakHash.PathHash(c.Value), out hit); FileInfo file; loose.Files.TryGetValue(c.Value, out file);
+                    var sources = new List<KeyValuePair<string, Func<byte[]>>>();
+                    if (packed) sources.Add(new KeyValuePair<string, Func<byte[]>>(hit.Pak.Name, delegate { return GamePakReader.Read(hit); }));
+                    if (file != null) sources.Insert(loose.Loaded ? 0 : sources.Count, new KeyValuePair<string, Func<byte[]>>(LoosePortraits.Name, delegate { return LoosePortraits.Read(file); }));
+                    foreach (var source in sources)
                     {
-                        ReTex tex = ReTex.Parse(GamePakReader.Read(hit));
-                        info.Format = tex.FormatName;
-                        if (!ReTex.Supported(tex.Format)) throw new NotSupportedException(tex.FormatName + " is not supported.");
-                        int level = tex.PickLevel(1024, 1024);
-                        int w = tex.LevelWidth(level), h = tex.LevelHeight(level);
-                        info.Size = w + "x" + h;
-                        byte[] pixels = tex.DecodeLevel(level);
-                        bitmap = CropTile(pixels, w, h, c.Key == "face" || c.Key == "battlehud");
-                        info.Status = "ok"; info.Note = "";
-                        break;
+                        info.Candidate = c.Key; info.Path = c.Value; info.Pak = source.Key;
+                        try { bitmap = Tile(source.Value(), c.Key, info); info.Status = "ok"; info.Note = ""; break; }
+                        catch (Exception ex)
+                        {
+                            if (ex is OutOfMemoryException || ex is OperationCanceledException) throw;
+                            info.Status = "error"; info.Note = ex.Message;   // try the next candidate
+                        }
                     }
-                    catch (Exception ex)
-                    {
-                        if (ex is OutOfMemoryException || ex is OperationCanceledException) throw;
-                        info.Status = "error"; info.Note = ex.Message;   // try the next candidate
-                    }
+                    if (bitmap != null) break;
                 }
                 info.Milliseconds = each.ElapsedMilliseconds;
                 if (!known && !info.Ok) continue;                     // probed code without a fighter
@@ -381,11 +397,24 @@ namespace SlotsInstaller
             else report.StageSource = "not found";
             token.ThrowIfCancellationRequested();
             // Cache only what was read from an unchanged game.
-            if ((changeInProgress != null && changeInProgress()) || !paks.StillCurrent()) { report.Discarded = true; report.TotalMs = clock.ElapsedMilliseconds; return report; }
+            if ((changeInProgress != null && changeInProgress()) || !paks.StillCurrent() || LoosePortraits.Find(gameRoot).Identity != loose.Identity) { report.Discarded = true; report.TotalMs = clock.ElapsedMilliseconds; return report; }
             foreach (var p in pending) WriteAtomic(System.IO.Path.Combine(cacheDir, p.Key.Id + ".png"), p.Value);
             WriteManifest(cacheDir, report.Identity, rows, report.StageNames, report.StageSource);
+            if (String.Equals(System.IO.Path.GetFileName(cacheDir), CacheVersion, StringComparison.OrdinalIgnoreCase)) PortraitMod.Remove(System.IO.Path.Combine(System.IO.Path.GetDirectoryName(cacheDir), "v1"));   // the 5:7 cache of 1.7 and older
             report.TotalMs = clock.ElapsedMilliseconds;
             return report;
+        }
+
+        // One picture file as a cached tile; `info` gets its size and format. Throws for anything unreadable.
+        internal static Bitmap Tile(byte[] file, string kind, PortraitInfo info)
+        {
+            ReTex tex = ReTex.Parse(file);
+            info.Format = tex.FormatName;
+            if (!ReTex.Supported(tex.Format)) throw new NotSupportedException(tex.FormatName + " is not supported.");
+            int level = tex.PickLevel(1024, 1024);
+            int w = tex.LevelWidth(level), h = tex.LevelHeight(level);
+            info.Size = w + "x" + h;
+            return CropTile(tex.DecodeLevel(level), w, h, kind == "face" || kind == "battlehud");
         }
 
         internal static Bitmap LoadPng(string path)
@@ -409,14 +438,14 @@ namespace SlotsInstaller
             catch (UnauthorizedAccessException) { return null; }
         }
 
-        // A 5:7 tile around the figure: the horizontal centre is the alpha-weighted centroid of the opaque
-        // pixels. Faces use the full height; key art an upper-body band (10%..90% of the height).
+        // A square tile around the figure: the horizontal centre is the alpha-weighted centroid of the opaque
+        // pixels. Faces use the full height; key art its upper part (8%..78% of the height: head and chest).
         internal static Bitmap CropTile(byte[] bgra, int w, int h, bool fullHeight)
         {
             double cx = AlphaCentroidX(bgra, w, h, fullHeight ? 0 : (int)(h * 0.15), fullHeight ? h : (int)(h * 0.60));
-            double ch = fullHeight ? h : h * 0.80, cw = ch * TileWidth / TileHeight;
+            double ch = fullHeight ? h : h * 0.70, cw = ch * TileWidth / TileHeight;
             if (cw > w) { cw = w; ch = cw * TileHeight / TileWidth; }
-            double x0 = Math.Max(0, Math.Min(w - cw, cx - cw / 2)), y0 = fullHeight ? 0 : Math.Max(0, Math.Min(h - ch, h * 0.10));
+            double x0 = Math.Max(0, Math.Min(w - cw, cx - cw / 2)), y0 = fullHeight ? 0 : Math.Max(0, Math.Min(h - ch, h * 0.08));
             var tile = new Bitmap(TileWidth, TileHeight, PixelFormat.Format32bppArgb);
             using (Bitmap source = ReTex.ToBitmap(bgra, w, h))
             using (var g = Graphics.FromImage(tile))

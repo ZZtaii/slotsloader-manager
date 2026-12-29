@@ -31,7 +31,7 @@ namespace SlotsInstaller
     internal static class OutfitOrder
     {
         internal const string DataRelative = @"reframework\data\SF6_Costumes_Data", StateRelative = @"reframework\data\SF6_CostumeSlots_data\state.json";
-        private static readonly Regex Block = new Regex(@"\{[^{}]*\}", RegexOptions.Singleline);
+        private static readonly Regex Block = new Regex(@"\{(?>[^{}""]|""(?:[^""\\]|\\.)*"")*\}", RegexOptions.Singleline);
         private static readonly UTF8Encoding Utf8 = new UTF8Encoding(false);
 
         private static string RegistryPath(string game) { return Path.Combine(game ?? "", DataRelative, "registry.json"); }
