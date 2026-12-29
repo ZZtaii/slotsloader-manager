@@ -177,6 +177,13 @@ bool PakReader::open(const char* path) {
         close(); return false;
     }
 
+    // (a damaged count: no memory is asked for a table the file cannot hold; the read below failed for such a file before)
+    _fseeki64(fp_, 0, SEEK_END);
+    size_ = _ftelli64(fp_);
+    if (size_ < int64_t(sizeof(hdr) + uint64_t(hdr.count) * sizeof(PakEntryDisk)) || _fseeki64(fp_, sizeof(hdr), SEEK_SET) != 0) {
+        close(); return false;
+    }
+
     // Read full entry table in one shot
     std::vector<PakEntryDisk> table(hdr.count);
     size_t table_bytes = size_t(hdr.count) * sizeof(PakEntryDisk);
@@ -289,6 +296,7 @@ int PakReader::source_of(const PakEntry& e) const {
 std::vector<uint8_t> PakReader::read_raw(const PakEntry& e) {
     if (auto* o = owner_of(e)) return o->read_raw(e);
     if (!fp_) return {};
+    if (e.compressed_size < 0 || e.compressed_size > size_) throw PakReadError(this, "an entry larger than the pak");
     std::vector<uint8_t> buf(size_t(e.compressed_size));
     _fseeki64(fp_, e.offset, SEEK_SET);
     std::fread(buf.data(), 1, buf.size(), fp_);
@@ -296,7 +304,12 @@ std::vector<uint8_t> PakReader::read_raw(const PakEntry& e) {
 }
 
 std::vector<uint8_t> PakReader::read(const PakEntry& e) {
-    return pak_decompress(read_raw(e), e.compression(), e.decompressed_size);
+    std::vector<uint8_t> raw = read_raw(e);
+    if (e.compression() != 0 && e.decompressed_size != e.compressed_size
+        && (e.decompressed_size < 0 || e.decompressed_size > (int64_t(1) << 32))) throw PakReadError(this, "an entry of an impossible size");
+    try { return pak_decompress(std::move(raw), e.compression(), e.decompressed_size); }
+    catch (const std::bad_alloc&) { throw; }   // (short of memory: not the pak's fault)
+    catch (const std::exception& x) { throw PakReadError(this, x.what()); }
 }
 
 std::vector<uint8_t> PakReader::read_head(const PakEntry& e, size_t n) {

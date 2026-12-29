@@ -116,7 +116,7 @@ cl %CF% /Fo%O%\tools\ stages\tools\stagepak.cpp %PAK% /Fe%B%\stagepak.exe %LK%
 if errorlevel 1 goto :failed
 cl %CF% /Fo%O%\tools\ stages\tools\textest.cpp %O%\stage\preview_tex.obj /Fe%B%\textest.exe %LK%
 if errorlevel 1 goto :failed
-cl %CF% /Fo%O%\tools\ stages\tools\stagetest.cpp %PAK% %O%\core\archive.obj %O%\core\patch.obj %O%\stage\stage_log.obj %O%\stage\stage_loader.obj %O%\stage\stage_classify.obj %O%\stage\preview_tex.obj %O%\stage\music_wem.obj %O%\stage\music_slots.obj %O%\stage\title_audio.obj %O%\stage\sound_mods.obj %O%\core\vfx_mods.obj %O%\core\structural_msg.obj /Fe%B%\stagetest.exe %LK% %B%\archive_deps.lib %SYSLIBS%
+cl %CF% /Fo%O%\tools\ stages\tools\stagetest.cpp %PAK% %O%\core\archive.obj %O%\core\patch.obj %O%\stage\stage_log.obj %O%\stage\stage_loader.obj %O%\stage\stage_redirect.obj %O%\stage\stage_classify.obj %O%\stage\preview_tex.obj %O%\stage\music_wem.obj %O%\stage\music_slots.obj %O%\stage\title_audio.obj %O%\stage\sound_mods.obj %O%\core\vfx_mods.obj %O%\core\structural_msg.obj /Fe%B%\stagetest.exe %LK% %B%\archive_deps.lib %SYSLIBS%
 if errorlevel 1 goto :failed
 cl %CF% /Fo%O%\tools\ stages\tools\vfxcover.cpp %PAK% %O%\core\archive.obj %O%\core\patch.obj %O%\core\vfx_mods.obj /Fe%B%\vfxcover.exe %LK% %B%\archive_deps.lib %SYSLIBS%
 if errorlevel 1 goto :failed

@@ -55,7 +55,8 @@ ownership reads are the `true owner:` lines.
    when the fighters are built: the VS screen shows Color 1).
 7. **DriveTech carrier**: "Outfit Others See" on DriveTech: a slot online goes as DriveTech only for a character whose
    DriveTech the account really owns (`carriers now ...` line, `online pick ... the network gets DriveTech`); for one it
-   does not own, Outfit 1.
+   does not own, Outfit 1. The same with Outfit 2, 3 and 4 (since 29/12/2026): a fighter whose outfit the account owns goes in it, every
+   other fighter in Outfit 1.
 8. **A stale save**: with the game closed, an older version's save holding a slot's number or an unowned outfit (or
    choose one with the plugin removed, then put it back): at launch / the first fighter profile, `online pick (safety
    net): the save held slot vNN ...` and the save gets the carrier; online the opponent never sees the number.

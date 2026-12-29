@@ -648,10 +648,10 @@ namespace {
 std::pair<size_t, uint32_t> user_instance_table(const std::vector<uint8_t>& b) {
     if (b.size() < 48 || memcmp(b.data(), "USR\0", 4) != 0) return {0, 0};
     const size_t R = (size_t)rd<uint64_t>(b, 32);
-    if (R + 48 > b.size() || memcmp(b.data() + R, "RSZ\0", 4) != 0) return {0, 0};
+    if (R > b.size() - 48 || memcmp(b.data() + R, "RSZ\0", 4) != 0) return {0, 0};
     const uint32_t ic = rd<uint32_t>(b, R + 12);
     const size_t io = R + (size_t)rd<uint64_t>(b, R + 24);
-    if (io + 8ull * ic > b.size()) return {0, 0};
+    if (io < R || io > b.size() || 8ull * ic > b.size() - io) return {0, 0};
     return {io, ic};
 }
 }
@@ -1410,7 +1410,7 @@ static bool small_level(const std::vector<uint8_t>& b, uint64_t file_size, Small
         if (40 + 16ull * (i + 1) > b.size() || mw < 4 || mh < 4) return false;
         const uint64_t off = rd<uint64_t>(b, 40 + 16ull * i);
         const uint32_t bw = (mw + 3) / 4, bh = (mh + 3) / 4;
-        if (off + uint64_t(bw) * bh * bs > file_size) return false;
+        if (off > file_size || uint64_t(bw) * bh * bs > file_size - off) return false;
         lv = {fmt, bs, mw, mh, bw, bh, off, uint64_t(bw) * bh * bs};
         return true;
     }
