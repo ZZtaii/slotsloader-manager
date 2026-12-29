@@ -4,22 +4,43 @@
 // the game's own outfits, the carrier, and the plugin dresses the player's own fighter in the slot on
 // the player's screen only. The carrier is the player's setting (Options > Interface > Other Settings,
 // "Outfit Others See", settings.json "online_outfit"): Outfit 1 (costume 0, every fighter's default,
-// the default since Slots Loader 1.15) or DriveTech (costume 4; Outfit 1 for a fighter without it, Arjun,
-// and since 24/11/2026 for a fighter whose DriveTech the account does not really own: owned_carrier).
+// the default since Slots Loader 1.15) or Outfit 2, 3, 4 or DriveTech (costume 4), for a fighter that has it and
+// whose outfit the account really owns (owned_carrier); Outfit 1 for any other; or Random: one of those five drawn per character,
+// another after each online set (draw, below). Who the opponent is does not
+// matter: every game has every outfit's files, the server checks the sender's account alone.
 // A fighter with neither in the game's costume table is left out of the alias.
 #pragma once
 
+#include <algorithm>
+#include <array>
 #include <cstdint>
 #include <set>
+#include <string>
+#include <vector>
 
 namespace slots::carrier {
 
 constexpr int kOutfit1 = 0, kDriveTech = 4;
+constexpr int kRandom = kDriveTech + 1;      // the setting's last value, never a costume: a carrier is always one of the five above
+
+// settings.json's "online_outfit": "Outfit 1" to "Outfit 4", "DriveTech" (any case) -> the costume number wanted; anything else
+// (an older or a newer version's word) is Outfit 1
+inline int wanted_of(const std::string& text) {
+    std::string t;
+    for (char c : text) if (c != ' ') t += c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
+    if (t == "drivetech") return kDriveTech;
+    if (t == "random") return kRandom;
+    if (t.size() == 7 && t.compare(0, 6, "outfit") == 0 && t[6] >= '1' && t[6] <= '4') return t[6] - '1';
+    return kOutfit1;
+}
+inline std::string wanted_text(int costume) {
+    return costume == kRandom ? "Random" : costume == kDriveTech ? "DriveTech" : "Outfit " + std::to_string(costume > 0 && costume < kDriveTech ? costume + 1 : 1);
+}
 
 // The fighter's carrier from the costume numbers the game's costume table has for it and the setting
-// (`drivetech`: DriveTech wanted); -1 when it has neither (the fighter is left out of the alias)
-inline int choose(const std::set<int>& costumes, bool drivetech = false) {
-    if (drivetech && costumes.count(kDriveTech)) return kDriveTech;
+// (`wanted`: the costume number asked for); -1 when it has neither Outfit 1, DriveTech nor that one (left out of the alias)
+inline int choose(const std::set<int>& costumes, int wanted = kOutfit1) {
+    if (costumes.count(wanted)) return wanted;
     if (costumes.count(kOutfit1)) return kOutfit1;
     return costumes.count(kDriveTech) ? kDriveTech : -1;
 }
@@ -39,7 +60,7 @@ inline bool stale(int saved, int carrier, int save_cos, bool intent, bool fighte
 // colour sent as it is raised the server's communication error 50301-30003 for players whose game counts as theirs what their
 // account does not have (an unlock-all script). Since 24/11/2026 what the account really owns is sent as it is (decide below).
 
-// The carrier outfits: Outfit 1 or DriveTech (whether the account owns DriveTech: owned_carrier)
+// The outfits sent from 21/11 to 24/11/2026: Outfit 1 or DriveTech (today: owned_carrier, decide)
 inline bool safe_outfit(int costume) { return costume == kOutfit1 || costume == kDriveTech; }
 // A colour every outfit has for every player who has the outfit: Color 1 or Color 2 (no colour record: never bought)
 inline bool safe_colour(int colour) { return colour == 0 || colour == 1; }
@@ -64,7 +85,7 @@ inline int net_colour(int colour, const std::set<int>& carrier_colours) {
 //   - a colour from Color 3 on (number >= 2) of an outfit sent as it is: sent when the account really owns it, else Color 1
 //     goes on the network and the colour is worn here; on the carrier the colour is always Color 1 or 2;
 //   - not known (the ownership not read yet, no Steam to ask about a DLC, a choice nobody can name): Color 1 of the carrier,
-//     which is Outfit 1 unless DriveTech is asked for and known to be owned; never the save's value. An outfit known to be
+//     which is Outfit 1 unless another is asked for and known to be owned; never the save's value. An outfit known to be
 //     owned whose colour is not known goes in Color 1 (every player has Color 1 of an outfit they own).
 // What the player sees on their own screen never changes: always the real choice.
 
@@ -84,11 +105,44 @@ inline Own own_of(const Grounds& g) {
     return g.dlc_unknown ? Own::Unknown : Own::No;
 }
 
-// The carrier: DriveTech when the setting asks for it, the fighter has it AND the account really owns it ("costume 1 ou
+// The carrier: the outfit the setting asks for when the fighter has it AND the account really owns it (`own`; "costume 1 ou
 // drive tech selon le choix et dispo du costume"); else Outfit 1. -1: the fighter has neither (left out of the alias).
-inline int owned_carrier(const std::set<int>& costumes, bool drivetech, Own dt) {
-    if (dt != Own::Yes) return costumes.count(kOutfit1) ? kOutfit1 : -1;
-    return choose(costumes, drivetech);
+inline int owned_carrier(const std::set<int>& costumes, int wanted, Own own) {
+    if (own != Own::Yes) return costumes.count(kOutfit1) ? kOutfit1 : -1;
+    return choose(costumes, wanted);
+}
+
+// ---- Random (30/12/2026): the outfit others see, drawn ----
+// settings.json "online_outfit_chances": how often each of the five comes up, Outfit 1 to 4 then DriveTech (0: never; none: 1 each).
+constexpr int kMaxChance = 20;               // as the Random list's repeats (random_logic.hpp kMaxRepeat)
+using Chances = std::array<int, kDriveTech + 1>;
+constexpr Chances kEven = { 1, 1, 1, 1, 1 };
+inline Chances chances_of(const std::vector<int>& v) {
+    Chances c = kEven;
+    for (size_t i = 0; i < c.size() && i < v.size(); ++i) c[i] = std::clamp(v[i], 0, kMaxChance);
+    return c;
+}
+// The cards a character's deck is made of: each outfit it has and the account really owns, as many times as its chance. `own`:
+// costume -> Own (Outfit 1 is every player's). None: nothing to draw, Outfit 1.
+template <class F> std::vector<int> cards(const std::set<int>& costumes, const Chances& chances, F&& own) {
+    std::vector<int> v;
+    for (int c = kOutfit1; c <= kDriveTech; ++c)
+        if (costumes.count(c) && (c == kOutfit1 || own(c) == Own::Yes)) v.insert(v.end(), static_cast<size_t>(chances[c]), c);
+    return v;
+}
+struct Deck { std::vector<int> made_of, left; int last = -1; };
+// The next card: every card once, then all of them again, so the chances hold over a few sets; never the outfit of the time before
+// while another one is left. `pick`: n -> a number below n. -1: no cards.
+template <class F> int draw(Deck& d, const std::vector<int>& of, F&& pick) {
+    if (d.made_of != of) { d.made_of = of; d.left.clear(); }
+    if (d.left.empty()) d.left = of;
+    if (d.left.empty()) return -1;
+    std::vector<size_t> from;
+    for (size_t i = 0; i < d.left.size(); ++i) if (d.left[i] != d.last) from.push_back(i);
+    const size_t at = from.empty() ? static_cast<size_t>(pick(d.left.size())) : from[static_cast<size_t>(pick(from.size()))];
+    d.last = d.left[at];
+    d.left.erase(d.left.begin() + static_cast<std::ptrdiff_t>(at));
+    return d.last;
 }
 
 // What the player chose: an outfit (a slot's or the game's number) and its colour (-1: not known, Color 1)

@@ -8,6 +8,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <ctime>
+#include <mutex>
+#include <shared_mutex>
 
 namespace slots {
 
@@ -249,12 +251,25 @@ int32_t call_i32(Obj* o, const char* name, std::vector<void*> args, bool* ok) {
     return r.exception_thrown ? 0 : static_cast<int32_t>(r.dword);
 }
 
+// A list type's methods, looked up once per type. The hooks read lists on the game's other threads too (the fighter profile's,
+// the replays'), so the maps have a lock: shared for a type seen before, which is every call but the first.
+template <class V, class Make>
+static V per_type(std::unordered_map<TD*, V>& cache, std::shared_mutex& mx, TD* td, Make make) {
+    {
+        std::shared_lock lk(mx);
+        if (auto it = cache.find(td); it != cache.end()) return it->second;
+    }
+    const V v = make();
+    std::unique_lock lk(mx);
+    return cache.emplace(td, v).first->second;
+}
+static std::shared_mutex g_types_mx;
+
 int list_count(Obj* list) {
     if (!list) return 0;
     static std::unordered_map<TD*, Method*> cache;
     auto* td = list->get_type_definition();
-    auto it = cache.find(td);
-    Method* m = it != cache.end() ? it->second : (cache[td] = method_of(td, "get_Count", 0));
+    Method* m = per_type(cache, g_types_mx, td, [td] { return method_of(td, "get_Count", 0); });
     auto r = call(m, list);
     return r.exception_thrown ? 0 : static_cast<int>(r.dword);
 }
@@ -262,8 +277,7 @@ Obj* list_item(Obj* list, int i) {
     if (!list) return nullptr;
     static std::unordered_map<TD*, Method*> cache;
     auto* td = list->get_type_definition();
-    auto it = cache.find(td);
-    Method* m = it != cache.end() ? it->second : (cache[td] = method_of(td, "get_Item", 1));
+    Method* m = per_type(cache, g_types_mx, td, [td] { return method_of(td, "get_Item", 1); });
     return call_obj(m, list, { arg_i32(i) });
 }
 
@@ -281,16 +295,15 @@ Elem list_elem(Obj* list, int i) {
     if (!list) return e;
     static std::unordered_map<TD*, std::pair<Method*, TD*>> cache;
     auto* td = list->get_type_definition();
-    auto it = cache.find(td);
-    if (it == cache.end()) {
+    const auto item = per_type(cache, g_types_mx, td, [td] {
         Method* m = method_of(td, "get_Item", 1);
         TD* rt = m ? m->get_return_type() : nullptr;
-        it = cache.emplace(td, std::make_pair(m, (rt && rt->is_valuetype()) ? rt : nullptr)).first;
-    }
-    if (!it->second.first) return e;
-    e.ret = call(it->second.first, list, { arg_i32(i) });
+        return std::make_pair(m, static_cast<TD*>((rt && rt->is_valuetype()) ? rt : nullptr));
+    });
+    if (!item.first) return e;
+    e.ret = call(item.first, list, { arg_i32(i) });
     if (e.ret.exception_thrown) return e;
-    e.vt = it->second.second;
+    e.vt = item.second;
     e.obj = e.vt ? nullptr : reinterpret_cast<Obj*>(e.ret.ptr);
     e.ok = e.vt != nullptr || e.obj != nullptr;
     return e;

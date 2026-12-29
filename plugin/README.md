@@ -36,14 +36,31 @@ fight triggers none of these events: during a fight the plugin reads nothing but
 A slot chosen in Battle Settings is not a costume the other players have: the save data (and the network) keep one
 of the character's own outfits, the carrier, and the plugin dresses the player's own fighter in the slot on the
 player's screen only. The carrier is the player's choice, **Outfit 1** (costume 0, the default since Slots Loader
-1.15) or **DriveTech** (costume 4; Outfit 1 for a character without it, Arjun, and since 24/11/2026 for a character
-whose DriveTech the account does not really own, or not known to): Options > Interface > Other Settings >
-"Outfit Others See" (core 0.9.0+), or `"online_outfit": "Outfit 1"` / `"DriveTech"` in
-`SF6_CostumeSlots_data\settings.json`. A change applies without a restart: outside Battle Settings the carriers are
+1.15), **Outfit 2**, **3** or **4** (costumes 1 to 3, since 29/12/2026), **DriveTech** (costume 4) or **Random** (since 30/12/2026, below). For a character
+without the chosen outfit, or whose chosen outfit the account does not really own (or is not known to), it is Outfit 1.
+What the opponent owns does not matter: every game has every outfit's files, and the server checks the sender. Options >
+Interface > Other Settings > "Outfit Others See" (core 0.9.0+), or `"online_outfit": "Outfit 1"` to `"Outfit 4"`,
+`"DriveTech"` or `"Random"` in `SF6_CostumeSlots_data\settings.json` (any other text is Outfit 1).
+The DLL holds the text `SF6-OTHERS-SEE-OUTFITS-2`: a Manager offers Outfit 2 to 4 and Random only with it.
+
+**Random**: each character's carrier is drawn from the five outfits, only those it has and the account really owns, never the same twice in
+a row while there is another (`carrier.hpp` `cards`, `draw`). `"online_outfit_chances": [1, 1, 1, 1, 1]` (Outfit 1 to 4, DriveTech; 0 to 20)
+says how often each comes up over a run of sets, 0 never; nothing left to draw is Outfit 1. The first is drawn at the start, the next one
+when an online set ends in which the character wore a slot (`others_next`), and the fighter profile is then asked for again (below), without which the
+opponent would keep seeing the first. The training area the player comes back to was described with the outfit before: the earlier carriers of a
+session stand in for the slot too (`stands_in`).
+
+**When something goes wrong** the fighter goes back to a game outfit, never to nothing. A slot is worn only when its files are held; without
+them, when the game refuses the override or an exception stops us, the player's fighter is built in the outfit the match holds, whose files
+the game loads itself. Was that another one than Outfit 1, the character's carrier is Outfit 1 from the next battle on (`to_outfit1`), until
+the option changes or the game starts again. The opponent's fighter always keeps the outfit its player chose: no override of ours is put on
+it, and an exception as the fighters are built takes every override off.
+
+A change applies without a restart: outside Battle Settings the carriers are
 decided again and the saves that hold the former one for a slot are moved to the new one (from the next battle; a
-fighter on screen keeps what it was built from). The outfits each character has, and both carriers' colours, are read
+fighter on screen keeps what it was built from). The outfits each character has, and these five outfits' colours, are read
 at boot in the game's costume table (`CostumeInventory.GetMasterDataRecord`: `fighterId`, `costumeNo`; if the table
-gives no answer for 30 s, the scene's folders `fighterNNN/esfNNNv00` / `v04`); a character with neither is left out
+gives no answer for 30 s, the scene's folders `fighterNNN/esfNNNv00` to `v04`); a character with neither is left out
 of the alias (one log line).
 
 When `reframework\data\SF6_TitleSlots_Data\registry.json` (written by the loader at game start) lists title packs, Interface > Other Settings gets **Skip intro screens** (`"skip_intro"`), and Options > Interface gets a section **Title Screen Selection** in the left list, just above "Other Settings" (it needs Native Core 0.9.9; without it there is no title page and everything else works). Confirm on the section gives its page the input. The page is laid out like Battle Settings > Other > Stage Settings: a banner with the background's name, a 3-column grid of the backgrounds (the game's own title first, each pack, then Random with the game's globe picture) and a scroll bar. A chooses (yellow corner marker on the chosen one; `"title_pack"` in `settings.json`), Y opens **Random Intro Settings** (tick which backgrounds Random draws from, at least one stays ticked; `"title_random_pool"`; Y there ticks all / unticks all but the focused one), X opens the title editor of the focused background without choosing it, B goes back. The choice changes the title at the next return to the title screen, no relaunch needed.
@@ -61,7 +78,7 @@ mode (ranked, casual, Battle Hub and its CPU battles, rooms, online training, te
 - a colour from Color 3 on of an outfit sent as it is: sent when the account really owns it, else Color 1 goes on the
   network and the colour is worn on this PC; on the carrier the colour is always Color 1 or 2;
 - not known (the ownership not read yet, no Steam to ask about a DLC, a number nobody knows): Color 1 of the carrier
-  (Outfit 1 unless DriveTech is asked for and known to be owned), never the save's value; an outfit known to be owned
+  (Outfit 1 unless the outfit asked for is known to be owned), never the save's value; an outfit known to be owned
   whose colour is not known goes in Color 1.
 
 What the account owns is read by `src/true_owner.cpp`, never through the game's own lists (an unlock-all script forces
@@ -105,6 +122,28 @@ shows them); around the fighter profile the game builds, sends and checks (`app.
 `CreatePostFighterProfileBody`, `UploadData`, `InvalidCheck`) the save holds the carriers, the slots are put back
 after.
 
+**The fighter profile asked for again** (29/12/2026, corrected 30/12/2026; **on with "Outfit Others See" on Random, else off unless
+`settings.json` has `"resend_profile": true`; not proven in the game yet**; `profile_resend_logic.hpp`, "the fighter profile asked for
+again" in `costumes.cpp`). The game uploads Battle Settings when that screen closes, never between two sets of a Custom Room, so an outfit
+Random drew for the next set reached the save and not the server: the opponent saw the outfit of the last upload (TZ 28/12/2026). With it
+on, the plugin has the game upload them when the save holds something the last upload did not:
+- half a second after a set is over (`onEnd` of `app.network.OnlineMatchFlowMap`, `OnlineTeamBattleFlowMap`, `app.battle.OnlineTrainingFlowMap`;
+  rematches and all), never while one runs; once after the login
+  (what was bought is known only then, and what the server holds is not known); and when "Outfit Others See" changes. With Battle Settings
+  open it waits for it to close;
+- in one way only, the game's own upload (`app.TemporarilyDataManager.UploadData`), what Battle Settings itself calls: it builds the
+  profile (`CreatePostFighterProfileBody`), posts it, and tells the Custom Room or Battle Hub the player is in. Never before the game has
+  the account's settings from the server (`IsDownload`), never while it fetches them. Its four callbacks belong to the screen that asks: we
+  give four without a target, in memory of our own (the size of a callback the framework makes is not known); if they cannot be made,
+  nothing is asked. The next match is looked at whatever is worn: does it hold what was sent?
+- at most every ten seconds. Three asks in a row, or six in all, that send nothing or come too late for the next match end it until the next
+  launch. Anything not known (another signature, whether the settings are there, the end of a set not seen) means it does nothing.
+
+Until 30/12/2026 it called `app.FighterProfileSyncManager.RequestUpdateFighterProfile`: that sends the avatar's parameters and the play time,
+no outfit, so it could not work. It changes what the server is told, never what this PC wears. `"resend_profile": "log"` watches and tells
+what it would do, in log lines that start with `profile:`; `false` keeps it off with Random too. Read at the start of the game and
+when "Outfit Others See" changes; from Random to another outfit it goes off once that one is sent.
+
 Where: online (`IsNetwork`: the fighter of our session member), and offline in a mode that takes the costume from
 Battle Settings (a fighter on a pad), never in a mode that picks costumes on a select screen (Arcade, Training,
 Versus, Team Battle: there a fighter in Outfit 1 really wears it). A Custom Room's training area is Training (game
@@ -140,7 +179,9 @@ word, `CommonMessage756`, in each language). It has one colour, which its Color 
   not really own, leaves the carrier there and the alias wears it. A match's first managed load of the player's fighter takes the
   draw for the set (rematches build the fighters again without asking for files: the same outfit) and makes the
   next; a game outfit drawn that the match does not hold (no profile sent since the draw) is worn on this PC only,
-  through the alias, as ours are.
+  through the alias, as ours are. The profile is asked for again once the set is over (above).
+- At launch the game's Costume rows are empty, or without what was bought, until it has logged in: they are not taken as an answer
+  before that, so a kept draw is not thrown away (before 29/12/2026 every game outfit drawn for the next set was).
 - `state.json` `"random"`: each character's rounds and next draw, so they go on after a restart.
 
 ## Slots of outfits the player does not own
@@ -225,7 +266,7 @@ the rows follow the outfit shown on the Costume row, and a row at an end says ho
 What each character wears in a replay, never in a live battle, per character in
 `SF6_CostumeSlots_data\replay_outfits.json` (written by Replays > Settings > Replay Outfit Settings, read again when it
 changed). **Off** (no entry; the default since 22/11, before it was My Own's journal): what the replay recorded, the game's
-data; since the online alias (1.49) that is Outfit 1 / DriveTech in Color 1 / 2 for the player's own fighter. **My Own**
+data; since the online alias (1.49) that is the carrier ("Outfit Others See") in Color 1 / 2 for the player's own fighter. **My Own**
 (`"mode": "own"`): what the player really wore in that match. The replay holds the carrier for the player's own fighter, so
 at the end of each online match one line goes to `SF6_CostumeSlots_data\replay_journal.jsonl` (numbers only: the replay's
 key, the player's side, both sides' outfit and colour as the replay holds them, the slot really worn, by its mod, and the

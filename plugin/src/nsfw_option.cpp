@@ -1,6 +1,6 @@
 // nsfw_option.cpp: the rows of the "Slots Loader" group in the game's Options > Interface > Other Settings, through the
 // Native Core's option service (core >= 0.9.0, opt_group_place): "Display NSFW Outfits" (Off / On, settings.json's
-// "display_nsfw") and "Outfit Others See" (Outfit 1 / DriveTech, "online_outfit": the carrier of the online alias,
+// "display_nsfw") and "Outfit Others See" (Outfit 1 to 4 / DriveTech / Random, "online_outfit": the carrier of the online alias,
 // carrier.hpp). costumes.cpp reads and writes the file; this file only owns the rows.
 // Only when the title packs' registry (reframework/data/SF6_TitleSlots_Data/registry.json, written by the loader at game start)
 // lists at least one pack: a section of its own in Options > Interface, "Title Screen Selection", above Other Settings (core
@@ -28,6 +28,7 @@
 // Without the core, or with a core that lacks opt_group_place: no row, one log line, the file setting keeps working.
 // Game rules (slots.hpp): the core calls on_value on the game thread; setup() and tick() run from LateUpdateBehavior.
 #include "slots.hpp"
+#include "carrier.hpp"
 #include "rto.hpp"
 #include "slots_ui.hpp"
 #include "words.hpp"
@@ -70,7 +71,7 @@ constexpr int32_t kTidDamage = 170;   // app.Option.ValueType.DamageExpression: 
 // Manager mode a row can be left out (menus::shown), the others and the title section still follow settings.json.
 bool g_live = false;
 bool g_shown = false;         // the value the row holds (what the core was given / told)
-bool g_shown_dt = false;      // the value the "Outfit Others See" row holds
+int g_shown_outfit = 0;       // the value (a costume number) the "Outfit Others See" row holds
 uint32_t g_words = 0;         // the language the rows were written in (words::version)
 
 // The title packs (registry.json, in the order the loader wrote them)
@@ -220,7 +221,7 @@ bool make_row(const char** why) {
     g_group = g_entry = g_entry_outfit = g_entry_title = g_entry_skip = g_dmg_group = g_entry_dmg = g_entry_kd = g_entry_kd_online = g_entry_prot = g_entry_prot_online = g_entry_dist = g_entry_dist_online = g_entry_rdr = g_entry_rdr_online = -1;
     g_live = false;
     g_shown = costumes::display_nsfw();
-    g_shown_dt = costumes::online_drivetech();
+    g_shown_outfit = costumes::online_outfit();
     g_words = words::version();
     using words::G; using words::W; using words::game; using words::tr; using words::trf;
     // Manager mode: each row and the title screen's part can be left out (menus::shown, main.cpp); installed any other way
@@ -231,8 +232,8 @@ bool make_row(const char** why) {
         g_group = a->opt_group(C(), "slots.interface", "Slots Loader", "");
         if (g_group < 0) { *why = "opt_group refused"; return false; }
     }
-    const std::string off = game(G::Off), on = game(G::On), outfit1 = game(G::Outfit1), dt = game(G::OutfitDrivetech);
-    const std::string desc = trf(W::NsfwDisplayDesc, { off, outfit1 }), desc_outfit = trf(W::NsfwOnlineOutfitDesc, { game(G::BattleSettings), dt, outfit1 });
+    const std::string off = game(G::Off), on = game(G::On), outfit1 = game(G::Outfit1);
+    const std::string desc = trf(W::NsfwDisplayDesc, { off, outfit1 }), desc_outfit = trf(W::NsfwOnlineOutfitDesc, { game(G::BattleSettings), outfit1 });
     const char* labels[] = { off.c_str(), on.c_str() };
     if (row_nsfw) {
         SF6CoreOptEntryDesc d{};
@@ -242,12 +243,14 @@ bool make_row(const char** why) {
         g_entry = a->opt_entry(C(), g_group, &d);
         if (g_entry < 0) { *why = "opt_entry refused"; return false; }
     }
-    const char* outfits[] = { outfit1.c_str(), dt.c_str() };
+    std::string outfit_names[carrier::kRandom + 1];        // by costume number: Outfit 1 to 4, DriveTech; then Random
+    const char* outfits[carrier::kRandom + 1];
+    for (int c = 0; c <= carrier::kRandom; ++c) { outfit_names[c] = c == carrier::kRandom ? game(G::Random) : words::outfit_name(c); outfits[c] = outfit_names[c].c_str(); }
     if (row_outfit) {
         SF6CoreOptEntryDesc o{};
         o.struct_size = sizeof o;
         o.kind = SF6CORE_OPT_CHOICE; o.key = "online_outfit"; o.title = tr(W::NsfwOnlineOutfit); o.desc = desc_outfit.c_str();
-        o.options = outfits; o.n_options = 2; o.value = g_shown_dt ? 2 : 1;
+        o.options = outfits; o.n_options = carrier::kRandom + 1; o.value = g_shown_outfit + 1;
         g_entry_outfit = a->opt_entry(C(), g_group, &o);
         if (g_entry_outfit < 0) { *why = "opt_entry refused (Outfit Others See)"; return false; }
     }
@@ -496,11 +499,11 @@ bool on_value(int64_t entry, int64_t value) {
         }
         return true;
     }
-    if (g_entry_outfit >= 0 && entry == g_entry_outfit) {   // choice: 1 = Outfit 1, 2 = DriveTech
-        const bool dt = value == 2;
-        if (dt != g_shown_dt) {
-            g_shown_dt = dt;
-            costumes::set_online_drivetech(dt);
+    if (g_entry_outfit >= 0 && entry == g_entry_outfit) {   // choice: 1 = Outfit 1 ... 4 = Outfit 4, 5 = DriveTech, 6 = Random
+        const int c = value >= 1 && value <= carrier::kRandom + 1 ? static_cast<int>(value) - 1 : carrier::kOutfit1;
+        if (c != g_shown_outfit) {
+            g_shown_outfit = c;
+            costumes::set_online_outfit(c);
         }
         return true;
     }
@@ -634,10 +637,10 @@ void tick() {
             if (g_dmg_found) title_changed = true;
         }
     }
-    if (!title_changed && costumes::display_nsfw() == g_shown && costumes::online_drivetech() == g_shown_dt && !retext_pending()) return;
+    if (!title_changed && costumes::display_nsfw() == g_shown && costumes::online_outfit() == g_shown_outfit && !retext_pending()) return;
     if (a->opt_window_open()) return;
     const char* why = nullptr;
-    if (make_row(&why)) logf("nsfw option: rows follow settings.json (NSFW %s, %s, %zu title pack%s)", g_shown ? "On" : "Off", g_shown_dt ? "DriveTech" : "Outfit 1", g_packs.size(), g_packs.size() == 1 ? "" : "s");
+    if (make_row(&why)) logf("nsfw option: rows follow settings.json (NSFW %s, %s, %zu title pack%s)", g_shown ? "On" : "Off", carrier::wanted_text(g_shown_outfit).c_str(), g_packs.size(), g_packs.size() == 1 ? "" : "s");
     else { logf("nsfw option: rows lost (%s)", why); g_group = g_entry = g_entry_outfit = g_entry_title = g_entry_skip = g_dmg_group = g_entry_dmg = g_entry_kd = g_entry_kd_online = g_entry_prot = g_entry_prot_online = g_entry_dist = g_entry_dist_online = g_entry_rdr = g_entry_rdr_online = -1; g_live = false; }
 }
 

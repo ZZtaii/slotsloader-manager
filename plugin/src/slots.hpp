@@ -78,6 +78,7 @@ enum Event : uint32_t {
     EV_RTO_REPLAY    = 1u << 16,  // Replays > Settings: a replay's forced options set, or its preview on (rto.cpp)
     EV_STAGE_GRID    = 1u << 15,  // a stage grid built, refreshed, focused, decided or a cycle key pressed (stages.cpp)
     EV_REPLAY_DAMAGE = 1u << 17,  // a fighter built in a replay set up with Character Damage On (replay_damage.cpp)
+    EV_SET_OVER      = 1u << 18,  // the online match's flow ended, rematches and all (costumes.cpp, only with "resend_profile" on)
     EV_DIAG          = 1u << 31,  // a method watched for the log was called
 };
 // Methods watched for the log only: which of them the game calls, and when
@@ -197,8 +198,8 @@ namespace costumes {
     bool slot_hidden(int fighter, int costume);
     void nsfw_row_present(bool on);   // the in-game row exists: settings.json is followed even with no NSFW content
     void set_display_nsfw(bool on);   // the row changed: settings.json written, applied on the next tick
-    bool online_drivetech();          // settings.json "online_outfit": "DriveTech" (else Outfit 1) is the carrier
-    void set_online_drivetech(bool on);   // the row changed: settings.json written, applied on the next tick
+    int online_outfit();              // settings.json "online_outfit": the costume others see in place of a slot (0 to 4, 5 = Random: carrier.hpp)
+    void set_online_outfit(int costume);  // the row changed: settings.json written, applied on the next tick
     std::string title_pack();         // settings.json "title_pack": "" (the game's own), a pack key or "random"
     bool skip_intro();                // settings.json "skip_intro"
     void set_title_pack(const std::string& key);   // the title rows changed: settings.json written (read by the loader at the next launch)
