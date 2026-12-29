@@ -26,6 +26,16 @@ built from the source here, which is v1.78.7 plus these changes that are **not i
 - VFX on extra outfits (`SF6-OUTFIT-EFFECTS-1`, `outfit_vfx`, `stages/loader/vfx_mods.*`).
 - Textures a mod names and does not bring are filled in (`SF6-FILLS-TEXTURES-1`); textures outside `product/`; each outfit its own copy
   of the mod's private textures; broken texture size tables repaired.
+- For the next loader (1.47.1.5, 30 Dec 2026, not released): from the user's random-outfit-fixes ZIP, damaged mods left out alone and settings files
+  written whole (`loader_core.cpp`, `patch.cpp`, `common/pak.*`); in the **plugin** Outfit 2 to 4 and Random with chances for "Outfit Others See"
+  (`SF6-OTHERS-SEE-OUTFITS-2`), `"resend_profile"` (off without Random), Random lists read only after the login, locked type lookups (`plugin/src/`, `locale/`, `words_table.inc`, tests). The zip needs
+  our own build of `SF6_CostumeSlotsNative.dll` too, no longer Wael's. The plugin does not build from this repository alone: it includes
+  `traininglab/src/ranges_table.hpp` of the suite, which is not copied here.
+- Extra stages (same loader): the hook goes in when the first stage loads instead of after 20 s (`stage_redirect.cpp` `g_stage_loads`), and the game's own
+  files under a mod that replaces the stage (`stage_loader.cpp` `replaced_stage_files`), and every stage plain in World Tour (plugin `stages.cpp`
+  `pre_world_tour`). All are of use to the suite.
+- World Tour masters (`SF6-WORLD-TOUR-MASTER-2`, next loader): `costumes/loader/master_prefab.hpp` (new) and `load_manager_masters`, `dress_masters` in
+  `loader_core.cpp`. Manager mode only.
 - File properties for `amd_ags_x64.dll`: `proxy/slots_proxy.rc` and its two lines in `build.bat`. They must never describe the
   file as AMD's library ("AMD GPU Services"): the Manager tells the game's own file apart by that text.
 

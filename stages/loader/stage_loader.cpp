@@ -639,10 +639,11 @@ bool load_table(const std::wstring& path, std::string& fingerprint, size_t& pak_
             if (f.size() >= 14) v.look_of = f[13];
             by_key[v.key] = out.size();
             out.push_back(v);
-        } else if ((f[0] == "R" || f[0] == "B") && f.size() >= 4) {
+        } else if ((f[0] == "R" || f[0] == "B" || f[0] == "O") && f.size() >= 4) {
             auto it = by_key.find(f[1]);
             if (it == by_key.end()) continue;
-            auto& list = f[0] == "R" ? out[it->second].redirects : out[it->second].borrowed;
+            StageVariant& v = out[it->second];
+            auto& list = f[0] == "R" ? v.redirects : f[0] == "O" ? v.originals : v.borrowed;
             list.push_back({ strtoull(f[2].c_str(), nullptr, 16), strtoull(f[3].c_str(), nullptr, 16) });
         } else if (f[0] == "L" && f.size() >= 3) {
             roots.push_back({ strtoull(f[1].c_str(), nullptr, 16), (uint32_t)strtoul(f[2].c_str(), nullptr, 10) });
@@ -666,6 +667,7 @@ bool save_table(const std::wstring& data_dir, const std::string& fingerprint, si
                tsv_clean(v.reason_auto) + "\t" + tsv_clean(v.banner) + "\t" + v.look_of + "\n";
         for (auto& r : v.redirects) tsv += "R\t" + v.key + "\t" + hex16(r.first) + "\t" + hex16(r.second) + "\n";
         for (auto& r : v.borrowed) tsv += "B\t" + v.key + "\t" + hex16(r.first) + "\t" + hex16(r.second) + "\n";
+        for (auto& r : v.originals) tsv += "O\t" + v.key + "\t" + hex16(r.first) + "\t" + hex16(r.second) + "\n";
     }
     return write_text(data_dir + L"\\loader\\variants.tsv", tsv);
 }
@@ -2718,6 +2720,87 @@ void make_vfx_tables(const std::wstring& pak_path, const std::wstring& slots_pat
 }
 
 // ---------------------------------------------------------------------------------------------
+// The game's own stage files under a replacement (30/12/2026)
+// ---------------------------------------------------------------------------------------------
+
+// A mod installed over a stage (a patch pak, loose files) also shows in every extra stage made on it, where that one brings no file
+// of its own: Dotonbori at Night and Mass Effect Coast bring the Training Room's mesh and lights, not its scene, so another arena
+// over the Training Room put its scene, props and music in them.
+// Stage code (lower case) -> the vanilla hashes a mod has replaced, sorted. Left out: the menus' pictures (never served), the
+// cameras (a camera mod changes every stage's on purpose), and a stage whose sound alone is replaced (a music mod, wanted
+// everywhere).
+std::map<std::string, std::vector<uint64_t>> replaced_stage_files(const std::wstring& game_dir, const std::vector<PatchPak>& paks,
+                                                                  const std::unordered_map<uint64_t, std::string>& index,
+                                                                  const std::unordered_map<uint64_t, std::string>& paths) {
+    std::unordered_set<uint64_t> in_paks;
+    for (auto& p : paks) {
+        if (p.kind != PakKind::Mod) continue;
+        FILE* f = nullptr;
+        if (_wfopen_s(&f, lp(p.path).c_str(), L"rb") != 0 || !f) continue;
+        std::vector<KpkaEntry> idx;
+        if (kpka_index(f, idx)) for (auto& e : idx) if (index.count(e.hash)) in_paks.insert(e.hash);
+        fclose(f);
+    }
+    std::unordered_map<std::string, bool> dirs;                // a folder that is not there is asked for once
+    auto loose = [&](const std::string& path) {
+        const std::string dir = path.substr(0, path.find_last_of('/'));
+        auto d = dirs.find(dir);
+        if (d == dirs.end()) d = dirs.emplace(dir, GetFileAttributesW(lp(game_dir + L"\\" + widen(dir)).c_str()) != INVALID_FILE_ATTRIBUTES).first;
+        return d->second && file_exists(game_dir + L"\\" + widen(path));
+    };
+    std::map<std::string, std::vector<uint64_t>> out;
+    std::set<std::string> more_than_sound;
+    for (auto& [h, code] : index) {
+        auto p = paths.find(h);
+        if (p == paths.end()) continue;
+        const std::string& path = p->second;                   // lower case
+        if (path.compare(0, strlen(GUI_PREFIX), GUI_PREFIX) == 0 || path.find("/product/camera/") != std::string::npos) continue;
+        if (!in_paks.count(h) && !loose(path)) continue;
+        const std::string ess = lower_a(code);
+        out[ess].push_back(h);
+        if (path.find("/product/sound/") == std::string::npos) more_than_sound.insert(ess);
+    }
+    for (auto it = out.begin(); it != out.end();) {
+        if (!more_than_sound.count(it->first)) { it = out.erase(it); continue; }
+        std::sort(it->second.begin(), it->second.end());
+        ++it;
+    }
+    return out;
+}
+// For the pack's fingerprint: which files are replaced (not by what: the game's own are copied) and the game's paks' sizes (an
+// update; their dates change with every mod another manager installs). "" when nothing is
+std::string replaced_text(const std::wstring& game_dir, const std::map<std::string, std::vector<uint64_t>>& replaced) {
+    std::string t;
+    for (auto& [ess, list] : replaced) { t += "own|" + ess; for (uint64_t h : list) t += "|" + hex16(h); t += "\n"; }
+    if (t.empty()) return t;
+    for (int k = -1; k < 16; ++k) {
+        wchar_t name[64];
+        if (k < 0) wcscpy_s(name, L"re_chunk_000.pak"); else swprintf_s(name, L"re_chunk_000.pak.sub_%03d.pak", k);
+        WIN32_FILE_ATTRIBUTE_DATA fa;
+        if (GetFileAttributesExW(lp(game_dir + L"\\" + name).c_str(), GetFileExInfoStandard, &fa))
+            t += "size|" + std::to_string((uint64_t(fa.nFileSizeHigh) << 32) | fa.nFileSizeLow) + "\n";
+    }
+    return t;
+}
+// The game's own file of a hash. Turned off by a mod manager's PAK method: its row, when one alone can have held it and it is of the
+// path's type. nullptr: not known
+const PakEntry* own_entry(PakReader& base, uint64_t hash, const std::string& path) {
+    if (const PakEntry* e = base.find(hash)) return e;
+    static const std::pair<const char*, const char*> kMagic[] = { { ".scn.", "SCN" }, { ".mesh.", "MESH" }, { ".mdf2.", "MDF" }, { ".tex.", "TEX" }, { ".user.", "USR" }, { ".pfb.", "PFB" },
+                                                                  { ".sbnk.", "BKHD" }, { ".spck.", "AKPK" } };
+    const char* magic = "";
+    for (auto& [ext, m] : kMagic) if (path.find(ext) != std::string::npos) magic = m;
+    const PakEntry* one = nullptr;
+    for (const PakEntry* e : base.turned_off_candidates(hash)) {
+        const std::vector<uint8_t> head = base.read_head(*e, 4);
+        if (head.size() < 4 || memcmp(head.data(), magic, strlen(magic)) != 0) continue;
+        if (one) return nullptr;
+        one = e;
+    }
+    return one;
+}
+
+// ---------------------------------------------------------------------------------------------
 // The pass
 // ---------------------------------------------------------------------------------------------
 
@@ -2746,10 +2829,14 @@ void run(const std::wstring& game_dir, std::vector<StageVariant>& out) {
     const SoundScan sounds = scan_sounds(game_dir);                 // reframework\sound_mods ("" without any)
     const SoundScan vfx = scan_vfx(game_dir);                       // reframework\vfx_mods ("" without any)
     const std::wstring vfx_slots_path = data_dir + L"\\loader\\vfx_slots.tsv";
-    const std::string fp = compute_fingerprint(sources, index_path, title.fingerprint + ui.fingerprint + music.fingerprint + suite.fingerprint +
-                                                                    sounds.fingerprint + vfx.fingerprint);
-
     auto paks = classify_patch_paks(game_dir);
+    // The stage index is needed for stage mods only (title or UI packs alone build without it)
+    std::unordered_map<uint64_t, std::string> index, gui_index, index_paths;
+    const bool index_ok = !sources.empty() && load_stage_index(index_path, index, gui_index, index_paths);
+    const std::map<std::string, std::vector<uint64_t>> replaced = replaced_stage_files(game_dir, paks, index, index_paths);
+    const std::string fp = compute_fingerprint(sources, index_path, title.fingerprint + ui.fingerprint + music.fingerprint + suite.fingerprint +
+                                                                    sounds.fingerprint + vfx.fingerprint + replaced_text(game_dir, replaced));
+
     int max_mod = 0;
     std::vector<PatchPak> stage_paks, stubs;   // stubs: marker-only placeholders, ours and the costume loader's
     for (auto& p : paks) {
@@ -2802,9 +2889,7 @@ void run(const std::wstring& game_dir, std::vector<StageVariant>& out) {
     const std::wstring suite_list = suite.dir + L"\\packed.txt";
     if (file_exists(suite_list) && !DeleteFileW(lp(suite_list).c_str())) slog("  WARN: %s not removed", narrow(suite_list).c_str());
 
-    // The stage index is needed for stage mods only (title or UI packs alone build without it)
-    std::unordered_map<uint64_t, std::string> index, gui_index, index_paths;
-    if (!load_stage_index(index_path, index, gui_index, index_paths) && !sources.empty()) {
+    if (!index_ok && !sources.empty()) {
         slog("ERROR: %s missing or empty: stage mods cannot be recognised", narrow(index_path).c_str());
         return;
     }
@@ -3197,6 +3282,37 @@ void run(const std::wstring& game_dir, std::vector<StageVariant>& out) {
             v.reason_auto = "a look of \"" + mv.name + "\", its add-on (" + v.reason_auto + ")";
             slog("  variant %s: a look of %s \"%s\": %zu file(s) of its own over its %zu", v.key.c_str(), mv.key.c_str(), mv.name.c_str(),
                  own_files, mv.redirects.size());
+        }
+    }
+    // The game's own files under a replacement (replaced_stage_files), one copy of each for every variant of its stage
+    if (!replaced.empty() && !vars.empty()) {
+        PakReader own;
+        std::vector<std::unique_ptr<PakReader>> own_subs;
+        const bool open = open_game_paks(game_dir, own, own_subs);
+        if (!open) slog("  re_chunk_000.pak not readable: a mod installed over a stage shows in the extra stages made on it");
+        std::map<std::string, std::vector<std::pair<uint64_t, uint64_t>>> copies;
+        for (auto& [ess, list] : replaced) {
+            if (!open || std::none_of(vars.begin(), vars.end(), [&](const StageVariant& v) { return lower_a(v.ess) == ess; })) continue;
+            std::string missing;
+            for (uint64_t h : list) {
+                const std::string& path = index_paths[h];
+                const PakEntry* e = own_entry(own, h, path);
+                std::vector<uint8_t> raw;
+                if (e) { try { raw = own.read_raw(*e); } catch (const std::exception&) {} }
+                if (raw.empty()) { missing += (missing.empty() ? "" : ", ") + path.substr(path.find_last_of('/') + 1); continue; }
+                const uint64_t copy = pak_path_hash(std::string_view("natives/stm/_stageslots/_game/" + hex16(h)));
+                writer.add_raw(copy, std::move(raw), e->attributes, e->decompressed_size);
+                copies[ess].push_back({ h, copy });
+            }
+            slog("  %s: a mod replaces %zu of its files: the extra stages made on it get the game's own of the ones they don't bring%s%s", ess.c_str(),
+                 list.size(), missing.empty() ? "" : "; not found in the game's paks: ", missing.c_str());
+        }
+        for (StageVariant& v : vars) {
+            auto c = copies.find(lower_a(v.ess));
+            if (c == copies.end()) continue;
+            std::set<uint64_t> own_files;
+            for (auto& r : v.redirects) own_files.insert(r.first);
+            for (auto& r : c->second) if (!own_files.count(r.first)) v.originals.push_back(r);
         }
     }
     // By stage, then by name; a look right after its mod's variant, by MenuPriority (Fluffy's order: the higher first), then by

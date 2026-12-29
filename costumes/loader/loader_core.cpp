@@ -51,6 +51,7 @@
 #pragma comment(lib, "bcrypt.lib")
 #include "cache_dirs.hpp"
 #include "hollow_file.hpp"
+#include "master_prefab.hpp"
 #include <io.h>
 
 // ============================================================================
@@ -454,6 +455,9 @@ struct Registry {
     // the fingerprint then matches while the pak is not the one it names, and "Up to date" kept that pak for five days.
     std::string pak_id;
     std::vector<RegSlot> slots;
+    // Outfits with no files in this pak whose numbers are kept for them: a build that had to leave a damaged pak out cannot tell
+    // which outfits were its own. Nothing but assign_slots reads them.
+    std::vector<RegSlot> held;
     std::vector<Possession> possession;
 };
 
@@ -482,6 +486,10 @@ static Registry load_registry(const char* path) {
     Registry reg;
     auto txt = read_file_text(path);
     if (txt.empty()) return reg;
+    // The last line save_registry writes ("}" alone); without it the file was cut short (a full disk, a power cut): the
+    // plugin cannot read it, so it never counts as up to date
+    const size_t last = txt.find_last_not_of(" \t\r\n");
+    const bool whole = last != std::string::npos && last > 0 && txt[last] == '}' && txt[last - 1] == '\n';
 
     // Parse line by line
     // Parse fingerprint (top-level string)
@@ -490,7 +498,7 @@ static Registry load_registry(const char* path) {
         if (fp != std::string::npos) {
             auto q1 = txt.find('"', txt.find(':', fp) + 1);
             auto q2 = txt.find('"', q1 + 1);
-            if (q1 != std::string::npos && q2 != std::string::npos)
+            if (whole && q1 != std::string::npos && q2 != std::string::npos)
                 reg.fingerprint = txt.substr(q1 + 1, q2 - q1 - 1);
         }
         auto pk = txt.find("\"pak_id\"");
@@ -502,6 +510,7 @@ static Registry load_registry(const char* path) {
     }
 
     enum { TOP, IN_SLOTS, IN_SLOT, IN_POSS, IN_POSS_ITEM } state = TOP;
+    std::vector<RegSlot>* into = &reg.slots;
     RegSlot cur_slot;
     Possession cur_poss;
 
@@ -513,7 +522,9 @@ static Registry load_registry(const char* path) {
         pos = eol + 1;
 
         if (line.find("\"slots\"") != std::string::npos && line.find('[') != std::string::npos)
-            { state = IN_SLOTS; continue; }
+            { state = IN_SLOTS; into = &reg.slots; continue; }
+        if (line.find("\"held\"") != std::string::npos && line.find('[') != std::string::npos)
+            { state = IN_SLOTS; into = &reg.held; continue; }
         if (line.find("\"possession\"") != std::string::npos && line.find('[') != std::string::npos)
             { state = IN_POSS; continue; }
 
@@ -533,7 +544,7 @@ static Registry load_registry(const char* path) {
             if (line.find("scene_name") != std::string::npos) cur_slot.scene_name = json_str(line, "scene_name");
             if (line.find("\"nsfw\": true") != std::string::npos) cur_slot.nsfw = true;
             if (line.find('}') != std::string::npos)
-                { reg.slots.push_back(cur_slot); state = IN_SLOTS; }
+                { into->push_back(cur_slot); state = IN_SLOTS; }
         }
         if (state == IN_POSS) {
             if (line.find('{') != std::string::npos) { state = IN_POSS_ITEM; cur_poss = {}; continue; }
@@ -556,6 +567,31 @@ static Registry load_registry(const char* path) {
     return reg;
 }
 
+// A file written whole under another name (<path>.tmp), then in one step in the place of the old one: a run cut short or a
+// full disk leaves the old file. f: the handle on <path>.tmp, closed here.
+static bool finish_file(FILE* f, const std::string& path) {
+    const std::string tmp = path + ".tmp";
+    bool ok = fflush(f) == 0 && !ferror(f) && _commit(_fileno(f)) == 0;
+    ok = fclose(f) == 0 && ok;
+    // (held a moment by another program: copied over it, as the file was written before)
+    if (ok) ok = MoveFileExA(tmp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING) || CopyFileA(tmp.c_str(), path.c_str(), FALSE);
+    DeleteFileA(tmp.c_str());
+    return ok;
+}
+// A json file of ours that is there and does not end as it is written: cut short
+static bool json_cut_short(const std::string& path) {
+    FILE* f = fopen(path.c_str(), "rb");
+    if (!f) return false;
+    char b[16];
+    fseek(f, 0, SEEK_END);
+    const long sz = ftell(f), n = std::min<long>(sz, sizeof b);
+    fseek(f, sz - n, SEEK_SET);
+    size_t got = fread(b, 1, size_t(n), f);
+    fclose(f);
+    while (got && (b[got - 1] == '\n' || b[got - 1] == '\r' || b[got - 1] == ' ')) got--;
+    return !got || b[got - 1] != '}';
+}
+
 static void save_registry(const char* path, const Registry& reg) {
     // Ensure directory exists
     std::string dir(path);
@@ -567,13 +603,13 @@ static void save_registry(const char* path, const Registry& reg) {
         CreateDirectoryA(d.c_str(), nullptr);
     }
 
-    FILE* f = fopen(path, "wb");
+    FILE* f = fopen((std::string(path) + ".tmp").c_str(), "wb");
     if (!f) return;
     fprintf(f, "{\n  \"version\": %d,\n  \"fingerprint\": \"%s\",\n", reg.version, reg.fingerprint.c_str());
     if (!reg.pak_id.empty()) fprintf(f, "  \"pak_id\": \"%s\",\n", reg.pak_id.c_str());
-    fprintf(f, "  \"slots\": [\n");
-    for (size_t i = 0; i < reg.slots.size(); i++) {
-        auto& s = reg.slots[i];
+    const auto rows = [f](const std::vector<RegSlot>& v) {
+    for (size_t i = 0; i < v.size(); i++) {
+        auto& s = v[i];
         fprintf(f, "    {\n");
         fprintf(f, "      \"mod_id\": \"%s\",\n", s.mod_id.c_str());
         fprintf(f, "      \"fighter\": %d,\n", s.fighter);
@@ -583,8 +619,12 @@ static void save_registry(const char* path, const Registry& reg) {
         fprintf(f, "      \"new_costume_no\": %d,\n", s.new_costume_no);
         fprintf(f, "      \"new_folder\": \"%s\",\n", s.new_folder.c_str());
         fprintf(f, "      \"scene_name\": \"%s\"%s\n", s.scene_name.c_str(), s.nsfw ? ",\n      \"nsfw\": true" : "");
-        fprintf(f, "    }%s\n", i+1 < reg.slots.size() ? "," : "");
+        fprintf(f, "    }%s\n", i+1 < v.size() ? "," : "");
     }
+    };
+    fprintf(f, "  \"slots\": [\n");
+    rows(reg.slots);
+    if (!reg.held.empty()) { fprintf(f, "  ],\n  \"held\": [\n"); rows(reg.held); }   // (only then: the file is as it always was otherwise)
     fprintf(f, "  ],\n  \"next_ids\": {},\n  \"possession\": [\n");
     for (size_t i = 0; i < reg.possession.size(); i++) {
         auto& p = reg.possession[i];
@@ -601,7 +641,7 @@ static void save_registry(const char* path, const Registry& reg) {
         fprintf(f, "    }%s\n", i+1 < reg.possession.size() ? "," : "");
     }
     fprintf(f, "  ]\n}\n");
-    fclose(f);
+    finish_file(f, path);
 }
 
 // A pak file as found on the disk: "<size>:<last write time>", "" when it cannot be read. A move keeps both (the stage
@@ -799,8 +839,11 @@ static std::string relocate_path(const std::string& pak_path,
 // Long-path file helpers (\\?\ for MAX_PATH bypass)
 // ============================================================================
 
+static std::wstring a2w_path(const std::string& s);   // by the system's code page (below)
+static bool non_ascii(const std::string& s) { return std::any_of(s.begin(), s.end(), [](char c) { return (unsigned char)c >= 0x80; }); }
 static std::wstring make_wide_path(const std::string& path) {
     std::wstring wp;
+    if (non_ascii(path)) return (path.size() > 240 ? L"\\\\?\\" : L"") + a2w_path(path);
     if (path.size() > 240) {
         wp.reserve(path.size() + 5);
         wp = L"\\\\?\\";
@@ -913,6 +956,15 @@ static void bc_capture(const char* text) {
     bcache::g_rec->log += '\x1e';
 }
 
+// Mod files that are there but could not be read in this build (held by another program): built again at the next launch, once
+static std::set<std::string> g_unread_files;
+static const char* const UNREAD_TAG = "unread;";   // before the registry's fingerprint: it matches no build
+static int g_unread_waits = 0;         // times this build waited for one, 100 ms each
+static bool g_unread_before = false;   // the last build had some already
+static void file_unread(const std::string& path) {
+    bcache::spoil();
+    if (g_unread_files.insert(path).second) printf("  WARN: %s could not be read (held by another program?)\n", path.c_str());
+}
 static std::vector<uint8_t> read_file_long(const std::string& path) {
     bcache::read_file(path);
     { std::vector<uint8_t> v; if (cache_virtual(path, v)) { if (v.empty()) cache_read_failed(path); return v; } }
@@ -920,9 +972,14 @@ static std::vector<uint8_t> read_file_long(const std::string& path) {
     auto wp = make_wide_path(path);
     HANDLE h = CreateFileW(wp.c_str(), GENERIC_READ, FILE_SHARE_READ,
                            nullptr, OPEN_EXISTING, 0, nullptr);
+    // (a virus scanner: 3 s of waiting at most in a build)
+    for (; g_unread_waits < 30 && h == INVALID_HANDLE_VALUE && GetLastError() == ERROR_SHARING_VIOLATION; g_unread_waits++) {
+        Sleep(100);
+        h = CreateFileW(wp.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+    }
     if (h == INVALID_HANDLE_VALUE) {   // (a name the ANSI scan lost, "?": a file that is not there, read as nothing as it always was)
         uint64_t sz = 0, mt = 0;
-        if (file_stat_long(path, sz, mt)) cache_read_failed(path);
+        if (file_stat_long(path, sz, mt) && !cache_read_failed(path)) file_unread(path);
         return {};
     }
     LARGE_INTEGER li;
@@ -931,7 +988,10 @@ static std::vector<uint8_t> read_file_long(const std::string& path) {
     DWORD rd = 0;
     const BOOL rok = ReadFile(h, data.data(), (DWORD)data.size(), &rd, nullptr);
     CloseHandle(h);
-    if ((!rok || rd != data.size()) && cache_read_failed(path)) data.clear();   // a short read of an unpacked file: not a file
+    if (!rok || rd != data.size()) {   // a short read: not a file
+        if (!cache_read_failed(path)) file_unread(path);
+        data.clear();
+    }
     return data;
 }
 
@@ -1558,6 +1618,15 @@ static void note_pak_ident(const PakReader* r, const std::string& path) {
     uint64_t sz = 0, mt = 0;
     if (file_stat_long(path, sz, mt)) g_pak_ident[r] = str_lower(path) + "|" + std::to_string(sz) + "|" + std::to_string(mt);
 }
+// Mod paks (lower case path) this run leaves out: an entry of theirs cannot be read (costume_loader_run)
+static std::set<std::string> g_excluded_paks;
+static std::set<std::string> g_excluded_archives;   // archives (lower case) this run leaves out: their files could not be read
+static bool g_mod_left_out = false;   // this build met a mod it cannot read at all: an archive that does not unpack, a pak that does not open
+static bool pak_excluded(const std::string& path) {
+    if (g_excluded_paks.empty() || !g_excluded_paks.count(str_lower(path))) return false;
+    logf("  WARN: %s: damaged (its data cannot be read): left out, install or download it again\n", path.c_str());
+    return true;
+}
 static void bcache_pak_read(const PakReader* r) {
     if (!bcache::g_rec) return;
     auto it = g_pak_ident.find(r);
@@ -1614,6 +1683,26 @@ static std::string lasting_key(const char* how, const ModFileRef& mf) {
     return std::string(how) + "|p|" + it->second + "|" + hx + read_rules_tag(mf);
 }
 
+// A texture the game could not load whatever it does: nothing in the file, or its first level ends past the end of the file (an
+// unpacking cut short, a full disk). Not put in the pak: the slot check gives the outfit the game's texture, or leaves it out.
+static std::set<uint64_t> g_cut_tex;   // the paths (hashes) this build did not put in the pak for that
+static bool tex_cut_short(const ModFileRef& mf, const std::vector<uint8_t>& d) {
+    const std::string& p = mf.pak_path.empty() ? mf.disk_path : mf.pak_path;
+    if (str_lower(p).find(".tex.") == std::string::npos) return false;
+    if (d.size() >= 40) {   // (header 40 bytes, then each level's place, row pitch and size: texture_mip_check)
+        const size_t levels = d[15] / 16, images = d[14] ? d[14] : 1;
+        if (memcmp(d.data(), "TEX\0", 4) != 0 || !levels) return false;
+        if (d.size() >= 56) {
+            uint64_t off; uint32_t pitch, size;
+            memcpy(&off, d.data() + 40, 8); memcpy(&pitch, d.data() + 48, 4); memcpy(&size, d.data() + 52, 4);
+            // Only the plain layout, the pixels straight after the table: in any other (packed levels) the size says nothing about the file's
+            if (off != 40 + 16 * levels * images || !pitch || size % pitch) return false;
+            if (off <= d.size() && size < d.size() - off + pitch) return false;   // (less than a row short: left as it is)
+        }
+    }
+    printf("    WARN: %s: %s, not used\n", mf.source().c_str(), d.empty() ? "an empty texture file" : "a texture file cut short");
+    return true;
+}
 static void put_mod_raw(PakWriter& w, uint64_t h, const ModFileRef& mf) {
     const std::string key = source_key("raw", mf);
     if (w.add_same_source(h, key)) return;
@@ -1621,7 +1710,8 @@ static void put_mod_raw(PakWriter& w, uint64_t h, const ModFileRef& mf) {
     if (!w.add_previous(h, lasting)) {
         std::vector<uint8_t> raw; int64_t att, ds;
         { PutReading pr; mf.read_raw(raw, att, ds); }
-        if ((att & 0xFF) == 0 && !rules_cover(lasting, raw)) lasting.clear();
+        if ((att & 0xFF) == 0 && tex_cut_short(mf, raw)) { g_cut_tex.insert(h); return; }
+        if (raw.empty() || ((att & 0xFF) == 0 && !rules_cover(lasting, raw))) lasting.clear();   // (nothing read: read again at the next build)
         if (const std::string* older = linked_older_key(mf.disk_path, lasting)) lasting = *older;
         w.add_raw(h, std::move(raw), att, ds);
     }
@@ -1635,7 +1725,8 @@ static void put_mod_data(PakWriter& w, uint64_t h, const ModFileRef& mf) {
     if (!w.add_previous(h, lasting)) {
         std::vector<uint8_t> d;
         { PutReading pr; d = mf.read_data(); }
-        if (!rules_cover(lasting, d)) lasting.clear();
+        if (tex_cut_short(mf, d)) { g_cut_tex.insert(h); return; }
+        if (d.empty() || !rules_cover(lasting, d)) lasting.clear();   // (nothing read: read again at the next build)
         if (const std::string* older = linked_older_key(mf.disk_path, lasting)) lasting = *older;
         w.add_uncompressed(h, std::move(d));
     }
@@ -2606,9 +2697,10 @@ static const ManagerNames* names_of(const std::string& source);
 static bool choice_source(const ModSource& ms);
 
 // outfits.json: every outfit of the last generation with the mod it comes from, read by the audit script
+static std::set<std::pair<std::string, int>> g_master_slots;   // (fighter folder, costume number) a World Tour master wears
 static void write_outfits_json(const std::string& path, const std::vector<SlotInfo>& slots,
                                const std::string& pak_name) {
-    FILE* f = fopen(path.c_str(), "wb");
+    FILE* f = fopen((path + ".tmp").c_str(), "wb");
     if (!f) return;
     char when[32];
     SYSTEMTIME st; GetLocalTime(&st);
@@ -2622,11 +2714,12 @@ static void write_outfits_json(const std::string& path, const std::vector<SlotIn
     for (auto& sl : slots) {
         auto src = g_mod_source.count(sl.mod_id) ? g_mod_source[sl.mod_id] : ModSource{"", ""};
         fprintf(f, "%s\n    {\"fighter\": %d, \"fighter_dir\": \"%s\", \"costume_no\": %d, \"name\": \"%s\", "
-                   "\"based_on\": %d, \"label\": \"%s\", \"kind\": \"%s\", \"source\": \"%s\"%s}",
+                   "\"based_on\": %d, \"label\": \"%s\", \"kind\": \"%s\", \"source\": \"%s\"%s%s}",
                 first ? "" : ",", sl.fighter, sl.fighter_dir.c_str(), sl.new_costume_no,
                 json_escape(sl.outfit_name).c_str(), sl.original_costume_no,
                 json_escape(shown_label(sl.mod_id)).c_str(), json_escape(src.kind).c_str(), json_escape(src.source).c_str(),
-                sl.nsfw ? ", \"nsfw\": true" : "");
+                sl.nsfw ? ", \"nsfw\": true" : "",
+                g_master_slots.count({sl.fighter_dir, sl.new_costume_no}) ? ", \"world_tour_master\": true" : "");
         first = false;
     }
     fprintf(f, "\n  ],\n  \"left_out\": [");
@@ -2650,14 +2743,14 @@ static void write_outfits_json(const std::string& path, const std::vector<SlotIn
         fprintf(f, "\n  ]");
     }
     fprintf(f, "\n}\n");
-    fclose(f);
+    finish_file(f, path);
 }
 
 // costume_options.json (docs/RUNTIME_OPTIONS.md): the options of every modular mod and, for each of its
 // slots, the files each option swaps on the model (target -> stored copy, as the game names resources)
 static void write_options_json(const std::string& path, const std::vector<SlotInfo>& slots,
                                const std::string& pak_name, const std::vector<RegSlot>& former_slots) {
-    FILE* f = fopen(path.c_str(), "wb");
+    FILE* f = fopen((path + ".tmp").c_str(), "wb");
     if (!f) return;
     char when[32];
     SYSTEMTIME st; GetLocalTime(&st);
@@ -2831,7 +2924,7 @@ static void write_options_json(const std::string& path, const std::vector<SlotIn
         fprintf(f, "]}");
     }
     fprintf(f, "\n  ]\n}\n");
-    fclose(f);
+    finish_file(f, path);
 }
 
 // ============================================================================
@@ -3158,6 +3251,13 @@ static void write_variants_json(const std::string& path, const std::vector<SlotI
 // costume_mods added later: they stay before the NSFW ones in the costume list)
 static const int kNsfwGap = 10;
 
+// No outfit at all in this build: the numbers go, unless a damaged pak was left out (assign_slots: kept)
+static void hold_slots(Registry& reg) {
+    if (!g_mod_left_out && g_excluded_paks.empty() && g_excluded_archives.empty()) reg.held.clear();
+    else reg.held.insert(reg.held.end(), reg.slots.begin(), reg.slots.end());
+    reg.slots.clear();
+}
+
 // random_no: each character's Random outfit number (costume_loader_run: "Each character's Random outfit"), kept out of the mods' numbers
 static std::vector<SlotInfo> assign_slots(
     const std::vector<std::pair<std::string, std::vector<ModCostume>>>& mods,
@@ -3179,9 +3279,25 @@ static std::vector<SlotInfo> assign_slots(
     // (g_moved_slots, outfits.json "moved").
     std::unordered_map<std::string, const RegSlot*> existing;
     std::map<std::string, int> renumbered;   // key -> old number
-    std::unordered_map<int, std::set<int>> reserved;
-    for (auto& s : reg.slots) {
-        if (!present_mod_ids.count(s.mod_id)) continue; // mod removed -> slot freed
+    std::unordered_map<int, std::set<int>> reserved, held_folder;
+    // A damaged pak or archive left out of this build may be the owner of any outfit that is not here now: all of them keep their numbers
+    // until a build reads every pak again, so that a new mod never gets one of them (a choice in Battle Settings, a colour or a
+    // saved replay names an outfit by its number)
+    const bool left_out = g_mod_left_out || !g_excluded_paks.empty() || !g_excluded_archives.empty();
+    std::vector<RegSlot> kept, before = reg.slots;
+    for (auto& h : reg.held) {
+        bool given = false;
+        for (auto& s : reg.slots) if (s.fighter == h.fighter && (s.new_costume_no == h.new_costume_no || s.new_folder == h.new_folder)) given = true;
+        if (!given) before.push_back(h);
+    }
+    for (auto& s : before) {
+        if (!present_mod_ids.count(s.mod_id)) {   // mod removed -> slot freed
+            if (!left_out) continue;
+            kept.push_back(s);
+            reserved[s.fighter].insert(s.new_costume_no);
+            held_folder[s.fighter].insert(atoi(s.new_folder.c_str()));
+            continue;
+        }
         std::string key = s.mod_id + "\t" + std::to_string(s.fighter) + "\t"
                         + std::to_string(s.original_costume_no);
         if (s.nsfw != outfit_is_nsfw(s.mod_id)) {
@@ -3197,7 +3313,7 @@ static std::vector<SlotInfo> assign_slots(
     }
 
     // Per-fighter: sets of costume_no and folder values taken by PRESENT mods (taken_nsfw: those of NSFW outfits)
-    std::unordered_map<int, std::set<int>> taken_cno, taken_folder, taken_nsfw;
+    std::unordered_map<int, std::set<int>> taken_cno, taken_folder = std::move(held_folder), taken_nsfw;
     for (auto& [key, rs] : existing) {
         taken_cno[rs->fighter].insert(rs->new_costume_no);
         taken_folder[rs->fighter].insert(atoi(rs->new_folder.c_str()));
@@ -3298,6 +3414,11 @@ static std::vector<SlotInfo> assign_slots(
                     std::set<int> busy = t;
                     busy.insert(rv.begin(), rv.end());
                     cno = smallest_free(busy, meta.slot_min, meta.slot_max);
+                    for (size_t k = kept.size(); cno < 0 && k-- > 0;) {   // none left: a number kept for an outfit that is not here
+                        if (kept[k].fighter != mc.fighter || t.count(kept[k].new_costume_no)) continue;
+                        cno = kept[k].new_costume_no;
+                        kept.erase(kept.begin() + k);
+                    }
                 }
                 if (cno < 0) {
                     printf("  WARN: %s has no free outfit slot left (%d to %d all used), %s not installed\n",
@@ -3340,6 +3461,7 @@ static std::vector<SlotInfo> assign_slots(
     }
     new_reg.insert(new_reg.end(), held.begin(), held.end());
     reg.slots = new_reg;
+    reg.held = std::move(kept);
     return slots;
 }
 
@@ -6961,8 +7083,10 @@ static int restore_missing_textures(Ctx& c, const std::vector<uint8_t>& mdf, con
         if (c.originals && c.originals->count(pak_path_hash(std::string_view(p)))) continue;   // Manager mode: one of the game's own paths
         std::vector<uint8_t> data;
         auto it = c.all_mod->find(p);
-        if (it != c.all_mod->end()) data = it->second.read_data();
-        else if (auto ft = g_free_tex.find(p); ft != g_free_tex.end()) {
+        if (it != c.all_mod->end()) {
+            data = it->second.read_data();
+            if (tex_cut_short(it->second, data)) data.clear();
+        } else if (auto ft = g_free_tex.find(p); ft != g_free_tex.end()) {
             // a texture a mod ships outside the fighters' model folders (g_free_tex), with its high-resolution twin
             put_mod_data(*c.gf.writer, pak_path_hash(std::string_view(p)), ft->second);
             printf("      check: %s taken from %s (a texture the mod ships outside the fighter's folders)\n", p.c_str(),
@@ -6983,8 +7107,10 @@ static int restore_missing_textures(Ctx& c, const std::vector<uint8_t>& mdf, con
             if (!data.empty()) {
                 std::string sv = "natives/stm/streaming/" + v.substr(12), sp = "natives/stm/streaming/" + p.substr(12);
                 auto twin = c.gf.load(sv);
-                if (!twin.empty() && !c.gf.exists(sp))
-                    c.gf.writer->add_uncompressed(pak_path_hash(std::string_view(sp)), std::move(twin));
+                const uint64_t th = pak_path_hash(std::string_view(sp));
+                if (!twin.empty() && !c.gf.exists(sp)) c.gf.writer->add_uncompressed(th, std::move(twin));
+                // the mod's texture was cut short: its high-resolution twin goes too, the game's texture has its own
+                else if (!twin.empty() && g_cut_tex.count(pak_path_hash(std::string_view(p)))) c.gf.writer->replace(th, std::move(twin));
             }
         }
         if (data.empty()) continue;
@@ -8572,9 +8698,7 @@ static std::vector<std::string> g_extra_character_dirs;
 static void ensure_mod_dirs(const std::string& base) {
     // Use wide API for directory creation (names with dots/spaces)
     auto mkdirW = [](const std::string& p) {
-        std::wstring wp;
-        for (char c : p) wp += (wchar_t)(unsigned char)c;
-        CreateDirectoryW(wp.c_str(), nullptr);
+        CreateDirectoryW(a2w_path(p).c_str(), nullptr);
     };
     mkdirW(base);
     for (int i = 0; i < N_CHARACTERS; i++) {
@@ -8672,12 +8796,8 @@ static std::unordered_map<std::string, ModFileRef> scan_folder_mod(
     std::vector<std::pair<std::wstring, std::wstring>> files_found;
     // Convert mod_dir to wide with \\?\ for long paths
     std::wstring mod_dir_w;
-    if (mod_dir.size() > 2 && mod_dir[1] == ':') {
-        mod_dir_w = L"\\\\?\\";
-        for (char c : mod_dir) mod_dir_w += (wchar_t)(unsigned char)c;
-    } else {
-        for (char c : mod_dir) mod_dir_w += (wchar_t)(unsigned char)c;
-    }
+    if (mod_dir.size() > 2 && mod_dir[1] == ':') mod_dir_w = L"\\\\?\\";
+    mod_dir_w += a2w_path(mod_dir);
 
     // Recursive walk collecting all files with their full paths
     struct WalkEntry { std::string full_path; std::string rel_path; };
@@ -8845,7 +8965,6 @@ static bool archive_is_hollow(const std::string& archive_path);
 static bool archive_is_managed(const std::string& archive_path);
 static bool hollow_archive_buildable(const std::string& folder);
 static bool prev_list_ok();                                  // g_prev_ok: a list maps the pak in place (load_previous_for_hollow)
-static std::set<std::string> g_excluded_archives;           // archives (lower case) this run leaves out: their files could not be read
 static std::string rel_under_reframework(const std::string& full);
 static std::string rel_original(const std::string& full);   // the same in the case the file has, "costume_mods/Ryu/x.zip"
 
@@ -8920,7 +9039,7 @@ static bool cache_hollow_marked(const std::string& dir) {
 }
 
 // Returns the folder holding the archive's content, or "" when the archive cannot be used.
-static std::string ensure_archive_extracted(const std::string& archive_path) {
+static std::string archive_folder(const std::string& archive_path) {
     uint64_t sz = 0, mt = 0;
     if (!file_stat_long(archive_path, sz, mt)) return {};
     auto sl = archive_path.rfind('\\');
@@ -8998,6 +9117,11 @@ static std::string ensure_archive_extracted(const std::string& archive_path) {
            fname.c_str(), archive_kind_name(kind), ms, r.files_written,
            r.bytes_written / 1048576.0, r.files_skipped);
     return final_dir;
+}
+static std::string ensure_archive_extracted(const std::string& archive_path) {
+    std::string dir = archive_folder(archive_path);
+    if (dir.empty()) g_mod_left_out = true;
+    return dir;
 }
 
 // ============================================================================
@@ -9395,6 +9519,14 @@ static bool cache_guard(const std::string& path) {
 struct ManagedArchive { std::string rel_lower, full; uint64_t size = 0, mtime = 0; };
 static std::vector<ManagedArchive> g_managed;                  // overdrive_installed.json
 static std::set<std::string> g_hollow_archives;                // "<rel lower>|<size>|<date>" of the hollow ones (hollow_archives.txt)
+static bool hollow_line_in_place(const std::string& l) {       // such a line names a file that is still there, unchanged
+    const size_t a = l.find('|'), b = a == std::string::npos ? a : l.find('|', a + 1);
+    if (b == std::string::npos) return false;
+    std::string full = g_game_dir + "\\reframework\\" + l.substr(0, a);
+    for (auto& c : full) if (c == '/') c = '\\';
+    uint64_t sz = 0, mt = 0;
+    return file_stat_long(full, sz, mt) && std::to_string(sz) == l.substr(a + 1, b - a - 1) && std::to_string(mt) == l.substr(b + 1);
+}
 static std::unordered_map<std::string, PakWriter::SourceData> g_prev_map;      // pak_sources.tsv of the previous pak, by key
 static std::unordered_map<std::string, PakWriter::SourceData> g_prev_file;     // the same by file ("<path lower>|<size>|<date>")
 static std::unique_ptr<PakReader> g_prev_pak;                  // the previous pak, for hollow files of hollow archives
@@ -9659,7 +9791,7 @@ static const ManagedArchive* managed_of(const std::string& archive_path) {
 }
 
 static void load_managed_archives(const std::string& game_dir, const std::string& registry_dir) {
-    g_managed.clear(); g_hollow_archives.clear(); g_noted_ids.clear(); g_reinstall.clear(); g_hollow_verdict.clear(); g_hollow_dirty = false;
+    g_managed.clear(); g_hollow_archives.clear(); g_noted_ids.clear(); g_cut_tex.clear(); g_reinstall.clear(); g_hollow_verdict.clear(); g_hollow_dirty = false;
     g_read_failed_folders.clear();
     g_prev_map.clear(); g_prev_file.clear(); g_prev_pak.reset(); g_prev_ok = false; g_prev_exact = false; g_kept_entries = 0; g_kept_bytes = 0;
     std::string txt = read_text_file(registry_dir + "\\overdrive_installed.json");
@@ -10111,14 +10243,7 @@ static size_t hollow_managed_archives(const std::function<bool(const std::string
             }
         }
         // what no longer names a file in place is forgotten
-        for (auto it = g_hollow_archives.begin(); it != g_hollow_archives.end();) {
-            const size_t a = it->find('|'), b = it->find('|', a + 1);
-            std::string full = g_game_dir + "\\reframework\\" + it->substr(0, a);
-            for (auto& c : full) if (c == '/') c = '\\';
-            uint64_t sz = 0, mt = 0;
-            if (!file_stat_long(full, sz, mt) || std::to_string(sz) != it->substr(a + 1, b - a - 1) || std::to_string(mt) != it->substr(b + 1)) it = g_hollow_archives.erase(it);
-            else ++it;
-        }
+        for (auto it = g_hollow_archives.begin(); it != g_hollow_archives.end();) it = hollow_line_in_place(*it) ? std::next(it) : g_hollow_archives.erase(it);
         save_hollow_archives(registry_dir);
     }
     return arch;
@@ -10580,9 +10705,11 @@ static bool load_unit(const ModUnit& u, int source, ScanOutputs& o) {
     if (!u.pak.empty()) {
         std::string pak_path = u.dir + "\\" + u.pak;
         printf("    pak: %s\n", u.pak.c_str());
+        if (pak_excluded(pak_path)) return false;
         auto reader = std::make_unique<PakReader>();
         if (!reader->open(pak_path.c_str())) {
             printf("    WARN: cannot open %s, skipping\n", u.pak.c_str());
+            g_mod_left_out = true;
             return false;
         }
         note_pak_ident(reader.get(), pak_path);
@@ -10591,6 +10718,8 @@ static bool load_unit(const ModUnit& u, int source, ScanOutputs& o) {
         std::vector<uint64_t> unknown;
         std::unordered_map<uint64_t, std::string> upgraded_tex;
         scan_mod_pak(*reader, inv, uf.files, unknown, upgraded_tex);
+        for (auto& [p, mf] : uf.files)
+            if (auto* e = reader->find(mf.hash); e && !reader->in_file(*e)) throw PakReadError(reader.get(), "cut short: " + p);
         o.upgraded_tex_out.insert(upgraded_tex.begin(), upgraded_tex.end());
         printf("    resolved: %zu paths, unattributed: %zu\n", uf.files.size(), unknown.size());
         o.pak_readers_out.push_back(std::move(reader));   // its files stay readable until the end
@@ -12617,6 +12746,162 @@ static void log_unmatched_names() {
             if ((kind == "outfit" || g_rto_layout != RtoLayout::Off)   // no in-game options: no row or option to match
                 && !mn.used.count(kind + "\t" + from) && !mn.used.count(kind + "\t" + utf8_to_acp(from)))
                 logf("  manager names: %s \"%s\" of %s matches nothing in this build\n", kind.c_str(), from.c_str(), mn.source.c_str());
+}
+
+// ============================================================================
+// World Tour masters (docs/MANAGER_CONTRACT.md, "World Tour masters")
+// ============================================================================
+// Manager mode only, any layout. manager_masters.json, beside the registry, written by the Manager and never by the loader,
+// names for a fighter what its World Tour master wears: an extra outfit (its mod's source and variant label, as manager_names.json
+// names them), or one of the game's own ("costume": its number, 1 = Outfit 2; every install has the files of all of them). The master's prefab is made from the game's own at each build (master_prefab.hpp) and goes in the pak at its own
+// path: the one file of the game's this loader writes for an outfit, and only when asked. Not there: nothing changes, nothing
+// in the fingerprint. MASTERS_MARK stands in the DLL for the Manager, which offers the choice only with such a loader.
+static const char* MASTERS_MARK = "SF6-WORLD-TOUR-MASTER-2";
+static const char* MANAGER_MASTERS_FILE = "manager_masters.json";
+static const char* MANAGER_MASTERS_FORMAT = "sf6-manager-masters-1";
+struct ManagerMaster { std::string fighter_dir, source, label; int costume = 0; };   // costume: one of the game's own, else 0
+static std::vector<ManagerMaster> g_manager_masters;   // one per fighter at most
+static std::string g_manager_masters_fp;
+// One of them wears an outfit of the game's own: there is a pak to make without any extra outfit
+static bool masters_in_game_outfits() {
+    return std::any_of(g_manager_masters.begin(), g_manager_masters.end(), [](const ManagerMaster& m) { return m.costume > 0; });
+}
+
+static void load_manager_masters(const std::string& registry_dir) {
+    g_manager_masters.clear();
+    g_manager_masters_fp.clear();
+    const std::string path = registry_dir + "\\" + MANAGER_MASTERS_FILE;
+    if (GetFileAttributesA(path.c_str()) == INVALID_FILE_ATTRIBUTES) return;
+    const std::string txt = read_file_text(path.c_str());
+    JsonValue v;
+    std::string why;
+    if (txt.empty()) why = "empty, or it cannot be opened";
+    else if (!json_parse_text(txt, v) || v.kind != JsonValue::Obj) why = "not a JSON object";
+    else if (v.str("format") != MANAGER_MASTERS_FORMAT) why = "its format \"" + v.str("format") + "\" is not " + MANAGER_MASTERS_FORMAT;
+    else if (const JsonValue* ms = v.get("masters"); !ms || ms->kind != JsonValue::Arr) why = "no \"masters\" list";
+    if (!why.empty()) {
+        logf("  WARN: %s cannot be read (%s): the World Tour masters keep their own outfit\n", MANAGER_MASTERS_FILE, why.c_str());
+        return;
+    }
+    std::set<std::string> lines, seen;
+    for (auto& jm : v.arr("masters")) {
+        if (jm.kind != JsonValue::Obj) continue;
+        ManagerMaster m;
+        m.fighter_dir = str_lower(jm.str("fighter_dir"));
+        m.source = utf8_to_acp(jm.str("source"));
+        m.label = jm.str("outfit");
+        if (const JsonValue* c = jm.get("costume"); c && c->kind == JsonValue::Num && m.source.empty()) m.costume = c->n >= 1 && c->n <= 99 ? (int)c->n : 0;
+        if (m.fighter_dir.size() != 6 || m.fighter_dir.compare(0, 3, "esf") != 0
+            || m.fighter_dir.find_first_not_of("0123456789", 3) != std::string::npos
+            || (m.costume <= 0 && (choice_source_key(m.source).empty() || m.label.empty())) || !seen.insert(m.fighter_dir).second) continue;
+        if (m.costume > 0) lines.insert(m.fighter_dir + "\tthe game's\t" + std::to_string(m.costume) + "\n");
+        else lines.insert(m.fighter_dir + "\t" + choice_source_key(m.source) + "\t" + m.label + "\n");
+        g_manager_masters.push_back(std::move(m));
+    }
+    if (g_manager_masters.empty()) return;
+    std::string all;
+    for (auto& l : lines) all += l;
+    char buf[96];
+    snprintf(buf, sizeof buf, ";masters:%zu:%016llx", lines.size(), (unsigned long long)fnv1a64(all + MASTERS_MARK));
+    g_manager_masters_fp = buf;
+    logf("  World Tour masters: %zu given another outfit (%s)\n", g_manager_masters.size(), MANAGER_MASTERS_FILE);
+}
+
+// After the slots are checked: each chosen master's prefab, made from the game's own, naming the files its outfit's match
+// scene names. One that cannot be made is left out with a line in the log: that master keeps Outfit 1.
+static void dress_masters(PakWriter& writer, PakReader& base_pak, const std::vector<SlotInfo>& slots, const VanillaIndex& inv) {
+    g_master_slots.clear();
+    for (auto& m : g_manager_masters) try {   // (one that fails stays in Outfit 1, the others and the outfits are made all the same)
+        const SlotInfo* slot = nullptr;
+        std::vector<const SlotInfo*> of_mod;   // every outfit of that mod for this fighter
+        if (m.costume <= 0) for (auto& sl : slots) {
+            if (sl.fighter_dir != m.fighter_dir) continue;
+            const auto ms = g_mod_source.find(sl.mod_id);
+            if (ms == g_mod_source.end() || !choice_source(ms->second) || choice_source_key(ms->second.source) != choice_source_key(m.source)) continue;
+            of_mod.push_back(&sl);
+            const std::string label = mod_label(sl.mod_id);
+            if (label == m.label || label == utf8_to_acp(m.label)) { slot = &sl; break; }
+        }
+        if (!slot && of_mod.size() == 1) slot = of_mod[0];   // (its only outfit: a mod update can change the label)
+        if (!slot && m.costume <= 0) {
+            logf("  World Tour master %s: no outfit \"%s\" of %s in this build: Outfit 1\n", m.fighter_dir.c_str(), utf8_to_acp(m.label).c_str(), m.source.c_str());
+            continue;
+        }
+        // The game's own copy of one of its files: from its patch paks, else its base pak (under a replacement too)
+        const auto game_file = [&](const std::string& p) {
+            const uint64_t fh = pak_path_hash(std::string_view(p));
+            for (auto* pk : slotcheck::g_game_patch_paks) if (auto* e = pk->find(fh)) return pk->read(*e);
+            if (auto* e = own_find(base_pak, fh)) return base_pak.read(*e);
+            return std::vector<uint8_t>{};
+        };
+        char name[96];
+        const auto ver = inv.suffixes.find("pfb");
+        snprintf(name, sizeof name, "natives/stm/product/model/npc/prefab/npc0 l/npc0%s_00.pfb.%s", m.fighter_dir.c_str() + 3,
+                 ver == inv.suffixes.end() ? "17" : ver->second.c_str());
+        const std::string path = name;
+        std::vector<uint8_t> data = game_file(path);
+        const bool own = !data.empty();   // (else the replacement's: the game's row under it cannot be told, own_find)
+        if (!own) { data = read_loose_game_file(path); if (!data.empty()) probe_loose(path); }
+        if (data.size() < 16 || memcmp(data.data(), "PFB", 3) != 0) {
+            logf("  World Tour master %s: the game has no prefab for this master: Outfit 1\n", m.fighter_dir.c_str());
+            continue;
+        }
+        // What it wears: the match scene and the folder of the outfit (an official one's folder is its number and one, 001 = Outfit 1)
+        char sn[24], own_folder[8];
+        snprintf(sn, sizeof sn, "%sv%02d", m.fighter_dir.c_str(), m.costume);
+        snprintf(own_folder, sizeof own_folder, "%03d", m.costume + 1);
+        const std::string sp = "natives/stm/product/charparam/esf/" + m.fighter_dir + "/" + (slot ? slot->scene_name : std::string(sn)) + ".scn.20";
+        const std::string folder = slot ? slot->new_folder : own_folder, from = slot ? slot->original_folder : folder;
+        const std::string shown = slot ? "\"" + mod_label(slot->mod_id) + "\"" : m.costume == 4 ? std::string("the game's DriveTech") : "the game's Outfit " + std::to_string(m.costume + 1);
+        const uint64_t sh = pak_path_hash(std::string_view(sp));
+        std::vector<uint8_t> scene;
+        if (slot) { if (writer.find(sh)) scene = writer.get(sh); }
+        else if (scene = game_file(sp); scene.empty()) { scene = read_loose_game_file(sp); if (!scene.empty()) probe_loose(sp); }
+        if (!slot && scene.empty()) {
+            logf("  World Tour master %s: the game has no %s: Outfit 1\n", m.fighter_dir.c_str(), shown.c_str() + strlen("the game's "));
+            continue;
+        }
+        auto there = [&](const std::string& ref) {
+            const std::string pp = scene_ref_pak_path(ref, inv.suffixes);
+            if (pp.empty()) return false;
+            const uint64_t rh = pak_path_hash(std::string_view(pp));
+            if (writer.find(rh)) return true;
+            for (auto* pk : slotcheck::g_game_patch_paks) if (pk->find(rh)) return true;
+            // (a row a replacement turned off can be one that own_find cannot tell: then its file is loose, or the game's index names it)
+            return own_find(base_pak, rh) != nullptr || inv.all_hashes.count(rh) || !loose_game_path(pp).empty();
+        };
+        master_prefab::Result res;
+        if (!master_prefab::dress(data, scene, m.fighter_dir, folder, from, there, res)) {
+            logf("  World Tour master %s: %s has no model part its prefab can name: Outfit 1\n", m.fighter_dir.c_str(), shown.c_str());
+            continue;
+        }
+        // A model file under a second name (master_prefab::fitting): the one the outfit wears now, a replacement's too for an official one
+        std::vector<std::pair<std::string, std::vector<uint8_t>>> copies;
+        for (auto& [a, z] : res.copies) {
+            const std::string ap = scene_ref_pak_path(a, inv.suffixes), zp = scene_ref_pak_path(z, inv.suffixes);
+            const uint64_t ah = pak_path_hash(std::string_view(ap));
+            std::vector<uint8_t> d;
+            if (!slot) { ask_strict(ah); probe_loose(ap); }   // a replacement put over it, changed or taken off makes this pak again
+            if (slot && writer.find(ah)) d = writer.get(ah);
+            else if (!slot && !base_pak.find(ah)) d = read_loose_game_file(ap);
+            if (d.empty()) d = game_file(ap);
+            if (d.empty() || ap.empty() || zp.empty()) { copies.clear(); break; }
+            copies.push_back({zp, std::move(d)});
+        }
+        if (copies.size() != res.copies.size()) {
+            logf("  World Tour master %s: a file of %s cannot be read: Outfit 1\n", m.fighter_dir.c_str(), shown.c_str());
+            continue;
+        }
+        for (auto& [p, d] : copies) slotcheck::put_file(writer, p, std::move(d));
+        slotcheck::put_file(writer, path, std::move(data));
+        if (slot) g_master_slots.insert({slot->fighter_dir, slot->new_costume_no});
+        logf("  World Tour master %s wears %s (%sv%02d): %zu model parts, %zu more files%s\n", m.fighter_dir.c_str(), shown.c_str(),
+             m.fighter_dir.c_str(), slot ? slot->new_costume_no : m.costume, res.parts, res.files, own ? "" : " (made from the replacement's prefab)");
+        for (auto& k : res.too_long) logf("    not taken, a name of another length: %s\n", k.c_str());
+        for (auto& k : res.kept) printf("    as Outfit 1: %s\n", k.c_str());
+    } catch (const std::exception& e) {
+        logf("  World Tour master %s: %s: Outfit 1\n", m.fighter_dir.c_str(), e.what());
+    }
 }
 
 // An outfit with added parts, as units: `base` its own files without the parts (what the folder holds, the files of
@@ -18453,13 +18738,32 @@ static void refresh_costume_slots_ini(const std::string& game_dir) {
 int costume_loader_run(const wchar_t* game_dir_w, const wchar_t* base_pak_override) {
     g_excluded_archives.clear();
     if (const std::string gd = w2a(game_dir_w); !gd.empty()) log_rotate(gd);
+    g_excluded_paks.clear();
     int rc = 0;
     for (int pass = 0; pass < 3; pass++) {
-        rc = costume_loader_run_once(game_dir_w, base_pak_override);
+        try { rc = costume_loader_run_once(game_dir_w, base_pak_override); }
+        catch (const std::exception& ex) {   // a damaged mod pak: left out alone, the build starts again without it
+            const auto* pe = dynamic_cast<const PakReadError*>(&ex);
+            const auto id = pe ? g_pak_ident.find(pe->pak) : g_pak_ident.end();
+            const std::string bad = id == g_pak_ident.end() ? std::string() : id->second.substr(0, id->second.find('|'));
+            g_scan_base_pak = nullptr;   // (they pointed into the build that ended)
+            slotcheck::g_game_patch_paks.clear();
+            g_prev_pak.reset();
+            g_pak_ident.clear();
+            rc = 1;
+            if (!bad.empty() && g_excluded_paks.insert(bad).second) {
+                logf("  %s: %s: it is left out and the build starts again without it\n", bad.c_str(), ex.what());
+                rc = kRunAgainWithout;
+                pass--;                  // (each time one pak fewer: it ends)
+            } else
+                logf("ERROR: the build stopped (%s): the pak in place and the registry stay as they were\n", ex.what());
+            log_close();
+        }
         if (rc != kRunAgainWithout) break;
     }
     if (rc == kRunAgainWithout) rc = 1;
     g_excluded_archives.clear();
+    g_excluded_paks.clear();
     if (rc == 0) refresh_costume_slots_ini(w2a(game_dir_w));
     return rc;
 }
@@ -18557,6 +18861,7 @@ struct SwatchReads {
 };
 
 static int costume_loader_run_once(const wchar_t* game_dir_w, const wchar_t* base_pak_override) {
+    g_mod_left_out = false;
     auto t0 = std::chrono::high_resolution_clock::now();
     g_run_t0 = t0;
 
@@ -18565,6 +18870,8 @@ static int costume_loader_run_once(const wchar_t* game_dir_w, const wchar_t* bas
     g_game_dir = game_dir;
     slotcheck::LoadedScope loaded_files;
     g_loose_probes.clear();
+    g_unread_files.clear();
+    g_unread_waits = 0;
 
     // Derive paths
     std::string data_dir = game_dir + "\\reframework\\data\\SF6_Costumes_Data\\loader";
@@ -18736,6 +19043,10 @@ static int costume_loader_run_once(const wchar_t* game_dir_w, const wchar_t* bas
         g_manager_names.clear();
         g_manager_names_fp.clear();
         if (g_manager_mode) load_manager_names(registry_dir);
+        // ... and the extra outfits it gave the World Tour masters (manager_masters.json)
+        g_manager_masters.clear();
+        g_manager_masters_fp.clear();
+        if (g_manager_mode) load_manager_masters(registry_dir);
     }
     // NSFW keywords (docs/RUNTIME_OPTIONS.md, NSFW outfits): ZZtaii's list, or NsfwKeywords= (a comma list replacing it;
     // given empty: detection off). Manager mode: off (the Manager's Slotsloader hid nothing)
@@ -18757,7 +19068,7 @@ static int costume_loader_run_once(const wchar_t* game_dir_w, const wchar_t* bas
     }
 
     // 3b. No mod paks AND no costume_mods -> clean up and exit
-    if (mod_paks.empty() && !has_costume_mods && !has_nsfw_mods && !has_loose) {
+    if (mod_paks.empty() && !has_costume_mods && !has_nsfw_mods && !has_loose && !masters_in_game_outfits()) {
         logf("  no mod paks found\n");
         // Delete our old paks
         for (auto& op : our_paks) {
@@ -18768,7 +19079,7 @@ static int costume_loader_run_once(const wchar_t* game_dir_w, const wchar_t* bas
         // Clear possession in registry
         std::string reg_path = registry_dir + "\\registry.json";
         auto registry = load_registry(reg_path.c_str());
-        registry.slots.clear();
+        hold_slots(registry);
         registry.possession.clear();
         registry.fingerprint.clear();
         save_registry(reg_path.c_str(), registry);
@@ -18867,6 +19178,7 @@ static int costume_loader_run_once(const wchar_t* game_dir_w, const wchar_t* bas
     new_fp += variant_choices_fingerprint();   // empty while every variant is on
     new_fp += g_manager_parts_fp;              // empty unless manager_parts.json is read (Manager mode, options chosen in game) and there
     new_fp += g_manager_names_fp;              // empty unless manager_names.json is read (Manager mode) and names something
+    new_fp += g_manager_masters_fp;            // empty unless manager_masters.json is read (Manager mode) and names a master
     // A change of mode rebuilds (normal mode: unchanged). 2: a costume's add-ons in one sub-folder each give an outfit too; a pak
     // built before that (test packages of this branch only) is built again
     // 3: nothing written at the game's own paths, a mod's scene on another body followed whatever it names: a pak built in
@@ -18935,6 +19247,7 @@ static int costume_loader_run_once(const wchar_t* game_dir_w, const wchar_t* bas
     {
         std::string reg_path = registry_dir + "\\registry.json";
         auto reg_check = load_registry(reg_path.c_str());
+        g_unread_before = reg_check.fingerprint.compare(0, strlen(UNREAD_TAG), UNREAD_TAG) == 0;
         const size_t mt = reg_check.fingerprint.rfind(";meta=");
         const bool meta_same = mt != std::string::npos && reg_check.fingerprint.compare(mt, std::string::npos, meta_tag) == 0;
         if (mt != std::string::npos) reg_check.fingerprint.erase(mt);
@@ -18953,7 +19266,10 @@ static int costume_loader_run_once(const wchar_t* game_dir_w, const wchar_t* bas
             const std::string had = read_text_file(registry_dir + "\\game_swatches.json");
             swatches_stale = had.find(std::string("\"key\": \"") + LOADER_META_ID + GAME_SWATCH_RULES) == std::string::npos;
         }
-        const bool variants_missing = GetFileAttributesA(variants_path.c_str()) == INVALID_FILE_ATTRIBUTES || swatches_stale;
+        // (and the files the plugin reads beside the registry, cut short by a run that did not end)
+        const bool variants_missing = GetFileAttributesA(variants_path.c_str()) == INVALID_FILE_ATTRIBUTES || swatches_stale
+            || json_cut_short(registry_dir + "\\outfits.json")
+            || (g_rto_layout != RtoLayout::Off && json_cut_short(registry_dir + "\\" + RTO_FILE));
         if (reg_check.fingerprint == check_fp && !new_fp.empty() && !options_missing && meta_same && variants_missing)
             logf(swatches_stale ? "  game_swatches.json missing or from other rules: rebuilding (the pak in place kept)\n"
                                 : "  variants.json missing: rebuilding\n");
@@ -19086,8 +19402,9 @@ static int costume_loader_run_once(const wchar_t* game_dir_w, const wchar_t* bas
 
     for (auto& pi : mod_paks) {
         printf("\n  patch_%03d: %s\n", pi.num, pi.path.c_str());
+        if (pak_excluded(pi.path)) continue;
         auto reader = std::make_unique<PakReader>();
-        if (!reader->open(pi.path.c_str())) continue;
+        if (!reader->open(pi.path.c_str())) { g_mod_left_out = true; continue; }
         note_pak_ident(reader.get(), pi.path);
         printf("    %zu entries\n", reader->entry_count());
 
@@ -19103,6 +19420,8 @@ static int costume_loader_run_once(const wchar_t* game_dir_w, const wchar_t* bas
         std::vector<uint64_t> unknown;
         std::unordered_map<uint64_t, std::string> upgraded_tex;
         scan_mod_pak(*reader, inv, known, unknown, upgraded_tex);
+        for (auto& [p, mf] : known)
+            if (auto* e = reader->find(mf.hash); e && !reader->in_file(*e)) throw PakReadError(reader.get(), "cut short: " + p);
         all_upgraded_tex.insert(upgraded_tex.begin(), upgraded_tex.end());
         printf("    resolved: %zu paths, unattributed: %zu\n", known.size(), unknown.size());
         if (const ManagerPak* mp = manager_pak_of(pi.path)) {
@@ -19172,7 +19491,12 @@ static int costume_loader_run_once(const wchar_t* game_dir_w, const wchar_t* bas
 
     if (mods_with_costumes.empty() || !std::any_of(mods_with_costumes.begin(),
             mods_with_costumes.end(), [](auto& p){ return !p.second.empty(); })) {
-        if (g_prev_ok && (!g_reinstall.empty() || !g_hollow_archives.empty())) {   // (the pak is the only copy of what they hold)
+        // (a World Tour master waits for a pak of its own: then only a list line whose archive is still there counts; add_kept_entries
+        // carries over what the Manager's records name)
+        const bool emptied = !masters_in_game_outfits() ? !g_hollow_archives.empty()
+            : std::any_of(g_hollow_archives.begin(), g_hollow_archives.end(), hollow_line_in_place);
+        if (g_prev_ok && (!g_reinstall.empty() || emptied)) {   // (the pak is the only copy of what they hold)
+            if (!g_manager_masters.empty()) logf("  World Tour masters: not dressed in this build\n");
             logf("No costume mod can be built, and the pak holds the files of installed archives that are emptied on the disk: "
                  "the pak is kept as it is (install those archives again with the Manager)\n");
             g_prev_pak.reset();
@@ -19190,23 +19514,25 @@ static int costume_loader_run_once(const wchar_t* game_dir_w, const wchar_t* bas
             g_prev_pak.reset();
             log_close(); return 0;
         }
-        g_prev_pak.reset();   // (opened for the build: it would keep the pak from being retired)
-        logf("No costume mods detected -- cleaning up\n");
-        for (auto& op : our_paks) {
-            bool stub = false;
-            if (!retire_pak(op, top_foreign, &stub)) {
-                logf("ERROR: %s is in use by another Street Fighter 6 process, not removed. "
-                     "Close every Street Fighter 6 and launch the game again.\n", op.path.c_str());
-                log_close(); return 1;
+        if (!masters_in_game_outfits()) {   // (else a pak without extra outfits, for the World Tour masters)
+            g_prev_pak.reset();   // (opened for the build: it would keep the pak from being retired)
+            logf("No costume mods detected -- cleaning up\n");
+            for (auto& op : our_paks) {
+                bool stub = false;
+                if (!retire_pak(op, top_foreign, &stub)) {
+                    logf("ERROR: %s is in use by another Street Fighter 6 process, not removed. "
+                         "Close every Street Fighter 6 and launch the game again.\n", op.path.c_str());
+                    log_close(); return 1;
+                }
+                logf(stub ? "  replaced %s by a marker-only pak (a pak of another mod sits above it)\n" : "  deleted %s\n", op.path.c_str());
             }
-            logf(stub ? "  replaced %s by a marker-only pak (a pak of another mod sits above it)\n" : "  deleted %s\n", op.path.c_str());
+            std::string reg_path = registry_dir + "\\registry.json";
+            auto registry = load_registry(reg_path.c_str());
+            hold_slots(registry); registry.possession.clear(); registry.fingerprint.clear();
+            save_registry(reg_path.c_str(), registry);
+            write_variants_json(variants_path, {});   // the variants turned off are still listed
+            log_close(); return 0;
         }
-        std::string reg_path = registry_dir + "\\registry.json";
-        auto registry = load_registry(reg_path.c_str());
-        registry.slots.clear(); registry.possession.clear(); registry.fingerprint.clear();
-        save_registry(reg_path.c_str(), registry);
-        write_variants_json(variants_path, {});   // the variants turned off are still listed
-        log_close(); return 0;
     }
 
     // 5c. Costumes made of exactly the same files are installed once
@@ -19241,7 +19567,7 @@ static int costume_loader_run_once(const wchar_t* game_dir_w, const wchar_t* bas
     const std::vector<RegSlot> former_slots = registry.slots;   // for costume_options.json "former"
     std::map<int, int> random_no;                                 // fighter -> its Random outfit's number (costume_loader_run: "Each character's Random outfit")
     auto slots = assign_slots(mods_with_costumes, inv, registry, meta, random_no);
-    if (slots.empty()) { logf("No slots to create.\n"); write_variants_json(variants_path, {}); log_close(); return 0; }
+    if (slots.empty() && !masters_in_game_outfits()) { logf("No slots to create.\n"); write_variants_json(variants_path, {}); log_close(); return 0; }
 
     // Build possession for registry
     registry.possession.clear();
@@ -19465,6 +19791,7 @@ static int costume_loader_run_once(const wchar_t* game_dir_w, const wchar_t* bas
             name_outfits();
         }
         log_step("slots checked");
+        dress_masters(writer, base_pak, slots, inv);
 
         // The game's paks and this loader's swatch rules (game_swatches.json's key), and the same with the base pak's date left out
         std::string gs_key = std::string(LOADER_META_ID) + GAME_SWATCH_RULES + game_fp_dated;   // (what a build asks of the game does not tell what these read)
@@ -19941,6 +20268,11 @@ static int costume_loader_run_once(const wchar_t* game_dir_w, const wchar_t* bas
                  "to; %s)\n", asked.deciding(), asked.strict.size(), asked.exists.size(), GAME_LOOKUPS_FILE);
     }
     registry.fingerprint = new_fp + loose_probes_digest(g_loose_probes) + asked_fp + meta_tag;
+    if (!g_unread_files.empty()) {
+        logf("  WARN: %zu mod file(s) could not be read (%s)%s\n", g_unread_files.size(), g_unread_files.begin()->c_str(),
+             g_unread_before ? "" : ": the pak is built again at the next launch");
+        if (!g_unread_before) registry.fingerprint = UNREAD_TAG + registry.fingerprint;
+    }
     registry.pak_id = pak_identity(target_path);   // the pak just put in place (or kept): what the next launch checks
     save_registry(reg_path.c_str(), registry);
     logf("  registry saved\n");
