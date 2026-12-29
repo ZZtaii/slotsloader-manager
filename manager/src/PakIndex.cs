@@ -233,13 +233,20 @@ namespace SlotsInstaller
         }
         private static byte[] Inflate(byte[] raw, int skip, long size)
         {
-            var output = new byte[size];
+            // deflate makes at most 1032 bytes of one: a larger size is a broken or made-up row, never an allocation
+            if (size < 0 || size > Int32.MaxValue - 64 || size > raw.LongLength * 1032 + 64) throw new InvalidDataException("Deflate size mismatch.");
+            // (room for eight times the data at first, which holds what files compress to; more only once that much really came)
+            var output = new byte[Math.Min(size, raw.LongLength * 8 + 65536)];
             using (var input = new MemoryStream(raw, skip, raw.Length - skip))
             using (var deflate = new DeflateStream(input, CompressionMode.Decompress))
             {
                 int read = 0;
-                while (read < output.Length) { int n = deflate.Read(output, read, output.Length - read); if (n <= 0) break; read += n; }
-                if (read != output.Length) throw new InvalidDataException("Deflate size mismatch.");
+                while (read < size)
+                {
+                    if (read == output.Length) Array.Resize(ref output, (int)Math.Min(size, output.Length * 4L));
+                    int n = deflate.Read(output, read, output.Length - read); if (n <= 0) break; read += n;
+                }
+                if (read != size) throw new InvalidDataException("Deflate size mismatch.");
             }
             return output;
         }

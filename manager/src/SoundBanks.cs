@@ -44,7 +44,8 @@ namespace SlotsInstaller
         private static bool FourCC(byte[] b, long at, string tag) { return at + 4 <= b.Length && Encoding.ASCII.GetString(b, (int)at, 4) == tag; }
 
         // The bank's chunks (tag, data offset, size), stopping at one that runs past the end; none without BKHD first.
-        private static List<KeyValuePair<string, long[]>> Chunks(byte[] b)
+        // cutData: only the bank's beginning is there, so its DATA chunk counts although it runs past the end.
+        private static List<KeyValuePair<string, long[]>> Chunks(byte[] b, bool cutData = false)
         {
             var result = new List<KeyValuePair<string, long[]>>();
             if (b == null || b.Length < 12 || !FourCC(b, 0, "BKHD")) return result;
@@ -52,7 +53,7 @@ namespace SlotsInstaller
             while (at + 8 <= b.Length)
             {
                 long size = U32(b, at + 4);
-                if (at + 8 + size > b.Length) break;
+                if (at + 8 + size > b.Length && !(cutData && FourCC(b, at, "DATA"))) break;
                 result.Add(new KeyValuePair<string, long[]>(Encoding.ASCII.GetString(b, (int)at, 4), new[] { at + 8, size }));
                 at += 8 + size;
             }
@@ -83,6 +84,18 @@ namespace SlotsInstaller
                     at = data + size;
                 }
             }
+            return result;
+        }
+
+        // Where each sound a media bank holds is in it: offset and size (WwiseAudio.cs, which may have only its beginning).
+        internal static List<long[]> MediaRanges(byte[] bank)
+        {
+            var result = new List<long[]>();
+            if (!KnownLayout(bank)) return result;
+            var chunks = Chunks(bank, true);
+            var didx = chunks.FirstOrDefault(c => c.Key == "DIDX"); var data = chunks.FirstOrDefault(c => c.Key == "DATA");
+            if (didx.Value == null || data.Value == null) return result;
+            for (long e = didx.Value[0]; e + 12 <= didx.Value[0] + didx.Value[1]; e += 12) result.Add(new[] { data.Value[0] + U32(bank, e + 4), (long)U32(bank, e + 8) });
             return result;
         }
 
