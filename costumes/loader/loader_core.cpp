@@ -52,6 +52,7 @@
 #include "cache_dirs.hpp"
 #include "hollow_file.hpp"
 #include "master_prefab.hpp"
+#include "master_rsz.hpp"
 #include <io.h>
 
 // ============================================================================
@@ -13027,14 +13028,63 @@ static void log_unmatched_names() {
 // path: the one file of the game's this loader writes for an outfit, and only when asked. Not there: nothing changes, nothing
 // in the fingerprint. MASTERS_MARK stands in the DLL for the Manager, which offers the choice only with such a loader.
 static const char* MASTERS_MARK = "SF6-WORLD-TOUR-MASTER-2";
+static const char* MASTERS_RULES = "2";   // up by one when a master is made another way: a pak with one is made again. 2: skeleton, joint files and Havok cloth of the outfit
 static const char* MANAGER_MASTERS_FILE = "manager_masters.json";
 static const char* MANAGER_MASTERS_FORMAT = "sf6-manager-masters-1";
-struct ManagerMaster { std::string fighter_dir, source, label; int costume = 0; };   // costume: one of the game's own, else 0
+struct ManagerMaster { std::string fighter_dir, source, label; int costume = 0; bool replaced = false; };   // costume: one of the game's own, else 0. replaced: nobody chose it, find_swapped_masters
 static std::vector<ManagerMaster> g_manager_masters;   // one per fighter at most
 static std::string g_manager_masters_fp;
 // One of them wears an outfit of the game's own: there is a pak to make without any extra outfit
 static bool masters_in_game_outfits() {
-    return std::any_of(g_manager_masters.begin(), g_manager_masters.end(), [](const ManagerMaster& m) { return m.costume > 0; });
+    return std::any_of(g_manager_masters.begin(), g_manager_masters.end(), [](const ManagerMaster& m) { return m.costume > 0 || m.replaced; });
+}
+
+// A replacement of Outfit 1 that stands on another skeleton (Sakura as Ryu Outfit 1: Juri's). A match gets it from the replacement's scene, but the
+// World Tour master's own prefab names Outfit 1's files, so the replacement's models, and the fighter's own skeleton: arms and clothes come
+// apart. Such a master is made as the replacement's match scene has it, without being chosen: it wears Outfit 1 all the same. Not with a choice for that
+// fighter, and not when the replacement brings a prefab for the master itself. Read before anything is built, straight from the natives folder: the
+// replacement is part of the fingerprint, so that putting it on or taking it off makes the pak again.
+static void find_swapped_masters() {
+    const std::string root = g_game_dir + "\\natives\\stm\\product\\";
+    const auto file = [&](std::string p) {
+        for (auto& c : p) if (c == '/') c = '\\';
+        uint64_t sz = 0, mt = 0;
+        return file_stat_long(p, sz, mt) && sz < (1u << 20) ? read_file_long(p) : std::vector<uint8_t>{};
+    };
+    std::string all;
+    for (int f = 1; f < 100 && !g_game_dir.empty(); f++) {
+        char fd[8], name[64];
+        snprintf(fd, sizeof fd, "esf%03d", f);
+        if (std::any_of(g_manager_masters.begin(), g_manager_masters.end(), [&](const ManagerMaster& m) { return m.fighter_dir == fd; })) continue;
+        const std::vector<uint8_t> scene = file(root + "charparam\\esf\\" + fd + "\\" + fd + "v00.scn.20");
+        if (scene.empty()) continue;
+        snprintf(name, sizeof name, "model\\npc\\prefab\\npc0 l\\npc0%03d_00.pfb.17", f);
+        if (!file(root + name).empty()) continue;
+        std::string start;
+        master_prefab::outfit_of(scene, fd, [&](const std::string& ref) {
+            const std::string low = str_lower(ref);
+            if (str_ends_with(low, ".pfb") && start.empty()) start = low;
+            return std::vector<uint8_t>{};
+        });
+        if (start.empty()) continue;
+        // "product/charparam/esf/esf016/prefab/esf016v00.pfb": another fighter's, or its own with another skeleton in it
+        bool other = start.compare(22, 6, fd) != 0;
+        std::string own;
+        if (!other) for (auto& t : master_prefab::names(file(g_game_dir + "\\natives\\stm\\" + start + ".17")))
+            if (own.empty() && str_ends_with(str_lower(t), ".fbxskel")) { own = str_lower(t); other = own != std::string("product/animation/esf/") + fd + "/" + fd + ".fbxskel"; }
+        if (!other) continue;
+        ManagerMaster m;
+        m.fighter_dir = fd;
+        m.replaced = true;
+        g_manager_masters.push_back(m);
+        char h[64];
+        snprintf(h, sizeof h, "%s:%016llx:%s;", fd, (unsigned long long)fnv1a64(std::string(scene.begin(), scene.end())), own.c_str());
+        all += h;
+    }
+    if (all.empty()) return;
+    char buf[64];
+    snprintf(buf, sizeof buf, ";swapped:%016llx", (unsigned long long)fnv1a64(all + MASTERS_RULES));
+    g_manager_masters_fp += buf;
 }
 
 static void load_manager_masters(const std::string& registry_dir) {
@@ -13072,7 +13122,7 @@ static void load_manager_masters(const std::string& registry_dir) {
     std::string all;
     for (auto& l : lines) all += l;
     char buf[96];
-    snprintf(buf, sizeof buf, ";masters:%zu:%016llx", lines.size(), (unsigned long long)fnv1a64(all + MASTERS_MARK));
+    snprintf(buf, sizeof buf, ";masters:%zu:%016llx", lines.size(), (unsigned long long)fnv1a64(all + MASTERS_MARK + MASTERS_RULES));
     g_manager_masters_fp = buf;
     logf("  World Tour masters: %zu given another outfit (%s)\n", g_manager_masters.size(), MANAGER_MASTERS_FILE);
 }
@@ -13084,7 +13134,7 @@ static void dress_masters(PakWriter& writer, PakReader& base_pak, const std::vec
     for (auto& m : g_manager_masters) try {   // (one that fails stays in Outfit 1, the others and the outfits are made all the same)
         const SlotInfo* slot = nullptr;
         std::vector<const SlotInfo*> of_mod;   // every outfit of that mod for this fighter
-        if (m.costume <= 0) for (auto& sl : slots) {
+        if (m.costume <= 0 && !m.replaced) for (auto& sl : slots) {
             if (sl.fighter_dir != m.fighter_dir) continue;
             const auto ms = g_mod_source.find(sl.mod_id);
             if (ms == g_mod_source.end() || !choice_source(ms->second) || choice_source_key(ms->second.source) != choice_source_key(m.source)) continue;
@@ -13093,7 +13143,7 @@ static void dress_masters(PakWriter& writer, PakReader& base_pak, const std::vec
             if (label == m.label || label == utf8_to_acp(m.label)) { slot = &sl; break; }
         }
         if (!slot && of_mod.size() == 1) slot = of_mod[0];   // (its only outfit: a mod update can change the label)
-        if (!slot && m.costume <= 0) {
+        if (!slot && m.costume <= 0 && !m.replaced) {
             logf("  World Tour master %s: no outfit \"%s\" of %s in this build: Outfit 1\n", m.fighter_dir.c_str(), utf8_to_acp(m.label).c_str(), m.source.c_str());
             continue;
         }
@@ -13103,6 +13153,16 @@ static void dress_masters(PakWriter& writer, PakReader& base_pak, const std::vec
             for (auto* pk : slotcheck::g_game_patch_paks) if (auto* e = pk->find(fh)) return pk->read(*e);
             if (auto* e = own_find(base_pak, fh)) return base_pak.read(*e);
             return std::vector<uint8_t>{};
+        };
+        // The same as the game loads it now: a replacement's put over it, else the game's own
+        const auto match_file = [&](const std::string& p) {
+            const uint64_t fh = pak_path_hash(std::string_view(p));
+            ask_strict(fh);
+            probe_loose(p);
+            for (auto* pk : slotcheck::g_game_patch_paks) if (auto* e = pk->find(fh)) return pk->read(*e);
+            if (auto* e = base_pak.find(fh)) return base_pak.read(*e);
+            std::vector<uint8_t> d = read_loose_game_file(p);
+            return d.empty() ? game_file(p) : d;
         };
         char name[96];
         const auto ver = inv.suffixes.find("pfb");
@@ -13122,17 +13182,31 @@ static void dress_masters(PakWriter& writer, PakReader& base_pak, const std::vec
         snprintf(own_folder, sizeof own_folder, "%03d", m.costume + 1);
         const std::string sp = "natives/stm/product/charparam/esf/" + m.fighter_dir + "/" + (slot ? slot->scene_name : std::string(sn)) + ".scn.20";
         const std::string folder = slot ? slot->new_folder : own_folder, from = slot ? slot->original_folder : folder;
-        const std::string shown = slot ? "\"" + mod_label(slot->mod_id) + "\"" : m.costume == 4 ? std::string("the game's DriveTech") : "the game's Outfit " + std::to_string(m.costume + 1);
+        const std::string shown = slot ? "\"" + mod_label(slot->mod_id) + "\"" : m.replaced ? std::string("the replacement of Outfit 1")
+                                : m.costume == 4 ? std::string("the game's DriveTech") : "the game's Outfit " + std::to_string(m.costume + 1);
         const uint64_t sh = pak_path_hash(std::string_view(sp));
         std::vector<uint8_t> scene;
         if (slot) { if (writer.find(sh)) scene = writer.get(sh); }
-        else if (scene = game_file(sp); scene.empty()) { scene = read_loose_game_file(sp); if (!scene.empty()) probe_loose(sp); }
+        else if (m.replaced && base_pak.find(sh)) continue;   // (a file left behind: the game reads its own)
+        else scene = match_file(sp);
         if (!slot && scene.empty()) {
             logf("  World Tour master %s: the game has no %s: Outfit 1\n", m.fighter_dir.c_str(), shown.c_str() + strlen("the game's "));
             continue;
         }
+        // The version of a kind of file no costume's scene names (a skeleton): the one the game has, found once
+        const auto path_of = [&](const std::string& ref) {
+            static std::string v;
+            const std::string pp = scene_ref_pak_path(ref, inv.suffixes), low = str_lower(ref);
+            if (!pp.empty() || !str_ends_with(low, ".fbxskel")) return pp;
+            for (int n = 5; v.empty() && n < 20; n++) {
+                const uint64_t rh = pak_path_hash(std::string_view("natives/stm/product/animation/esf/esf001/esf001.fbxskel." + std::to_string(n)));
+                for (auto* pk : slotcheck::g_game_patch_paks) if (pk->find(rh)) v = std::to_string(n);
+                if (v.empty() && own_find(base_pak, rh)) v = std::to_string(n);
+            }
+            return v.empty() ? std::string() : "natives/stm/" + low + "." + v;
+        };
         auto there = [&](const std::string& ref) {
-            const std::string pp = scene_ref_pak_path(ref, inv.suffixes);
+            const std::string pp = path_of(ref);
             if (pp.empty()) return false;
             const uint64_t rh = pak_path_hash(std::string_view(pp));
             if (writer.find(rh)) return true;
@@ -13140,11 +13214,50 @@ static void dress_masters(PakWriter& writer, PakReader& base_pak, const std::vec
             // (a row a replacement turned off can be one that own_find cannot tell: then its file is loose, or the game's index names it)
             return own_find(base_pak, rh) != nullptr || inv.all_hashes.count(rh) || !loose_game_path(pp).empty();
         };
+        // A file the match loads, as it is for this outfit: the pak's, else the game's own
+        const auto read_ref = [&](const std::string& ref) {
+            const std::string pp = path_of(ref);
+            if (pp.empty()) return std::vector<uint8_t>{};
+            const uint64_t rh = pak_path_hash(std::string_view(pp));
+            if (writer.find(rh)) return writer.get(rh);
+            return match_file(pp);
+        };
+        master_prefab::Outfit outfit = master_prefab::outfit_of(scene, m.fighter_dir, read_ref);
+        // Each part's joint files and Havok cloth, as its match has them, whatever Outfit 1 has (a master without cloth gets it, one whose outfit
+        // has none loses Outfit 1's, which would look for joints this one does not have). Before the names: each part still has Outfit 1's number.
+        // A file these cannot be written into (a game update changed it) keeps its parts, only their names change below
+        std::vector<std::string> notes;
+        for (auto& [part, want] : outfit.parts) {
+            const auto is_part = [&](std::string t) {
+                const size_t lead = t.find_first_not_of("@ ");
+                t = lead == std::string::npos ? std::string() : str_lower(t.substr(lead));
+                const std::string who = master_prefab::fighter_of(t);
+                return !who.empty() && str_ends_with(t, ".mesh") && master_prefab::take_apart(t, who).part == part;
+            };
+            std::vector<std::string> joints;
+            for (auto& j : want.joints) if (there(j)) joints.push_back(j);
+            if (!joints.empty()) {
+                const int r = master_rsz::set_joints(data, joints, is_part);
+                if (r >= 0) for (auto& j : joints) outfit.done.insert(str_lower(j));
+                if (r > 0) notes.push_back("joint files of part " + part + ": " + std::to_string(joints.size()));
+            }
+            if (!want.chain.empty() && there(want.chain)) {
+                master_rsz::set_chain(data, want.chain, is_part);
+                outfit.done.insert(str_lower(want.chain));
+            }
+            if (!want.havok.empty() && !there(want.havok)) continue;   // (names one that is not there: left as it is)
+            const auto r = master_rsz::set_havok(data, want.havok, is_part);
+            if (r != master_rsz::Havok::Failed && !want.havok.empty()) outfit.done.insert(str_lower(want.havok));
+            if (r == master_rsz::Havok::Added) notes.push_back("Havok cloth of part " + part + " added");
+            else if (r == master_rsz::Havok::Removed) notes.push_back("Outfit 1's Havok cloth of part " + part + " taken off");
+            else if (r == master_rsz::Havok::Failed && !want.havok.empty() && part != "10") notes.push_back("WARN: the Havok cloth of part " + part + " cannot be added, it will not move");
+        }
         master_prefab::Result res;
-        if (!master_prefab::dress(data, scene, m.fighter_dir, folder, from, there, res)) {
+        if (!master_prefab::dress(data, scene, m.fighter_dir, folder, from, there, res, outfit)) {
             logf("  World Tour master %s: %s has no model part its prefab can name: Outfit 1\n", m.fighter_dir.c_str(), shown.c_str());
             continue;
         }
+        master_rsz::tidy(data);
         // A model file under a second name (master_prefab::fitting): the one the outfit wears now, a replacement's too for an official one
         std::vector<std::pair<std::string, std::vector<uint8_t>>> copies;
         for (auto& [a, z] : res.copies) {
@@ -13167,6 +13280,8 @@ static void dress_masters(PakWriter& writer, PakReader& base_pak, const std::vec
         if (slot) g_master_slots.insert({slot->fighter_dir, slot->new_costume_no});
         logf("  World Tour master %s wears %s (%sv%02d): %zu model parts, %zu more files%s\n", m.fighter_dir.c_str(), shown.c_str(),
              m.fighter_dir.c_str(), slot ? slot->new_costume_no : m.costume, res.parts, res.files, own ? "" : " (made from the replacement's prefab)");
+        if (!res.skeleton.empty()) logf("    skeleton of the outfit: %s\n", res.skeleton.c_str());
+        for (auto& c : notes) logf("    %s\n", c.c_str());
         for (auto& k : res.too_long) logf("    not taken, a name of another length: %s\n", k.c_str());
         for (auto& k : res.kept) printf("    as Outfit 1: %s\n", k.c_str());
     } catch (const std::exception& e) {
@@ -19377,7 +19492,7 @@ static int costume_loader_run_once(const wchar_t* game_dir_w, const wchar_t* bas
         // ... and the extra outfits it gave the World Tour masters (manager_masters.json)
         g_manager_masters.clear();
         g_manager_masters_fp.clear();
-        if (g_manager_mode) load_manager_masters(registry_dir);
+        if (g_manager_mode) { load_manager_masters(registry_dir); find_swapped_masters(); }
     }
     // NSFW keywords (docs/RUNTIME_OPTIONS.md, NSFW outfits): ZZtaii's list, or NsfwKeywords= (a comma list replacing it;
     // given empty: detection off). Manager mode: off (the Manager's Slotsloader hid nothing)
