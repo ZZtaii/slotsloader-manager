@@ -2,6 +2,14 @@
 
 ## Next
 
+### Save space on Linux: the loader's part (30 Dec 2026)
+
+- Slotsloader empties linked outfits' textures under Wine and Proton too, by a small file swapped in (docs/MANAGER_CONTRACT.md, under Wine and Proton).
+  The box is in the Linux Manager only once that branch has it. Tested under Wine with made-up outfits, not in SF6 on Linux yet.
+- This Manager knows a texture that was emptied on Linux by its mark (`OutfitLinks.MarkedOnLinux`), for a game folder that was copied from there, and finds
+  its bytes in the pak by path, size and SHA-256 when the dates are others, the pak's own too. It took such files for real ones before, and let the pak go.
+  It needs one of the outfit's two lists for that; with both lost only Slotsloader knows, and leaves the outfit out.
+
 ### 1.8: easier to find, less to read (30 Dec 2026)
 
 - Extra outfits for several fighters (the user, of a RAR with one pair of boots for nine fighters: "for rar mods which have multiple characters,
