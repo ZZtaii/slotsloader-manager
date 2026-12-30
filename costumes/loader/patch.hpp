@@ -192,3 +192,6 @@ size_t mdf2_rebind_textures(std::vector<uint8_t>& data,
 // path as mdf2_rebind_textures looks it up (key). Empty when it is not a material file.
 struct MdfBinding { std::string material, param, path, key; };
 std::vector<MdfBinding> mdf2_texture_bindings(const std::vector<uint8_t>& data);
+// The same two for the GPU buffers a material names (param "FacialWrinkle_GpuBuf", ".../x_FacialBlend_UV.gpbf").
+std::vector<MdfBinding> mdf2_buffer_bindings(const std::vector<uint8_t>& data);
+size_t mdf2_rebind_buffers(std::vector<uint8_t>& data, const std::unordered_map<std::string, std::string>& to);

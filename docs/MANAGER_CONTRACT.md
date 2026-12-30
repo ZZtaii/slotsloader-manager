@@ -173,6 +173,11 @@ Everything of contract 1, and:
      for the fighter, when it has two or more of them (an add-on worn without its main file); what the game binds there to show nothing.
      All or none: with one that has no stand-in the part is rebuilt as before. Files that come into the slot are in its `fill/` folder. The
      log names each. `SF6-FILLS-TEXTURES-1` in the DLL tells the Manager, which then asks for no texture pack for an extra outfit;
+   - **the face file nobody ships** (30/12/2026). A face's material also names a small file that is no texture (`FacialBlend_UV.gpbf`,
+     where the wrinkles go). robhal's swaps name it in the texture pack's folder too, and without the pack that link led nowhere. It is
+     bound (`fill_missing_buffers`) to the mod's own file of that path or name, else the game's of that name
+     (`esf028/C02/00/esf028_000_00_FacialBlend_UV` is the game's in `esf028/000/00/`), else the one the game binds to a face without
+     wrinkles. A link that finds its file, an installed pack's too, stays as it is;
    - **texture tables with levels left out** (28/12/2026, every mode). A texture whose table has wrong sizes for its small levels and
      names fewer levels than the file holds is repaired when the levels down to 1x1 fill the file exactly (`texture_mip_check`);
      before, the part that used it was replaced by the original costume's;

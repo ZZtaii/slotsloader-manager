@@ -37,6 +37,8 @@ built from the source here, which is v1.78.7 plus these changes that are **not i
 - Save space on Linux (`SF6-LINKED-LINUX-1`, next loader, 30 Dec 2026): under Wine and Proton a big texture is swapped for a small file with a mark
   and a hole, and a lock file is shared with the Manager. `common/hollow_file.hpp`, `common/pak.cpp` (`commit_update`), `loader_core.cpp` (`linked_*`,
   `LinuxLock`), `loader_core.hpp`, `proxy/slots_proxy.cpp`, test `common/tests/hollow_linux_test.cpp`. Not tried in SF6 on Linux yet.
+- The face file a swap names in its texture pack's folder (`FacialBlend_UV.gpbf`, next loader, 30 Dec 2026): `fill_missing_buffers` in `loader_core.cpp`,
+  `mdf2_buffer_bindings` and `mdf2_rebind_buffers` in `patch.*`. Manager mode only. Of use to the suite.
 - World Tour masters (`SF6-WORLD-TOUR-MASTER-2`, next loader): `costumes/loader/master_prefab.hpp` (new) and `load_manager_masters`, `dress_masters` in
   `loader_core.cpp`. Manager mode only.
 - File properties for `amd_ags_x64.dll`: `proxy/slots_proxy.rc` and its two lines in `build.bat`. They must never describe the
