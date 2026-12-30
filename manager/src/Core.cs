@@ -26,7 +26,9 @@ namespace SlotsInstaller
         {
             string p = Path.Combine(DataDir, "settings.json");
             if (!File.Exists(p)) return Detected();
-            AppConfig c = Json.Read<AppConfig>(p);
+            AppConfig c;
+            try { c = Json.Read<AppConfig>(p); }   // half-written or zero-filled after a power cut: the line below, not "Invalid JSON primitive"
+            catch (Exception ex) { if (!(ex is ArgumentException || ex is InvalidOperationException || ex is InvalidCastException || ex is FormatException)) throw; Program.Log(ex); c = null; }
             if (c == null) throw new IOException("Settings are unreadable. Move Data/settings.json aside to reset them.");
             if (c.Libraries == null) c.Libraries = new List<string>();
             if (c.GameRoot == null) c.GameRoot = "";
@@ -164,6 +166,7 @@ namespace SlotsInstaller
         // colour files (esfNNN_NNN_cmd_NNN.user.2) and how many are models. null = not known yet (an older index record:
         // read once in the background). LibrarySearch.IsColourPack reads it.
         public List<int> FileMix;
+        public bool? HasPortraits;   // 1.8: holds fighter portraits (PortraitMod.Holds); null = not known yet (an older index record)
         // 2.3.0 categories (ModCategories): stage numbers of the native files ("0000" = ess0000, Training Room;
         // "other" = stage folders without a code) and the Misc labels ("UI", "Sound", "VFX", ...).
         public List<string> StageIds = new List<string>();
@@ -215,6 +218,9 @@ namespace SlotsInstaller
         // 1.0.19 (still index v4, additive): LibraryEntry.FileMix. A record without it and without outfit files has none
         // (no read); one with outfit files is read again once in the background.
         public List<int> FileMix;
+        // 1.8 (still index v4, additive): LibraryEntry.HasPortraits. A record without it is read again once in the background,
+        // except one without fighter, UI and tool files (none).
+        public bool? HasPortraits;
         public List<string> AddonFors;   // 17 Nov 2026: LibraryEntry.AddonFors (null = not known: read with the names)
         public bool? HasPakPayload;
         public int? OptionCount;
@@ -304,7 +310,7 @@ namespace SlotsInstaller
         {
             return record != null && record.Stamp == stamp && record.CharacterCodes != null && record.OptionCount.HasValue && record.OptionCount.Value >= 0
                 && record.OptionIds != null && record.OptionIds.Count == record.OptionCount.Value && record.CostumeKeys != null && record.ToolKinds != null
-                && record.StageIds != null && record.MiscAreas != null
+                && record.StageIds != null && record.MiscAreas != null && !(record.MiscAreas.Count == 0 && ModCategories.StageWithScript(record.CharacterCodes, record.StageIds, record.ToolKinds))   // 1.8: listed as a script before: read once more
                 && (record.CodesVersion >= CodesVersion || record.CharacterCodes.Count <= 1);
         }
         // 1.0.6: the modinfo.ini names (authors, display name, option names) are read in a second, later pass for RAR/7Z
@@ -313,7 +319,7 @@ namespace SlotsInstaller
         private static LibraryIdentityRecord CopyIdentity(LibraryIdentityRecord record)
         {
             return new LibraryIdentityRecord { SourcePath = record.SourcePath, Stamp = record.Stamp, CharacterCodes = record.CharacterCodes.ToList(),
-                OptionCount = record.OptionCount, OptionIds = record.OptionIds.ToList(), CostumeKeys = record.CostumeKeys.ToList(), ToolKinds = record.ToolKinds.ToList(), CodeKinds = record.CodeKinds == null ? null : record.CodeKinds.ToList(), FileMix = record.FileMix == null ? null : record.FileMix.ToList(),
+                OptionCount = record.OptionCount, OptionIds = record.OptionIds.ToList(), CostumeKeys = record.CostumeKeys.ToList(), ToolKinds = record.ToolKinds.ToList(), CodeKinds = record.CodeKinds == null ? null : record.CodeKinds.ToList(), FileMix = record.FileMix == null ? null : record.FileMix.ToList(), HasPortraits = record.HasPortraits,
                 HasPakPayload = record.HasPakPayload, StageIds = record.StageIds.ToList(), MiscAreas = record.MiscAreas.ToList(), Authors = record.Authors == null ? null : record.Authors.ToList(), AddedUtc = record.AddedUtc, CodesVersion = record.CodesVersion, DisplayName = record.DisplayName, OptionNames = record.OptionNames == null ? null : record.OptionNames.ToList(), AddonFors = record.AddonFors == null ? null : record.AddonFors.ToList() };
         }
         // Only archive content metadata is reusable. Capture it while the old source still exists; incomplete or
@@ -428,7 +434,7 @@ namespace SlotsInstaller
                 OperationContext.ThrowIfCancellationRequested();
                 if (entry.Detection == "Error") continue;
                 if (!ApplyCached(entry, tool)) { MarkPending(entry); pending.Add(entry); }
-                else if (!entry.HasPakPayload.HasValue || entry.CodeKinds == null || entry.FileMix == null || PakStageCheckDue(entry.SourcePath, stages)) pending.Add(entry); // retain identity while backfilling the payload fact (1.0.16: or the code kinds; 1.0.19: or the file mix; 25 Nov 2026: or the PAK's stages)
+                else if (!entry.HasPakPayload.HasValue || entry.CodeKinds == null || entry.FileMix == null || !entry.HasPortraits.HasValue || PakStageCheckDue(entry.SourcePath, stages)) pending.Add(entry); // retain identity while backfilling the payload fact (1.0.16: or the code kinds; 1.0.19: or the file mix; 25 Nov 2026: or the PAK's stages)
                 else if (entry.NamesPending || entry.AddonFors == null) namesPending.Add(entry);   // 17 Nov 2026: or the AddonFors (the names stay shown meanwhile)
             }
             SaveIdentityCache();   // Added times filled in from this listing
@@ -451,7 +457,7 @@ namespace SlotsInstaller
                 if (cached != null && added != null && cached.AddedUtc != added) { cached.AddedUtc = added; cacheDirty = true; }
                 if (cached == null) return false;
                 entry.OptionCount = cached.OptionCount.Value; entry.OptionIds = new List<string>(cached.OptionIds); entry.CostumeKeys = new List<string>(cached.CostumeKeys); entry.ToolKinds = new List<string>(cached.ToolKinds); entry.StageIds = new List<string>(cached.StageIds); entry.MiscAreas = new List<string>(cached.MiscAreas); entry.HasPakPayload = cached.HasPakPayload;
-                entry.CodeKinds = CachedCodeKinds(cached); entry.FileMix = CachedFileMix(cached);
+                entry.CodeKinds = CachedCodeKinds(cached); entry.FileMix = CachedFileMix(cached); entry.HasPortraits = CachedPortraits(cached);
                 if (NamesKnown(cached)) { entry.Authors = new List<string>(cached.Authors); entry.DisplayName = cached.DisplayName; entry.OptionNames = new List<string>(cached.OptionNames); entry.AddonFors = cached.AddonFors == null ? null : new List<string>(cached.AddonFors); entry.NamesPending = false; }
                 else entry.NamesPending = true;
                 ApplyCodes(entry, new List<string>(cached.CharacterCodes));
@@ -483,7 +489,7 @@ namespace SlotsInstaller
         {
             if (keys == null || keys.Count == 0) return;
             entry.StageIds = StageMods.Sorted((entry.StageIds ?? new List<string>()).Concat(keys));
-            if (entry.MiscAreas != null && entry.MiscAreas.Count > 0)
+            if (entry.MiscAreas != null && (entry.MiscAreas.Count > 0 || ModCategories.StageWithScript(entry)))   // 1.8: a stage PAK that brings a script had no kind yet
                 entry.MiscAreas = ModCategories.SortLabels(entry.MiscAreas.Where(l => l != ModCategories.LabelPak).Concat(new[] { ModCategories.LabelStage }));
         }
         private static List<string> CachedCodeKinds(LibraryIdentityRecord cached)
@@ -498,6 +504,11 @@ namespace SlotsInstaller
             // 17 Nov 2026: the hair count (the fourth) is new; a record of three counts is read again once, like one without.
             if ((cached.FileMix == null || cached.FileMix.Count < 4) && cached.CostumeKeys != null && cached.CostumeKeys.Count == 0) { cached.FileMix = new List<int> { 0, 0, 0, 0 }; cacheDirty = true; }
             return cached.FileMix == null || cached.FileMix.Count < 4 ? null : new List<int>(cached.FileMix);
+        }
+        private static bool? CachedPortraits(LibraryIdentityRecord cached)
+        {
+            if (!cached.HasPortraits.HasValue && cached.CharacterCodes.Count == 0 && cached.ToolKinds.Count == 0 && !cached.MiscAreas.Contains("UI")) { cached.HasPortraits = false; cacheDirty = true; }
+            return cached.HasPortraits;
         }
         private static readonly Regex ColourFile = new Regex(@"/product/model/esf/esf\d{3}/\d{3}/[^/]*_cmd_[^/]*\.user\.\d+$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
         private static readonly Regex MeshFile = new Regex(@"\.mesh\.\d+$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
@@ -571,7 +582,7 @@ namespace SlotsInstaller
         internal static void TakeIdentity(LibraryEntry entry, LibraryEntry found)
         {
             entry.CharacterCodes = found.CharacterCodes; entry.Character = found.Character; entry.Detection = found.Detection; entry.DetectionError = found.DetectionError; entry.NeedsSevenZip = found.NeedsSevenZip;
-            entry.OptionCount = found.OptionCount; entry.OptionIds = found.OptionIds; entry.CostumeKeys = found.CostumeKeys; entry.ToolKinds = found.ToolKinds; entry.StageIds = found.StageIds; entry.MiscAreas = found.MiscAreas; entry.HasPakPayload = found.HasPakPayload; entry.CodeKinds = found.CodeKinds; entry.FileMix = found.FileMix;
+            entry.OptionCount = found.OptionCount; entry.OptionIds = found.OptionIds; entry.CostumeKeys = found.CostumeKeys; entry.ToolKinds = found.ToolKinds; entry.StageIds = found.StageIds; entry.MiscAreas = found.MiscAreas; entry.HasPakPayload = found.HasPakPayload; entry.CodeKinds = found.CodeKinds; entry.FileMix = found.FileMix; entry.HasPortraits = found.HasPortraits;
             entry.Authors = found.Authors; entry.DisplayName = found.DisplayName; entry.OptionNames = found.OptionNames; entry.AddonFors = found.AddonFors; entry.FilenameCharacter = found.FilenameCharacter;
             entry.Pending = false; entry.NamesPending = found.NamesPending;
         }
@@ -735,10 +746,10 @@ namespace SlotsInstaller
                 }
                 List<string> codes;
                 if (cached != null) { codes = new List<string>(cached.CharacterCodes); entry.OptionCount = cached.OptionCount.Value; entry.OptionIds = new List<string>(cached.OptionIds); entry.CostumeKeys = new List<string>(cached.CostumeKeys); entry.ToolKinds = new List<string>(cached.ToolKinds); entry.StageIds = new List<string>(cached.StageIds); entry.MiscAreas = new List<string>(cached.MiscAreas); entry.HasPakPayload = cached.HasPakPayload;
-                    lock (CacheLock) { entry.CodeKinds = CachedCodeKinds(cached); entry.FileMix = CachedFileMix(cached); }
+                    lock (CacheLock) { entry.CodeKinds = CachedCodeKinds(cached); entry.FileMix = CachedFileMix(cached); entry.HasPortraits = CachedPortraits(cached); }
                     Dictionary<ulong, string> stages = StageMods.LibraryTable(); bool pakStages;
                     lock (CacheLock) pakStages = PakStageCheckDue(cached, stages);
-                    if (!entry.HasPakPayload.HasValue || entry.CodeKinds == null || entry.FileMix == null || pakStages)
+                    if (!entry.HasPakPayload.HasValue || entry.CodeKinds == null || entry.FileMix == null || !entry.HasPortraits.HasValue || pakStages)
                     {
                         bool pak = !entry.HasPakPayload.HasValue;   // 1.0.16: one listing backfills both
                         List<string> pakKeys = null;
@@ -749,6 +760,7 @@ namespace SlotsInstaller
                                 if (pak) entry.HasPakPayload = ReadPakPayload(entry.SourcePath, reader);
                                 if (entry.CodeKinds == null) entry.CodeKinds = LibraryCode.Classify(reader.Entries.Keys, entry.Name);
                                 if (entry.FileMix == null) entry.FileMix = CountFileMix(reader.Entries.Keys);   // 1.0.19
+                                if (!entry.HasPortraits.HasValue) entry.HasPortraits = PortraitMod.Holds(reader.Entries.Keys);   // 1.8
                                 if (pakStages) pakKeys = StageMods.PakStagesOf(reader, stages);   // 25 Nov 2026
                             }
                         }
@@ -756,7 +768,7 @@ namespace SlotsInstaller
                         if (pakKeys != null) ApplyPakStages(entry, pakKeys);
                         lock (CacheLock)
                         {
-                            if (pak) cached.HasPakPayload = entry.HasPakPayload; if (entry.CodeKinds != null) cached.CodeKinds = new List<string>(entry.CodeKinds); if (entry.FileMix != null) cached.FileMix = new List<int>(entry.FileMix);
+                            if (pak) cached.HasPakPayload = entry.HasPakPayload; if (entry.CodeKinds != null) cached.CodeKinds = new List<string>(entry.CodeKinds); if (entry.FileMix != null) cached.FileMix = new List<int>(entry.FileMix); cached.HasPortraits = entry.HasPortraits;
                             if (pakKeys != null) { cached.PakStagesChecked = true; cached.StageIds = new List<string>(entry.StageIds); cached.MiscAreas = new List<string>(entry.MiscAreas); }
                             cacheDirty = true;
                         }
@@ -807,6 +819,7 @@ namespace SlotsInstaller
                         }
                         entry.CodeKinds = LibraryCode.Classify(reader.Entries.Keys, entry.Name);   // 1.0.16
                         entry.FileMix = CountFileMix(reader.Entries.Keys);   // 1.0.19
+                        entry.HasPortraits = PortraitMod.Holds(reader.Entries.Keys);   // 1.8
                         if (readNames) { ModInfoSummary info = ReadModInfo(reader); entry.Authors = info.Authors; entry.DisplayName = info.DisplayName; entry.OptionNames = info.OptionNames; entry.AddonFors = info.AddonFors; entry.NamesPending = false; }
                         else entry.NamesPending = true;
                     }
@@ -823,7 +836,7 @@ namespace SlotsInstaller
                     {
                         lock (CacheLock)
                         {
-                            IdentityCache[entry.SourcePath] = new LibraryIdentityRecord { SourcePath = entry.SourcePath, Stamp = stamp, HasPakPayload = entry.HasPakPayload, CharacterCodes = new List<string>(codes), OptionCount = entry.OptionCount, OptionIds = new List<string>(entry.OptionIds), CostumeKeys = new List<string>(entry.CostumeKeys), ToolKinds = new List<string>(entry.ToolKinds), CodeKinds = new List<string>(entry.CodeKinds), FileMix = new List<int>(entry.FileMix), StageIds = new List<string>(entry.StageIds), MiscAreas = new List<string>(entry.MiscAreas), AddedUtc = AddedStamp(entry.AddedUtc), Authors = readNames ? new List<string>(entry.Authors) : null, CodesVersion = CodesVersion, DisplayName = readNames ? entry.DisplayName ?? "" : null, OptionNames = readNames ? new List<string>(entry.OptionNames) : null, AddonFors = readNames && entry.AddonFors != null ? new List<string>(entry.AddonFors) : null, PakStagesChecked = pakStagesChecked };
+                            IdentityCache[entry.SourcePath] = new LibraryIdentityRecord { SourcePath = entry.SourcePath, Stamp = stamp, HasPakPayload = entry.HasPakPayload, CharacterCodes = new List<string>(codes), OptionCount = entry.OptionCount, OptionIds = new List<string>(entry.OptionIds), CostumeKeys = new List<string>(entry.CostumeKeys), ToolKinds = new List<string>(entry.ToolKinds), CodeKinds = new List<string>(entry.CodeKinds), FileMix = new List<int>(entry.FileMix), HasPortraits = entry.HasPortraits, StageIds = new List<string>(entry.StageIds), MiscAreas = new List<string>(entry.MiscAreas), AddedUtc = AddedStamp(entry.AddedUtc), Authors = readNames ? new List<string>(entry.Authors) : null, CodesVersion = CodesVersion, DisplayName = readNames ? entry.DisplayName ?? "" : null, OptionNames = readNames ? new List<string>(entry.OptionNames) : null, AddonFors = readNames && entry.AddonFors != null ? new List<string>(entry.AddonFors) : null, PakStagesChecked = pakStagesChecked };
                             cacheDirty = true;
                         }
                     }
@@ -837,7 +850,7 @@ namespace SlotsInstaller
                 // Failed reads are not cached, so Refresh can recover from temporary IO errors.
                 ForgetIdentity(entry.SourcePath);
                 entry.Character = ""; entry.FilenameCharacter=""; entry.Detection = "Error"; entry.DetectionError = ex.Message; entry.NeedsSevenZip = ex is SevenZipMissingException;
-                entry.HasPakPayload = null; entry.CodeKinds = null; entry.FileMix = null; entry.CharacterCodes.Clear(); entry.OptionIds.Clear(); entry.OptionCount=-1; entry.CostumeKeys.Clear(); entry.ToolKinds.Clear(); entry.StageIds.Clear(); entry.MiscAreas.Clear(); entry.Authors.Clear(); entry.DisplayName = ""; entry.OptionNames.Clear(); entry.AddonFors = null; entry.NamesPending = false;
+                entry.HasPakPayload = null; entry.CodeKinds = null; entry.FileMix = null; entry.HasPortraits = null; entry.CharacterCodes.Clear(); entry.OptionIds.Clear(); entry.OptionCount=-1; entry.CostumeKeys.Clear(); entry.ToolKinds.Clear(); entry.StageIds.Clear(); entry.MiscAreas.Clear(); entry.Authors.Clear(); entry.DisplayName = ""; entry.OptionNames.Clear(); entry.AddonFors = null; entry.NamesPending = false;
             }
         }
         // The fighter of a mod from its native codes (one known fighter), else its file-name guess when allowed.
@@ -1095,8 +1108,10 @@ namespace SlotsInstaller
             Safety.Segment(character); Safety.Segment(outfitName);
             if (outfitName.StartsWith(".") || outfitName.Equals("natives",StringComparison.OrdinalIgnoreCase)) throw new IOException("Outfit names can't start with a dot or be 'natives' (Slotsloader reserves them).");
             if (!Characters.Names.Contains(character)) throw new IOException("Choose a known character.");
-            var actualCodes=plan.Files.Keys.SelectMany(p=>Regex.Matches(p,@"/esf/esf(\d{3})/",RegexOptions.IgnoreCase).Cast<Match>().Select(m=>m.Groups[1].Value)).Distinct().ToList();
             string expected=Characters.ByCode.First(k=>k.Value==character).Key;
+            plan=FighterSplit.For(plan,expected);   // 1.8: of a mod for several fighters, this one's files
+            if (!plan.CanInstall) throw new IOException(String.Join(Environment.NewLine,plan.Errors));
+            var actualCodes=plan.Files.Keys.SelectMany(p=>Regex.Matches(p,@"/esf/esf(\d{3})/",RegexOptions.IgnoreCase).Cast<Match>().Select(m=>m.Groups[1].Value)).Distinct().ToList();
             if (actualCodes.Any(c=>c!=expected)) throw new IOException("These files belong to "+String.Join(", ",actualCodes.Select(c=>Characters.ByCode.ContainsKey(c) ? Characters.ByCode[c] : "esf"+c))+", not "+character+"; the Manager can't retarget mods.");
             string root=ValidateRoot(costumeRoot), parent=Path.GetDirectoryName(root);
             string characterDir=Safety.Under(root,character); string dest=Safety.Under(characterDir,outfitName);
@@ -1122,8 +1137,10 @@ namespace SlotsInstaller
                 using (InstallMetrics.Measure("outfit reinspect and copy"))
                 using (var r=new SourceReader(plan.Package.SourcePath,sevenZipPath))
                 {
-                fresh=PackageReader.Load(plan.Package.SourcePath,r,false);
-                current=Composer.Plan(fresh,plan.Layers.Select(c=>c.Id));
+                SharedExtraction shared=SharedExtraction.For(r.Source,r.ListingStamp);   // 1.8: read once for all its fighters
+                fresh=shared!=null && shared.Package!=null ? shared.Package : PackageReader.Load(plan.Package.SourcePath,r,false);
+                if (shared!=null) shared.Package=fresh;
+                current=Composer.Plan(fresh,plan.Layers.Select(c=>c.Id),false,expected);
                 if (!current.CanInstall || current.Files.Count!=plan.Files.Count || current.Files.Any(k=>!plan.Files.ContainsKey(k.Key) || plan.Files[k.Key].Asset.Size!=k.Value.Asset.Size || plan.Files[k.Key].Asset.EntryPath!=k.Value.Asset.EntryPath)) throw new IOException("The mod changed after preview. Reload it and review again.");
                 hashes=r.CopyFiles(current.Files.Values,stage,transaction);
                 ownHashes=new Dictionary<string,string>(hashes,StringComparer.OrdinalIgnoreCase);   // 7 Dec 2026: the own mod's files before parts go over them (FixMaterials)
@@ -1137,7 +1154,7 @@ namespace SlotsInstaller
                 if (partOrder!=null && oldManifest!=null) previousParts=partOrder.Where(g=>g!=null).ToList();
                 if (previousParts!=null && previousParts.Count>0)
                 {
-                    if (String.Equals(oldManifest.SourcePath,fresh.SourcePath,StringComparison.OrdinalIgnoreCase)) keptParts=ReapplyParts(new InstallManifest {Parts=previousParts},stage,hashes,transaction,sevenZipPath,droppedParts);
+                    if (String.Equals(oldManifest.SourcePath,fresh.SourcePath,StringComparison.OrdinalIgnoreCase)) keptParts=ReapplyParts(new InstallManifest {Character=character,Parts=previousParts},stage,hashes,transaction,sevenZipPath,droppedParts);
                     else droppedParts.AddRange(previousParts.Select(g=>GraftText(g)+" (another mod fills the outfit now)"));
                 }
                 List<PartGraft> addedParts=AddPartsLocked(addParts,stage,hashes,transaction,sevenZipPath,expected,keptParts);
@@ -1190,36 +1207,51 @@ namespace SlotsInstaller
                 if (!committed && backup!=null && !Directory.Exists(dest) && Directory.Exists(backup)) MoveDirectory(backup,dest);
             }
         }
-        public static List<InstalledOutfit> ListInstalled(string costumeRoot)
+        public static List<InstalledOutfit> ListInstalled(string costumeRoot) { return ListInstalled(costumeRoot,null); }
+        // skipped (the window's lists): a folder that can't be read (a link, or gone meanwhile) is left out and named there,
+        // so it no longer empties the whole Mod library. null: it refuses, as before (presets, every change).
+        internal static List<InstalledOutfit> ListInstalled(string costumeRoot,List<string> skipped)
         {
-            string root=ValidateRoot(costumeRoot); var list=new List<InstalledOutfit>();
+            var list=new List<InstalledOutfit>(); string root;
+            if (String.IsNullOrWhiteSpace(costumeRoot)) return list;   // no game folder chosen yet
+            Action<string,Action> each=delegate(string name,Action read)
+            {
+                try { read(); }
+                catch (Exception ex) { if (skipped==null || !(ex is IOException || ex is UnauthorizedAccessException)) throw; Program.Log(ex); skipped.Add(name); }
+            };
+            try { root=ValidateRoot(costumeRoot); }
+            catch (IOException ex) { if (skipped==null) throw; Program.Log(ex); skipped.Add("costume_mods"); return list; }
             if (Directory.Exists(root))
             {
-                foreach (string ch in Directory.EnumerateDirectories(root))
+                foreach (string c in Directory.EnumerateDirectories(root)) { string ch=c; each(Path.GetFileName(ch),delegate
                 {
-                    if (Path.GetFileName(ch).StartsWith(".") || (File.GetAttributes(ch)&FileAttributes.Hidden)!=0) continue;
+                    if (Path.GetFileName(ch).StartsWith(".") || (File.GetAttributes(ch)&FileAttributes.Hidden)!=0) return;
                     Safety.NoReparse(ch);
-                    foreach (string folder in Directory.EnumerateDirectories(ch))
+                    foreach (string f in Directory.EnumerateDirectories(ch)) { string folder=f; each(Path.GetFileName(ch)+"\\"+Path.GetFileName(folder),delegate
                     {
-                        if (Path.GetFileName(folder).StartsWith(".") || (File.GetAttributes(folder)&FileAttributes.Hidden)!=0) continue;
+                        if (Path.GetFileName(folder).StartsWith(".") || (File.GetAttributes(folder)&FileAttributes.Hidden)!=0) return;
                         Safety.NoReparse(folder); string character=Path.GetFileName(ch); InstallManifest m=ManagedManifest(folder,character);
                         // Ignore empty placeholder dirs but retain imported/manual variants for browsing.
-                        if (m==null && !Directory.EnumerateFileSystemEntries(folder).Any()) continue;
+                        if (m==null && !Directory.EnumerateFileSystemEntries(folder).Any()) return;
                         list.Add(ToOutfit(folder,character,true,m));
-                    }
+                    }); }
                     foreach (string file in Directory.EnumerateFiles(ch))
                     {
                         if ((File.GetAttributes(file)&(FileAttributes.Hidden|FileAttributes.ReparsePoint))!=0) continue;
                         string extension=Path.GetExtension(file).ToLowerInvariant();
                         if (extension==".zip" || extension==".rar" || extension==".7z" || extension==".pak") list.Add(ToOutfit(file,Path.GetFileName(ch),true,null));
                     }
-                }
+                }); }
             }
-            string disabled=Path.Combine(Path.GetDirectoryName(root),".slotsloader-installer-disabled"); Safety.NoReparseChain(disabled);
-            if (Directory.Exists(disabled)) foreach (string folder in Directory.EnumerateDirectories(disabled))
+            string disabled=Path.Combine(Path.GetDirectoryName(root),".slotsloader-installer-disabled");
+            each(".slotsloader-installer-disabled",delegate
             {
-                Safety.NoReparse(folder); InstallManifest m=ManagedManifest(folder,null); if (m!=null) list.Add(ToOutfit(folder,m.Character,false,m));
-            }
+                Safety.NoReparseChain(disabled);
+                if (Directory.Exists(disabled)) foreach (string d in Directory.EnumerateDirectories(disabled)) { string folder=d; each(Path.GetFileName(folder),delegate
+                {
+                    Safety.NoReparse(folder); InstallManifest m=ManagedManifest(folder,null); if (m!=null) list.Add(ToOutfit(folder,m.Character,false,m));
+                }); }
+            });
             ArchiveInstalls.Apply(list);   // 2.5.4: archives copied by Install all variants keep their library source
             LoaderResults.Apply(list,root);
             return list.OrderBy(x=>x.Character).ThenBy(x=>x.Name).ToList();

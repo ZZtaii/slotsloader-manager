@@ -23,7 +23,12 @@ namespace SlotsInstaller
         // enabled one highest in priority when several do, as it wins)
         private Dictionary<int, string> ReplacedOutfits(string fighterDir)
         {
-            var map = new Dictionary<int, string>();
+            Dictionary<int, string> map; return ReplacedOutfits().TryGetValue(fighterDir, out map) ? map : new Dictionary<int, string>();
+        }
+        // ... of every fighter ("esf004")
+        private Dictionary<string, Dictionary<int, string>> ReplacedOutfits()
+        {
+            var all = new Dictionary<string, Dictionary<int, string>>(StringComparer.OrdinalIgnoreCase);
             try
             {
                 GameReference tables = GameReference.Tables(config.GameRoot);
@@ -31,13 +36,15 @@ namespace SlotsInstaller
                     foreach (ModFile file in mod.Files ?? new List<ModFile>())
                     {
                         Match m = ReplacedModelFolder.Match((file.Path ?? "").Replace('\\', '/').TrimStart('/'));
-                        if (!m.Success || m.Groups[2].Value == "000" || !String.Equals(m.Groups[1].Value, fighterDir, StringComparison.OrdinalIgnoreCase)) continue;
+                        if (!m.Success || m.Groups[2].Value == "000") continue;
                         // state.Mods is in priority order, #1 first: the first mod found for an outfit is the one that wins
-                        int costume; if (tables.CostumeByFolder.TryGetValue(m.Groups[1].Value.ToLowerInvariant() + "/" + m.Groups[2].Value, out costume) && !map.ContainsKey(costume)) map[costume] = mod.Name;
+                        int costume; if (!tables.CostumeByFolder.TryGetValue(m.Groups[1].Value.ToLowerInvariant() + "/" + m.Groups[2].Value, out costume)) continue;
+                        Dictionary<int, string> map; if (!all.TryGetValue(m.Groups[1].Value, out map)) all[m.Groups[1].Value] = map = new Dictionary<int, string>();
+                        if (!map.ContainsKey(costume)) map[costume] = mod.Name;
                     }
             }
             catch (Exception ex) { if (ex is OutOfMemoryException) throw; Program.Log(ex); }
-            return map;
+            return all;
         }
 
         // 1.0.24 (the user: "by default just open last opened fighter"): the fighter the window showed when it was last closed,
@@ -47,7 +54,6 @@ namespace SlotsInstaller
         {
             get { return !String.IsNullOrEmpty(randomListFighter) ? randomListFighter : viewPreferences != null && viewPreferences.RandomListFighter != null ? viewPreferences.RandomListFighter : ""; }
         }
-
         internal void ShowRandomList()
         {
             if (busy || String.IsNullOrWhiteSpace(config.GameRoot)) return;
@@ -55,7 +61,7 @@ namespace SlotsInstaller
             string game = config.GameRoot;
             Dictionary<string, RandomPlan> plans; List<string> names;
             bool chosen = RandomListForm.Choose(this, game, start, GridFighters(), filterPanel.Grid.Cards, OutfitOrder.Counts(game), ReplacedOutfits, out plans, out names,
-                delegate(string shown) { if (!String.IsNullOrEmpty(shown) && shown != randomListFighter) { randomListFighter = shown; QueueViewSave(); } });
+                delegate(string shown) { if (!String.IsNullOrEmpty(shown)) randomListFighter = shown; QueueViewSave(); });
             if (!chosen) return;
             // One whole sentence for one fighter ({0}: the name) and one for several ({0}: the names but the last, {1}: the last).
             string lead = String.Join(", ", names.Take(names.Count - 1)), last = names[names.Count - 1];
@@ -121,35 +127,8 @@ namespace SlotsInstaller
         private void DrawRepeat(Graphics g, Rectangle c, RandomEntry e, bool off)
         {
             Rectangle m = Minus(c), n = CountBox(c), p = Plus(c), pill = new Rectangle(m.Left, m.Top, p.Right - m.Left, m.Height);
-            Color line = off ? Palette.Border : Color.FromArgb(72, 77, 88);
-            // the pill: rounded, on whole pixels (the edge anti-aliased, the inside crisp)
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            using (GraphicsPath path = RoundedPath(new RectangleF(pill.Left + 0.5F, pill.Top + 0.5F, pill.Width - 1, pill.Height - 1), Px(6)))
-            {
-                using (var fill = new SolidBrush(Palette.Surface)) g.FillPath(fill, path);
-                using (var pen = new Pen(line)) g.DrawPath(pen, path);
-            }
-            g.SmoothingMode = SmoothingMode.None;
-            using (var sep = new SolidBrush(line)) { g.FillRectangle(sep, n.Left, n.Top + Px(5), 1, n.Height - Px(10)); g.FillRectangle(sep, n.Right - 1, n.Top + Px(5), 1, n.Height - Px(10)); }
-            // − and + as lines (a font's minus sits off centre); the end that can't go further is dimmed
-            int arm = Px(4), bar = Math.Max(2, Px(2)) / 2 * 2;   // even, so it centres
-            Color live = off ? Palette.Muted : Palette.Text, dead = Palette.Border;
-            using (var b = new SolidBrush(e.Repeat > 1 ? live : dead))
-                g.FillRectangle(b, m.Left + m.Width / 2 - arm, m.Top + m.Height / 2 - bar / 2, 2 * arm, bar);
-            using (var b = new SolidBrush(e.Repeat < RandomList.MaxRepeat ? live : dead))
-            {
-                g.FillRectangle(b, p.Left + p.Width / 2 - arm, p.Top + p.Height / 2 - bar / 2, 2 * arm, bar);
-                g.FillRectangle(b, p.Left + p.Width / 2 - bar / 2, p.Top + p.Height / 2 - arm, bar, 2 * arm);
-            }
-            TextRenderer.DrawText(g, e.Repeat.ToString(CultureInfo.InvariantCulture) + "×", off ? Palette.Small : Palette.Strong, n, off ? Palette.Muted : Palette.Text, Centred);
+            CountPill.Draw(g, m, n, p, e.Repeat, 1, RandomList.MaxRepeat, off, Px);
             TextRenderer.DrawText(g, RepeatCaption(Mode, e, TotalPicks), LabelFont, new Rectangle(pill.Left - Px(10), pill.Bottom + Px(1), pill.Width + Px(20), Px(13)), off ? Palette.Muted : Palette.Accent, Centred);
-        }
-        private static GraphicsPath RoundedPath(RectangleF r, float radius)
-        {
-            float d = radius * 2; var path = new GraphicsPath();
-            path.AddArc(r.Left, r.Top, d, d, 180, 90); path.AddArc(r.Right - d, r.Top, d, d, 270, 90);
-            path.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90); path.AddArc(r.Left, r.Bottom - d, d, d, 90, 90);
-            path.CloseFigure(); return path;
         }
         internal int NeededWidth { get { return GripWidth + NamesLeft + Px(NameMin) + RightPart; } }
         // As wide as the host, or as the chips need (the host scrolls sideways)
@@ -334,11 +313,10 @@ namespace SlotsInstaller
             game = gameRoot; this.replaced = replaced;
             SuspendLayout();
             AutoScaleDimensions = new SizeF(96F, 96F); AutoScaleMode = AutoScaleMode.Dpi;
-            Text = "Random list"; StartPosition = FormStartPosition.CenterParent; Name = "randomListForm";
-            BackColor = Palette.Surface; ForeColor = Palette.Text; ShowInTaskbar = false; Padding = new Padding(18, 14, 18, 14); MaximizeBox = false; MinimizeBox = false; FormBorderStyle = FormBorderStyle.FixedDialog;
+            Text = "Random outfit list"; StartPosition = FormStartPosition.CenterParent; Name = "randomListForm";
+            BackColor = Palette.Surface; ForeColor = Palette.Text; ShowInTaskbar = false; Padding = new Padding(18, 14, 18, 14); MinimizeBox = false;
             AppBranding.Apply(this);
-            var title = new Label { UseMnemonic = false, Dock = DockStyle.Top, Height = 30, Font = new Font(UiFonts.Ui, 12F, FontStyle.Bold), AutoEllipsis = true, Text = "Random outfit list" };
-            var pickRow = new Panel { Dock = DockStyle.Top, Height = 44, Padding = new Padding(0, 4, 0, 6) };
+            var pickRow = new Panel { Dock = DockStyle.Top, Height = 40, Padding = new Padding(0, 0, 0, 6) };
             fighterButton = new PickerButton { Dock = DockStyle.Left, Width = 220, Name = "randomListFighter", AccessibleName = "Fighter" };
             modeShuffle = new FlatButton("Shuffled", false) { Dock = DockStyle.Right, Width = 104, Font = Palette.Small, Name = "randomListShuffle" };
             modeOrder = new FlatButton("In order", false) { Dock = DockStyle.Right, Width = 104, Font = Palette.Small, Name = "randomListOrder" };
@@ -347,20 +325,22 @@ namespace SlotsInstaller
             // Docked last-added first: the filler goes in first so it only takes what is left
             pickRow.Controls.Add(new Panel { Dock = DockStyle.Fill }); pickRow.Controls.Add(fighterButton);
             pickRow.Controls.Add(modeNone); pickRow.Controls.Add(new Panel { Dock = DockStyle.Right, Width = 6 }); pickRow.Controls.Add(modeOrder); pickRow.Controls.Add(new Panel { Dock = DockStyle.Right, Width = 6 }); pickRow.Controls.Add(modeShuffle);
-            note = new Label { UseMnemonic = false, Dock = DockStyle.Top, Height = 58, ForeColor = Palette.Muted, Font = Palette.Small, Padding = new Padding(0, 4, 0, 0) };
+            note = new Label { UseMnemonic = false, Dock = DockStyle.Top, Height = 28, ForeColor = Palette.Muted, Font = Palette.Small, Padding = new Padding(0, 2, 0, 8) };
+            note.SizeChanged += delegate { RememberedSize.FitNote(note); };
             rows = new RandomRows { Location = Point.Empty, Name = "randomListRows", AccessibleName = "Outfits Random may pick, in the list's order" };
-            listHost = new Panel { Dock = DockStyle.Top, Height = RandomRows.RowPixels * 7 + 2, AutoScroll = true, BackColor = Palette.Background, Name = "randomListHost" };
+            listHost = new Panel { Dock = DockStyle.Fill, Height = RandomRows.RowPixels * 12 + 2, AutoScroll = true, BackColor = Palette.Background, Name = "randomListHost" };
             listHost.Controls.Add(rows);
             listHost.Resize += delegate { rows.FitWidth(); };
+            listHost.ClientSizeChanged += delegate { rows.FitWidth(); };   // its scroll bar came or went
             rows.EntryChanged += delegate { UpdateState(); };
             rows.Changed += delegate { UpdateState(); };
             var footer = new Panel { Dock = DockStyle.Bottom, Height = 48, Padding = new Padding(0, 14, 0, 0) };
             save = new FlatButton("Save list", true) { Width = 130, Dock = DockStyle.Right, Font = Palette.Small, Name = "randomListSave" }; save.Click += delegate { Accept(); };
             var cancel = new FlatButton("Cancel", false) { Width = 100, Dock = DockStyle.Right, Font = Palette.Small }; cancel.Click += delegate { DialogResult = DialogResult.Cancel; Close(); };
-            var hint = new Label { UseMnemonic = false, Dock = DockStyle.Fill, ForeColor = Palette.Muted, Font = Palette.Small, TextAlign = ContentAlignment.MiddleLeft, Text = "Drag a row by its grip to set the order." };
-            footer.Controls.Add(hint); footer.Controls.Add(cancel); footer.Controls.Add(new Panel { Dock = DockStyle.Right, Width = 8 }); footer.Controls.Add(save);
-            Controls.Add(footer); Controls.Add(listHost); Controls.Add(note); Controls.Add(pickRow); Controls.Add(title);
-            ClientSize = new Size(820, Padding.Vertical + title.Height + pickRow.Height + note.Height + listHost.Height + footer.Height);
+            footer.Controls.Add(cancel); footer.Controls.Add(new Panel { Dock = DockStyle.Right, Width = 8 }); footer.Controls.Add(save);
+            Controls.Add(listHost); Controls.Add(footer); Controls.Add(note); Controls.Add(pickRow);   // the list first: it fills what the others leave
+            int around = Padding.Vertical + pickRow.Height + note.Height + footer.Height;
+            ClientSize = new Size(880, around + RandomRows.RowPixels * 12 + 2);
 
             var panel = new Panel { BackColor = Palette.Surface, Padding = new Padding(8), Name = "randomListFighters" };
             grid = new FighterGrid { Dock = DockStyle.Fill, Name = "randomListGrid", AccessibleName = "Fighters" };
@@ -395,7 +375,7 @@ namespace SlotsInstaller
                 if (e.KeyCode == Keys.Escape && !popup.Visible && !rows.Dragging) { DialogResult = DialogResult.Cancel; Close(); }   // during a drag Escape cancels the drag
                 else if (e.KeyCode == Keys.Enter && save.Enabled && !popup.Visible) { e.Handled = true; Accept(); }
             };
-            DarkTheme.Apply(this); ResumeLayout(true); PerformAutoScale();
+            DarkTheme.Apply(this); ResumeLayout(true); PerformAutoScale(); RememberedSize.Attach(this, new Size(820, around + RandomRows.RowPixels * 4));   // 1.8
             string dir = null, shown = fighter ?? "";
             foreach (var kv in Characters.ByCode) if (String.Equals(kv.Value, fighter, StringComparison.OrdinalIgnoreCase)) { dir = "esf" + kv.Key; shown = kv.Value; }
             // the fighter by its folder ("esf016", what the Manager keeps since the PR #52 review), its name from the game tables
@@ -411,6 +391,9 @@ namespace SlotsInstaller
             if (dir == null) Shown += delegate { if (fighterDir.Length == 0) openPicker(); };
         }
         private Action openPicker;
+
+        internal int ShownRowsForTest { get { return listHost.ClientSize.Height / DpiMetrics.Px(this, RandomRows.RowPixels); } }
+
         internal bool PickerOpenForTest { get { return popup.Visible; } }
 
         internal void Load(string dir, string name)
@@ -440,7 +423,7 @@ namespace SlotsInstaller
             var list = new List<RandomEntry>();
             if (plan != null) foreach (RandomListItem item in plan.Items) list.Add(new RandomEntry { Outfit = item.Outfit, Shown = label(item.Outfit), InList = true, Repeat = item.Repeat, Colours = new HashSet<int>(item.Colours) });
             foreach (RandomOutfit o in outfits) if (plan == null || !plan.Items.Any(i => i.Outfit == o)) list.Add(new RandomEntry { Outfit = o, Shown = label(o) });
-            rows.Empty = fighterDir.Length == 0 ? "Choose a fighter." : fighterName + " has no outfit the Slots Loader knows yet. Start SF6 once.";
+            rows.Empty = fighterDir.Length == 0 ? "Choose a fighter." : fighterName + " has no outfit Slotsloader knows yet. Start SF6 once.";
             rows.SetEntries(list);
             rows.Height = DpiMetrics.Px(this, RandomRows.RowPixels) * Math.Max(1, list.Count);
             rows.FitWidth();
@@ -486,19 +469,18 @@ namespace SlotsInstaller
             rows.Dimmed = mode == 0; rows.Mode = mode; rows.Invalidate();
             save.Enabled = CanSave;
             var entries = rows.Entries;
-            int ticked = entries.Count(e => e.InList), places = entries.Where(e => e.InList).Sum(e => e.Repeat);
-            string colours = " Colours: tick the ones an outfit may wear; none ticked means any.";
-            note.Text = fighterDir.Length == 0 ? "Choose a fighter."
-                : entries.Count == 0 ? fighterName + " has no outfit the Slots Loader knows yet. Start SF6 once."
-                : mode == 0 ? "Random draws from every outfit " + fighterName + " has, each once before any comes up again. Choose In order or Shuffled to make your own list."
-                : ticked == 0 ? "Tick the outfits Random may pick." + colours
-                : (mode == 1 ? "Random plays the ticked outfits from the top. The number is a count, not a chance: at 2× an outfit comes up twice in a row, then the next one."
-                             : "Random deals the ticked outfits like cards. The number is a count, not a chance: at 2× an outfit has two cards, so it comes up twice in every round, in a shuffled order.")
-                  + " A round is " + ReplacePlanner.N(places, "pick") + "." + colours + " An outfit you don't own or can't see now (NSFW hidden) is skipped.";
+            int ticked = entries.Count(e => e.InList);
+            // 1.8: what the chosen way does, in one line (an empty list says itself what is missing)
+            note.Text = entries.Count == 0 ? ""
+                : mode == 0 ? "Every outfit comes up once before any repeats. Choose In order or Shuffled to pick your own."
+                : ticked == 0 ? "Tick the outfits Random may pick."
+                : mode == 1 ? "The ticked outfits from the top; drag to reorder. At 2× one comes up twice in a row. No colour ticked means any."
+                : "The ticked outfits, shuffled every round. At 2× one comes up twice in a round. No colour ticked means any.";
             List<string> others = ChangedNames.Where(n => !String.Equals(n, fighterName, StringComparison.OrdinalIgnoreCase)).ToList();
-            if (others.Count > 0) note.Text += " Also changed, saved together: " + String.Join(", ", others) + ".";
+            if (others.Count > 0) note.Text += " Also changed: " + String.Join(", ", others) + ".";
             List<string> empty = EmptyNames.Where(n => !String.Equals(n, fighterName, StringComparison.OrdinalIgnoreCase)).ToList();
             if (empty.Count > 0) note.Text += " Nothing ticked, not saved: " + String.Join(", ", empty) + ".";
+            RememberedSize.FitNote(note);
         }
         private void Accept() { if (!save.Enabled) return; DialogResult = DialogResult.OK; Close(); }
     }

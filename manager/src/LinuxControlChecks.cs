@@ -166,6 +166,24 @@ namespace SlotsInstaller
                         Require((checkbox.AccessibilityObject.State & AccessibleStates.Checked) != 0, "checked accessibility state missing");
                         Key(checkbox, Keys.Space); Require(!checkbox.Checked, "second Space did not toggle off");
                     });
+                    check("option buttons are drawn dark: the chosen one in the accent colour, one that is not offered without it", delegate
+                    {
+                        using (var one = new RadioButton { Bounds = new Rectangle(16, 440, 120, 26), Text = "Outfit 1", Font = Palette.Small, BackColor = Palette.Surface, ForeColor = Palette.Text, UseMnemonic = false })
+                        using (var two = new RadioButton { Bounds = new Rectangle(146, 440, 120, 26), Text = "Outfit 2", Font = Palette.Small, BackColor = Palette.Surface, ForeColor = Palette.Text, UseMnemonic = false })
+                        {
+                            form.Controls.Add(one); form.Controls.Add(two); Application.DoEvents();
+                            Func<RadioButton, uint> ring = delegate(RadioButton r)
+                            {
+                                Rectangle mark, label; LinuxControls.RadioLayout(r, out mark, out label);
+                                IntPtr dc = GetWindowDC(r.Handle); try { return GetPixel(dc, mark.Left + 2, mark.Top + mark.Height / 2); } finally { ReleaseDC(r.Handle, dc); }
+                            };
+                            one.Checked = true; form.Refresh(); Application.DoEvents();
+                            Require(PalettePixel(ring(one), Palette.Accent) && PalettePixel(ring(two), Palette.Raised), "chosen " + ring(one).ToString("X") + ", other " + ring(two).ToString("X"));
+                            two.PerformClick(); Application.DoEvents();
+                            Require(two.Checked && !one.Checked && PalettePixel(ring(two), Palette.Accent) && PalettePixel(ring(one), Palette.Raised), "after a click: " + ring(one).ToString("X") + ", " + ring(two).ToString("X"));
+                            two.AutoCheck = false; two.Refresh(); Application.DoEvents(); Require(PalettePixel(ring(two), Palette.Raised), "not offered, but in the accent colour");
+                        }
+                    });
                     check("autosized checkbox keeps the complete label within native preferred bounds", delegate
                     {
                         using (var sized = new CheckBox { AutoSize = true, Text = "Deep search", Font = Palette.Small, BackColor = Palette.Surface, ForeColor = Palette.Text, Location = new Point(16, 440) })

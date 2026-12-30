@@ -38,7 +38,7 @@ namespace SlotsInstaller
             if (winners.Count == 0) return original;
             // Include root files for the comparison, so the invariant covers both modes.
             // The sole bypass is the new inferred-cohort multi-pick rejection.
-            var before = PlanCore(package, original, true, true);
+            var before = PlanCore(package, original, true, true, null);
             var after = Plan(package, normalized, true);
             if (before.Errors.Count > 0 || after.Errors.Count > 0 || before.Files.Count != after.Files.Count
                 || before.Files.Any(kv => { PlannedFile f; return !after.Files.TryGetValue(kv.Key, out f) || !String.Equals(f.Asset.EntryPath, kv.Value.Asset.EntryPath, StringComparison.OrdinalIgnoreCase) || f.Component.Id != kv.Value.Component.Id; }))

@@ -166,8 +166,9 @@ namespace SlotsInstaller
         {
             relocation = new RelocationReport(DataDir);
             if (!StateFileExists()) return new ReplaceState { GameRoot = GameRoot };
-            ReplaceState s = ReadJsonShared<ReplaceState>(StatePath);   // 2.4.2: shared with a concurrent commit (ReplaceEngineRecovery.cs)
+            ReplaceState s = ReadState(StatePath);   // 2.4.2: shared with a concurrent commit (ReplaceEngineRecovery.cs)
             if (s == null || s.Format != "sf6-replace-state-v1") throw new IOException("replace-state.json is unreadable. Move it aside only if you know the game files are clean.");
+            if (Loaded(s, ref relocation)) return s;   // 1.8 (ReplaceReadOnce.cs)
             if (s.Mods == null) s.Mods = new List<ReplaceMod>(); if (s.Deployed == null) s.Deployed = new List<DeployedFile>();
             if (s.Originals == null) s.Originals = new List<OriginalBackup>(); if (s.Paks == null) s.Paks = new List<PakStamp>(); if (s.CreatedDirs == null) s.CreatedDirs = new List<string>();
             if (s.KeptChanged == null) s.KeptChanged = new List<string>();
@@ -177,7 +178,7 @@ namespace SlotsInstaller
                 throw new IOException("Replacements are recorded for another game folder (" + s.GameRoot + "). Switch Settings back to that folder and restore it first.");
             s.GameRoot = GameRoot;
             relocation = RelocateState(s);
-            return s;
+            return Noted(s, relocation);
         }
 
         // ---- Relocation (2.1.0): the app folder may move with its Data (see DataRelocation).
@@ -228,6 +229,7 @@ namespace SlotsInstaller
         internal string PersistRelocation()
         {
             if (!RelocationPending()) return null;
+            using (ReadFresh())
             using (Lock())
             {
                 if (JournalPending) return null;
@@ -1948,7 +1950,7 @@ namespace SlotsInstaller
 
         internal GameFilesStatus Status()
         {
-            GameFilesStatus status = GameStatus();
+            GameFilesStatus status = GameStatus(); KeepHashes();
             // 1.0.11: leftover patch PAKs (ReplaceLeftoverPaks.cs), last among the details (the summary quotes the first).
             try { status.LeftoverPaks = LeftoverPaks().Select(p => p.Name).ToList(); }
             catch (Exception ex) { if (ex is OutOfMemoryException) throw; Program.Log(ex); }
@@ -1985,7 +1987,7 @@ namespace SlotsInstaller
                     if (!File.Exists(full)) { status.FilesMissing++; continue; }
                     long length = new FileInfo(full).Length;
                     // Game-folder tool files (not natives) are small: compared by content, so a same-size build counts too.
-                    bool changed = length != d.Size || (!d.Path.StartsWith("natives/", StringComparison.OrdinalIgnoreCase) && length < 64L * 1024 * 1024 && Sha(full) != d.Sha256);
+                    bool changed = length != d.Size || (!d.Path.StartsWith("natives/", StringComparison.OrdinalIgnoreCase) && length < 64L * 1024 * 1024 && StatusSha(full) != d.Sha256);
                     if (!changed) continue;
                     if (WritesOwnData(state, d)) { status.OwnDataChanged++; continue; }   // 1.0.22: the mod's own data, rewritten by the mod
                     if (KeepsChanges(state, d)) { status.KeptChanged.Add(d.Path); continue; }   // 1.0.22: the user's Keep changes

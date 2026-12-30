@@ -20,7 +20,7 @@ namespace SlotsInstaller
     {
         private sealed class PackageReload
         {
-            internal string Mode, Character, OutfitName, Name, CompletionStatus; internal bool Raced, NameTyped, NameLocked, Renamed;
+            internal string Mode, Character, OutfitName, Name, CompletionStatus; internal bool Raced, NameTyped, NameLocked, Renamed, TargetChosen;
             internal List<KeyValuePair<string, string>> Selection = new List<KeyValuePair<string, string>>();   // option id -> option name
         }
         private string packageStamp;
@@ -133,7 +133,7 @@ namespace SlotsInstaller
 
         private PackageReload CapturePackageReload(bool raced)
         {
-            var reload = new PackageReload { Mode = installMode, Character = Convert.ToString(targetCharacter.SelectedItem), OutfitName = outfitName.Text, Name = package.Name, Raced = raced, NameTyped = outfitNameTyped, NameLocked = outfitNameLocked };
+            var reload = new PackageReload { Mode = installMode, Character = TargetCharacter(), TargetChosen = targetChosen, OutfitName = outfitName.Text, Name = package.Name, Raced = raced, NameTyped = outfitNameTyped, NameLocked = outfitNameLocked };
             foreach (string id in selectedOrder) { ModComponent c = package.Find(id); reload.Selection.Add(new KeyValuePair<string, string>(id, c == null ? "" : c.Name)); }
             return reload;
         }
@@ -163,8 +163,7 @@ namespace SlotsInstaller
             if (forcedReplaceReason == null && installMode != reload.Mode) SetInstallMode(reload.Mode, false);
             if (reload.Renamed || !String.IsNullOrEmpty(reload.OutfitName)) SetOutfitName(reload.OutfitName);
             outfitNameTyped = reload.NameTyped; outfitNameLocked = reload.NameLocked;   // 2.5.0: a typed name stays typed, a suggestion stays a suggestion
-            if (reload.Renamed) targetCharacter.SelectedIndex = targetCharacter.Items.IndexOf(reload.Character);
-            else if (!String.IsNullOrEmpty(reload.Character) && targetCharacter.Items.Contains(reload.Character)) targetCharacter.SelectedItem = reload.Character;
+            if (reload.Renamed || (!String.IsNullOrEmpty(reload.Character) && targetCharacter.Items.Contains(reload.Character))) OpenTarget(reload.Character, reload.TargetChosen);
             List<string> dropped;
             List<string> ids = MapSelection(package, reload.Selection, out dropped);
             LastReloadDropped = String.Join(", ", dropped);
@@ -186,13 +185,13 @@ namespace SlotsInstaller
         internal void ClosePackage()
         {
             if (reviewCancel != null) try { reviewCancel.Cancel(); } catch (ObjectDisposedException) { }
-            CloseRecipe();
+            CloseRecipe(); StopMusic();
             package = null; plan = null; replacePlan = null; packageStamp = null; editingReplacement = null; forcedReplaceReason = null; noOutfitOpened = false; stageInfo = null;
             changingChecks = true;
             try { componentTree.BeginUpdate(); componentTree.Nodes.Clear(); componentTree.EndUpdate(); }
             finally { changingChecks = false; }
             componentNodes.Clear(); selectedOrder.Clear(); missingRestoredOptions.Clear(); ClearFileRows();
-            packageTitle.Text = "Choose a mod"; SetByline(null); SetVersion(null); packageDescription.Text = ""; packageHint.Text = ""; componentTitle.Text = "OPTION PREVIEW";
+            packageTitle.Text = "Choose a mod"; SetByline(null); SetVersion(null); packageDescription.Text = ""; packageHint.Text = ""; componentTitle.Text = "OPTION PREVIEW"; UpdateMusicButton();
             SetPreview(null); ClearPreviewCache(); previewButton.Enabled = false;
             foreach (ListViewItem row in modList.SelectedItems.Cast<ListViewItem>().ToList()) row.Selected = false;
             leftOut.Clear(); UpdateRequiredChoices();   // 1.0.19: no "May not work without …" line for a closed mod

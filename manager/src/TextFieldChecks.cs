@@ -30,7 +30,7 @@ namespace SlotsInstaller
                     foreach(string name in new[]{"navLibrary","navInstalled","navSettings"}) {var button=Get<Control>(form,name);Require(button.Parent.ClientRectangle.Contains(button.Bounds),name+" text/active underline is clipped by its header.");}
                     results.Add("PASS: navigation buttons and active underline fit the header interior.");
                     foreach(string name in new[]{"packageTitle","componentTitle","packageDescription","targetPath","installedTitle","installedDetail","settingsStatus"})Require(!Get<Label>(form,name).UseMnemonic,name+" interprets data ampersands as mnemonics.");
-                    Show(form,"libraryPage");
+                    Show(form,"libraryPage");StartChecks.OpenMod(form);   // 1.8: the outfit name shows only with a mod open
                     CheckField(form,"search",results);CheckField(form,"outfitName",results);
                     var search=Get<PaddedTextField>(form,"search");
                     Require(search.PlaceholderText=="Search or is:bundle" && search.TrailingSpace>=26,"Search placeholder/trailing clear space missing.");
@@ -76,7 +76,6 @@ namespace SlotsInstaller
                         results.Add("PASS: Installed search matches like the library: aki = A.K.I (outfit by character, replacement by its costume folder), cam = Cammy, name words, aki, c3; clearing restores every row.");                        results.Add("PASS: Installed search has the library's × (Clear search; hidden while empty, clears, scaled, text stops before it) and Esc clears it.");
                     }
                     CheckAligned(Get<PaddedTextField>(form,"installedSearch"),Get<PickerButton>(form,"installedCharacterButton"),"Installed search and character",results);   // 1.0.1: the portrait picker button
-                    CheckAligned(Get<PickerButton>(form,"installedCharacterButton"),Get<DarkCombo>(form,"installedState"),"Installed filters",results);
                     Save(form,outputDirectory,"installed-fields");
                     Show(form,"settingsPage");
                     typeof(MainForm).GetMethod("LoadSettingsFields",PrivateInstance).Invoke(form,null);

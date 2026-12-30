@@ -79,6 +79,13 @@ namespace SlotsInstaller
                             bool materials = options.Command == "material-update";
                             var selected = ReadSelection(options, materials ? Composer.DefaultSelection(package, true) : defaults);
                             CompositionPlan plan = Composer.Plan(package, selected, materials);
+                            // 1.8: as the window: the files say whose they are; of a mod for several fighters --character takes that
+                            // one's, and without it install-extra puts one outfit in for each (FighterSplit.cs).
+                            List<string> fighters = materials ? new List<string>() : FighterSplit.Codes(plan);
+                            bool everyFighter = fighters.Count > 1 && options.Character == null && options.Command != "test-loader";
+                            if (options.Character != null) plan = materials ? plan : FighterSplit.For(plan, FighterSplit.CodeOf(options.Character));
+                            else if (fighters.Count == 1) report.Character = Characters.ByCode[fighters[0]];
+                            else if (everyFighter) report.Character = String.Join(", ", fighters.Select(c => Characters.ByCode[c]));
                             report.SelectedIds = plan.Layers.Select(c => c.Id).ToList();
                             // 19 Dec 2026 (review): a stage mod's "no outfit" advice names Extra stage, as the window does.
                             if (!materials && plan.Errors.Contains(Composer.NoOutfitHint) && StageMods.Detect(package, null, null) != null)
@@ -86,7 +93,7 @@ namespace SlotsInstaller
                             (materials ? report.Warnings : report.Errors).AddRange(plan.Errors); report.Warnings.AddRange(plan.Warnings);
                             if (!materials) report.Warnings.AddRange(FitCheck.Notes(plan, options.SevenZip, options.GameRoot ?? options.Game ?? (File.Exists(Path.Combine(AppConfig.DataDir, "settings.json")) ? AppConfig.Load().GameRoot : null)));
                             report.Overrides = plan.Overrides; report.FileCount = plan.Files.Count; report.TotalBytes = plan.TotalBytes;
-                            if (!materials) ValidateCharacter(plan, report.Character, report.Errors);
+                            if (!materials && !everyFighter) ValidateCharacter(plan, fighters.Count > 1 && options.Character == null ? null : report.Character, report.Errors);
                             report.CanInstall = (plan.CanInstall || (materials && plan.Files.Count > 0)) && report.Errors.Count == 0;
                             Dictionary<string, string> hashes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
                             if (report.CanInstall)
@@ -94,7 +101,7 @@ namespace SlotsInstaller
                                 hashes = reader.VerifyFiles(plan.Files.Values);
                                 report.IntegrityVerified = true;
                                 if (options.Command == "test-loader") report.NativeLoader = NativeModCheck.Run(plan, report.Character, options.SevenZip, options.Loader, options.GameRoot, options.Sandbox);
-                                if (options.Command == "install-extra") installed = InstallExtra(plan, report.Character, options, package);
+                                if (options.Command == "install-extra") installed = everyFighter ? InstallExtras(plan, options, package) : InstallExtra(plan, report.Character, options, package);
                                 if (options.Command == "material-update") installed = MaterialReport(plan, options, reader);
                             }
                             report.Files = plan.Files.OrderBy(f => f.Key, StringComparer.OrdinalIgnoreCase).Select(f => new CheckedFile { Path = f.Key, Bytes = f.Value.Asset.Size, ComponentId = f.Value.Component.Id, Sha256 = hashes.ContainsKey(f.Key) ? hashes[f.Key] : null }).ToList();
@@ -160,7 +167,7 @@ namespace SlotsInstaller
         {
             AppConfig config = ExtraConfig(options.Game);
             string root = config.CostumeRoot;
-            string name = String.IsNullOrWhiteSpace(options.Name) ? package.Name : options.Name.Trim();
+            string name = String.IsNullOrWhiteSpace(options.Name) ? PresetInstaller.CleanName(FighterSplit.OutfitName(package, character)) : options.Name.Trim();
             InstalledOutfit existing = Directory.Exists(root) ? Installer.ListInstalled(root).FirstOrDefault(o => String.Equals(o.Character, character, StringComparison.OrdinalIgnoreCase) && String.Equals(o.Name, name, StringComparison.OrdinalIgnoreCase)) : null;
             bool replace = false;
             if (existing != null)
@@ -172,6 +179,21 @@ namespace SlotsInstaller
             string sevenZip = String.IsNullOrEmpty(options.SevenZip) ? config.SevenZipPath : options.SevenZip;
             InstallResult result = Installer.Install(plan, root, character, name, sevenZip, replace);
             return (replace ? "Replaced '" : "Installed '") + name + "' for " + character + " as an extra outfit (" + ReplacePlanner.N(result.FileCount, "file") + ", " + Utilities.FriendlyBytes(result.Bytes) + ") in " + result.Folder + ". Restart SF6 to see changes.";
+        }
+
+        // One outfit per fighter under the same name; one the Manager installed under it is switched, as InstallExtra does.
+        private static string InstallExtras(CompositionPlan plan, Options options, ModPackage package)
+        {
+            AppConfig config = ExtraConfig(options.Game);
+            string root = config.CostumeRoot, name = String.IsNullOrWhiteSpace(options.Name) ? PresetInstaller.CleanName(FighterSplit.OutfitName(package, null)) : options.Name.Trim();
+            List<InstalledOutfit> there = Directory.Exists(root) ? Installer.ListInstalled(root).Where(o => String.Equals(o.Name, name, StringComparison.OrdinalIgnoreCase)).ToList() : new List<InstalledOutfit>();
+            FightersResult result = FighterInstall.Install(plan, root, delegate(string character)
+            {
+                InstalledOutfit existing = there.FirstOrDefault(o => String.Equals(o.Character, character, StringComparison.OrdinalIgnoreCase));
+                if (existing != null && (!existing.Managed || !existing.Enabled)) throw new IOException((existing.Managed ? "a disabled outfit" : "an outfit not installed by the Manager") + " already uses the name '" + name + "'.");
+                return new FighterTarget { Name = name, Replace = existing != null };
+            }, String.IsNullOrEmpty(options.SevenZip) ? config.SevenZipPath : options.SevenZip);
+            return result.Text() + " as extra outfits named '" + name + "' (" + ReplacePlanner.N(result.FileCount, "file") + "). Restart SF6 to see changes.";
         }
 
         // 7 Dec 2026: what the outdated-material repair (MaterialUpdate.cs) does to a mod's material files, without installing.

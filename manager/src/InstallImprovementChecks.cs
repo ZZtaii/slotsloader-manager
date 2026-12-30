@@ -379,6 +379,7 @@ namespace SlotsInstaller
             Require(CommandLine.Run(new[] { "list-options", root, "--json", cliReport }) == 0, "CLI list-options failed");
             var listed = Json.Serializer().Deserialize<ModCheckReport>(File.ReadAllText(cliReport));
             Require(listed.Options.Count(o => o.Category) == 1 && listed.Options.Where(o => !o.Category).All(o => o.ParentId == group.Id && !o.DefaultSelected), "CLI group/parent/default output");
+#if ASSISTANT
             var workspace = new AssistantWorkspace(new AppConfig { GameRoot = Path.Combine(Path.GetDirectoryName(root), "assistant-game"), Libraries = new List<string>(), SevenZipPath = "" }, new AssistantSettings());
             workspace.SetLibrary(new List<LibraryEntry> { new LibraryEntry { SourcePath = root, Name = package.Name } });
             var toolbox = new AssistantToolbox(workspace);
@@ -388,6 +389,7 @@ namespace SlotsInstaller
             Require(!output.IsError && optionsJson.Contains("choose_one_group") && optionsJson.Contains("\"required\":false") && optionsJson.Contains("at most one"), "Assistant optional-group contract");
             var rejected = toolbox.Execute("install_replacement", new Dictionary<string, object> { { "mod_id", modId }, { "option_ids", ids.Cast<object>().ToList() }, { "update_replacement_id", "" } });
             Require(rejected.IsError && toolbox.Actions.Count == 0, "Assistant queued a fresh multi-pick");
+#endif
             foreach (string id in ids)
             {
                 var plan = Composer.Plan(package, new[] { id }, true);

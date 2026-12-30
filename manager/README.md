@@ -1,4 +1,4 @@
-# Slotsloader Manager 1.7
+# Slotsloader Manager 1.8
 
 A Windows mod manager for Street Fighter 6. It installs mods from your ZIP, RAR, 7Z and folder libraries two ways:
 - as **extra outfits** through Slotsloader;
@@ -11,6 +11,17 @@ A Windows mod manager for Street Fighter 6. It installs mods from your ZIP, RAR,
 **Keep the `Data` folder** when you update: it holds your settings and the backups of replaced game files. The whole app folder can be moved or renamed; see [Move the app folder](#move-the-app-folder).
 
 ## What changed
+
+- 1.8:
+  - A mod for several fighters goes in as an extra outfit for each of them. Or pick one fighter.
+  - World Tour: choose what each master wears, one of the game's outfits or one of your extra outfits.
+  - Other players can see your extra outfits as Outfit 2, 3 or 4, or a random one. You must own it, else they see Outfit 1.
+  - **Play** beside a stage mod's option plays its music.
+  - Presets: **Switch to it** turns on the preset's mods and turns off the others. Presets can be edited.
+  - Portrait mods show on the Filters tiles.
+  - Clearer pages and icons, a faster start, and windows that keep their size.
+  - The Assistant tab is gone.
+  - Slotsloader 1.47.1.5.
 
 - 1.7:
   - Save space: big textures of extra outfits are no longer kept twice. Settings > Slotsloader has it. Keep your mods in the Mod library, because textures are put back from there when they are needed.
@@ -30,23 +41,13 @@ A Windows mod manager for Street Fighter 6. It installs mods from your ZIP, RAR,
   - 7-Zip is no longer downloaded by itself: when it's missing, the Mod library shows an Install 7-Zip button, and Install dependencies takes it along.
   - Slotsloader 1.42.0.2: mod hair on outfits that borrow another outfit's hair no longer hangs stiff as an extra outfit.
 
-- 1.5:
-  - Mods with no outfit of their own (sounds, shared parts, game data) open in Replace original, also in an Extra outfit install queue.
-  - Stage mods with a REFramework script install as an extra stage; the script is removed with the stage.
-  - A stage mod's music option that picks one of the game's songs plays on its extra stage.
-  - Textures with a mip table one row too tall are repaired, so the stage loads with them.
-  - Replace original warns when a mod's sound is in another format than its sound bank expects: the game may play it silent.
-  - When a mod keeps the outfit's mesh in an option of its own, Extra outfit names the option to tick.
-  - Leftover files: loose files no mod manager lists show at the top of the Installed page, with Remove files and Undo.
-  - Gear → Restore → Clean up game files turns your mods off and moves every patch PAK and the natives folder to the Recycle Bin. Turn mods back on brings them back.
-
 Older versions: [releases on GitHub](https://github.com/ZZtaii/slotsloader-manager/releases).
 
 ## Compose an outfit
 
 1. Select a library mod (Ctrl+F, type, Enter opens the top match), use Open archive / Open folder, or drop an archive or folder on the window.
 2. Click a main-file or option row to toggle it. Hover changes only the side preview. Enter toggles the focused option (2.4.1; Space now installs); arrow keys navigate/expand groups. Later checked options win file conflicts, with main files applied first.
-3. Choose the matching character and an outfit name. This app does not retarget assets to another fighter.
+3. Choose the matching character and an outfit name. A mod for several fighters goes in as one outfit for each; pick a fighter to install only theirs. This app does not retarget assets to another fighter.
 4. Groups marked **Required** get one choice ticked for you. Unticking what a mod needs shows "May not work without ..." under the preview picture; Install still works. The merged files are composed automatically; Review files / Merged files shows the winning files and any required changes.
 5. Click **Install** (or press Space), then restart SF6 for Slotsloader to assign its in-game outfit numbers.
 
@@ -59,7 +60,7 @@ For Goth Juri C1, Main files + Default skin + Regular full outfit barefoot yield
 1. Choose a mod, then click **Replace original** under the preview (or press **Tab** in the Mod library to switch between Extra outfit and Replace original). PAK and tool mods switch to it automatically.
 2. The health check runs by itself. The inspector and footer show what the mod replaces and any other installed mod for the same outfit; **Report** shows everything, including the fixes it applies. Another variant of a mod you already installed replaces it in place.
 3. Click **Install** (or press Space). Start SF6 with **Launch SF6**. With the replacement method on Automatic, the app uses REFramework's loose file loader when it is on and otherwise the PAK method, so the files always show in game.
-4. On **Installed**, set the type toggle to **Installed** (replacements and tool mods). From there you can disable, reorder, edit or uninstall it. Uninstall restores the original files exactly and keeps no copy: reinstall it from the Mod library. A mod whose source is gone from your libraries goes to the Recycle Bin instead.
+4. On **Installed**, choose **Filters → Replacements** (replacements and tool mods). From there you can disable, reorder, edit or uninstall it. Uninstall restores the original files exactly and keeps no copy: reinstall it from the Mod library. A mod whose source is gone from your libraries goes to the Recycle Bin instead.
 
 After a game update, the Installed page shows a banner, and every other page a notice at the bottom right (1.0.10). Click **Reapply**, or **Restore original game files** to remove every replacement and tool mod this app installed; **Undo** puts them back. The same action is in gear → Restore → **Remove this Manager's mods** and in Settings → Game files & replacements. Extra outfits and external mod manager installs are not touched. To go further, gear → Restore → **Restore game to vanilla** also removes the external mod manager's installs, every patch PAK and the `natives` folder (no Undo). It leaves REFramework, Slotsloader and your extra outfits alone (1.0.11: also when this Manager installed REFramework and Slotsloader; the external mod manager's REFramework goes with its mods).
 
@@ -75,18 +76,6 @@ If another tool replaced or deleted a file this app installed, the banner says w
   - replacing game executables;
   - the mod categories view (the Filters panel has fighters, REFramework & code and Misc).
 
-## Ask the Assistant
-
-1. In **Settings → Assistant**, paste your Anthropic API key and choose **Save key**. The default model is **Claude Haiku 5.5**; **Claude Sonnet 5.5** is the more capable, more expensive choice. **Test key** sends one tiny request, costing about $0.0002.
-2. Open **Assistant** (Ctrl+3), type a request and press Enter. Shift+Enter adds a new line, and **Stop** cancels a reply in progress.
-3. Review the **Plan**. Untick anything you do not want, then **Apply selected**. Changes run in order through the same install steps and stop at the first failure. Restart SF6 afterwards.
-
-What is sent to Anthropic:
-- Your messages.
-- Mod, option and outfit names and descriptions.
-- No images: since 2.0.2 preview images are never sent (the option was removed).
-
-Local folder paths are not sent. Mod text comes from downloaded files and is treated as data, never as instructions. Claude cannot change settings, delete presets or backups, or open folders. Uninstalls delete (manual outfits with no source go to the Recycle Bin).
 ## Manage and recover
 
 Installed includes manual directories and ZIP/RAR/7Z/PAK entries. Actual mappings come from Slotsloader's **last recorded run**, matched by exact source path; one archive may provide several numbers. New/changed outfits show "Restart SF6 to load". Missing/unreadable results remain explicit rather than guessing a slot.
@@ -99,13 +88,13 @@ On **Installed**, Ctrl-click or Shift-click to select several rows, or use **Sel
 
 App-managed outfits can also be edited, enabled or disabled. The library's Uninstall outfit action remains limited to managed copies linked to that source. Disabled outfits are kept outside the loader scan tree in the sibling `.slotsloader-installer-disabled` folder. Since 1.0.1 uninstalls and variant switches keep no copy; `.slotsloader-installer-trash` and `.slotsloader-installer-backups` only hold copies from older versions.
 
-The **character** filter opens the fighter portraits, as in the library; pick one or more fighters, and each card counts that fighter's installed outfits.
+**Filters** on this page shows all mods, extra outfits or replacements, on or off, and a portrait for each fighter; each card counts that fighter's installed outfits.
 
 ## Save and restore presets
 
-1. Open **Installed → Presets…**, enter a name, choose what to include (Extra outfits, Replacements or Both) and click **Save**. This saves everything enabled of that kind, regardless of your search, filters or selected rows. Disabled outfits are excluded.
+1. Open **Installed → Presets**, enter a name, choose what to include (Extra outfits, Replacements or Both) and click **Save**. This saves everything enabled of that kind, regardless of your search, filters or selected rows. Disabled outfits are excluded.
 2. A preset is a list: for each outfit and replacement, the library mod it came from, its options, its outfit name and its order. Only an outfit or replacement with no library mod (a manual drop, a mod you deleted, renamed or moved outside the Manager) is copied into the preset. A manual drop that is identical to an archive in your libraries counts as that library mod (1.0.10; archives of the same size are compared byte for byte). A mod renamed or moved outside the Manager is found again by its files when you save, if exactly one library mod with a similar name holds them. After Save, the status line says how many items were copied and their size, and the preset's details list each one with the reason.
-3. Later, select the preset and click **Restore**. Everything missing is installed again from your libraries; what is already installed is skipped. Restored replacements go back into their saved priority order. A replacement installed under the same name from another archive or version is skipped and named in the result. A mod no longer in your libraries, a different outfit in the same place or an install that fails is listed under the preset, and the rest still goes ahead. A mod that changed since you saved installs its current version (also listed). A manual drop saved as its library mod comes back under its own file name. Restart SF6 afterward.
+3. Later, select the preset. **Switch to it** makes it what's on: its mods turn on or are installed, the others turn off, after a list of what changes; **Undo** brings back what was on. **Add to what's on** only installs what is missing. Restored replacements go back into their saved priority order. A replacement installed under the same name from another archive or version is skipped and named in the result. A mod no longer in your libraries, a different outfit in the same place or an install that fails is listed under the preset, and the rest still goes ahead. A mod that changed since you saved installs its current version (also listed). A manual drop saved as its library mod comes back under its own file name. Restart SF6 afterward.
 
 Presets live in `reframework/.slotsloader-installer-presets`; keep that folder if you move your game. Presets saved before 1.0.8 hold full copies and still restore as before (they show "full copy" and their size); save a new preset and delete the old one to free that space. **Delete** removes a preset after confirmation. Slot numbers still come from Slotsloader's next run.
 

@@ -52,7 +52,9 @@ namespace SlotsInstaller
                     Require(scanned > 500 && found.Count == 0, "old spelling: " + String.Join(" | ", found));
                 });
                 check("CLI: --help has no old name and lists manager-status/-uninstall/-restore; fluffy-* still run as aliases (same output); manager-status output is clean", delegate { CommandLineText(game); });
+#if ASSISTANT
                 if (TestTier.Full) check("Assistant: system prompt + knowledge pack, every tool definition, and get_app_status / list_game_mods / list_history results with an external manager install and preset present", delegate { Assistant(config); });
+#endif
                 if (TestTier.Full) check("window: every page's texts (Mod library, Installed with the external manager's row selected and with the Installed type filter, both Settings tabs, History), menus and combo items while the external manager runs", delegate { Window(config, root); });
             }
             catch (Exception ex) { failures++; report.Add("FAIL setup: " + ex); }
@@ -87,6 +89,7 @@ namespace SlotsInstaller
             Require(Cli(out missing, "fluffy-uninstall") == 2 && Clean(missing), "alias usage: " + missing);
         }
 
+#if ASSISTANT
         private static void Assistant(AppConfig config)
         {
             Require(Clean(AssistantPrompt.SystemJson()), "system prompt / knowledge: " + Lines(AssistantPrompt.SystemJson()));
@@ -101,6 +104,7 @@ namespace SlotsInstaller
                 if (name == "list_game_mods") Require(json.Contains("external_manager_mods") && json.Contains("Sakura Pack") && json.Contains("external_presets"), "list_game_mods keys: " + json);
             }
         }
+#endif
 
         private static void Window(AppConfig config, string root)
         {

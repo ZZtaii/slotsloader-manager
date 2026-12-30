@@ -162,14 +162,14 @@ namespace SlotsInstaller
         internal static List<ModComponent> WithoutAlternatives(ModPackage package,List<ModComponent> options,bool replaceMode)
         {
             if (options.Count<2) return options;
-            var kept=new List<ModComponent>(); var taken=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var kept=new List<ModComponent>(); Func<ModComponent,HashSet<string>> files=c=>new HashSet<string>((replaceMode ? c.Assets.Concat(c.RootAssets) : c.Assets).Select(a=>a.DestinationPath),StringComparer.OrdinalIgnoreCase);
             // Among alternatives, one named "base" or "main" is the plain one ("C1 L base" before "C1 L + Chest"), so it is
             // the one ticked, although it is not main files (NamedLikePlain; "base" is no main-files word since 13 Nov 2026).
             foreach (ModComponent c in options.Select((c,i)=>new{c,i}).OrderByDescending(x=>x.c.IsDefaultChoice).ThenByDescending(x=>NamedLikePlain(x.c.Name)).ThenBy(x=>x.i).Select(x=>x.c))
             {
-                var mine=(replaceMode ? c.Assets.Concat(c.RootAssets) : c.Assets).Select(a=>a.DestinationPath).ToList();
-                if (kept.Count>0 && mine.Any(taken.Contains) && !package.RequiredOptions(c).Any(kept.Contains)) continue;
-                kept.Add(c); taken.UnionWith(mine);
+                HashSet<string> mine=files(c);   // 1.8: options for different fighters are no alternatives (FighterSplit.Apart)
+                if (kept.Any(k=>!FighterSplit.Apart(k,c) && mine.Overlaps(files(k))) && !package.RequiredOptions(c).Any(kept.Contains)) continue;
+                kept.Add(c);
             }
             return options.Where(kept.Contains).ToList();
         }
@@ -188,9 +188,14 @@ namespace SlotsInstaller
         // extra-outfit mesh/route rules are skipped: a replacement may be colours or textures only.
         public static CompositionPlan Plan(ModPackage package,IEnumerable<string> selectedIds,bool replaceMode)
         {
-            return PlanCore(package, selectedIds, replaceMode, false);
+            return PlanCore(package, selectedIds, replaceMode, false, null);
         }
-        private static CompositionPlan PlanCore(ModPackage package,IEnumerable<string> selectedIds,bool replaceMode,bool savedWinnerCheck)
+        // 1.8: fighter: a code ("016"): of a mod for several fighters, only this one's options and files (FighterSplit.cs).
+        internal static CompositionPlan Plan(ModPackage package,IEnumerable<string> selectedIds,bool replaceMode,string fighter)
+        {
+            return PlanCore(package, selectedIds, replaceMode, false, fighter);
+        }
+        private static CompositionPlan PlanCore(ModPackage package,IEnumerable<string> selectedIds,bool replaceMode,bool savedWinnerCheck,string fighter)
         {
             package.PrepareChoices();
             var p=new CompositionPlan {Package=package,ReplaceMode=replaceMode};
@@ -220,10 +225,13 @@ namespace SlotsInstaller
                 p.Errors.Add(choices.Count == 0 ? "Select main files and any required options." : "Choose an option in '" + String.Join("' or '", choices.Select(c => c.Name)) + "'.");
                 return p;
             }
+            HashSet<string> others=FighterSplit.Others(p.Layers,fighter);
+            if (others!=null) p.Layers=FighterSplit.Layers(p.Layers,fighter);
             foreach (ModComponent c in p.Layers)
             {
                 foreach (NativeAsset f in replaceMode ? c.Assets.Concat(c.RootAssets) : c.Assets)
                 {
+                    if (others!=null && FighterSplit.Foreign(f.DestinationPath,fighter,others)) continue;
                     PlannedFile old;
                     if (p.Files.TryGetValue(f.DestinationPath,out old) && old.Asset.EntryPath!=f.EntryPath) p.Overrides.Add(new FileOverride {Path=f.DestinationPath,Previous=old.Component.Name,Winner=c.Name});
                     p.Files[f.DestinationPath]=new PlannedFile {Asset=f,Component=c};
@@ -280,7 +288,7 @@ namespace SlotsInstaller
                     else p.Errors.Add("The selection has no outfit mesh. Add the main mesh option; textures alone don't make an outfit.");
                 }
             }
-            if (bodies.Count>1) p.Warnings.Add("The selection has several body meshes: Slotsloader may show more than one outfit. Review the files.");
+            if (bodies.GroupBy(b=>b.Substring(0,3)).Any(g=>g.Count()>1)) p.Warnings.Add("The selection has several body meshes: Slotsloader may show more than one outfit. Review the files.");
             bool effects=Installer.EffectCodes(p).Count>0;   // 28 Dec 2026: a fighter's effects, and what they use, are shown by the outfit (OutfitEffects)
             int ignored=p.Files.Keys.Count(x=>!KnownLoaderRoute(x) && !(effects && Installer.ForEffects(x)));
             if (ignored>0) p.Warnings.Add(ignored==1 ? "1 file is outside outfit folders: installed, but Slotsloader may ignore it." : String.Format("{0} files are outside outfit folders: installed, but Slotsloader may ignore them.", ignored));

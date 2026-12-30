@@ -21,6 +21,7 @@ namespace SlotsInstaller
     //     it as an Extra outfit, every option that is no main files switched in the game.
     internal sealed partial class MainForm
     {
+        private const string AddonAbout = "Tick several options of a choose-one group. An Extra outfit then offers the ones that share files in the game's costume options.";
         private bool addonMode;
         private FlatButton addonModeButton;
         internal bool AddonModeOn { get { return addonMode; } }
@@ -30,7 +31,7 @@ namespace SlotsInstaller
             addonModeButton = Button("Add-on mode", false, 112, delegate { SetAddonMode(!addonMode, true); });
             addonModeButton.Navigation = true; addonModeButton.Font = Palette.Small; addonModeButton.Margin = Padding.Empty;
             addonModeButton.Name = "addonModeButton";
-            UpdateAddonModeButton();
+            UpdateAddonModeButton(); IconHint(addonModeButton, AddonAbout);
             return addonModeButton;
         }
         private void UpdateAddonModeButton()
@@ -40,7 +41,7 @@ namespace SlotsInstaller
             if (addonModeButton.Text != Lang.T(text)) { addonModeButton.Text = text; RelayoutChoiceTabs(); }
             addonModeButton.SetActive(addonMode);
             addonModeButton.AccessibleName = addonMode ? "Add-on mode is on" : "Add-on mode is off";
-            addonModeButton.AccessibleDescription = "On: several options of a choose-one group can be ticked. An Extra outfit offers the ones that share files as one choice in the game's costume options.";
+            addonModeButton.AccessibleDescription = AddonAbout;
         }
         internal void SetAddonMode(bool on, bool save)
         {
@@ -51,7 +52,7 @@ namespace SlotsInstaller
             if (save)
             {
                 QueueViewSave();
-                if (libraryPage != null) SetPageStatus(libraryPage, on ? "Add-on mode on: tick as many options of a group as you like. An Extra outfit switches the ones that share files in the game's costume options." : "Add-on mode off: a choose-one group takes one option again.");
+                // 1.8: what it does is the button's hover text; the button itself shows whether it is on
             }
         }
 
@@ -166,7 +167,7 @@ namespace SlotsInstaller
         // Ticks every option and installs it as an Extra outfit once the selection is reviewed (ContinueOneOutfit).
         internal void InstallOneOutfit()
         {
-            if (busy || package == null || IsReplaceMode || StageMode || targetCharacter.SelectedIndex < 0) return;
+            if (busy || package == null || IsReplaceMode || StageMode || TargetCharacter().Length == 0) return;
             List<string> ids = OneOutfitSelection();
             if (ids.Count == 0) return;
             FillComponents(ids); ResetPlan();

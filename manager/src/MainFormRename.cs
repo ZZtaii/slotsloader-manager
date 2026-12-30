@@ -172,7 +172,7 @@ namespace SlotsInstaller
             string message = "Renamed " + label + " to " + Path.GetFileName(outcome.To) + "." + copies;
             if (scan != null) RefreshInstalledDone(message)(scan);
             else { ApplyFilters(); SetSharedStatus(message, Palette.Green); }
-            if (assistantPage != null) assistantPage.LibraryChanged();
+            AssistantLibraryChanged();
             if (next != null && library.Contains(next)) LoadPackage(next);
             else if (wasOpen)
             {

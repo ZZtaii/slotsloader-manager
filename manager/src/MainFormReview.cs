@@ -14,6 +14,9 @@ namespace SlotsInstaller
     // buffered control so long names wrap and links stay small. Used by the Replace-mode inspector.
     internal sealed class ConflictView : Control
     {
+        // 1.8 (the user, a mod against nine others: "it should support scrolling"): opened, the list names every mod, each with its
+        // Uninstall; compact, the first two and how many more there are.
+        internal enum Part { Both, Compact, Full }
         internal sealed class Entry
         {
             internal string Text = "", Link = "", LinkTip = "";
@@ -22,6 +25,7 @@ namespace SlotsInstaller
             internal Action OnLink;
             internal bool LinkEnabled = true;
             internal int MaxLines = 50;   // 1.0.8: in full (the inspector scrolls); was 3
+            internal Part In;   // 1.8: which of the two views shows it
         }
         private readonly List<Entry> entries = new List<Entry>();
         private readonly List<KeyValuePair<Rectangle, Entry>> links = new List<KeyValuePair<Rectangle, Entry>>();
@@ -32,6 +36,7 @@ namespace SlotsInstaller
         internal const int CompactLines = 2;
         private Entry hovered;
         internal IList<Entry> Entries { get { return entries.AsReadOnly(); } }
+        internal IEnumerable<Entry> ShownEntries { get { return entries.Where(e => e.In == Part.Both || (e.In == Part.Compact) == Compact); } }
 
         internal ConflictView()
         {
@@ -49,7 +54,7 @@ namespace SlotsInstaller
             List<Entry> snapshot = values == null ? new List<Entry>() : values.ToList();   // 2.4.2: a copy, never a live view of entries
             entries.Clear(); entries.AddRange(snapshot);
             hovered = null; Cursor = Cursors.Default;
-            AccessibleDescription = String.Join(" ", snapshot.Select(e => e.Text + (String.IsNullOrEmpty(e.Detail) ? "" : " " + e.Detail) + (e.Link.Length > 0 ? " [" + e.Link + "]" : "")));
+            AccessibleDescription = String.Join(" ", snapshot.Where(e => e.In != Part.Compact).Select(e => e.Text + (String.IsNullOrEmpty(e.Detail) ? "" : " " + e.Detail) + (e.Link.Length > 0 ? " [" + e.Link + "]" : "")));
             Invalidate();
         }
 
@@ -73,7 +78,7 @@ namespace SlotsInstaller
         private bool HidesDetails(Graphics g, int width)
         {
             if (!Compact) return false;
-            foreach (Entry e in entries) if (!String.IsNullOrEmpty(e.Detail) || FullTextHeight(g, e, width) > TextHeight(g, e, width)) return true;
+            foreach (Entry e in entries) if (e.In == Part.Full || !String.IsNullOrEmpty(e.Detail) || FullTextHeight(g, e, width) > TextHeight(g, e, width)) return true;
             return false;
         }
 
@@ -88,7 +93,7 @@ namespace SlotsInstaller
             using (Graphics g = CreateGraphics())
             {
                 int line = LineHeight(g), total = 0;
-                foreach (Entry e in entries) total += TextHeight(g, e, width) + DetailHeight(g, e, width) + (e.Link.Length > 0 ? line : 0) + Px(6);
+                foreach (Entry e in ShownEntries) total += TextHeight(g, e, width) + DetailHeight(g, e, width) + (e.Link.Length > 0 ? line : 0) + Px(6);
                 return total - Px(6);   // 1.0.8: no gap after the last entry
             }
         }
@@ -98,7 +103,7 @@ namespace SlotsInstaller
             pe.Graphics.Clear(BackColor);
             links.Clear();
             int y = 0, line = LineHeight(pe.Graphics), width = ClientSize.Width;
-            foreach (Entry e in entries)
+            foreach (Entry e in ShownEntries)
             {
                 int h = TextHeight(pe.Graphics, e, width);
                 int reserve = e.Link.Length > 0 ? line : 0;   // the link keeps its line even when the text is cut
@@ -219,7 +224,12 @@ namespace SlotsInstaller
             reviewGeneration++;
             if (package == null) { appliedGeneration = reviewGeneration; return; }
             if (reviewCancel != null) try { reviewCancel.Cancel(); } catch (ObjectDisposedException) { }
-            if (StageMode) { if (reviewTimer != null) reviewTimer.Stop(); appliedGeneration = reviewGeneration; return; }   // 25 Nov 2026: Extra stage copies the ticked options as they are; nothing to compose
+            if (StageMode)
+            {
+                if (reviewTimer != null) reviewTimer.Stop(); appliedGeneration = reviewGeneration;
+                if (screenshotFile != null && !reviewScreenshotTaken) { reviewScreenshotTaken = true; BeginInvoke((Action)CaptureScreenshot); }   // checks builds only: no review, no picture before
+                return;
+            }   // 25 Nov 2026: Extra stage copies the ticked options as they are; nothing to compose
             EnsureReviewTimer();
             reviewTimer.Stop(); reviewTimer.Interval = Math.Max(1, delay); reviewTimer.Start();
             reviewDue = Environment.TickCount + Math.Max(1, delay);
@@ -335,16 +345,10 @@ namespace SlotsInstaller
         {
             appliedGeneration = r.Generation; ReviewApplied++; LastReviewMilliseconds = r.Milliseconds;
             LastReviewSelection = String.Join("|", r.Selection);
-            plan = r.Composition; replacePlan = r.Health; FillFiles(); UpdateFooter();
-            // Keep the result of an action the user just took (install, uninstall, Undo) in the status strip.
+            plan = r.Composition; replacePlan = r.Health; UpdateTargetFighters(); FillFiles(); UpdateFooter();
+            // 1.8: the result is the footer's; the status strip only loses its "Checking ..." and keeps what an action said.
             KeyValuePair<string, Color> shown;
-            bool keepStatus = pageStatus.TryGetValue(libraryPage, out shown) && shown.Key.Length > 0 && !(shown.Key.StartsWith("Health check") || shown.Key.StartsWith("Checking") || shown.Key.StartsWith("Ready to compose") || shown.Key.StartsWith("Merged outfit preview") || shown.Key.EndsWith(LibraryFoundText(-1, config.Libraries.Count)) || shown.Key.Contains(" libraries · drop an archive"));
-            if (keepStatus) { }
-            else if (IsReplaceMode)
-            {
-                if (replacePlan != null) SetPageStatus(libraryPage, replacePlan.CanInstall ? "Health check done · " + replacePlan.AffectsText + " · " + Seconds(r.Milliseconds) : "Health check found problems · " + replacePlan.Errors.First(), replacePlan.CanInstall ? Palette.Green : Palette.Red);
-            }
-            else if (plan.CanInstall) SetPageStatus(libraryPage, "Merged outfit preview ready · " + ReplacePlanner.N(plan.Files.Count, "file"));
+            if (pageStatus.TryGetValue(libraryPage, out shown) && shown.Key.StartsWith("Checking")) ClearPageStatus(libraryPage);
             if (screenshotFile != null && !reviewScreenshotTaken)
             {
                 reviewScreenshotTaken = true;
@@ -357,8 +361,6 @@ namespace SlotsInstaller
             if (pendingLoaderUpdate != null) BeginInvoke((Action)ContinueLoaderUpdate);   // 2.4.0
             if (pendingOneOutfit != null) BeginInvoke((Action)ContinueOneOutfit);   // 3 Dec 2026: Install as one outfit (MainFormAddonMode.cs)
         }
-
-        private static string Seconds(long ms) { return ms < 1000 ? "checked in " + ms + " ms" : "checked in " + (ms / 1000.0).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " s"; }
 
         // Report / Review files: a view of the computed result. While a check runs it opens when ready.
         private void ShowReviewOrWait(bool open)
@@ -401,21 +403,29 @@ namespace SlotsInstaller
             if (IsReplaceMode && replacePlan != null && !ReviewPending)
             {
                 var slots = replacePlan.ConflictList.Where(c => c.Kind == "slot").ToList();
-                foreach (ReplaceConflict c in slots.Take(2))
+                const int First = 2;   // in the compact view
+                for (int i = 0; i < slots.Count; i++)
                 {
+                    ReplaceConflict c = slots[i];
                     ReplaceConflict target = c;
                     string[] text = ReplacePlanner.ConflictParagraphs(c);   // 1.0.8: headline + muted details
-                    entries.Add(new ConflictView.Entry { Text = text[0], Detail = text[1], Color = Palette.Accent, Link = "Uninstall '" + c.ModName + "'", LinkEnabled = blocker == null, LinkTip = blocker ?? "Uninstall '" + c.ModName + "'", OnLink = delegate { UninstallConflict(target); } });
+                    entries.Add(new ConflictView.Entry { Text = text[0], Detail = text[1], Color = Palette.Accent, Link = "Uninstall '" + c.ModName + "'", LinkEnabled = blocker == null, LinkTip = blocker ?? "Uninstall '" + c.ModName + "'", In = i < First ? ConflictView.Part.Both : ConflictView.Part.Full, OnLink = delegate { UninstallConflict(target); } });
                 }
-                if (slots.Count > 2)
-                    entries.Add(new ConflictView.Entry { Text = (slots.Count - 2) + " more mods change the same outfit.", Color = Palette.Accent, Link = "View report", OnLink = delegate { ShowReviewOrWait(true); }, MaxLines = 1 });
+                int more = slots.Count - First;
+                if (more > 0)
+                    entries.Add(new ConflictView.Entry { Text = more == 1 ? "1 more mod changes this too." : more + " more mods change this too.", Color = Palette.Accent, Link = "Show all", OnLink = ShowAllConflicts, MaxLines = 1, In = ConflictView.Part.Compact });
                 ReplaceConflict files = replacePlan.ConflictList.FirstOrDefault(c => c.Kind == "files");
                 if (files != null && slots.Count == 0) { string[] text = ReplacePlanner.ConflictParagraphs(files); entries.Add(new ConflictView.Entry { Text = text[0], Detail = text[1], Color = Palette.Accent }); }
-                foreach (ReplaceConflict c in replacePlan.ConflictList.Where(c => c.Kind == "stack").Take(2)) { string[] text = ReplacePlanner.ConflictParagraphs(c); entries.Add(new ConflictView.Entry { Text = text[0], Detail = text[1], Color = Palette.Text }); }
+                // 1.8 (the user: "if its no shared files then why mention"): mods beside this one without a shared file are not listed
                 if (replacePlan.UnknownLoose.Count > 0) entries.Add(new ConflictView.Entry { Text = ReplacePlanner.N(replacePlan.UnknownLoose.Count, "file") + " already in the game folder, not installed by the Manager (backed up, put back on uninstall).", Color = Palette.Muted });
             }
             conflictView.SetEntries(entries);
             SizeReplacesPanel();
+            // Uninstalled from the opened list: the list is empty while the next check runs; the rest comes back where the user was.
+            if (conflictPlaceId != null && inspectorDetailsOpen && !ReviewPending && replacePlan != null && replacePlan.ConflictList.All(c => c.ModId != conflictPlaceId))
+            {
+                conflictPlaceId = null; inspectorScroller.Relayout(); inspectorScroller.ScrollTo(conflictPlace, false);
+            }
         }
 
         // The REPLACES block grows with its conflict lines. 1.0.8 (the user): compact (headlines, cut to fit the visible
@@ -424,7 +434,7 @@ namespace SlotsInstaller
         private void SizeReplacesPanel()
         {
             if (replacesPanel == null || conflictView == null) return;
-            int baseHeight = Px(70), width = Math.Max(Px(100), replacesPanel.ClientSize.Width);
+            int baseHeight = OverlayScroller.OwnVisible(replacesDetail) ? Px(70) : Px(50), width = Math.Max(Px(100), replacesPanel.ClientSize.Width);
             conflictView.Compact = !inspectorDetailsOpen; conflictView.LimitLines(0);
             int want = conflictView.Entries.Count == 0 ? 0 : conflictView.PreferredHeightFor(width), room = Int32.MaxValue;
             if (!inspectorDetailsOpen)
@@ -461,11 +471,14 @@ namespace SlotsInstaller
             return text + (more > 0 ? " · +" + more + " more" : "");
         }
 
+        private string conflictPlaceId; private int conflictPlace;   // UpdateConflictView
+        private void ShowAllConflicts() { if (ExpandInspectorDetails()) inspectorScroller.ScrollIntoView(replacesPanel); }
         private void UninstallConflict(ReplaceConflict c)
         {
             string blocker = ConflictLinkBlocker();
             if (blocker != null) { SetPageStatus(libraryPage, blocker, Palette.Red); return; }
             ReplaceEngine engine = Engine(); string id = c.ModId, name = c.ModName; string source = package == null ? null : package.SourcePath;
+            conflictPlaceId = id; conflictPlace = inspectorScroller.Offset;
             IRecycleBin bin = RecycleBin.Current;
             // 1.0.1: uninstall means uninstall (ReplaceEngine.UninstallForGood): no kept copy and no Undo line.
             Work("Uninstalling '" + name + "'…", delegate { return engine.UninstallForGood(id, DriftChoice.Ask, bin) ?? ""; }, delegate(string message)
@@ -494,7 +507,7 @@ namespace SlotsInstaller
         {
             if (package == null || IsReplaceMode || installed == null) return null;
             // 1.0.16: the main mod's own ids; PR #22 review (F3): and the addons' ticks against the outfit's added parts
-            AddonSplit split = CurrentSplit(); var selection = new HashSet<string>(split.MainIds, StringComparer.OrdinalIgnoreCase);
+            AddonSplit split = CurrentSplit(); var selection = new HashSet<string>(TargetTicks(split.MainIds), StringComparer.OrdinalIgnoreCase);
             return installed.FirstOrDefault(o => o.Managed && String.Equals(o.SourcePath, package.SourcePath, StringComparison.OrdinalIgnoreCase) && o.SelectedIds != null && Composer.MatchesSavedSelection(SourcePackage, selection, o.SelectedIds, true) && AddonPartsMatch(split, o));
         }
         internal static string DuplicateText(InstalledOutfit o)

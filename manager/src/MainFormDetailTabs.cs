@@ -107,7 +107,7 @@ namespace SlotsInstaller
         private void PickDetailTab(DetailTab tab)
         {
             if (!detailTabsShown || !detailTabs.Contains(tab)) return;
-            detailTabPick = tab; ApplyDetailTab();
+            detailTabPick = tab; OneRepaint.Do(installedSplit.Panel2, ApplyDetailTab);
         }
         internal void PickDetailTabForTest(DetailTab tab) { PickDetailTab(tab); }
         private bool HasDetailTab(DetailTab tab) { return detailTabsShown && detailTabs.Contains(tab); }
@@ -149,13 +149,8 @@ namespace SlotsInstaller
             }
         }
 
-        // The Last run tab: when Slotsloader ran (when its report says), then one block per slot it made ("Outfit VI ·
-        // esf032" and the source), or "No mapping in the last Slotsloader run."
-        internal static string LastRunText(string generated, string details)
-        {
-            return (String.IsNullOrEmpty(generated) ? "" : "Slotsloader ran " + generated + ".\r\n\r\n") + FormatLoaderDetails(details);
-        }
-        // 4 Dec 2026: an outfit's Source text as the last block of its Last run tab, under its own small heading.
+        // 4 Dec 2026: an outfit's Source text as the last block of its Last run tab (one block per slot Slotsloader made; when
+        // it ran is in the Report), under its own small heading.
         internal static string SourceBlock(string source)
         {
             return String.IsNullOrWhiteSpace(source) ? "" : "SOURCE\r\n" + source.Trim();

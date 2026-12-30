@@ -149,6 +149,17 @@ def discover_installations(home: str | Path | None = None) -> dict:
     }
 
 
+def program(args: list[str], names: tuple[str, ...], process: Path) -> str:
+    """The running program for the Manager's hover text: its path as it was started, else its short name."""
+    found = [arg for arg in args if arg.replace("\\", "/").rsplit("/", 1)[-1].casefold() in names]
+    if found:
+        return max(found, key=len)
+    try:
+        return (process / "comm").read_text(encoding="utf-8", errors="replace").strip()
+    except OSError:
+        return names[0]
+
+
 def process_status(proc_root: str | Path = "/proc", uid: int | None = None) -> dict:
     """Fresh process inspection across Wine prefixes, without reading environ."""
     proc = Path(proc_root)
@@ -178,6 +189,7 @@ def process_status(proc_root: str | Path = "/proc", uid: int | None = None) -> d
         executable_names = [arg.replace("\\", "/").rsplit("/", 1)[-1].casefold() for arg in args]
         if name.startswith("streetfighter6") or any(arg in ("streetfighter6", "streetfighter6.exe") for arg in executable_names):
             result["game_running"] = True
+            result.setdefault("game_path", program(args, ("streetfighter6.exe", "streetfighter6"), directory))
         # Cover Steam's launch wrapper before the executable itself appears.
         if any(arg.casefold() == "appid=" + APP_ID for arg in args):
             result["game_running"] = True
@@ -185,6 +197,7 @@ def process_status(proc_root: str | Path = "/proc", uid: int | None = None) -> d
             arg in ("modmanager.exe", "modmanagerv2.exe", "fluffymodmanager.exe") for arg in executable_names
         ):
             result["fluffy_running"] = True
+            result.setdefault("manager_path", program(args, ("modmanager.exe", "modmanagerv2.exe", "fluffymodmanager.exe"), directory))
         if name in ("slotsloader man", "slotsloader cli", "slotsloader manager.exe", "slotsloader cli.exe") or any(
             arg in ("slotsloader manager.exe", "slotsloader cli.exe") for arg in executable_names
         ):

@@ -1,6 +1,5 @@
 <!--
-In-app Help (gear → Help, F1). Parsed by src/HelpDocument.cs and shown by the Help page; the Assistant's knowledge
-pack reads it too. Format:
+In-app Help (gear → Help, F1). Parsed by src/HelpDocument.cs and shown by the Help page. Format:
   # Group            a group in the topic list
   ## Topic           an article
   > Lead.            one line right after the topic title, shown muted under it
@@ -24,19 +23,21 @@ Le Manager installe des mods Street Fighter 6 depuis vos propres dossiers de mod
 - **Remplacer l'original** écrase les fichiers du jeu, comme le font les gestionnaires de mods externes. Les mods utilitaires (scripts REFramework, plugins, Slotsloader lui-même) s'installent toujours ainsi.
 
 ### Premier démarrage
-- Au premier démarrage, le Manager cherche SF6 via Steam et ajoute comme bibliothèque le dossier de mods de votre gestionnaire de mods externe s'il en trouve un. Sinon, indiquez-les dans **Réglages → Général** : le **Dossier du jeu**, puis vos **Bibliothèques de mods** avec **Ajouter**, et cliquez sur **Enregistrer les réglages**.
+- Au premier démarrage, le Manager cherche SF6 via Steam et ajoute comme bibliothèque le dossier de mods de votre gestionnaire de mods externe s'il en trouve un. Ce qu'il ne trouve pas, la page Bibliothèque le demande : **Choisir le dossier** pour le jeu, **Ajouter un dossier** pour vos mods. Les deux se trouvent aussi dans **Réglages → Général**, où vous pouvez également coller un chemin ou déposer des dossiers.
 - Ajoutez comme bibliothèque de mods chaque dossier où vous rangez vos mods téléchargés.
-- Un court accueil s'affiche une seule fois. Rouvrez-le avec **Réglages → Général → Afficher l'accueil**. Cette aide s'ouvre à tout moment avec F1 ou **Engrenage → Aide**.
-- De courtes visites guidées montrent les vraies commandes : celle de la Bibliothèque après l'accueil, puis celles de la page Installés et des Réglages la première fois que vous les ouvrez. **Engrenage → Faire la visite guidée** les remontre toutes. Esc ou **Passer la visite** en termine une.
+- Beaucoup de commandes expliquent ce qu'elles font quand vous laissez la souris dessus, comme les deux côtés de **MODE**. Cette aide s'ouvre à tout moment avec F1 ou **Engrenage → Aide**.
 
 ### Votre première tenue ajoutée
-- Ouvrez la **Bibliothèque** et choisissez un mod. Ctrl+F lance la recherche, et Entrée ouvre le premier résultat. Vous pouvez aussi déposer une archive ou un dossier sur la fenêtre.
+- Ouvrez la **Bibliothèque** et choisissez un mod. Ctrl+F lance la recherche, et Entrée ouvre le premier résultat. Vous pouvez aussi déposer une archive ou un dossier sur la fenêtre. Ctrl+Maj+C copie le chemin du mod sélectionné.
+- Faites glisser l'espace à côté de la liste des mods ou des détails pour changer leur largeur ; double-cliquez dessus pour revenir à la largeur automatique. Les fenêtres comme **Ordre de chargement** gardent la taille que vous leur donnez.
+- **Filtres** affiche une vignette pour chaque combattant. Le curseur règle la taille des vignettes (ou maintenez Ctrl et tournez la molette de la souris). Pour y voir les images d'un mod de portraits sans l'installer, faites un clic droit sur le mod et choisissez **Utiliser ses portraits ici** ; un clic droit sur une vignette permet de revenir en arrière.
 - La recherche trouve aussi les mods selon leur contenu : `color pack` liste les packs de couleurs (les mods faits surtout de fichiers de couleurs, quel que soit leur nom), et `cmd` liste tous les mods qui ont des fichiers de couleurs, les packs de couleurs en premier.
 - Cochez les options voulues. Dans les groupes marqués **Obligatoire**, un choix est coché pour vous.
 - **Fichiers principaux** signale une option reconnue à son nom : elle est cochée pour vous, mais pas obligatoire.
 - Pour composer à votre goût, décochez ce que vous voulez, même ce que le mod indique comme obligatoire. Une ligne sous l'image d'aperçu affiche « Peut ne pas fonctionner sans » suivi de son nom, et **Installer** fonctionne quand même.
-- Sous **MODE**, choisissez **Tenue ajoutée**. Si la ligne en dessous indique que REFramework ou Slotsloader manque, cliquez dessus pour installer tout ce qui manque. Si votre gestionnaire de mods externe a installé REFramework, installez-le ou mettez-le à jour depuis celui-ci.
+- Sous **MODE**, choisissez **Tenue ajoutée**. Si REFramework ou Slotsloader manque, un bouton en dessous les installe ; **Installer** attend qu'ils soient là. Si votre gestionnaire de mods externe a installé REFramework, installez-le ou mettez-le à jour depuis celui-ci.
 - Vérifiez **PERSONNAGE** et **NOM DE LA TENUE**, puis cliquez sur **Installer** (ou appuyez sur Espace).
+- Un mod pour plusieurs combattants s'installe en une tenue pour chacun : **PERSONNAGE** affiche alors « Les 9 combattants ». Choisissez-y un combattant pour n'installer que sa tenue.
 - Cliquez sur **Lancer SF6**. Les nouvelles tenues apparaissent sur l'écran de sélection des personnages une fois SF6 démarré.
 
 Vous utilisez aussi un gestionnaire de mods externe ? Lisez ensuite [[Using it with your mod manager|Avec votre gestionnaire de mods]].
@@ -49,7 +50,7 @@ Le Manager ne touche pas aux mods de ce gestionnaire. Rien à basculer : Tenue 
 ### Tant que votre gestionnaire de mods a des mods installés
 - Les installations en **Tenue ajoutée** fonctionnent normalement.
 - Slotsloader, Native Core et REFramework s'installent aussi ici. Si votre gestionnaire de mods a installé REFramework ou Native Core, mettez-les plutôt à jour depuis celui-ci.
-- **Remplacer l'original** est désactivé. Les mods PAK et les autres mods utilitaires attendent aussi, pour que deux gestionnaires ne modifient jamais les mêmes fichiers du jeu. En mode Tenue ajoutée, la ligne **MODE** affiche « Remplacement désactivé » et le nombre de mods de votre gestionnaire.
+- **Remplacer l'original** est désactivé. Les mods PAK et les autres mods utilitaires attendent aussi, pour que deux gestionnaires ne modifient jamais les mêmes fichiers du jeu.
 - La page Installés liste ses mods en lignes **Gestionnaire de mods externe**, marquées « à désinstaller là-bas ». Le Manager ne les désinstalle pas un par un : utilisez votre gestionnaire de mods pour cela. Seul **Restaurer le jeu d'origine** les retire tous.
 
 ### Tant que votre gestionnaire de mods est ouvert
@@ -84,7 +85,7 @@ Changer de méthode convertit les remplacements installés ; **Annuler** les re
 Une tenue ajoutée est créée à partir d'une des tenues du combattant et utilise les fichiers de cette tenue partout où elle n'apporte pas les siens. Un remplacement de cette tenue apparaît donc aussi sur ces tenues ajoutées. Le Rapport le signale et les nomme ; pour les laisser telles quelles, installez plutôt le mod en Tenue ajoutée.
 
 ### Priorité et conflits
-- Sur la page Installés, le type **Installés** liste les remplacements et les mods utilitaires par ordre de priorité : le **n°1** est en haut et l'emporte sur les fichiers que plusieurs mods partagent, comme le mod chargé en dernier dans d'autres gestionnaires de mods. Ce que vous installez en dernier passe en n°1 ; faites glisser une ligne, ou utilisez **Monter** et **Descendre** (la ligne bouge tout de suite et l'ordre est enregistré un instant après votre dernier clic).
+- Sur la page Installés, **Filtres → Remplacements** liste les remplacements et les mods utilitaires par ordre de priorité : le **n°1** est en haut et l'emporte sur les fichiers que plusieurs mods partagent, comme le mod chargé en dernier dans d'autres gestionnaires de mods. Ce que vous installez en dernier passe en n°1 ; faites glisser une ligne, ou utilisez **Monter** et **Descendre** (la ligne bouge tout de suite et l'ordre est enregistré un instant après votre dernier clic).
 - Avant l'installation, **REMPLACE** dans l'inspecteur et le pied de page nomment tout mod déjà installé pour la même tenue. Le lien **Désinstaller « nom »** retire cet autre mod.
 - La pastille **N fichiers partagés** de la page Installés montre quels mods partagent des fichiers et lequel l'emporte.
 - Installer une autre combinaison d'options d'un mod déjà installé le remplace et le place en haut. **Réinstaller** après une modification de la source garde sa place.
@@ -143,7 +144,7 @@ Le Manager vérifie automatiquement les échanges de personnage à l'installatio
 > De nouveaux emplacements de tenue grâce à Slotsloader, sans toucher aux tenues d'origine.
 
 ### Avant de commencer
-Les tenues ajoutées nécessitent REFramework et Slotsloader dans le dossier du jeu. En mode Tenue ajoutée, la ligne sous **MODE** signale quand l'un d'eux manque ou n'est pas à jour. Un clic sur la ligne installe ce qui manque parmi REFramework, Slotsloader, Native Core et 7-Zip (pour les mods RAR et 7Z) ; si votre gestionnaire de mods externe a installé REFramework, la ligne indique de le mettre à jour depuis celui-ci. **Réglages → Fichiers du jeu et remplacements → REFramework et Slotsloader** propose le même bouton. **Désinstaller les dépendances** y retire le Slotsloader et le Native Core installés par ce Manager, si vous ne faites que remplacer des tenues. REFramework, vos mods et les fichiers de vos tenues ajoutées restent ; **Installer les dépendances** les remet.
+Les tenues ajoutées nécessitent REFramework et Slotsloader dans le dossier du jeu. En mode Tenue ajoutée, un bouton sous **MODE** s'affiche tant que l'un d'eux manque ou n'est pas à jour, et **Installer** est désactivé tant qu'il en manque un. Un clic sur le bouton installe ce qui manque parmi REFramework, Slotsloader, Native Core et 7-Zip (pour les mods RAR et 7Z) ; si votre gestionnaire de mods externe a installé REFramework, une ligne y indique de le mettre à jour depuis celui-ci. **Réglages → Fichiers du jeu et remplacements → REFramework et Slotsloader** propose le même bouton. **Désinstaller les dépendances** y retire le Slotsloader et le Native Core installés par ce Manager, si vous ne faites que remplacer des tenues. REFramework, vos mods et les fichiers de vos tenues ajoutées restent ; **Installer les dépendances** les remet.
 
 ### Emplacements et nom de la tenue
 - **PERSONNAGE** est le combattant auquel le mod est destiné. Le Manager ne transfère pas un mod vers un autre combattant.
@@ -169,10 +170,12 @@ Sélectionnez une tenue ajoutée dans **Installés** (ou une ligne de l'**Ordre 
 
 ### Stage ajouté
 Un mod de stage s'ouvre avec **MODE** proposant **Stage ajouté** (nécessite le Slots Loader de Wael) et **Remplacer l'original**.
-- Les images des stages nécessitent SF6 Native Core ; sans lui, les stages se chargent avec les images du jeu. La ligne sous **MODE** le propose.
+- Les images des stages nécessitent SF6 Native Core ; sans lui, les stages se chargent avec les images du jeu. Un bouton sous **MODE** l'installe.
 - Chaque option cochée devient une variante de son stage : HAUT / BAS à la sélection du stage la choisit, et l'original reste disponible. Un stage entièrement nouveau reçoit sa propre case dans les Paramètres de combat, l'Entraînement et les Replays.
 - Une option est cochée au départ ; s'il y en a plusieurs, cochez les variantes voulues (toutes si vous le souhaitez).
+- **Lire**, à côté du nom d'une option, joue la musique que cette option apporte.
 - Il va dans `reframework\stage_mods\<Mod name>\` ; une nouvelle installation le met à jour. La page Installés affiche une ligne **Stage ajouté** dont le bouton **Désinstaller** le supprime. Un script REFramework fourni avec le stage va dans `reframework\autorun` et part avec lui, sauf si vous l'avez modifié ; un script du même nom venant d'un autre mod est laissé tel quel. Une option musicale qui choisit seulement un morceau du jeu rejoint l'option de stage cochée avec elle, pour que ce stage la joue.
+- Si un autre mod remplace le même stage, le stage ajouté garde son apparence, avec le décor, les accessoires et la musique du jeu là où il n'en a pas. Nécessite un Slotsloader plus récent que 1.47.1.4.
 - Les mods de stage fournis en `.pak` sont aussi trouvés par la recherche « stage » de la bibliothèque.
 
 ### Ajouter à la tenue
@@ -187,7 +190,13 @@ Sur la page Installés, sélectionnez une tenue ou un remplacement et cliquez su
 Sélectionnez une tenue ajoutée et cliquez sur **Ordre de chargement**. Faites glisser les tenues du combattant à leur place et cliquez sur **Enregistrer l'ordre**. Cela s'applique au prochain démarrage de SF6 ; fermez d'abord SF6. Les tenues que SF6 n'a pas encore chargées reçoivent un emplacement après un démarrage.
 
 ### Liste aléatoire
-L'icône de dé (**Liste aléatoire**) définit ce que choisit Aléatoire : **Dans l'ordre** ou **Mélangé**, avec les répétitions et les couleurs que chaque tenue peut porter (aucune cochée : n'importe laquelle). Faites glisser les lignes pour les ordonner. **Aléatoire** garde le tirage habituel.
+**Aléatoire**, sur la page Installés, définit ce que choisit Aléatoire : **Dans l'ordre** ou **Mélangé**, avec les répétitions et les couleurs que chaque tenue peut porter (aucune cochée : n'importe laquelle). Faites glisser les lignes pour les ordonner. **Aléatoire** garde le tirage habituel. Les nouvelles tenues d'une mise à jour du jeu apparaissent ici d'elles-mêmes.
+
+### Maîtres du World Tour
+**World Tour**, sur la page Installés, définit ce que porte le maître de chaque combattant dans World Tour : une tenue du jeu, que vous la possédiez ou non, ou l'une de vos tenues ajoutées. La Tenue 1 reste la même partout ailleurs. Cela s'applique au prochain lancement de SF6. Les tenues faites à partir de la Tenue 1 conviennent le mieux ; sur les autres, de petits détails des vêtements peuvent bouger moins. Les nouvelles tenues ajoutées apparaissent ici après un lancement de SF6.
+
+### Ce que voient les autres joueurs
+Les autres joueurs n'ont pas vos mods : en ligne, ils voient votre tenue ajoutée comme une des tenues du jeu. Choisissez laquelle dans **Réglages → Slotsloader**, sous **Les autres joueurs voient vos tenues ajoutées comme**. Vous devez la posséder ; pour un combattant sans elle, ils voient la Tenue 1. **Aléatoire** en tire une parmi celles que vous possédez, et le nombre à côté de chaque tenue indique sa fréquence (0× = jamais).
 
 ### Recettes de tenue
 Une recette décrit une tenue : son mod, ses options et les pièces ajoutées par-dessus, dans l'ordre. Sur la page Installés, l'icône **Recettes** (ou **Recettes** sur une tenue) les liste : **Installer en tenue ajoutée** crée une nouvelle tenue à partir de l'une d'elles, et **Nouvelle recette** ouvre l'éditeur, rempli avec la tenue sélectionnée et ses pièces ajoutées. Une recherche « recettes » ou « rc » trouve les tenues qui correspondent à une recette.
@@ -195,32 +204,37 @@ Une recette décrit une tenue : son mod, ses options et les pièces ajoutées p
 ### Gagner de la place sur le disque
 Slotsloader copie vos tenues ajoutées dans son propre PAK de tenues : leurs fichiers prennent donc deux fois la place. Cochez **Réglages → Slotsloader → Gagner de la place** pour vider les grandes textures de `reframework\costume_mods` une fois qu'elles sont dans ce PAK. Les tenues ont le même aspect dans le jeu. La place est libérée au prochain lancement du jeu, quand Slotsloader a recréé son PAK.
 
-Sous Linux, la case est décochée tant que vous ne la cochez pas (elle est cochée si le dossier du jeu contient déjà des tenues vidées), et il faut un Slotsloader qui sache le faire (le Manager le dit si le vôtre ne sait pas). Cela marche sur les disques habituels de Linux (ext4, Btrfs, XFS). Un disque au format exFAT ou FAT ne le permet pas, et rien n'y est modifié. Gardez vos mods dans la Bibliothèque de mods : une tenue modifiée ou abîmée se réinstalle depuis là.
+Sous Linux, la case est décochée tant que vous ne la cochez pas (elle est cochée si le dossier du jeu contient déjà des tenues vidées). Quand il y a au moins 100 Mo à gagner, le Manager le propose une seule fois, dans une notification. C'est nouveau sous Linux et n'y a pas encore été essayé dans le jeu : vérifiez vos tenues après le prochain démarrage du jeu, et décochez la case en cas de problème. Il faut un Slotsloader qui sache le faire sous Linux (le Manager le dit si le vôtre ne sait pas). Cela marche sur les disques habituels de Linux (ext4, Btrfs, XFS). Un disque au format exFAT ou FAT ne le permet pas, et rien n'y est modifié. Gardez vos mods dans la Bibliothèque de mods : une tenue modifiée ou abîmée se réinstalle depuis là.
 
 **Décochez la case pour retrouver tous les fichiers.** Il faut autant de place libre que ce qui a été gagné. Faites-le avant de supprimer à la main le PAK ou les fichiers de Slotsloader, de sortir des tenues du dossier du jeu avec un gestionnaire de fichiers, ou de revenir à une version Linux du Manager d'avant Gagner de la place. La copie d'une tenue vidée faite avec un gestionnaire de fichiers n'est pas une sauvegarde : utilisez les **Préréglages** pour cela.
 
 ### Jouer sans mods un moment
-Réglages → Fichiers du jeu et remplacements → **Désactiver les mods de tenue** désactive les remplacements et les tenues ajoutées. Les mods utilitaires restent actifs. Le même bouton, ou le bandeau, les réactive.
+Réglages → Fichiers du jeu et remplacements → **Désactiver les mods** désactive les remplacements et les tenues ajoutées. Les mods utilitaires restent actifs. Le même bouton, ou le bandeau, les réactive.
 
 ### Organiser un pack
 Dans la bibliothèque, faites un clic droit sur un ZIP, RAR ou 7Z à plusieurs options et choisissez **Réorganiser le pack**. Sélectionnez une option pour la renommer ou changer sa règle. Utilisez **Nouveau groupe** sous l'élément sélectionné, puis faites glisser des options dessus ou utilisez **Déplacer sous**. Déposez une option près du bord haut ou bas d'une ligne pour la placer au-dessus ou en dessous. Choisissez **Un seul choix** pour des alternatives obligatoires ou **Un au plus** quand la tenue de base fonctionne seule. La ligne sous la liste signale quand une règle empêcherait d'enregistrer la disposition.
 
-**Suggérer une disposition** fonctionne en local. Il regroupe les alternatives reconnaissables et explique quelles règles viennent de l'auteur. Vérifiez les groupes incertains avant d'enregistrer. **Affiner avec l'Assistant** envoie les noms, règles et descriptions des options au modèle Claude que vous avez configuré. Il travaille sur le brouillon actuel, et **Annuler l'affinage** l'arrête. Utilisez **Annuler la suggestion** pour revenir au brouillon précédent.
+**Suggérer une disposition** fonctionne en local. Il regroupe les alternatives reconnaissables et explique quelles règles viennent de l'auteur. Vérifiez les groupes incertains avant d'enregistrer. Utilisez **Annuler la suggestion** pour revenir au brouillon précédent.
 
 **Enregistrer le ZIP** place la disposition dans le commentaire du ZIP ; ses fichiers restent tels quels, si bien que les copies installées n'affichent pas « Source modifiée ». **Enregistrer la disposition** (RAR, 7Z) la conserve dans le dossier `Data` et ne modifie jamais l'archive ; une copie renommée ou déplacée la garde. **Rétablir la disposition de l'auteur** permet de prévisualiser le menu d'origine et de l'enregistrer à nouveau. Une tenue installée utilise ses fichiers existants jusqu'à sa réinstallation. Si une disposition enregistrée ne correspond plus (fichiers ajoutés avec un autre programme), la disposition de l'auteur s'affiche avec une remarque ; ouvrez **Réorganiser le pack** et enregistrez pour la remplacer.
 
 ## Préréglages
-> Enregistrez toute votre configuration sous forme de liste et retrouvez-la plus tard.
+> Enregistrez votre configuration sous forme de liste, puis basculez vers elle ou ajoutez-la plus tard.
 
-Sur la page Installés, cliquez sur l'icône **Préréglages**. Tapez un nom, choisissez **Tenues ajoutées**, **Remplacements** ou **Les deux**, et cliquez sur **Enregistrer**. Un préréglage enregistre tout ce qui est activé de ce type, quels que soient votre recherche, vos filtres ou votre sélection. Les tenues désactivées sont laissées de côté.
+Sur la page Installés, cliquez sur l'icône **Préréglages**. Tapez un nom, choisissez **Tenues ajoutées**, **Remplacements** ou **Les deux**, et cliquez sur **Enregistrer**. Un préréglage enregistre tout ce qui est actif de ce type.
 
 ### Ce que contient un préréglage
-- Une liste, pas des copies : pour chaque tenue et chaque remplacement, le mod de bibliothèque d'origine, ses options, son nom de tenue et son ordre. La plupart des préréglages pèsent quelques Ko.
-- Seuls les éléments sans mod de bibliothèque sont copiés dans le préréglage : un dépôt manuel, ou un mod que vous avez supprimé, renommé ou déplacé hors du Manager. Après **Enregistrer**, la ligne d'état indique combien d'éléments ont été copiés et leur taille, et les détails du préréglage les listent un par un avec la raison (« dépôt manuel », « introuvable à … »).
-- Un dépôt manuel identique à une archive de vos bibliothèques compte comme ce mod de bibliothèque. Un mod renommé hors du Manager est retrouvé grâce à ses fichiers, quand un seul mod de bibliothèque au nom proche les contient.
+- Une liste, pas des copies : la place de chaque mod dans vos bibliothèques, ses options, son nom de tenue et son ordre. La plupart des préréglages pèsent quelques Ko.
+- Seuls les mods absents de vos bibliothèques y sont copiés : un dépôt manuel, ou un mod que vous avez supprimé ou déplacé hors du Manager. Le préréglage signale chaque copie avec sa taille.
 
-### Restaurer
-Sélectionnez le préréglage et cliquez sur **Restaurer**. Ce qui manque est réinstallé depuis vos bibliothèques, et ce qui est déjà installé est ignoré. Les remplacements reviennent dans leur ordre enregistré. Ce qui ne peut pas revenir (un mod qui n'est plus dans vos bibliothèques, une autre tenue à sa place, une installation qui échoue) est listé sous le préréglage, et le reste se fait. La restauration des remplacements nécessite que SF6 soit fermé. Redémarrez SF6 ensuite.
+### Basculer ou ajouter
+- **Basculer** rend le préréglage actif : ses mods sont activés ou installés, les autres sont désactivés. Une liste montre d'abord ce qui change. Rien n'est désinstallé, et **Annuler** rétablit ce qui était actif, dans le même ordre.
+- **Ajouter aux actifs** active ou installe seulement ce qui manque.
+
+Basculer ne touche que les types que contient le préréglage. Les autres mods utilitaires restent actifs, sauf si vous cochez la case dans la question ; REFramework, Slotsloader et Native Core restent toujours, tout comme les tenues que vous avez déposées dans le dossier du jeu ou installées avec **Installer toutes les variantes**. **Actif** signale le préréglage en cours d'utilisation. Les mods qui ne peuvent pas revenir sont nommés, et le reste se fait. Fermez SF6 avant de changer des remplacements.
+
+### Modifier un préréglage
+Cliquez sur le **×** à côté d'un mod pour le retirer, ou utilisez **Ajouter…**, **Reprendre l'état actuel** ou **Renommer**. Les modifications sont enregistrées aussitôt, avec **Annuler**, et ne changent jamais le jeu. Sur la page Installés, faites un clic droit sur les mods sélectionnés et choisissez **Ajouter au préréglage**.
 
 **Supprimer** retire un préréglage après une confirmation. C'est irréversible.
 
@@ -274,9 +288,9 @@ Sélectionnez la tenue. Sa ligne indique ce que Slotsloader en a fait :
 - « Résultat de Slotsloader illisible » : lancez SF6 encore une fois. Si cela persiste, demandez de l'aide en partageant le journal.
 
 ### Causes fréquentes
-- REFramework manque, n'est pas à jour, ou SF6 n'a pas encore démarré avec lui. La ligne sous **MODE** (mode Tenue ajoutée) le signale. Cliquez dessus pour l'installer ou le mettre à jour. Si votre gestionnaire de mods externe a installé REFramework, la ligne indique de l'installer ou de le mettre à jour depuis celui-ci.
-- Slotsloader n'est pas installé : la ligne indique « Slotsloader n'est pas installé, les tenues ajoutées ne se chargeront donc pas ». Cliquez dessus.
-- Vous avez utilisé **Engrenage → Restaurer → Retirer les mods du Manager**. Cela retire aussi le REFramework et le Slotsloader installés par le Manager. **Annuler** les rétablit, mais seulement tant que votre gestionnaire de mods externe n'a aucun mod installé. Sinon, cliquez sur la ligne sous **MODE** pour les réinstaller. Voir [[Restore and undo#Undo|Restaurer et annuler : Annuler]].
+- REFramework manque, n'est pas à jour, ou SF6 n'a pas encore démarré avec lui. Sous **MODE** (mode Tenue ajoutée), un bouton l'installe ou le met à jour, ou une ligne indique quoi faire : lancer SF6 une fois, ou installer ou mettre à jour REFramework dans le gestionnaire de mods externe qui l'a installé.
+- Slotsloader n'est pas installé : un bouton sous **MODE** l'installe.
+- Vous avez utilisé **Engrenage → Restaurer → Retirer les mods du Manager**. Cela retire aussi le REFramework et le Slotsloader installés par le Manager. **Annuler** les rétablit, mais seulement tant que votre gestionnaire de mods externe n'a aucun mod installé. Sinon, le bouton sous **MODE** les réinstalle. Voir [[Restore and undo#Undo|Restaurer et annuler : Annuler]].
 - Les emplacements créés sur la Tenue 2, 3 ou 4 n'apparaissent que si vous possédez cette tenue. Les emplacements de la Tenue 1 et de Drive Tech (C5) apparaissent toujours.
 - Le mauvais **PERSONNAGE** a été choisi. Le Manager ne transfère pas un mod vers un autre combattant.
 - Une variante est désactivée. Une archive à plusieurs variantes déposée dans `costume_mods` a une liste **VARIANTES** dans ses détails sur la page Installés.
@@ -307,7 +321,7 @@ Cela retire aussi REFramework et Slotsloader si le Manager les a installés : l
 **Engrenage → Restaurer → Nettoyer les fichiers du jeu** donne un dossier du jeu propre et garde vos mods. Voir [[Clean up game files|Nettoyer les fichiers du jeu]]. Si SF6 démarre ensuite, réactivez vos mods et vérifiez-les un par un.
 
 ### Étape 3 : restaurer le jeu d'origine
-S'il ne démarre toujours pas, **Engrenage → Restaurer → Restaurer le jeu d'origine** retire tous les mods (y compris ceux de votre gestionnaire de mods externe), tous les PAK de patch et le dossier `natives`. Les tenues ajoutées restent, de même que REFramework et Slotsloader si le Manager les a installés. Un REFramework ou un Slotsloader installé par votre gestionnaire de mods externe part avec ses mods ; réinstallez-les depuis la ligne sous **MODE**. Cette action ne s'annule pas. Voir [[Restore and undo#Restore game to vanilla|Restaurer et annuler : Restaurer le jeu d'origine]].
+S'il ne démarre toujours pas, **Engrenage → Restaurer → Restaurer le jeu d'origine** retire tous les mods (y compris ceux de votre gestionnaire de mods externe), tous les PAK de patch et le dossier `natives`. Les tenues ajoutées restent, de même que REFramework et Slotsloader si le Manager les a installés. Un REFramework ou un Slotsloader installé par votre gestionnaire de mods externe part avec ses mods ; réinstallez-les avec le bouton sous **MODE**. Cette action ne s'annule pas. Voir [[Restore and undo#Restore game to vanilla|Restaurer et annuler : Restaurer le jeu d'origine]].
 
 ### Étape 4 : vérifier les fichiers du jeu
 Si le Manager indique que certaines entrées du jeu « n'ont pas pu être confirmées », ou si le jeu échoue encore, vérifiez les fichiers de SF6 dans Steam. Puis **réappliquez** vos remplacements.
@@ -337,7 +351,7 @@ Une mise à jour de SF6 ou une vérification des fichiers dans Steam rétablit l
 > Pourquoi le Manager ne remplace pas de fichiers pour l'instant, et comment le réactiver.
 
 ### Votre gestionnaire de mods externe a des mods installés
-Un bandeau en haut indique **Remplacer l'original est désactivé** tant qu'il a des mods installés ; le pied de page le signale aussi. Le Rapport ajoute « …installés : seuls Tenue ajoutée, Slotsloader, Native Core et REFramework s'installent ici. » En mode Tenue ajoutée, la ligne **MODE** affiche « Remplacement désactivé » avant même que vous changiez de mode.
+Un bandeau en haut indique **Remplacer l'original est désactivé** tant qu'il a des mods installés ; le pied de page le signale aussi. Le Rapport ajoute « …installés : seuls Tenue ajoutée, Slotsloader, Native Core et REFramework s'installent ici. »
 
 Cela évite que deux gestionnaires modifient les mêmes fichiers du jeu. Pendant ce temps :
 
@@ -391,7 +405,7 @@ Pour retirer d'un coup tous les PAK de patch et tout le dossier `natives`, utili
 > Un dossier du jeu propre qui garde vos mods : ils reviennent en un clic.
 
 **Engrenage → Restaurer → Nettoyer les fichiers du jeu**, avec SF6 et votre gestionnaire de mods externe fermés :
-1. Vos mods de tenue sont désactivés, comme le fait **Désactiver les mods de tenue**, ainsi que les mods utilitaires qui ont des fichiers dans `natives`.
+1. Vos mods de tenue sont désactivés, comme le fait **Désactiver les mods**, ainsi que les mods utilitaires qui ont des fichiers dans `natives`.
 2. Les entrées du jeu laissées invalidées par un autre outil sont rétablies.
 3. Tous les PAK de patch (`re_chunk_000.pak.patch_NNN.pak`) et le dossier `natives` vont à la Corbeille, y compris les PAK de Slotsloader : il les recrée quand SF6 démarre avec vos mods activés.
 
@@ -407,7 +421,7 @@ Le nettoyage ne démarre pas tant que votre gestionnaire de mods externe liste e
 Les fichiers ZIP et les dossiers fonctionnent sans 7-Zip. Les archives RAR et 7Z se lisent avec 7-Zip. S'il n'est pas installé, la Bibliothèque affiche un bouton **Installer 7-Zip** : un clic télécharge la copie du Manager dans son dossier `7-Zip`. **Installer les dépendances** dans les Réglages l'installe aussi ; vous pouvez également installer 7-Zip vous-même.
 
 ### Quel 7-Zip est utilisé
-**Réglages → Général → 7-Zip (RAR et 7Z)** peut rester vide (« Automatique »). La ligne en dessous indique quel 7-Zip est utilisé :
+**Réglages → Général → 7-Zip (RAR et 7Z)** peut rester vide (« Automatique »). Laissez la souris sur son titre pour voir quel 7-Zip est utilisé ; une ligne ne s'affiche en dessous que si aucun n'est utilisable :
 
 - Un chemin que vous avez choisi vous-même passe toujours en premier.
 - Ensuite, 7-Zip installé avec son programme d'installation, trouvé via son entrée de registre ou `Program Files\7-Zip` (« Utilise votre 7-Zip installé »). Choisissez une copie portable dans les Réglages.
@@ -535,6 +549,3 @@ Ouvrez-le avec **Réglages → Général → Ouvrir le dossier Data**.
 - Pour un bandeau de la page Installés, cliquez sur son texte pour voir tous les détails. Ctrl+C les copie.
 
 Avant de publier, retirez tout ce qui est personnel des chemins, comme votre nom d'utilisateur Windows.
-
-### L'onglet Assistant
-Activez-le avec **Réglages → Général → Afficher l'onglet Assistant** et enregistrez votre clé API dans la même carte. Ouvrez ensuite **Assistant** (Ctrl+3). Il répond aux questions sur le Manager et Slotsloader à partir de cette documentation, lit votre configuration, et peut rechercher, inspecter et planifier des installations. Chaque modification qu'il propose attend dans le **PLAN** jusqu'à ce que vous cliquiez sur **Appliquer la sélection**.

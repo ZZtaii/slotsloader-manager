@@ -13,7 +13,7 @@ namespace SlotsInstaller
     // the thumb, or Tab moving the focus out of view) and hides again shortly after. It widens under the pointer and
     // can be dragged. The wheel scrolls the column wherever the pointer is over it, before its children (a closed
     // dropdown no longer changes its value), but only when there is something to scroll.
-    internal sealed class OverlayScroller : Panel, IMessageFilter
+    internal sealed class OverlayScroller : Panel, IMessageFilter, IThumbOwner
     {
         internal const int ThumbWidth = 4, ThumbHoverWidth = 8, ThumbInset = 3, ThumbMinLength = 32, HideDelayMs = 900, WheelStep = 60;
         private Control content;
@@ -30,14 +30,14 @@ namespace SlotsInstaller
         {
             BackColor = Palette.Surface; Margin = Padding.Empty; Padding = Padding.Empty;
             SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint, true);
-            thumb = new ScrollThumb(this) { Visible = false };
+            thumb = new ScrollThumb(this, "Scroll the details") { Visible = false };
             Controls.Add(thumb);
             hideTimer = new Timer { Interval = HideDelayMs };
-            hideTimer.Tick += delegate { if (thumb.Dragging || thumb.Hovering) return; hideTimer.Stop(); thumb.Visible = false; };
+            hideTimer.Tick += delegate { if (thumb.Dragging || thumb.Hovering || PointerAtEdge()) return; hideTimer.Stop(); thumb.Visible = false; };
         }
 
         internal Control Content { get { return content; } }
-        internal int Offset { get { return offset; } }
+        public int Offset { get { return offset; } }
         internal int MaxOffset { get { return Math.Max(0, contentHeight - ClientSize.Height); } }
         internal bool ThumbShown { get { return thumb.Visible; } }
         internal Rectangle ThumbBounds { get { return thumb.Bounds; } }
@@ -45,6 +45,16 @@ namespace SlotsInstaller
         // 1.0.8: called on a wheel turn down while there is nothing (more) to scroll; true when the content grew (the
         // inspector's compact details opened), and the wheel then scrolls it.
         internal Func<bool> Expand;
+        // 1.8, the Filters panel: the thumb also shows while the pointer is at the right edge, and Ctrl+wheel stays the tile size's.
+        internal bool ShowAtEdge, LeaveControlWheel;
+        private bool PointerAtEdge()
+        {
+            if (!ShowAtEdge || !CanScroll || !IsHandleCreated || !Visible) return false;
+            Point p = PointToClient(Cursor.Position); return ClientRectangle.Contains(p) && p.X >= ClientSize.Width - DpiMetrics.Px(this, OptionTree.EdgeWidth);
+        }
+        internal void ShowThumb() { if (CanScroll) Flash(); }
+        // Scrolls just far enough to show this area of the content.
+        internal void ShowArea(int top, int bottom) { if (top < offset) ScrollTo(top, true); else if (bottom > offset + ClientSize.Height) ScrollTo(Math.Min(top, bottom - ClientSize.Height), true); }
 
         // `natural`: the height the content needs at a width; the content is at least as tall as the column.
         internal void SetContent(Control c, Func<int, int> natural)
@@ -91,7 +101,7 @@ namespace SlotsInstaller
         protected override void OnLayout(LayoutEventArgs e) { base.OnLayout(e); Relayout(); }
         protected override void OnResize(EventArgs e) { base.OnResize(e); Relayout(); }
 
-        internal bool ScrollTo(int value, bool show)
+        public bool ScrollTo(int value, bool show)
         {
             StopGlide();
             int next = Math.Max(0, Math.Min(value, MaxOffset));
@@ -149,26 +159,12 @@ namespace SlotsInstaller
         {
             PlaceThumb();
             if (!thumb.Visible) { thumb.Visible = true; thumb.BringToFront(); }
-            hideTimer.Stop(); hideTimer.Start();
+            HideThumbSoon();
         }
-        internal void PlaceThumb()
-        {
-            if (content == null) return;
-            int view = Math.Max(1, ClientSize.Height), inset = DpiMetrics.Px(this, ThumbInset);
-            int track = Math.Max(1, view - 2 * inset);
-            int length = Math.Max(DpiMetrics.Px(this, ThumbMinLength), (int)((long)track * view / Math.Max(1, contentHeight)));
-            length = Math.Min(track, length);
-            int y = inset + (MaxOffset == 0 ? 0 : (int)((long)(track - length) * offset / MaxOffset));
-            int width = DpiMetrics.Px(this, thumb.Hovering || thumb.Dragging ? ThumbHoverWidth : ThumbWidth);
-            var bounds = new Rectangle(ClientSize.Width - width - DpiMetrics.Px(this, 2), y, width, length);
-            if (thumb.Bounds != bounds) thumb.Bounds = bounds;
-        }
+        public void PlaceThumb() { if (content != null) thumb.Place(this, contentHeight, offset); }
+        public void HideThumbSoon() { hideTimer.Stop(); hideTimer.Start(); }
         // Thumb drag: pixels of thumb travel to content offset.
-        internal int OffsetForThumbTravel(int startOffset, int travel)
-        {
-            int inset = DpiMetrics.Px(this, ThumbInset), track = Math.Max(1, ClientSize.Height - 2 * inset), room = Math.Max(1, track - thumb.Height);
-            return startOffset + (int)((long)travel * MaxOffset / room);
-        }
+        public int OffsetForThumbTravel(int startOffset, int travel) { return startOffset + thumb.Travel(this, MaxOffset, travel); }
 
         // ---- Wheel ---------------------------------------------------------------------------------------------
         private const int WM_MOUSEWHEEL = 0x020A;
@@ -177,6 +173,8 @@ namespace SlotsInstaller
         protected override void OnHandleDestroyed(EventArgs e) { if (filtering) { Application.RemoveMessageFilter(this); filtering = false; } base.OnHandleDestroyed(e); }
         public bool PreFilterMessage(ref Message m)
         {
+            if (m.Msg == 0x0200 && ShowAtEdge) { if (!thumb.Visible && PointerAtEdge()) { Control at = Control.FromChildHandle(m.HWnd); if (at == this || Contains(at)) Flash(); } return false; }
+            if (m.Msg == WM_MOUSEWHEEL && LeaveControlWheel && ((long)m.WParam & 0x8) != 0) return false;   // MK_CONTROL
             if (m.Msg != WM_MOUSEWHEEL || (!CanScroll && Expand == null) || !Visible || IsDisposed) return false;
             Control under = Control.FromChildHandle(WindowFromPoint(Cursor.Position));
             if (under == null || (under != this && !Contains(under))) return false;
@@ -196,61 +194,86 @@ namespace SlotsInstaller
             if (disposing) { if (filtering) { Application.RemoveMessageFilter(this); filtering = false; } hideTimer.Dispose(); if (glide != null) glide.Dispose(); }
             base.Dispose(disposing);
         }
+    }
 
-        // The thumb: a rounded bar clipped to its shape (no strip around it covers the content), muted, lighter while
-        // hovered or dragged.
-        private sealed class ScrollThumb : Control
+    // What a ScrollThumb belongs to: the details column (OverlayScroller) and, since 1.8, the options list (OptionTree.cs).
+    internal interface IThumbOwner
+    {
+        int Offset { get; }
+        bool ScrollTo(int value, bool show);
+        int OffsetForThumbTravel(int startOffset, int travel);
+        void PlaceThumb();
+        void HideThumbSoon();
+    }
+
+    // The thumb: a rounded bar clipped to its shape (no strip around it covers the content), muted, lighter while
+    // hovered or dragged.
+    internal sealed class ScrollThumb : Control
+    {
+        private readonly IThumbOwner owner;
+        private bool hovering, dragging; private int dragY, dragOffset;
+        internal bool Hovering { get { return hovering; } }
+        internal bool Dragging { get { return dragging; } }
+        internal ScrollThumb(IThumbOwner owner, string name)
         {
-            private readonly OverlayScroller owner;
-            private bool hovering, dragging; private int dragY, dragOffset;
-            internal bool Hovering { get { return hovering; } }
-            internal bool Dragging { get { return dragging; } }
-            internal ScrollThumb(OverlayScroller owner)
-            {
-                this.owner = owner;
-                SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
-                SetStyle(ControlStyles.Selectable, false);
-                TabStop = false; AccessibleRole = AccessibleRole.ScrollBar; AccessibleName = "Scroll the details";
-            }
-            protected override void OnResize(EventArgs e)
-            {
-                base.OnResize(e);
-                if (Width <= 0 || Height <= 0) return;
-                using (GraphicsPath path = Rounded(new Rectangle(0, 0, Width, Height), Width / 2f)) Region = new Region(path);
-            }
-            private static GraphicsPath Rounded(Rectangle r, float radius)
-            {
-                var path = new GraphicsPath(); float d = Math.Max(1f, radius * 2);
-                path.AddArc(r.X, r.Y, d, d, 180, 90); path.AddArc(r.Right - d, r.Y, d, d, 270, 90);
-                path.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90); path.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
-                path.CloseFigure();
-                return path;
-            }
-            protected override void OnPaint(PaintEventArgs e)
-            {
-                Color colour = dragging ? Palette.Text : hovering ? Color.FromArgb(196, 201, 211) : Palette.Muted;
-                using (var brush = new SolidBrush(colour)) e.Graphics.FillRectangle(brush, ClientRectangle);
-            }
-            protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); hovering = true; owner.PlaceThumb(); Invalidate(); }
-            protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); hovering = false; if (!dragging) owner.PlaceThumb(); Invalidate(); owner.hideTimer.Stop(); owner.hideTimer.Start(); }
-            protected override void OnMouseDown(MouseEventArgs e)
-            {
-                base.OnMouseDown(e);
-                if (e.Button != MouseButtons.Left) return;
-                dragging = true; dragY = Cursor.Position.Y; dragOffset = owner.Offset; Capture = true; Invalidate();
-            }
-            protected override void OnMouseMove(MouseEventArgs e)
-            {
-                base.OnMouseMove(e);
-                if (dragging) owner.ScrollTo(owner.OffsetForThumbTravel(dragOffset, Cursor.Position.Y - dragY), true);
-            }
-            protected override void OnMouseUp(MouseEventArgs e)
-            {
-                base.OnMouseUp(e);
-                if (!dragging) return;
-                dragging = false; Capture = false; owner.PlaceThumb(); Invalidate(); owner.hideTimer.Stop(); owner.hideTimer.Start();
-            }
-            protected override void OnMouseCaptureChanged(EventArgs e) { base.OnMouseCaptureChanged(e); if (dragging && !Capture) { dragging = false; Invalidate(); } }
+            this.owner = owner;
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+            SetStyle(ControlStyles.Selectable, false);
+            TabStop = false; AccessibleRole = AccessibleRole.ScrollBar; AccessibleName = name;
         }
+        // Its place in a column `view` that shows a part of `height`, `offset` from the top.
+        internal void Place(Control view, int height, int offset)
+        {
+            int shown = Math.Max(1, view.ClientSize.Height), max = Math.Max(0, height - view.ClientSize.Height), inset = DpiMetrics.Px(view, OverlayScroller.ThumbInset), track = Math.Max(1, shown - 2 * inset);
+            int length = Math.Min(track, Math.Max(DpiMetrics.Px(view, OverlayScroller.ThumbMinLength), (int)((long)track * shown / Math.Max(1, height))));
+            int width = DpiMetrics.Px(view, hovering || dragging ? OverlayScroller.ThumbHoverWidth : OverlayScroller.ThumbWidth);
+            var bounds = new Rectangle(view.ClientSize.Width - width - DpiMetrics.Px(view, 2), inset + (max == 0 ? 0 : (int)((long)(track - length) * offset / max)), width, length);
+            if (Bounds != bounds) Bounds = bounds;
+        }
+        // Pixels the thumb was dragged, as pixels of the content.
+        internal int Travel(Control view, int max, int travel)
+        {
+            int track = Math.Max(1, view.ClientSize.Height - 2 * DpiMetrics.Px(view, OverlayScroller.ThumbInset));
+            return (int)((long)travel * max / Math.Max(1, track - Height));
+        }
+        protected override void OnResize(EventArgs e)
+        {
+            base.OnResize(e);
+            if (Width <= 0 || Height <= 0) return;
+            using (GraphicsPath path = Rounded(new Rectangle(0, 0, Width, Height), Width / 2f)) Region = new Region(path);
+        }
+        private static GraphicsPath Rounded(Rectangle r, float radius)
+        {
+            var path = new GraphicsPath(); float d = Math.Max(1f, radius * 2);
+            path.AddArc(r.X, r.Y, d, d, 180, 90); path.AddArc(r.Right - d, r.Y, d, d, 270, 90);
+            path.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90); path.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
+            path.CloseFigure();
+            return path;
+        }
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Color colour = dragging ? Palette.Text : hovering ? Color.FromArgb(196, 201, 211) : Palette.Muted;
+            using (var brush = new SolidBrush(colour)) e.Graphics.FillRectangle(brush, ClientRectangle);
+        }
+        protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); hovering = true; owner.PlaceThumb(); Invalidate(); }
+        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); hovering = false; if (!dragging) owner.PlaceThumb(); Invalidate(); owner.HideThumbSoon(); }
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            base.OnMouseDown(e);
+            if (e.Button != MouseButtons.Left) return;
+            dragging = true; dragY = Cursor.Position.Y; dragOffset = owner.Offset; Capture = true; Invalidate();
+        }
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            base.OnMouseMove(e);
+            if (dragging) owner.ScrollTo(owner.OffsetForThumbTravel(dragOffset, Cursor.Position.Y - dragY), true);
+        }
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            base.OnMouseUp(e);
+            if (!dragging) return;
+            dragging = false; Capture = false; owner.PlaceThumb(); Invalidate(); owner.HideThumbSoon();
+        }
+        protected override void OnMouseCaptureChanged(EventArgs e) { base.OnMouseCaptureChanged(e); if (dragging && !Capture) { dragging = false; Invalidate(); } }
     }
 }

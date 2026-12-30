@@ -70,8 +70,10 @@ namespace SlotsInstaller
             }
         }
 
-        protected override void OnMouseMove(MouseEventArgs e) { base.OnMouseMove(e); int i = RowAt(e.Y); if (i >= 0 && !(rows[i] is HelpTopic)) i = -1; if (i != hover) { hover = i; Cursor = i >= 0 ? Cursors.Hand : Cursors.Default; Invalidate(); } }
-        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); hover = -1; Invalidate(); }
+        protected override void OnMouseMove(MouseEventArgs e) { base.OnMouseMove(e); int i = RowAt(e.Y); if (i >= 0 && !(rows[i] is HelpTopic)) i = -1; if (i != hover) { SetHover(i); Cursor = i >= 0 ? Cursors.Hand : Cursors.Default; } }
+        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); SetHover(-1); }
+        private int Lit { get { return hover >= 0 && hover < rows.Count && rows[hover] == selected ? -1 : hover; } }   // the row drawn lighter
+        private void SetHover(int to) { int was = Lit; hover = to; if (Lit != was) Invalidate(); }
         protected override void OnMouseDown(MouseEventArgs e)
         {
             base.OnMouseDown(e); Focus();
@@ -173,9 +175,9 @@ namespace SlotsInstaller
             if (backTo != null)
             {
                 string text = Lang.T("← Back to {0}", backTo.Title); Size s = Measure(g, text, Palette.Small);
-                int bw = Math.Min(s.Width, w / 2);
+                int bw = Math.Min(TypedMarks.Width(text, Palette.Small), w / 2);
                 backLink = new Rectangle(x + w - bw, y - Px(3), bw, s.Height + Px(6));
-                if (draw && InClip(backLink)) WinText.DrawText(g, text, Palette.Small, backLink, hoverLink == 2 ? Palette.Text : Palette.Accent, Bare | TextFormatFlags.EndEllipsis | TextFormatFlags.VerticalCenter | TextFormatFlags.Right);
+                if (draw && InClip(backLink)) TypedMarks.DrawText(g, text, Palette.Small, backLink, hoverLink == 2 ? Palette.Text : Palette.Accent, Bare | TextFormatFlags.EndEllipsis | TextFormatFlags.VerticalCenter | TextFormatFlags.Right);
             }
             y += Px(22);
             int h = MeasureWrapped(g, topic.Title, TitleFont, w);
@@ -229,15 +231,15 @@ namespace SlotsInstaller
             if (previous != null)
             {
                 string text = "← " + previous.Title; Size s = Measure(g, text, Body);
-                previousLink = new Rectangle(x, y, Math.Min(s.Width, w / 2 - Px(8)), linkHeight);
-                if (draw && InClip(previousLink)) WinText.DrawText(g, text, Body, previousLink, hoverLink == -1 ? Palette.Text : Palette.Accent, Bare | TextFormatFlags.EndEllipsis | TextFormatFlags.VerticalCenter);
+                previousLink = new Rectangle(x, y, Math.Min(TypedMarks.Width(text, Body), w / 2 - Px(8)), linkHeight);
+                if (draw && InClip(previousLink)) TypedMarks.DrawText(g, text, Body, previousLink, hoverLink == -1 ? Palette.Text : Palette.Accent, Bare | TextFormatFlags.EndEllipsis | TextFormatFlags.VerticalCenter);
             }
             if (next != null)
             {
                 string text = next.Title + " →"; Size s = Measure(g, text, Body);
-                int lw = Math.Min(s.Width, w / 2 - Px(8));
+                int lw = Math.Min(TypedMarks.Width(text, Body), w / 2 - Px(8));
                 nextLink = new Rectangle(x + w - lw, y, lw, linkHeight);
-                if (draw && InClip(nextLink)) WinText.DrawText(g, text, Body, nextLink, hoverLink == 1 ? Palette.Text : Palette.Accent, Bare | TextFormatFlags.EndEllipsis | TextFormatFlags.VerticalCenter | TextFormatFlags.Right);
+                if (draw && InClip(nextLink)) TypedMarks.DrawText(g, text, Body, nextLink, hoverLink == 1 ? Palette.Text : Palette.Accent, Bare | TextFormatFlags.EndEllipsis | TextFormatFlags.VerticalCenter | TextFormatFlags.Right);
             }
             return y + linkHeight + Px(24);
         }

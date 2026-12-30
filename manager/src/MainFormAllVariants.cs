@@ -31,19 +31,32 @@ namespace SlotsInstaller
         }
         // What each button wants (Control.Visible reads false while the row itself is hidden).
         private bool showAllVariants, showAddParts;
+        private int VariantButtonWidth(FlatButton b) { return TextRenderer.MeasureText(b.Text, b.Font, Size.Empty, TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix).Width + b.Padding.Horizontal + Px(8); }
         private void LayoutVariantRow()
         {
             if (allVariantsRow == null) return;
-            if (allVariantsButton.Visible != showAllVariants) allVariantsButton.Visible = showAllVariants;
-            if (allVariantsMore != null && allVariantsMore.Visible != showAllVariants) allVariantsMore.Visible = showAllVariants;
-            if (addPartsButton != null && addPartsButton.Visible != showAddParts) addPartsButton.Visible = showAddParts;
+            // Their own setting (Visible reads false while the row is hidden): the first mod with one option showed this button over Add to outfit
+            if (OverlayScroller.OwnVisible(allVariantsButton) != showAllVariants) allVariantsButton.Visible = showAllVariants;
+            if (allVariantsMore != null && OverlayScroller.OwnVisible(allVariantsMore) != showAllVariants) allVariantsMore.Visible = showAllVariants;
+            if (addPartsButton != null && OverlayScroller.OwnVisible(addPartsButton) != showAddParts) addPartsButton.Visible = showAddParts;
             var shown = new List<FlatButton>(); if (showAllVariants) shown.Add(allVariantsButton); if (showAddParts && addPartsButton != null) shown.Add(addPartsButton);
             bool any = shown.Count > 0;
-            if (allVariantsRow.Visible != any) allVariantsRow.Visible = any;
+            if (OverlayScroller.OwnVisible(allVariantsRow) != any) allVariantsRow.Visible = any;
             Rectangle area = allVariantsRow.DisplayRectangle; int gap = Px(8);
+            // 1.8 (the details can be narrow): halves; when a label doesn't fit its half, each what it needs; when both don't fit, two rows.
+            int middle = (area.Width + gap) / 2; bool stacked = false;
+            if (shown.Count == 2)
+            {
+                int first = VariantButtonWidth(allVariantsButton) + Px(36), second = VariantButtonWidth(addPartsButton);
+                stacked = first + gap + second > area.Width;
+                middle = Math.Max(first + gap, Math.Min(middle, area.Width - second));
+            }
+            int line = Px(34), tall = allVariantsRow.Padding.Vertical + (stacked ? 2 * line + Px(6) : line);
+            if (allVariantsRow.Height != tall) { allVariantsRow.Height = tall; area = allVariantsRow.DisplayRectangle; }
             for (int i = 0; i < shown.Count; i++)
             {
-                int left = area.Left + (area.Width + gap) * i / shown.Count, right = area.Left + (area.Width + gap) * (i + 1) / shown.Count - gap;
+                int left = area.Left + (i == 1 && !stacked ? middle : 0), right = shown.Count == 2 && i == 0 && !stacked ? area.Left + middle - gap : area.Right;
+                area = new Rectangle(area.Left, allVariantsRow.DisplayRectangle.Top + (i == 1 && stacked ? line + Px(6) : 0), area.Width, line);
                 // 3 Dec 2026: one split button, the same width as before: its right end is the arrow (MainFormAddonMode.cs)
                 if (shown[i] == allVariantsButton && allVariantsMore != null)
                 {
@@ -69,20 +82,21 @@ namespace SlotsInstaller
             bool installedAll = LinkedOutfits(package.SourcePath).Any(o => o.WholeArchive);
             bool one = OneOutfitNow;
             string text = one ? "Install as one outfit" : installedAll ? "Reinstall all variants" : "Install all variants";
-            if (allVariantsButton.Text != text) allVariantsButton.Text = text;
+            if (allVariantsButton.Text != text) { allVariantsButton.Text = text; LayoutVariantRow(); }
+            IconHint(allVariantsButton, one ? "" : AllVariantsHint);
             string described = one ? "Installs every option as one outfit; you pick the options in the game's costume options" : CombinesAddons ? "Copies the archive with its add-ons (" + String.Join(", ", ShownAddonSources().Select(Path.GetFileName)) + ") into costume_mods, so every variant is built" : "Copies the whole archive into costume_mods, like dropping it there";
             if (allVariantsButton.AccessibleDescription != described) allVariantsButton.AccessibleDescription = described;
-            allVariantsButton.Enabled = !busy && targetCharacter.SelectedIndex >= 0; if (allVariantsMore != null) allVariantsMore.Enabled = allVariantsButton.Enabled;
+            allVariantsButton.Enabled = !busy && !ExtraBlocked && TargetCharacter().Length > 0; if (allVariantsMore != null) allVariantsMore.Enabled = allVariantsButton.Enabled;
         }
 
         private void InstallAllVariants()
         {
-            if (busy || package == null || IsReplaceMode || StageMode || targetCharacter.SelectedIndex < 0) return;
+            if (busy || ExtraBlocked || package == null || IsReplaceMode || StageMode || TargetCharacter().Length == 0) return;
             WithFreshPackage(InstallAllVariantsFresh);
         }
         private void InstallAllVariantsFresh()
         {
-            string source = package.SourcePath, name = package.Name, character = Convert.ToString(targetCharacter.SelectedItem), root = config.CostumeRoot, sevenZip = config.SevenZipPath;
+            string source = package.SourcePath, name = package.Name, character = TargetCharacter(), root = config.CostumeRoot, sevenZip = config.SevenZipPath;
             List<string> addons = ShownAddonSources();   // 1.0.18: combined into the copy (a RAR/7Z main says why they were left out)
             Work("Installing every variant of " + name + "…", delegate { return ArchiveInstalls.Install(source, root, character, name, null, addons, sevenZip); }, delegate(InstallResult result)
             {

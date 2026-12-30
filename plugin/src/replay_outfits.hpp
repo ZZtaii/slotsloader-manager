@@ -3,7 +3,7 @@
 //
 // Per character, in a replay only (never in a live battle):
 //   - Off (no entry in replay_outfits.json, or any mode but "forced" / "own"): what the replay recorded, the game's data
-//     (Wael 22/11: "OFF = the game's data"). Since the online alias (v1.49) that is Outfit 1 / DriveTech in Color 1 / 2
+//     (Wael 22/11: "OFF = the game's data"). Since the online alias (v1.49) that is "Outfit Others See" in Color 1 / 2
 //     for the player's own fighter, what the opponent saw.
 //   - My Own ("mode": "own", the Costume row's first value): what the player really wore in each match. The replay only
 //     holds the carrier of the online alias (carrier.hpp) for the player's own fighter, so the player's real outfit is
@@ -191,7 +191,7 @@ inline bool parse_outfits(const std::string& text, std::map<int, Forced>& out, i
 //  "slot":{"mod_id":"<mod>","costume":<n>,"color":<n>,"base":<n>}|null}
 // Numbers only: no names, no player IDs. "sides" is what the replay holds; "slot" what the player really wore (an extra
 // outfit of the alias), null when the player wore what the replay holds. Since 21/11 the alias also wears the game's own
-// outfits and colours (the network holds Outfit 1 / DriveTech in Color 1 / 2): "slot":{"game":true,"costume":<n>,"color":<n>}.
+// outfits and colours (the network holds Outfit 1, DriveTech or, since "Outfit Others See", an outfit the account owns, in Color 1 / 2): "slot":{"game":true,"costume":<n>,"color":<n>}.
 // Since 22/11 "colormod":"<a Color Mod entry's id>" in "slot" too ("" = the plain colour; absent = not known: an older line,
 // no Color Mod): the entry worn on colour 02 (MC / RW), which My Own asks the Color Mod for.
 // Since 22/11 the key's facts too, "seed":<n>,"stage":<n>,"rounds":[<n>,..] (every round entry as read): a replay whose key

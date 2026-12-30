@@ -25,8 +25,7 @@ namespace SlotsInstaller
         private Panel BuildSearchOptions(Panel page)
         {
             var row = new Panel { Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, Rhythm.Related), Padding = Padding.Empty, Name = "searchOptions" };
-            deepSearch = new DeepSearchCheckBox(page) { Text = "Deep search", Dock = DockStyle.Left, AutoSize = true, ForeColor = Palette.Muted, Font = Palette.Small, Name = "deepSearch", AccessibleName = "Deep search: also match option folders and option names", Padding = Padding.Empty, Margin = Padding.Empty };
-            Deactivate += delegate { deepSearch.DismissHint(); };
+            deepSearch = new DeepSearchCheckBox { Text = "Deep search", Dock = DockStyle.Left, AutoSize = true, ForeColor = Palette.Muted, Font = Palette.Small, Name = "deepSearch", AccessibleName = "Deep search: also match option folders and option names", Padding = Padding.Empty, Margin = Padding.Empty };
             deepSearch.CheckedChanged += delegate { libraryToTop = true; searchTimer.Stop(); ApplyFilters(); QueueViewSave(); };
             libraryNameChoice = new SegmentedChoice(LibraryNameModes) { Dock = DockStyle.Right, Width = 112, Name = "libraryNames", AccessibleName = "Show mod names or file names", CheckMark = false };
             libraryNameChoice.Descriptions[0] = "The name in the mod's modinfo.ini (the file name when it has none)";
@@ -104,58 +103,14 @@ namespace SlotsInstaller
     }
     internal sealed class DeepSearchCheckBox : CheckBox
     {
-        private const string HintText = "Also searches option names and folders.";
-        private readonly Timer hoverDelay = new Timer { Interval = 1500 };
-        private readonly Label hint = new Label { AutoSize = true, UseMnemonic = false, Visible = false, Text = HintText, AccessibleRole = AccessibleRole.ToolTip };
-
-        internal DeepSearchCheckBox(Panel page)
+        internal DeepSearchCheckBox()
         {
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
-            AccessibleDescription = HintText;
-            page.Controls.Add(hint);
-            hoverDelay.Tick += delegate
-            {
-                hoverDelay.Stop();
-                if (!Visible || !Enabled || MouseButtons != MouseButtons.None || !ClientRectangle.Contains(PointToClient(MousePosition))) return;
-                hint.Font = Font;
-                hint.Padding = new Padding(DpiMetrics.Px(this, 10), DpiMetrics.Px(this, 6), DpiMetrics.Px(this, 10), DpiMetrics.Px(this, 6));
-                hint.BackColor = SystemInformation.HighContrast ? SystemColors.Info : Palette.Raised;
-                hint.ForeColor = SystemInformation.HighContrast ? SystemColors.InfoText : Palette.Text;
-                Point below = page.PointToClient(PointToScreen(new Point(0, Height + DpiMetrics.Px(this, 4))));
-                hint.Location = new Point(Math.Max(0, Math.Min(below.X, page.ClientSize.Width - hint.PreferredWidth)), below.Y);
-                hint.BringToFront();
-                hint.Visible = true;
-            };
-            hint.Paint += delegate(object sender, PaintEventArgs e)
-            {
-                ControlPaint.DrawBorder(e.Graphics, hint.ClientRectangle, SystemInformation.HighContrast ? SystemColors.InfoText : Palette.Border, ButtonBorderStyle.Solid);
-            };
-            MouseEnter += delegate { ArmHint(); };
-            MouseMove += delegate { ArmHint(); };
-            MouseLeave += delegate { DismissHint(); };
-            MouseDown += delegate { DismissHint(); };
-            MouseUp += delegate(object sender, MouseEventArgs e) { if (ClientRectangle.Contains(e.Location)) ArmHint(); };
-            VisibleChanged += delegate { if (!Visible) DismissHint(); };
-            EnabledChanged += delegate { if (!Enabled) DismissHint(); };
         }
 
-        private void ArmHint()
-        {
-            if (!hoverDelay.Enabled && !hint.Visible && MouseButtons == MouseButtons.None) hoverDelay.Start();
-        }
-
-        internal void DismissHint()
-        {
-            hoverDelay.Stop();
-            hint.Visible = false;
-        }
-
-        protected override void Dispose(bool disposing)
-        {
-            if (disposing) hoverDelay.Dispose();
-            base.Dispose(disposing);
-        }
-
+        // It looks the same under the mouse, but a check box asks for a repaint when the mouse comes and goes.
+        protected override void OnMouseEnter(EventArgs e) { bool due = HoverPaint.Before(this); base.OnMouseEnter(e); HoverPaint.After(this, due); }
+        protected override void OnMouseLeave(EventArgs e) { bool due = HoverPaint.Before(this); base.OnMouseLeave(e); HoverPaint.After(this, due); }
         protected override void OnPaint(PaintEventArgs e)
         {
             if (SystemInformation.HighContrast) { base.OnPaint(e); return; }

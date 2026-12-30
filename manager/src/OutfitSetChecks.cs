@@ -13,7 +13,7 @@ namespace SlotsInstaller
 {
     // Generated fixtures only. Archives are deliberately opaque bytes: a saved
     // installed set must not depend on opening them or finding its source mods.
-    internal static class OutfitSetChecks
+    internal static partial class OutfitSetChecks
     {
         private const string Mesh="natives/stm/product/model/esf/esf032/001/01/esf032_001_01.mesh.230110883";
         private sealed class Fixture
@@ -64,6 +64,17 @@ namespace SlotsInstaller
                 full("list presets (1.0.8): copied and listed replacements restore in one saved priority order; 1.0.10: a copied replacement says its mod was not found at the recorded path",delegate { probe.Game=false;probe.Fluffy=false;PointerMixedOrder(Path.Combine(run,"list-mixed")); });
                 full("list presets (1.0.10): at save, a replacement and an extra outfit whose library mod was renamed outside the Manager point at the one library mod holding their files (natives paths as installed, a file the Manager fixed by path only, a renamed old texture suffix, a version in the new name), no game file changes, a Rename history event; they are listed, not copied, and restore from it; a same-named mod with other bytes is not it, two identical ones are left as is and copied with the reason",delegate { probe.Game=false;probe.Fluffy=false;PointerRelink(Path.Combine(run,"list-relink")); });
                 full("list presets (1.0.10): a manual drop identical to a listed library archive is saved as a pointer to it (a same-size one with other bytes is not), a different drop is still copied as a manual drop; the copy list, its size and reasons show in the details and the save summary; restore skips the drop while it is installed, brings it back from the library under its own name, and leaves a changed one alone",delegate { probe.Game=false;probe.Fluffy=false;PointerTwins(Path.Combine(run,"list-twins")); });
+                probe.Game=false;probe.Fluffy=false;
+                full("1.8 switch: a list or full copy turns its mods on and the others off, Slotsloader and other tool mods stay (the tick turns tools off), nothing is uninstalled, one history entry; either part alone; Undo gives back every file and the order; In use follows",delegate { SwitchBoth(Path.Combine(run,"sw")); });
+                full("1.8 switch: the load order becomes the preset's; Undo restores it",delegate { SwitchOrder(Path.Combine(run,"sw-order")); });
+                full("1.8 switch: what is missing goes in (library or copy) and leaves with Undo; a cancel and a damaged copy put everything back; mods gone from the library are named and the rest happens; manual drops stay",delegate { SwitchInstalls(Path.Combine(run,"sw-in")); });
+                full("1.8 switch: the same outfit with other options: the preset's goes on, the other is kept turned off; without its mod the present one stays",delegate { SwitchOptions(Path.Combine(run,"sw-opt")); });
+                full("1.8 switch: a full copy of an outfit that has other options or parts now is never in use, turned on or put in beside it",delegate { SwitchOtherVersion(Path.Combine(run,"sw-ver")); });
+                full("1.8 switch: Undo also takes away an archive that went in under its new name after Convert to ZIP",delegate { SwitchConverted(Path.Combine(run,"sw-zip")); });
+                full("1.8 add: a PAK mod that is off gets the next number when another PAK has its own; one that can't go on is named and the rest goes on",delegate { AddPakMod(Path.Combine(run,"add-pak")); });
+                full("1.8 switch: refused while SF6 runs (extra outfits alone aren't) and for a preset changed meanwhile, with nothing changed; Add stays additive and turns on what was off",delegate { SwitchRefused(Path.Combine(run,"sw-no"),probe); });
+                full("1.8 edit: rename, add (on or off, in the load order), remove, update to what's on, a new preset of chosen mods; Undo gives back the same preset; bad names and an emptied preset are refused; the game never changes",delegate { Editing(Path.Combine(run,"ed")); });
+                full("1.8 edit: full copies keep their format when a mod leaves, become a list when one is added; a failed edit leaves the old preset",delegate { EditingOld(Path.Combine(run,"ed-old")); });
             }
             finally { GameProcesses.Probe=previousProbe; }
             Console.WriteLine("Outfit set checks: "+(count-failures-skips)+" passed, "+failures+" failed, "+skips+" skipped"+(fullOnly>0 ? ", "+fullOnly+" full-only not run (test.ps1 -Full)." : "."));
@@ -87,6 +98,7 @@ namespace SlotsInstaller
         private static Fixture Create(string root)
         {
             var f=new Fixture {Root=root,Source=Path.Combine(root,"sources"),CostumeRoot=Path.Combine(root,"game","reframework","costume_mods")};
+            Directory.CreateDirectory(Path.Combine(root,"game")); File.WriteAllText(Path.Combine(root,"game","StreetFighter6.exe"),"fixture");   // Linux writes to a game folder only with the game in it
             Put(f.Source,"modinfo.ini","name=Outfit set fixture\n"); Put(f.Source,Mesh,"native fixture bytes\0\u00e9");
             ModPackage package=PackageReader.Load(f.Source,""); var plan=Composer.Plan(package,Composer.DefaultSelection(package));
             Installer.Install(plan,f.CostumeRoot,"Ingrid","Managed A","",false);
@@ -343,7 +355,7 @@ namespace SlotsInstaller
             string sibling=Fingerprint(second.Folder);OutfitSetStore.Delete(f.CostumeRoot,first);
             Require(!Directory.Exists(first.Folder) && Fingerprint(second.Folder)==sibling,"Set deletion changed an unselected snapshot.");Equal(before,Live(f),"Deleting saved set changed active outfits.");Protected(f);
         }
-        private static void MakeJunction(string link,string target)
+        internal static void MakeJunction(string link,string target)
         {
             string script="$ErrorActionPreference='Stop'; New-Item -ItemType Junction -Path '"+link.Replace("'","''")+"' -Target '"+target.Replace("'","''")+"' | Out-Null";
             using(var process=new Process())
@@ -418,6 +430,9 @@ namespace SlotsInstaller
             foreach(string name in names) { string removed; s.Engine.Uninstall(s.Engine.LoadState().Mods.Single(m=>m.Name==name).Id,false,out removed); }
         }
 
+        // The window's contents list: "[heading]|name (note)|…"
+        private static string RowText(OutfitSetInfo e) { return String.Join("|",OutfitSetsForm.ItemRows(e,PresetScope.Both).Select(r=>r.Header ? "["+r.Text+"]" : r.Text+(r.Note.Length>0 ? " ("+r.Note+")" : "")))+"|"; }
+
         private static void ScopedSave(string root)
         {
             ScopeFixture s=CreateScope(root);
@@ -444,7 +459,7 @@ namespace SlotsInstaller
             Require(OutfitSetsForm.Subtitle(both).StartsWith("2 extra outfits · 2 replacements · full copy · "+Utilities.FriendlyBytes(both.Bytes)+" · "),"Subtitle: "+OutfitSetsForm.Subtitle(both));   // 1.0.8: an old-format preset is marked
             var single=new OutfitSetInfo {Name="One",OutfitCount=1,ReplacementCount=1,Bytes=10,CreatedUtc=DateTime.UtcNow};
             Require(OutfitSetsForm.Counts(single)=="1 extra outfit · 1 replacement","Singular counts: "+OutfitSetsForm.Counts(single));
-            Require(OutfitSetsForm.Contents(both).Contains("Replacements · saved with the PAK method") && OutfitSetsForm.Contents(both).Contains("1. Script Pack"),"Details: "+OutfitSetsForm.Contents(both));
+            Require(RowText(both).StartsWith("[Extra outfits]|") && RowText(both).Contains("|[Replacements and tool mods]|Script Pack|"),"Contents: "+RowText(both));
             // Nothing of a kind enabled.
             UninstallAll(s,"Script Pack","Cammy Colors");
             Refused(delegate { OutfitSetStore.CreateCopyPreset(s.CostumeRoot,"Empty mods",PresetScope.Replacements,s.Engine); });
@@ -496,7 +511,7 @@ namespace SlotsInstaller
             Equal(outfitsWithout,Outfits(s),"A replacements-only restore changed costume_mods.");
             ReplaceMod back=s.Engine.LoadState().Mods.Single(m=>m.Name=="Cammy Colors");
             Require(ReplaceEngine.SameFiles(back,s.A) && back.SelectedIds.SequenceEqual(s.A.SelectedIds) && back.Enabled && back.Id!=s.A.Id,"Restored replacement lost its files, options or enabled state.");
-            Require(OutfitSetsForm.RestoreSummary(r,PresetScope.Replacements)=="Restored 3 replacements. Restart SF6.","Summary: "+OutfitSetsForm.RestoreSummary(r,PresetScope.Replacements));
+            Require(OutfitSetsForm.RestoreSummary(r,PresetScope.Replacements)=="Added 3 replacements. Restart SF6.","Summary: "+OutfitSetsForm.RestoreSummary(r,PresetScope.Replacements));
             // Again: identical skipped.
             r=OutfitSetStore.Restore(s.CostumeRoot,both,PresetScope.Replacements,s.Engine);
             Require(r.ReplacementsRestored==0 && r.ReplacementsSkipped==3,"Identical replacements were not skipped.");
@@ -514,7 +529,7 @@ namespace SlotsInstaller
             Require(r.ReplacementsRestored==0 && r.ReplacementsSkipped==2 && r.ReplacementConflicts.SequenceEqual(new[]{"Cammy Colors"}),"A same-named replacement was not skipped and reported.");
             Require(s.Engine.LoadState().Mods.Count(m=>m.Name=="Cammy Colors")==1 && ReplaceEngine.SameFiles(s.Engine.LoadState().Mods.Single(m=>m.Name=="Cammy Colors"),impostor),"A same-named replacement was overwritten.");
             SameGame(gameBefore,GameFiles(s),"Conflict restore");
-            Require(OutfitSetsForm.RestoreSummary(r,PresetScope.Replacements).Contains("skipped “Cammy Colors” (a different version is installed)"),"Conflict summary: "+OutfitSetsForm.RestoreSummary(r,PresetScope.Replacements));
+            Require(OutfitSetsForm.RestoreSummary(r,PresetScope.Replacements).Contains("Another version is on: Cammy Colors."),"Conflict summary: "+OutfitSetsForm.RestoreSummary(r,PresetScope.Replacements));
             UninstallAll(s,"Cammy Colors");
             // Extra outfits part only: replacements untouched.
             string state=File.ReadAllText(s.Engine.StatePath);
@@ -530,7 +545,7 @@ namespace SlotsInstaller
             r=OutfitSetStore.Restore(s.CostumeRoot,both,PresetScope.Both,s.Engine);
             Require(r.Restored==1 && r.Skipped==1 && r.ReplacementsRestored==1 && r.ReplacementsSkipped==2,"Both restore counts.");
             SameGame(fullGame,GameFiles(s),"Both restore"); Equal(fullOutfits,Outfits(s),"Both restore outfits.");
-            Require(OutfitSetsForm.RestoreSummary(r,PresetScope.Both)=="Restored 1 extra outfit · 1 replacement · 3 identical skipped. Restart SF6.","Both summary: "+OutfitSetsForm.RestoreSummary(r,PresetScope.Both));
+            Require(OutfitSetsForm.RestoreSummary(r,PresetScope.Both)=="Added 1 extra outfit · 1 replacement. Restart SF6.","Both summary: "+OutfitSetsForm.RestoreSummary(r,PresetScope.Both));
         }
         // ---- 1.0.8 list presets (v3, OutfitSetPointers.cs) ----
         private static Dictionary<string,object> PointerRecord(OutfitSetInfo set) { return (Dictionary<string,object>)Manifest(set)["Pointers"]; }
@@ -553,7 +568,7 @@ namespace SlotsInstaller
             long copy=new FileInfo(Safety.Under(s.CostumeRoot,"Juri/Manual zip.zip")).Length;
             Require(both.Pointers && both.Copied==1 && both.OutfitCount==2 && both.ReplacementCount==3 && both.Bytes>=copy && both.Bytes<copy+64*1024,"List preset info: copied "+both.Copied+", bytes "+both.Bytes);
             Require(both.Outfits.SequenceEqual(new[]{"Ingrid/Managed A","Juri/Manual zip.zip (copy)"}) && both.Replacements.SequenceEqual(new[]{"Script Pack","Cammy Alt","Cammy Colors"}),"Listed contents: "+String.Join(", ",both.Outfits));
-            Require(OutfitSetsForm.Subtitle(both).StartsWith("2 extra outfits · 3 replacements · 1 copied · "+Utilities.FriendlyBytes(both.Bytes)+" · ") && OutfitSetsForm.NoteText.StartsWith("Saves a list"),"Subtitle: "+OutfitSetsForm.Subtitle(both));
+            Require(OutfitSetsForm.Subtitle(both).StartsWith("2 extra outfits · 3 replacements · 1 copied · "+Utilities.FriendlyBytes(both.Bytes)+" · "),"Subtitle: "+OutfitSetsForm.Subtitle(both));
             OutfitSetInfo old=OutfitSetStore.CreateCopyPreset(s.CostumeRoot,"Copies",PresetScope.Both,s.Engine);
             Require(!old.Pointers && OutfitSetsForm.Subtitle(old).Contains("full copy · "),"An old-format preset is not marked: "+OutfitSetsForm.Subtitle(old));
             // A damaged pointer makes the preset unreadable (left untouched, not listed).
@@ -582,7 +597,7 @@ namespace SlotsInstaller
             SameGame(fullGame,GameFiles(s),"List restore");
             InstalledOutfit back=Installer.ListInstalled(s.CostumeRoot).Single(o=>o.Name=="Managed A");
             Require(back.Managed && back.Enabled && back.Character=="Ingrid" && ReplacePlanner.SameSource(back.SourcePath,managed.SourcePath) && back.SelectedIds.SequenceEqual(ids) && File.Exists(Safety.Under(s.CostumeRoot,"Juri/Manual zip.zip")),"Restored outfits differ.");
-            Require(OutfitSetsForm.RestoreSummary(r,PresetScope.Both)=="Restored 2 extra outfits · 3 replacements. Restart SF6.","Summary: "+OutfitSetsForm.RestoreSummary(r,PresetScope.Both));
+            Require(OutfitSetsForm.RestoreSummary(r,PresetScope.Both)=="Added 2 extra outfits · 3 replacements. Restart SF6.","Summary: "+OutfitSetsForm.RestoreSummary(r,PresetScope.Both));
             // Again: everything already there is skipped.
             r=OutfitSetStore.Restore(s.CostumeRoot,both,PresetScope.Both,s.Engine);
             Require(r.Restored==0 && r.Skipped==2 && r.ReplacementsRestored==0 && r.ReplacementsSkipped==3 && r.Notes.Count==0,"Second restore: "+r.Restored+"/"+r.Skipped+"/"+r.ReplacementsSkipped+" "+String.Join(" | ",r.Notes));
@@ -620,7 +635,7 @@ namespace SlotsInstaller
             Require(r.ReplacementsRestored==1 && r.ReplacementsSkipped==1 && r.Restored==0 && r.Skipped==1,"Partial restore counts: "+r.ReplacementsRestored+"/"+r.ReplacementsSkipped+"/"+r.Restored+"/"+r.Skipped);
             Require(r.Notes.Count==2 && r.Notes.Any(n=>n.StartsWith("Cammy Alt: not in your libraries any more")) && r.Notes.Any(n=>n.StartsWith("Ingrid/Managed A: a different outfit is installed there")),"Notes: "+String.Join(" | ",r.Notes));
             Require(File.ReadAllText(Safety.Under(s.CostumeRoot,"Ingrid/Managed A/readme.txt"))=="someone else's outfit","A different outfit in the place was changed.");
-            Require(OutfitSetsForm.RestoreSummary(r,PresetScope.Both).Contains(" · 2 notes below."),"Summary with notes: "+OutfitSetsForm.RestoreSummary(r,PresetScope.Both));
+            Require(r.Notes.Count==2 && OutfitSetsForm.RestoreSummary(r,PresetScope.Both).StartsWith("Added "),"Summary with notes: "+OutfitSetsForm.RestoreSummary(r,PresetScope.Both));
             Directory.Delete(Safety.Under(s.CostumeRoot,"Ingrid/Managed A"),true);
             r=OutfitSetStore.Restore(s.CostumeRoot,both,PresetScope.ExtraOutfits,s.Engine);
             Require(r.Restored==1 && r.Notes.Count==1 && r.Notes[0].StartsWith("Ingrid/Managed A: the mod changed since the preset was saved"),"Changed source note: "+String.Join(" | ",r.Notes));
@@ -640,7 +655,7 @@ namespace SlotsInstaller
             Require(mods.Pointers && mods.Replacements.SequenceEqual(new[]{"Script Pack","Cammy Alt (copy)","Cammy Colors"}),"Mixed preset contents: "+String.Join(", ",mods.Replacements));
             // 1.0.10: the recorded source is gone (moved outside the Manager): copied, not guessed, and the details say why.
             string gone="not found at "+s.B.SourcePath, size=Utilities.FriendlyBytes(s.B.Files.Sum(f=>f.Size));
-            Require(mods.Copies.Count==1 && mods.Copies[0].Name=="Cammy Alt" && mods.Copies[0].Reason==gone && OutfitSetsForm.Contents(mods).Contains("\r\n1 item has no library mod and is copied ("+size+"):\r\nCammy Alt · "+size+" · "+gone+"\r\n"),"Copied replacement reason: "+OutfitSetsForm.Contents(mods));
+            Require(mods.Copies.Count==1 && mods.Copies[0].Name=="Cammy Alt" && mods.Copies[0].Reason==gone && RowText(mods).Contains("|Cammy Alt (copy · "+size+" · mod not found)|"),"Copied replacement reason: "+RowText(mods));
             var older=Manifest(mods); ((Dictionary<string,object>)older["Pointers"]).Remove("CopiedReplacementReasons"); WriteManifest(mods,older); mods=Fresh(s,mods);
             Require(mods.Copies.Single().Reason==gone,"A preset saved before 1.0.10 lost the reason: "+mods.Copies.Single().Reason);
             UninstallAll(s,"Script Pack","Cammy Alt","Cammy Colors");
@@ -758,12 +773,10 @@ namespace SlotsInstaller
                 Require(set.Copied==1 && set.Copies.Count==1 && set.Copies[0].Name=="Juri/Other drop.zip" && set.Copies[0].Bytes==3 && set.Copies[0].Reason==OutfitSetStore.ManualDrop,"Copies: "+String.Join(", ",set.Copies.Select(c=>c.Name+" "+c.Bytes+" "+c.Reason)));
                 Require(set.Outfits.Contains("Juri/Manual zip.zip") && set.Outfits.Contains("Juri/Other drop.zip (copy)"),"Listed contents: "+String.Join(", ",set.Outfits));
                 // The window: what is copied, its size and why; the save summary; the subtitle as before.
-                string size=Utilities.FriendlyBytes(3), details=OutfitSetsForm.Contents(set);
-                Require(details.Contains("\r\n1 item has no library mod and is copied ("+size+"):\r\nJuri/Other drop.zip · "+size+" · manual drop\r\n"),"Details: "+details);
-                Require(OutfitSetsForm.SaveSummary(set)=="Saved “Twins” · 3 extra outfits · 3 replacements · 1 copied ("+size+"), listed below.","Save summary: "+OutfitSetsForm.SaveSummary(set));
+                string size=Utilities.FriendlyBytes(3), details=RowText(set);
+                Require(details.Contains("|Other drop.zip (Juri · copy · "+size+" · added by hand)|"),"Details: "+details);
+                Require(OutfitSetsForm.SaveSummary(set)=="Saved “Twins” · 3 extra outfits · 3 replacements · 1 copied ("+size+").","Save summary: "+OutfitSetsForm.SaveSummary(set));
                 Require(OutfitSetsForm.Subtitle(set).StartsWith("3 extra outfits · 3 replacements · 1 copied · "+Utilities.FriendlyBytes(set.Bytes)+" · "),"Subtitle: "+OutfitSetsForm.Subtitle(set));
-                var two=new OutfitSetInfo {Pointers=true,Copies=new List<OutfitSetCopy>{new OutfitSetCopy{Name="A",Bytes=1024},new OutfitSetCopy{Name="B",Bytes=1024,Reason="manual drop"}}};
-                Require(OutfitSetsForm.CopiedLines(two).SequenceEqual(new[]{"2 items have no library mod and are copied ("+Utilities.FriendlyBytes(2048)+"):","A · "+Utilities.FriendlyBytes(1024),"B · "+Utilities.FriendlyBytes(1024)+" · manual drop"}),"Plural lines: "+String.Join(" | ",OutfitSetsForm.CopiedLines(two)));
                 // Without a listed library both drops are copied, as in 1.0.8.
                 OutfitSetInfo plain=OutfitSetStore.CreatePreset(s.CostumeRoot,"No library",PresetScope.ExtraOutfits,null);
                 Require(plain.Copies.Count==2 && plain.Copies.All(c=>c.Reason==OutfitSetStore.ManualDrop),"Without the library: "+plain.Copies.Count);

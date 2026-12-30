@@ -6,7 +6,7 @@ using System.Windows.Forms;
 
 namespace SlotsInstaller
 {
-    // 1.0.11 (the user): in-app Help, gear → Help or F1 (no header tab of its own), also linked from the welcome.
+    // 1.0.11 (the user): in-app Help, gear → Help or F1 (no header tab of its own).
     // A page like History, built on first use: search and the topic list at the left, the article at the right
     // (HelpControls.cs), both columns scrolling with the overlay thumb. Topics come from docs/HELP.md (HelpDocument).
     // Opening Help again resumes the topic and scroll position, also after a restart (view-settings HelpTopic / HelpOffset).
@@ -23,6 +23,10 @@ namespace SlotsInstaller
         internal void ShowHelp()
         {
             Panel page = EnsureHelpPage();
+            OneRepaint.Do(pagesPanel, delegate { ShowHelpPage(page); });
+        }
+        private void ShowHelpPage(Panel page)
+        {
             ShowPage(page);
             navSettings.SetActive(true);
             if (helpArticle.Topic == null)
@@ -100,7 +104,6 @@ namespace SlotsInstaller
             helpArticleScroll.Relayout();
             int? top = helpArticle.HeadingTop(heading);
             helpArticleScroll.ScrollTo(top.HasValue ? Math.Max(0, top.Value - Px(14)) : 0, false);
-            SetPageStatus(helpPage, topic.Title);
             QueueViewSave();
         }
 

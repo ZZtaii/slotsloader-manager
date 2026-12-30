@@ -9,17 +9,13 @@ using System.Text;
 
 namespace SlotsInstaller
 {
-    // Generated mod library and costume folder for Assistant checks. Nothing
+    // Generated mod library and costume folder for the history and Assistant checks. Nothing
     // here reads or writes real libraries or the game folder.
-    internal sealed class AssistantFixture
+    internal sealed partial class AssistantFixture
     {
         internal string Root, Library, GameRoot, CostumeRoot, DataDir;
         internal string CammyPack, JuriPack, CammyBoots, IngridDress;
         internal AppConfig Config;
-
-        internal string CammyPackId { get { return AssistantWorkspace.ModId(CammyPack); } }
-        internal string JuriPackId { get { return AssistantWorkspace.ModId(JuriPack); } }
-        internal string CammyBootsId { get { return AssistantWorkspace.ModId(CammyBoots); } }
 
         internal static AssistantFixture Create(string root)
         {

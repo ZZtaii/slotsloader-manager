@@ -196,6 +196,7 @@ int main() {
               "a listed number neither the loader's nor the table's: never in the pool");
         l = split_listed(listed, 104, slot, nullptr);
         check(l.game == std::vector<int>({ 0, 1, 2, 4, 16, 17 }) && l.unknown.empty(), "the table not known yet: every listed number is the game's");
+        check(list_answers(listed) && !list_answers({}) && !list_answers({ 5, 6 }), "a row without Outfit 1 is not an answer: the inventory is not loaded yet");
         const std::vector<int> game = { 0, 4 };
         check(pool_of(&game, { 5, 7, 4 }) == std::vector<int>({ 0, 4, 5, 7 }), "the pool: the game's listed, then the loader's shown");
         check(pool_of(nullptr, { 5 }) == std::vector<int>({ 0, 5 }), "the row never read: Outfit 1 and the loader's");

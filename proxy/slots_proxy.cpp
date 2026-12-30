@@ -244,6 +244,7 @@ static int build_costumes() {
         return costume_loader_run(g_dll_dir, nullptr);
     }
     __except (EXCEPTION_EXECUTE_HANDLER) {
+        costume_loader_release_lock();
         return -2;
     }
 }
@@ -360,6 +361,7 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID reserved) {
         __except (EXCEPTION_EXECUTE_HANDLER) {
             // Silently swallow: the log file (if opened) holds the diagnostics.
         }
+        costume_loader_release_lock();
         if (pak_lock) { if (!lock_timed_out) ReleaseMutex(pak_lock); CloseHandle(pak_lock); }
 
 #ifndef SLOTS_NO_STAGES

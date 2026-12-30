@@ -32,6 +32,7 @@ namespace SlotsInstaller
                 catch (Exception ex) { failures++; report.Add("FAIL " + name + ": " + ex); Program.Log(ex); }
             };
             bool previousHeadless = Program.Headless; Program.Headless = true;
+            IProcessProbe realProbe = GameProcesses.Probe; GameProcesses.Probe = new FakeProcessProbe();   // 1.8: SF6 open on this computer failed two of these checks
             string previousIndex = Library.IdentityCacheDirectory; Library.IdentityCacheDirectory = Path.Combine(root, "index");
             try
             {
@@ -42,8 +43,10 @@ namespace SlotsInstaller
                 check("library index (1.0.6): a scan reads the display name and option names; a cached record keeps them; a record without them keeps its identity and only its names are read", delegate { IndexNames(root); });
                 check("background index (1.0.6): the quick listing returns every mod at once (unread ones Pending, with their file-name fighter); reading one gives the same identity as a full scan; a 1.0.5 record (no names) keeps its identity without a relist and only its names are read; names fill the display name and option names", delegate { BackgroundIndex(root); });
                 check("queue defaults (1.0.6): alternative top-level variants keep the first (the Default one first); a required choose-one group gets its default/first option; optional add-ons stay off; the plan installs", delegate { QueueDefaults(root); });
+                check("damaged files and odd names (29 Dec 2026): no game folder is an empty list, not an error; a folder that can't be read is left out of the window's list and named, every change still refuses it; full-width digits in the search; braces in an outfit's name; a version or a patch number too long; a made-up size in a pak asks for no memory", delegate { DamagedFiles(root); });
                 check("outfit order (1.0.18): one fighter's extra outfits change places within the same slots (number, folder and scene move together), another fighter is untouched, the fingerprint is cleared, the report is renumbered and renamed, the equipped slot follows its outfit, Undo restores the files; a stale list and a running SF6 are refused; the window lists the slots and a moved row changes the order", delegate { OutfitOrderCheck(root); });
-                check("Random list (1.0.24): a fighter's outfits are its game outfits then its extra outfits (mod, swatches, NSFW; Random left out); a list saves in the plugin's format and reads back, other fighters' lists kept; a mod numbered again is found by its mod; removing the list and Undo; the same list writes nothing; the window reads the list, a colour click and the mode change it", delegate { RandomListCheck(root); });
+                check("Random list (1.0.24): a fighter's outfits are its game outfits then its extra outfits (mod, swatches, NSFW; Random left out); a list saves in the plugin's format and reads back, other fighters' lists kept; a mod numbered again is found by its mod; removing the list and Undo; the same list writes nothing; the window reads the list, a colour click and the mode change it; Lily's Outfit 4 and Dhalsim's Outfit 5 are listed; the window resizes and keeps its size", delegate { RandomListCheck(root); });
+                check("World Tour masters (1.8): the outfits a master can wear, the file the loader reads, the window (a mod that is gone, another fighter's choice, Outfit 1), an older loader", delegate { WorldTourMasterChecks.Run(root); });
                 check("add to outfit (1.0.6): exactly the ticked options' files go into the installed outfit (a lone hair option without main files is fine); nothing else is added or removed; recorded once; a reinstall of the same mod puts them back; files for another outfit slot are refused; the picker window renders", delegate { AddPart(root); });
                 check("shared outfit parts (1.0.25): a part or texture a game outfit takes from another outfit's folder fits it (Ingrid Outfit 5 wears Outfit 2's head and hair): the table from the game, the per-file check, recipes in either order, the extra outfit it installs, Add to outfit and its picker; the same files on an outfit that doesn't wear them are refused; a mod with a file for each outfit (a chain each) adds only the outfit's own, also after a reinstall", delegate { SharedParts(root); });
                 check("added parts as in-game options (1.0.19): manager_parts.json and its folders for a suite-line loader with the costume options on: a part on, a part off, two parts on one path, base only where a part that is on took a file of the outfit; a part removed, an outfit disabled or uninstalled, the switch off or no such loader leave nothing; a mod that is gone or changed leaves its outfit out with one log line; a second sync changes no file date; a part keeps its id through a reorder and on another outfit", delegate { ManagerPartsChecks.Run(root); });
@@ -68,7 +71,7 @@ namespace SlotsInstaller
                 }
             }
             catch (Exception ex) { failures++; report.Add("FAIL setup: " + ex); }
-            finally { Program.Headless = previousHeadless; Library.IdentityCacheDirectory = previousIndex; }
+            finally { Program.Headless = previousHeadless; Library.IdentityCacheDirectory = previousIndex; GameProcesses.Probe = realProbe; }
             report.Add(failures == 0 ? "ALL PASS" : failures + " FAILED");
             File.WriteAllLines(Path.Combine(root, "queue-check.txt"), report);
             Console.WriteLine(String.Join(Environment.NewLine, report));
@@ -311,6 +314,27 @@ namespace SlotsInstaller
             RandomOutfit outfit2 = withGame.First(o => o.Game && o.CostumeNo == 1), outfit1 = withGame.First(o => o.Game && o.CostumeNo == 0);
             Require(outfit2.ColourCount == 20 && outfit2.Swatches[0][0] == 4281545523u && outfit2.Swatches[1].Length == 0 && outfit1.Name == "Outfit 1 (Juri Hat zz)" && outfit1.Swatches == null && outfit1.ColourCount == 10
                 && withGame.Where(o => !o.Game).All(o => o.ColourCount == 10), "game outfits' swatches and names: " + String.Join(", ", withGame.Select(o => o.Name + " x" + o.ColourCount)));
+            // A game outfit the folder table misses is listed too: Dhalsim's Outfit 5 shares its model folder with another outfit,
+            // Lily's, Ed's and E. Honda's Outfit 4 are newer than 1.7. Without game_swatches.json from GameTables; with it every outfit it
+            // names, also a later Outfit 6 and one without readable colours; never an action costume (100) or a number an extra outfit has.
+            string swatchFile = Path.Combine(data, "game_swatches.json"), swatchBefore = File.ReadAllText(swatchFile);
+            Func<string, string> numbers = delegate(string dir) { return String.Join(",", RandomList.Outfits(game, dir).Where(o => o.Game).Select(o => o.CostumeNo)); };
+            File.Delete(swatchFile);
+            Require(numbers("esf012") == "0,1,2,3,4" && numbers("esf019") == "0,1,2,3,4" && numbers("esf020") == "0,1,2,3,4" && numbers("esf008") == "0,1,2,4" && numbers("esf016") == "0,1,2,3,4" && numbers("esf034") == "0,1", "game outfits without game_swatches.json: Lily " + numbers("esf012") + ", Dhalsim " + numbers("esf008") + ", Juri " + numbers("esf016"));
+            Func<string, int, string, string> gameRow = delegate(string dir, int no, string swatches) { return "{\"fighter_dir\": \"" + dir + "\", \"costume_no\": " + no + ", \"swatches\": " + swatches + "}"; };
+            File.WriteAllText(swatchFile, "{\"format\": \"sf6-game-swatches-1\", \"key\": \"k\", \"outfits\": [" + String.Join(",", new[] { gameRow("esf008", 4, "[[1,2],[3,4]]"), gameRow("esf034", 3, "null"), gameRow("esf034", 100, "[[1,2]]"), gameRow("esf034", 5, "[[1,2]]"), gameRow("esf016", 7, "[[1,2]]"), gameRow("esf016", 9, "[[1,2]]"), gameRow("esf099", 0, "[[1,2]]"), gameRow("esf099", 1, "[]") }) + "]}");
+            RandomOutfit dhalsim5 = RandomList.Outfits(game, "esf008").Single(o => o.Game && o.CostumeNo == 4);
+            Require(numbers("esf008") == "0,1,2,4" && dhalsim5.Name == "Outfit 5" && dhalsim5.ColourCount == 2 && numbers("esf034") == "0,1,3,5" && numbers("esf016") == "0,1,2,3,4,7" && numbers("esf099") == "0,1"
+                && RandomList.Outfits(game, "esf034").Single(o => o.CostumeNo == 3).ColourCount == 10, "game outfits from game_swatches.json: Dhalsim " + numbers("esf008") + ", Arjun " + numbers("esf034") + ", Juri " + numbers("esf016") + ", a new fighter " + numbers("esf099"));
+            // Such an outfit saves and reads back; before, its place was dropped at the next Save
+            string beforeLily = File.ReadAllText(listPath);
+            List<RandomOutfit> lily = RandomList.Outfits(game, "esf012");
+            var lilyPlan = new RandomPlan(); lilyPlan.Items.Add(new RandomListItem { Outfit = lily.Single(o => o.Game && o.CostumeNo == 3), Repeat = 2 });
+            RandomList.Save(game, "esf012", lilyPlan, undo);
+            RandomPlan lilyBack = RandomList.Load(game, "esf012", RandomList.Outfits(game, "esf012"));
+            Require(lilyBack != null && lilyBack.Items.Count == 1 && lilyBack.Items[0].Outfit.CostumeNo == 3 && lilyBack.Items[0].Repeat == 2 && File.ReadAllText(listPath).Contains("\"game\":3"), "Lily's Outfit 4 in a saved list: " + File.ReadAllText(listPath));
+            File.WriteAllText(listPath, beforeLily); File.Delete(swatchFile);
+            File.WriteAllText(swatchFile, swatchBefore);
             // The window: the list's rows first, in its order; a colour click, + and a tick change it; a drag moves a row
             using (var form = new RandomListForm(game, "Juri", new[] { new KeyValuePair<string, string>("016", "Juri") }, null, null, delegate(string dir) { return new Dictionary<int, string> { { 0, "Juri Hat zz" } }; }))
             {
@@ -398,6 +422,47 @@ namespace SlotsInstaller
             Require(firstSave == "" && File.Exists(listPath), "a first list: no copy, the file written");
             RandomList.Restore(game, firstSave);
             Require(!File.Exists(listPath), "Undo of a first list left the file");
+        }
+
+        // The Random list window can be resized and opens at the size it was last closed with (view-settings.json)
+        private static void DamagedFiles(string root)
+        {
+            string dir = Path.Combine(root, "damaged"), game = Path.Combine(dir, "game"), costumes = Path.Combine(game, "reframework", "costume_mods");
+            Require(Installer.ListInstalled("").Count == 0, "no game folder");
+            Directory.CreateDirectory(Path.Combine(costumes, "Cammy", "Good")); File.WriteAllText(Path.Combine(costumes, "Cammy", "Good", "x.txt"), "x");
+            var skipped = new List<string>();
+            Require(Installer.ListInstalled(costumes, skipped).Count == 1 && skipped.Count == 0 && Installer.ListInstalled(costumes).Count == 1, "a good folder: " + String.Join(", ", skipped));
+            string link = Path.Combine(costumes, "Cammy", "Linked"); Directory.CreateDirectory(Path.Combine(dir, "elsewhere")); File.WriteAllText(Path.Combine(dir, "elsewhere", "x.txt"), "x");
+            if (Environment.OSVersion.Platform == PlatformID.Win32NT)
+            {
+                OutfitSetChecks.MakeJunction(link, Path.Combine(dir, "elsewhere"));
+                bool refused = false; try { Installer.ListInstalled(costumes); } catch (IOException) { refused = true; }
+                Require(refused && Installer.ListInstalled(costumes, skipped).Count == 1 && skipped.SequenceEqual(new[] { "Cammy\\Linked" }), "a linked folder beside a good one: " + refused + " " + String.Join(", ", skipped));
+                Directory.Delete(link);   // (the link alone)
+                string off = Path.Combine(game, "reframework", ".slotsloader-installer-disabled"), offLink = Path.Combine(off, "Linked");
+                Directory.CreateDirectory(off); OutfitSetChecks.MakeJunction(offLink, Path.Combine(dir, "elsewhere")); skipped.Clear();
+                Require(Installer.ListInstalled(costumes, skipped).Count == 1 && skipped.Count == 1, "a linked folder among the disabled outfits: " + String.Join(", ", skipped));
+                Directory.Delete(offLink);
+            }
+            Func<string, string> none = s => null;
+            Require(LibrarySearch.Parse("costume:\uFF11", none, false).Costumes.SequenceEqual(new[] { 1 }) && LibrarySearch.Parse("costume:1", none, false).Costumes.SequenceEqual(new[] { 1 }), "costume: and a full-width digit");
+            LibrarySearch.Parse("ryu c\uFF11", none, false); LibrarySearch.Compact("half an emoji \uD83D");
+            Require(UpdateCheck.ParseVersion("1.99999999999") == null && UpdateCheck.ParseVersion("1.2.3") == new Version(1, 2, 3, 0), "versions");
+            File.WriteAllBytes(Path.Combine(game, "re_chunk_000.pak.patch_99999999999.pak"), new byte[20]); File.WriteAllBytes(Path.Combine(game, "re_chunk_000.pak.patch_007.pak"), new byte[20]);
+            Require(LoaderCostumePak.Scan(game).Select(p => p.Number).SequenceEqual(new[] { 7 }), "patch paks");
+            string data = Path.Combine(game, OutfitOrder.DataRelative); Directory.CreateDirectory(data);
+            File.WriteAllText(Path.Combine(data, "registry.json"), "{\n  \"version\": 1,\n  \"slots\": [\n" + String.Join(",\n", new[] { "Plain", "L6 {NSFW}", "Q \\\" }" }.Select((name, i) => "    {\n      \"mod_id\": \"" + name + "\",\n      \"fighter\": 1,\n      \"fighter_dir\": \"esf001\",\n      \"original_costume_no\": 0,\n      \"new_costume_no\": " + (5 + i) + "\n    }")) + "\n  ]\n}\n");
+            Require(OutfitOrder.RegistrySlots(game, "esf001").SequenceEqual(new[] { 5, 6, 7 }), "braces in a name: " + String.Join(", ", OutfitOrder.RegistrySlots(game, "esf001")));
+            // An entry that names a size its data can't give: refused before that much memory is asked for
+            var stored = new byte[20011]; new byte[] { 0x28, 0xB5, 0x2F, 0xFD, 0, 0 }.CopyTo(stored, 0); int block = 20000 << 3 | 1; stored[6] = (byte)block; stored[7] = (byte)(block >> 8); stored[8] = (byte)(block >> 16);
+            Array.Resize(ref stored, 20009); stored[20008] = 7;
+            byte[] whole = Zstd.Decompress(stored, 20000); Require(whole.Length == 20000 && whole[19999] == 7, "a stored zstd block");
+            foreach (long size in new[] { -1L, 19999L, 20001L, 1L << 30, 1L << 33 })
+                try { Zstd.Decompress(stored, size); Require(false, "a zstd entry of " + size + " bytes"); } catch (InvalidDataException) { }
+            var flat = new byte[3000000]; byte[] small; using (var s = new MemoryStream()) { using (var d = new System.IO.Compression.DeflateStream(s, System.IO.Compression.CompressionMode.Compress)) d.Write(flat, 0, flat.Length); small = s.ToArray(); }
+            Require(PakIndex.Decompress(small, 1, flat.Length).Length == flat.Length, "a deflate entry far smaller than its data");
+            foreach (long size in new[] { 1000000L, 1L << 33 })
+                try { byte[] got = PakIndex.Decompress(small, 1, size); Require(size == 1000000 && got.Length == size, "a deflate entry of " + size + " bytes"); } catch (InvalidDataException) { Require(size != 1000000, "the start of a deflate entry"); }
         }
 
         private static void OutfitOrderCheck(string root)

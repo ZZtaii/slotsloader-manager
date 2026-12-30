@@ -112,6 +112,16 @@ namespace SlotsInstaller
             if (bytes.LongLength != e.Size) throw new IOException("Extracted file size mismatch: " + e.Path);
             return bytes;
         }
+        // The first `count` bytes of an entry of a ZIP or folder (30 Dec 2026: is it a song Play can play, MainFormMusic.cs).
+        internal byte[] ReadStart(string entry, int count)
+        {
+            SourceEntry e;
+            if (UsesSevenZip || !Entries.TryGetValue(entry,out e)) throw new IOException("Source entry disappeared: " + entry);
+            var bytes = new byte[(int)Math.Min(count,e.Size)]; int at = 0;
+            using (Stream input=OpenEntry(e)) for (int n; at < bytes.Length && (n = input.Read(bytes,at,bytes.Length - at)) > 0; ) at += n;
+            Array.Resize(ref bytes,at);
+            return bytes;
+        }
         internal Dictionary<string,byte[]> ReadManyBytes(IEnumerable<SourceEntry> entries, int limit)
         {
             List<SourceEntry> chosen = entries.GroupBy(e => e.Path,StringComparer.OrdinalIgnoreCase).Select(g => g.First()).ToList();
@@ -164,14 +174,27 @@ namespace SlotsInstaller
             LongPaths.Check(chosen.Select(f => Safety.Under(target,f.Asset.DestinationPath)));
             if (!folder && zip == null)
             {
-                string raw = Path.Combine(scratch,"r");
-                LongPaths.Check(chosen.Select(f => Safety.Under(raw,f.Asset.EntryPath)));
-                Directory.CreateDirectory(raw);
-                string list = Path.Combine(scratch,"entries.txt");
-                File.WriteAllLines(list,chosen.Select(f=>Entries[f.Asset.EntryPath].Original),new UTF8Encoding(false));
-                OperationContext.Report("Extracting selected files",0,chosen.Count);
-                string args = "x -y -spd -bso0 -bsp0 -scsUTF-8 " + ProcessUtil.Quote("-o"+raw) + " " + ProcessUtil.Quote("-i@"+list) + " -- " + ProcessUtil.Quote(Source);
-                try { if (SevenZipRun != null) SevenZipRun(SevenZip,args); else ProcessUtil.RunText(SevenZip,args); }
+                // 1.8: one unpacking for all the fighters of a mod that is going in as an outfit for each (FighterSplit.cs)
+                SharedExtraction shared = SharedExtraction.For(Source,ListingStamp);
+                Action<string,IList<string>> unpack = delegate(string to, IList<string> entries)
+                {
+                    string list = Path.Combine(scratch,"entries.txt");
+                    File.WriteAllLines(list,entries.Select(e=>Entries[e].Original),new UTF8Encoding(false));
+                    OperationContext.Report("Extracting selected files",0,entries.Count);
+                    string args = "x -y -spd -bso0 -bsp0 -scsUTF-8 " + ProcessUtil.Quote("-o"+to) + " " + ProcessUtil.Quote("-i@"+list) + " -- " + ProcessUtil.Quote(Source);
+                    if (SevenZipRun != null) SevenZipRun(SevenZip,args); else ProcessUtil.RunText(SevenZip,args);
+                };
+                if (shared != null && !shared.Extract(chosen.Select(f=>f.Asset.EntryPath).ToList(),unpack)) shared = null;
+                string raw = shared != null ? shared.Raw : Path.Combine(scratch,"r");
+                try
+                {
+                    if (shared == null)
+                    {
+                        LongPaths.Check(chosen.Select(f => Safety.Under(raw,f.Asset.EntryPath)));
+                        Directory.CreateDirectory(raw);
+                        unpack(raw,chosen.Select(f=>f.Asset.EntryPath).ToList());
+                    }
+                }
                 catch (Exception ex)
                 {
                     if (ex is OutOfMemoryException || !keepPartial) throw;
@@ -193,7 +216,7 @@ namespace SlotsInstaller
                             if (new FileInfo(src).Length != f.Asset.Size) throw new IOException("Extracted file size mismatch: " + f.Asset.EntryPath);
                             string dst = Safety.Under(target,f.Asset.DestinationPath);
                             lock (gate) Directory.CreateDirectory(Path.GetDirectoryName(dst));
-                            File.Move(src,dst);
+                            if (shared == null) File.Move(src,dst); else if (FighterSplit.OfOne(f.Asset.DestinationPath)) { shared.Taken(f.Asset.EntryPath); File.Move(src,dst); } else File.Copy(src,dst);
                             string sha; using (var input=File.OpenRead(dst)) sha=Transfer(input,Stream.Null,Entries[f.Asset.EntryPath],f.Asset.Size,true);
                             lock (gate) done(f,sha);
                         }

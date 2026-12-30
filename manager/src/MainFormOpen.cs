@@ -65,7 +65,7 @@ namespace SlotsInstaller
         {
             UndoOnWorkStart();   // as every Work: a new action ends the previous Undo
             var cancel = new CancellationTokenSource(); openCancel = cancel; loadingPath = path; packageLoading = true;
-            busy = true;
+            StopMusic(); busy = true;
             if (hoverTimer != null) { hoverTimer.Stop(); hoverNode = null; }
             UpdateInstallButton();
             // 17 Nov 2026 (the user: "if I do click another mod, it shows up late", with the old mod still on screen): a read

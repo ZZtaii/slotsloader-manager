@@ -2,8 +2,124 @@
 
 ## Next
 
-- Linux: Save space (30 Dec 2026). Off until ticked; no one-time card. Slotsloader puts a file with the same head, size and dates over the texture, whose rest is a hole (docs/MANAGER_CONTRACT.md, Linked outfits, under Wine and Proton). The Manager knows such a file by its own mark, asks Linux how much a file holds, locks `linux_outfits.lock` against SF6's own prefix, and takes a library that isn't mounted for that, not for deleted mods. Tested under Wine, not yet in SF6 on a player's PC.
+### Linux 1.8 (31 Dec 2026)
+
+- `main` with Windows 1.8 merged into the Linux branch. What differs there:
+  - Folders are chosen in the folder tree as before (`FolderPicker.cs`): Wine's version of Explorer's folder window opens inside the folder, and its
+    Open button does nothing until a folder in it is chosen.
+  - The start page's **Replace original** card says how to move from another manager by hand, without the Migrate button (`MigrationOffered`).
+  - Hovering **Game running** names the program Linux found (`host.py`, `game_path`): Wine lists only the programs of its own prefix.
+  - The round choices under **Other players see your extra outfits as** are drawn dark; Wine draws white discs (`LinuxControls.PaintRadio`).
+  - Drawn signs (`TypedMarks.cs`) stay the real ones where Inter lacks them; only plain text gets the near ones (`Lang.Drawn`).
+  - World Tour choices are written only after Linux checked the path, as every file in the game folder (`WorldTourMasters.Write`).
+- Save space is offered once on Linux too (`MainFormSpaceOffer.cs`), so that players can try it: the card says that it is new there, that nobody tried it in
+  the game yet, and how to turn it off. Only with a Slotsloader that empties files on Linux, a drive that can do it and 100 MB to save. It never starts on by
+  itself (`OutfitLinks.StartsOn`).
+- `LinuxVisualChecks.cs` also captures the Save space card, the start page, the Installed filters, World Tour, Random, Presets, Load order and the folder window.
+
+### Linux: the Manager's part of Save space (30 Dec 2026)
+
+- Off until ticked; the one-time card came with 1.8. Slotsloader puts a file with the same head, size and dates over the texture, whose rest is a hole (docs/MANAGER_CONTRACT.md, Linked outfits, under Wine and Proton). The Manager knows such a file by its own mark, asks Linux how much a file holds, locks `linux_outfits.lock` against SF6's own prefix, and takes a library that isn't mounted for that, not for deleted mods. Tested under Wine, not yet in SF6 on a player's PC.
   Review: "off" holds the lock until the lists are gone; a file Windows emptied is known by its zeros in a copied game folder; a card that is out is said to be out; one unreadable texture no longer stops the look at the other outfits.
+
+### 1.8, second round: pages, speed, songs of the game (30 Dec 2026)
+
+- After the user tried 1.8: no repaint under a mouse that only moves (`HoverPaint.cs`), one repaint for a page or tab change (`OneRepaint.cs`), one **Filters**
+  button on Installed, names and new icons on its toolbar, ticks and arrows drawn instead of typed (`TypedMarks.cs`), start pages with one next step.
+- REPLACES lists every mod that changes the same outfit and scrolls; mods that share no file are left out there and in the Report.
+- Faster start (`MainForm.RefreshLibrary`): the scan begins while the window is drawn, reads the library, the outfits and the game's files side by side, and
+  parses `replace-state.json` once (`ReplaceReadOnce.cs`; `ReadFresh` for what writes it). `StartTimes.cs` logs each start.
+- Installed opens without reading when nothing changed (`InstalledStamp.cs`: names, sizes and dates of what it shows).
+- A stage mod that brings a REFramework script is a stage (`ModCategories.StageWithScript`).
+- **Play** for an option that only names one of the game's songs (`GameSongs.cs`): from the game's paks, or the loose file of a replacement.
+
+### Save space on Linux: the loader's part (30 Dec 2026)
+
+- Slotsloader empties linked outfits' textures under Wine and Proton too, by a small file swapped in (docs/MANAGER_CONTRACT.md, under Wine and Proton).
+  The box is in the Linux Manager only once that branch has it. Tested under Wine with made-up outfits, not in SF6 on Linux yet.
+- This Manager knows a texture that was emptied on Linux by its mark (`OutfitLinks.MarkedOnLinux`), for a game folder that was copied from there, and finds
+  its bytes in the pak by path, size and SHA-256 when the dates are others, the pak's own too. It took such files for real ones before, and let the pak go.
+  It needs one of the outfit's two lists for that; with both lost only Slotsloader knows, and leaves the outfit out.
+
+### 1.8: easier to find, less to read (30 Dec 2026)
+
+- Extra outfits for several fighters (the user, of a RAR with one pair of boots for nine fighters: "for rar mods which have multiple characters,
+  they can't be installed as extra"). ZIP and folders had the same limit. `FighterSplit.cs`: the files say whose each option is, and the mod goes
+  in as an outfit for each; an uninstall takes them one by one. Options of two fighters are never alternatives of one another, also when they share a
+  texture. Recipes, Add to outfit, the queue and the CLI take one fighter's part.
+- RAR and 7Z: one unpacking serves every fighter and option of an install (`ArchiveSource.cs`).
+- New costumes in the Random list (the user: "ideally we can detect these every new update"). Lily, Ed and E. Honda Outfit 4 are in the tables,
+  Dhalsim's Outfit 5 too; costumes newer than the Manager come from the game itself (`GameReference.LoadTables`, `CostumesOf`).
+- Portrait mods (the user, with Arjun's comic art RAR): their art on the Filters tiles, installed or picked with **Use its portraits here**
+  (`PortraitMods.cs`, `MainFormPortraits.cs`). Tiles are shorter and their size is the user's (slider, Ctrl + wheel).
+- Panes and windows (the user: "make the 2nd pane resizable too", "random outfits window resizable and remember its size", "recipe window too"):
+  `PaneSplit.cs` for the options | details gap, `RememberedSize.cs` for the list windows (`Data\window-sizes.json`).
+- Better use of space (the user, on Load order and the details column: "its fine if the file name gets cut"): Load order has one line per outfit;
+  the picture starts beside the mod's name and is as tall as its shape asks for, and the description gets the rest (`ShareInspectorHeight`).
+- Hovering **Game running** names the program found, with its folder (the user). `SystemProcessProbe.PathOf` asks with the least right, so it also
+  works for a game started as administrator; without an answer it is the program's name.
+- The options list scrolls itself (the user: "can 2nd pane scroll bar be hidden when not in use"): `OptionTree` is no longer a `ScrollableControl` and shows the
+  details column's thumb (`ScrollThumb`) while it scrolls, when a long list opens and at its right edge. A press beside the thumb pages, it ticks nothing.
+- Tried and taken back: rows that follow a short description up (the user: "not happy with that"). INSTALL AS stays at the bottom.
+- Folder fields use Windows' own folder window, take a pasted path and dropped folders (`FolderPicker.cs`, `MainFormFolders.cs`).
+- The Assistant is out of the public builds (the user: "not many use the feature anyway"): `build.ps1 -Assistant` still makes one.
+
+### Random outfits online, extra stages (30 Dec 2026)
+
+The first two come from the user's random-outfit-fixes ZIP (made on 1.7), merged into 1.8 and changed where 1.8 already had an answer.
+
+- What others see: Outfit 2, 3 and 4 stand beside Outfit 1 and DriveTech, the notice under them (the user: "with a notice that if you don't own these - it
+  won't work"). The Slotsloader sends Outfit 1 for a fighter whose outfit the account doesn't own. They are offered only when the installed Slotsloader
+  knows them (`LoaderFlags.OthersSeeMark` in its DLL); an older one takes them as Outfit 1. Command line: `loader-flags --others-see outfit1..outfit4|drivetech|random`.
+- Random online (a player's report: opponents in a Custom Room see Outfit 1): the profile the server holds is not sent again between sets. The plugin can
+  ask for it (`"resend_profile"` in its settings.json, `plugin/README.md`): on with Random below, else **off** until a test with two PCs. No switch in the Manager.
+- Random list: the ZIP joined its own tables; 1.8's `GameReference.CostumesOf` stays (it knows Ed's and E. Honda's Outfit 4 too). A game outfit from
+  number 6 on is listed unless an extra outfit has the number. Window sizes: `RememberedSize` takes over two ideas for every window: only the side the
+  user changed is kept (a smaller display no longer overwrites the width chosen on a large one), and a resize before maximizing counts.
+- Extra stage lost with a mod that skips to Training (the user, issue 10): the loader waits 20 s before it hooks the stage files, so tools that look for
+  the same function find it first. A quick start reached Training before that. The first stage about to load ends the wait now (`stage_slots_mark`).
+- A short description leaves the spare room to the picture's box, as in 1.7 (the user: "for mods with small descriptions ... return to older layout"); a long one keeps
+  the room. INSTALL AS does not move. The text's line is measured like the text itself: `Font.Height` is the main screen's scale.
+- Random for what others see (the user, of the row above: "didn't we build a random option for this", "maybe allow to set probabilities too"): the sixth
+  choice, and with it a count per outfit (`CountPill.cs`, the Random list's own pill) that writes `online_outfit_chances`. Extra outfits can't be
+  drawn: another player's game only has the game's own.
+- The resend asked for the wrong thing until this day: `RequestUpdateFighterProfile` sends no outfit. It is the game's own `UploadData` now. Still not proven online.
+- Back to Outfit 1 when anything fails (the user: "if anything doesn't work out or there's issues, fall back to outfit 1", "both player and enemy"): the
+  player's fighter is built in the outfit the match holds, whose files the game loads itself, and that character is on Outfit 1 from the next battle
+  on (`to_outfit1`, `plugin/README.md`); the opponent keeps the outfit they chose. A World Tour master that can't be made keeps Outfit 1.
+- A review of all of it before the merge found, among others: joint files most official outfits name for matches only, arrow keys that changed the counts,
+  an install for every fighter that could lose a part, an older preset shown as in use, Play missing for large sound banks from a ZIP.
+- World Tour masters (the user: "installing an outfit mod so it only replaces the world tour master?", after two test mods for Chun-Li "Build it"): the globe
+  beside Random list, a drop-down per World Tour fighter (Ryu to Ingrid, the last one added there; the user), with the game's own outfits, owned or not (the user: "its giving
+  clothing to a npc"), then the extra ones; Outfit 1 as the start. `WorldTourMasters.cs` writes `manager_masters.json`; the loader
+  (`master_prefab.hpp`, `dress_masters`) makes the master's prefab at each build. Needs Slotsloader 1.47.1.5. Tested offline with 40 real outfits of
+  13 fighters, made from Outfit 1 to 5, and all 105 official ones of the 30 masters.
+- Masters that fell apart in the game (the user, 30 and 31 Dec 2026: Manon's cuffs, Ryu with the Sakura mod): a match gives an outfit its own skeleton, joint files
+  and Havok cloth, the master's prefab kept Outfit 1's. The loader writes them in now (`master_rsz.hpp`), and also makes the master of a replacement of Outfit 1
+  that stands on another fighter's skeleton, which nobody chose (`find_swapped_masters`). Both seen fixed in the game.
+- No extra stage in World Tour: it loads stage 0's files, and no battle hook runs there, so Training's extra stage stayed on.
+  `pre_world_tour` (plugin `stages.cpp`) puts every stage back when World Tour starts. A precaution: World Tour's missing effects and
+  sounds, the reason it was made, came from the user's own 120 fps mod.
+- The ZIP's online fix never saw a set end: it looked up `OnlineMatchFlowMap.onEnd` with no parameters, the game's has three. Found in the user's log.
+- Extra stages that clash with what replaces their stage (the user: Dotonbori at Night, Mass Effect Coast, Moonlit Wilderness): they bring the Training
+  Room's mesh and lights but not its scene, props or music, so the replacement's showed in them. An extra stage that is a place of its own gets the game's
+  own files for what it doesn't bring (`replaced_stage_files`, variants.tsv "O" lines). Cameras stay (a camera mod changes every stage on purpose),
+  a stage whose music alone is replaced keeps that music.
+- Stage music (the user: "if its easy to preview the bgm then that could be cool"): **Play** beside an option's name (`MainFormMusic.cs`, `SongPlayer.cs`),
+  decoded by `WwiseAudio.cs`: within one 16-bit step of vgmstream on the 19 songs of the user's stage mods. Not for songs inside a `.pak`.
+
+### Damaged files and odd names (29 Dec 2026)
+
+- The user: "improvements in costume detection logic and fallbacks that ensure no crashes happen without any regressions or slowdowns".
+  Reproduced with damaged files, then fixed; a good file takes the same path as before:
+  - one linked (or vanished) folder in costume_mods emptied the whole Mod library and the Installed page. It is left out there and named in the
+    status line (`Installer.ListInstalled` with a list), among the disabled outfits too; installs, presets and the command line still refuse it;
+  - with no game folder chosen the library showed an error in place of the mods;
+  - a full-width digit in the search box ("c１", a Japanese or Chinese keyboard) threw, and again at every start, as the search is kept;
+  - settings.json cut short stopped the start with a raw JSON error: the line that says what to do shows;
+  - a made-up size in any patch pak asked for gigabytes (`PakIndex.Inflate`, `Zstd.Decompress`), which stopped installs of other mods.
+    A size its data can't give is refused first (zstd: added up from the block headers);
+  - an outfit named with `{` or `}` was missing from Load order; a broken colour file stopped a repair; version and patch numbers too long.
 
 ### Effects on extra outfits, More, Slotsloader 1.47.1 (28 Dec 2026)
 

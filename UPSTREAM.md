@@ -12,11 +12,11 @@ the public repository and the source from the same tag in the private one.
 
 Synced to: `2f6b00a2bbfa999b495b870645f33208a191e8aa` (release `v1.78.7`).
 
-**The Manager's loader (28 Dec 2026).** `dependencies.json` offers Managers the carried pre-release `slotsloader-v1.47.1.4-fixes`
-(Slots Loader 1.47.1.4) and Native Core 0.9.92 of v1.78.5.
+**The Manager's loader (30 Dec 2026).** `dependencies.json` offers Managers the carried pre-release `slotsloader-v1.47.1.5-fixes`
+(Slots Loader 1.47.1.5) and Native Core 0.9.92 of v1.78.5.
 
-1.47.1.4 is Wael's 1.47.1 zip of v1.78.7, slimmed,
-with its own `amd_ags_x64.dll` and `modinfo.ini` saying 1.47.1.4. The Manager 1.7 zip carries it too. The DLL is
+1.47.1.5 is Wael's 1.47.1 zip of v1.78.7, slimmed,
+with its own `amd_ags_x64.dll`, `SF6_CostumeSlotsNative.dll` and `modinfo.ini` saying 1.47.1.5. The Manager 1.8 zip carries it too. The DLLs are
 built from the source here, which is v1.78.7 plus these changes that are **not in the suite** (how they work: docs/MANAGER_CONTRACT.md):
 
 - Borrowed physics, `costumes/loader/loader_core.cpp` (`borrow_parts`, `LOADER_PAK_ID`), carried since 1.42.0.2. An outfit that
@@ -26,6 +26,21 @@ built from the source here, which is v1.78.7 plus these changes that are **not i
 - VFX on extra outfits (`SF6-OUTFIT-EFFECTS-1`, `outfit_vfx`, `stages/loader/vfx_mods.*`).
 - Textures a mod names and does not bring are filled in (`SF6-FILLS-TEXTURES-1`); textures outside `product/`; each outfit its own copy
   of the mod's private textures; broken texture size tables repaired.
+- New in 1.47.1.5 (30 Dec 2026): from the user's random-outfit-fixes ZIP, damaged mods left out alone and settings files
+  written whole (`loader_core.cpp`, `patch.cpp`, `common/pak.*`); in the **plugin** Outfit 2 to 4 and Random with chances for "Outfit Others See"
+  (`SF6-OTHERS-SEE-OUTFITS-2`), `"resend_profile"` (off without Random), Random lists read only after the login, locked type lookups (`plugin/src/`, `locale/`, `words_table.inc`, tests). The zip needs
+  our own build of `SF6_CostumeSlotsNative.dll` too, no longer Wael's. The plugin does not build from this repository alone: it includes
+  `traininglab/src/ranges_table.hpp` of the suite, which is not copied here.
+- Extra stages (1.47.1.5): the hook goes in when the first stage loads instead of after 20 s (`stage_redirect.cpp` `g_stage_loads`), and the game's own
+  files under a mod that replaces the stage (`stage_loader.cpp` `replaced_stage_files`), and every stage plain in World Tour (plugin `stages.cpp`
+  `pre_world_tour`). All are of use to the suite.
+- Save space on Linux (`SF6-LINKED-LINUX-1`, 1.47.1.5): under Wine and Proton a big texture is swapped for a small file with a mark
+  and a hole, and a lock file is shared with the Manager. `common/hollow_file.hpp`, `common/pak.cpp` (`commit_update`), `loader_core.cpp` (`linked_*`,
+  `LinuxLock`), `loader_core.hpp`, `proxy/slots_proxy.cpp`, test `common/tests/hollow_linux_test.cpp`. Not tried in SF6 on Linux yet.
+- The face file a swap names in its texture pack's folder (`FacialBlend_UV.gpbf`, 1.47.1.5): `fill_missing_buffers` in `loader_core.cpp`,
+  `mdf2_buffer_bindings` and `mdf2_rebind_buffers` in `patch.*`. Manager mode only. Of use to the suite.
+- World Tour masters (`SF6-WORLD-TOUR-MASTER-2`, 1.47.1.5): `costumes/loader/master_prefab.hpp` and `master_rsz.hpp` (new) and `load_manager_masters`, `dress_masters` in
+  `loader_core.cpp`. Manager mode only.
 - File properties for `amd_ags_x64.dll`: `proxy/slots_proxy.rc` and its two lines in `build.bat`. They must never describe the
   file as AMD's library ("AMD GPU Services"): the Manager tells the game's own file apart by that text.
 
@@ -40,7 +55,7 @@ The sync treats v1.78.7 as done (a carried build: the approved pre-release's tag
 release is synced as always, with `dependencies.json` moving to it in its pull request.
 
 The paths in [.github/upstream-paths.txt](.github/upstream-paths.txt) are byte for byte that commit, except
-`costumes/loader/loader_core.cpp`, `patch.cpp`, `patch.hpp`, `common/pak.cpp`, `pak.hpp`, `stages/loader/vfx_mods.cpp`, `vfx_mods.hpp`,
+`costumes/loader/loader_core.cpp`, `loader_core.hpp`, `patch.cpp`, `patch.hpp`, `common/pak.cpp`, `pak.hpp`, `hollow_file.hpp`, `proxy/slots_proxy.cpp`, `stages/loader/vfx_mods.cpp`, `vfx_mods.hpp`,
 `docs/MANAGER_CONTRACT.md`, `build.bat` and the added `proxy/slots_proxy.rc` (above):
 
 - the Slots Loader: `costumes/`, `plugin/`, `common/`, `proxy/`, `stages/`, `updater/`, `tools/`, `packaging/`,

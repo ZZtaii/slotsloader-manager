@@ -340,7 +340,9 @@ namespace SlotsInstaller
             // M8: the Assistant sees the boxes the window has, with the installed ones ticked
             g.Install(g.Suite, Id("color")); g.Write(ModSuite.OnlineJson, "{\"disable_online\": true}"); var config = new AppConfig { GameRoot = g.F.Game, Libraries = new List<string>(), SevenZipPath = "" }; ModPackage seen = ModSuite.Offer(PackageReader.Load(g.Suite, ""), g.Engine);
             Require(seen.Find(ModSuite.LoaderId) == null && new HashSet<string>(Composer.DefaultSelection(seen, true)).SetEquals(new[] { Id("color"), ModSuite.OfflineId }), "its defaults: " + String.Join(",", Composer.DefaultSelection(seen, true)));
+#if ASSISTANT
             ModPackage told = new AssistantWorkspace(config, new AssistantSettings()).Package(entry); Require(told.Suite.Offline == true && told.Find(ModSuite.LoaderId) == null && told.Find(ModSuite.CoreId) == null, "the Assistant's boxes are not the game's");
+#endif
         }
         private static void Require(bool condition) { Require(condition, "not as expected"); }
 

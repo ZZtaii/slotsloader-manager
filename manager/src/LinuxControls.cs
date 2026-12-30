@@ -79,6 +79,13 @@ namespace SlotsInstaller
             text = new Rectangle(right ? area.Left : mark.Right + gap, area.Top, Math.Max(0, area.Width - size - gap - 2), area.Height);
         }
 
+        internal static void RadioLayout(RadioButton box, out Rectangle mark, out Rectangle text)
+        {
+            int size = Math.Min(DpiMetrics.Px(box, 13), Math.Max(0, box.ClientSize.Height - 2)), left = box.Padding.Left + 2, gap = DpiMetrics.Px(box, 6);
+            mark = new Rectangle(left, (box.ClientSize.Height - size) / 2, size, size);
+            text = new Rectangle(mark.Right + gap, 0, Math.Max(0, box.ClientSize.Width - mark.Right - gap - box.Padding.Right), box.ClientSize.Height);
+        }
+
         private sealed class NativeSkin : NativeWindow
         {
             private readonly Control control;
@@ -222,8 +229,39 @@ namespace SlotsInstaller
                 finally { graphics.SmoothingMode = smoothing; graphics.PixelOffsetMode = offset; }
             }
 
+            // 1.8 (six choices of what others see): Wine draws the round ones as white discs
+            private void PaintRadio(RadioButton box, IntPtr suppliedDc)
+            {
+                if (painting || box.Appearance != Appearance.Normal || box.IsDisposed || !box.Visible) return;
+                painting = true;
+                try
+                {
+                    using (Graphics g = suppliedDc == IntPtr.Zero ? box.CreateGraphics() : Graphics.FromHdc(suppliedDc))
+                    {
+                        g.SetClip(box.ClientRectangle, CombineMode.Intersect);
+                        FillSolid(g, box.BackColor, box.ClientRectangle);
+                        g.SmoothingMode = SmoothingMode.AntiAlias;
+                        Rectangle mark, text; RadioLayout(box, out mark, out text);
+                        if (mark.Width < 4) return;
+                        bool offered = box.Enabled && box.AutoCheck;
+                        using (Brush fill = new SolidBrush(box.Checked && offered ? Palette.Accent : Palette.Raised)) g.FillEllipse(fill, mark);
+                        using (Pen pen = new Pen(offered ? Palette.Muted : Palette.Border)) g.DrawEllipse(pen, mark);
+                        if (box.Checked) { int inset = Math.Max(3, mark.Width * 3 / 10); using (Brush dot = new SolidBrush(offered ? Palette.Background : Palette.Muted)) g.FillEllipse(dot, Rectangle.Inflate(mark, -inset, -inset)); }
+                        TextFormatFlags flags = TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding | (box.UseMnemonic ? 0 : TextFormatFlags.NoPrefix);
+                        TextRenderer.DrawText(g, box.Text, box.Font, text, box.Enabled ? box.ForeColor : Palette.Muted, flags);
+                        if (box.Focused && text.Width > 2 && text.Height > 4)
+                        {
+                            int wide = Math.Min(text.Width, TextRenderer.MeasureText(g, box.Text, box.Font, Size.Empty, flags).Width + 4);
+                            using (Pen pen = new Pen(Palette.Muted) { DashStyle = DashStyle.Dot }) g.DrawRectangle(pen, new Rectangle(text.X - 2, text.Y + 2, wide, text.Height - 5));
+                        }
+                    }
+                }
+                finally { painting = false; }
+            }
+
             private void PaintCheckBox(IntPtr suppliedDc)
             {
+                var radio = control as RadioButton; if (radio != null) { PaintRadio(radio, suppliedDc); return; }
                 var box = control as CheckBox;
                 if (painting || box == null || box.Appearance != Appearance.Normal || box.IsDisposed || !box.Visible) return;
                 painting = true;

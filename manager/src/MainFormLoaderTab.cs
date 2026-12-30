@@ -76,11 +76,13 @@ namespace SlotsInstaller
             // The loader's own game setting "Outfit Others See", set here so its row need not be added to the game's menus.
             // The change is written to the game folder once (LoaderFlags.WriteOthersSee).
             Label othersCaption = Caption("OTHER PLAYERS SEE YOUR EXTRA OUTFITS AS"); othersCaption.Name = "settingsOthersSeeCaption"; add(othersCaption);
-            var others = new TableLayoutPanel { Height = OptionRow, ColumnCount = 2, RowCount = 1, Margin = Padding.Empty, Padding = Padding.Empty, Name = "settingsOthersSeeRow" };
-            others.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50)); others.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
-            others.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
-            string[] seen = { LoaderFlags.OthersSeeOutfit1, LoaderFlags.OthersSeeDriveTech };
-            settingsOthersSee = new RadioButton[seen.Length];
+            string[] seen = LoaderFlags.OthersSeeChoices;
+            // 30 Dec 2026: Random is the sixth, so two rows of three; with it, how often each outfit comes up stands beside that outfit
+            const int across = 3;
+            var others = new TableLayoutPanel { Height = 2 * OptionRow, ColumnCount = 2 * across, RowCount = 2, Margin = Padding.Empty, Padding = Padding.Empty, Name = "settingsOthersSeeRow" };
+            for (int i = 0; i < across; i++) { others.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 17.5f)); others.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f / across - 17.5f)); }   // the chance close to its own outfit, a gap before the next
+            others.RowStyles.Add(new RowStyle(SizeType.Percent, 50f)); others.RowStyles.Add(new RowStyle(SizeType.Percent, 50f));
+            settingsOthersSee = new RadioButton[seen.Length]; settingsOthersSeeChances = new CountPill[LoaderFlags.OthersSeeDrawn];
             for (int i = 0; i < seen.Length; i++)
             {
                 string value = seen[i];
@@ -88,9 +90,32 @@ namespace SlotsInstaller
                 radio.CheckedChanged += delegate { if (radio.Checked) SaveOthersSee(value); };
                 radio.MouseEnter += delegate { ShowLoaderPreview(LoaderMenu.OthersSeeId); };
                 radio.Enter += delegate { ShowLoaderPreview(LoaderMenu.OthersSeeId); };
-                settingsOthersSee[i] = radio; others.Controls.Add(radio, i, 0);
+                // The arrows go from choice to choice: Windows' own way takes the chances between them for choices and changes a count
+                int place = i;
+                radio.PreviewKeyDown += delegate(object s, PreviewKeyDownEventArgs e) { if (ArrowStep(e.KeyCode) != 0) e.IsInputKey = true; };
+                radio.KeyDown += delegate(object s, KeyEventArgs e)
+                {
+                    int step = ArrowStep(e.KeyCode); if (step == 0) return;
+                    e.Handled = true;
+                    for (int k = 1; k < settingsOthersSee.Length; k++)
+                    {
+                        RadioButton to = settingsOthersSee[(place + step * k + settingsOthersSee.Length * k) % settingsOthersSee.Length];
+                        if (!to.AutoCheck) continue;   // not offered
+                        to.Focus(); to.Checked = true; return;
+                    }
+                };
+                settingsOthersSee[i] = radio; others.Controls.Add(radio, 2 * (i % across), i / across);
+                if (i >= settingsOthersSeeChances.Length) continue;
+                var pill = new CountPill { Anchor = AnchorStyles.Left, Margin = Padding.Empty, Visible = false, Name = "settingsOthersSeeChance_" + i, AccessibleName = "How often " + value + " comes up" };
+                pill.ValueChanged += delegate { SaveOthersSeeChances(); };
+                pill.MouseEnter += delegate { ShowLoaderPreview(LoaderMenu.OthersSeeId); };
+                pill.Enter += delegate { ShowLoaderPreview(LoaderMenu.OthersSeeId); };
+                settingsOthersSeeChances[i] = pill; others.Controls.Add(pill, 2 * (i % across) + 1, i / across);
             }
-            add(others); add(Rhythm.Gap(Rhythm.AfterAction));
+            add(others);
+            // 29 Dec 2026 (the user: "with a notice that if you don't own these - it won't work"): always in view, under the choices
+            settingsOthersSeeNote = new NoteLabel { Height = 22, ForeColor = Palette.Muted, Font = Palette.Small, Name = "settingsOthersSeeNote" };
+            add(settingsOthersSeeNote); add(Rhythm.Gap(Rhythm.AfterAction));
             Label otherCaption = Caption("OTHER SETTINGS"); otherCaption.Name = "settingsOtherCaption"; add(otherCaption);
             // 25 Dec 2026 (OutfitLinks.cs): saves about as much space as the installed extra outfits' big textures take
             settingsKeepOnce = new CheckBox { Text = LinkedOutfitsLabel, Dock = DockStyle.Fill, Margin = Padding.Empty, ForeColor = Palette.Text, Font = Palette.Small, Padding = new Padding(2, 0, 0, 0), Name = "settingsKeepOnce", AccessibleName = LinkedOutfitsLabel, AccessibleDescription = LinkedOutfitsAbout };
@@ -109,6 +134,7 @@ namespace SlotsInstaller
             return panel;
         }
 
+        private static int ArrowStep(Keys k) { return k == Keys.Right || k == Keys.Down ? 1 : k == Keys.Left || k == Keys.Up ? -1 : 0; }
         // More: closed at every start. Closed, it says how many of its options are on, so none is on unseen.
         private FlatButton settingsGameMore;
         private Control settingsGameMoreGrid;
@@ -164,7 +190,6 @@ namespace SlotsInstaller
         private void ShowLoaderTab()
         {
             foreach (Control c in settingsGeneralParts) c.Visible = false;
-            if (settingsSubtitle != null) settingsSubtitle.Visible = false;
             settingsReplacePanel.Visible = false;
             HideAboutTab();
             settingsLoaderPanel.Visible = true; settingsLoaderPanel.BringToFront();

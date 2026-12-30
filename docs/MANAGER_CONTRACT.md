@@ -37,6 +37,8 @@ contract `N - 1` unless this page says otherwise.
 3. **New outfits are numbered after the highest number in use** for their fighter (a later install is listed
    last instead of filling a gap a removed mod left); gaps are filled only once the last reserved number is taken.
    An outfit already in `registry.json` keeps its number (saved choices, colours, replays name outfits by number).
+   After a build that had to leave a damaged pak or archive out, `registry.json` has a `"held"` list beside `"slots"`, with the same
+   fields: numbers kept for outfits that are not in the pak now. Nothing else reads it; the next build with every mod readable drops it.
    **What the game shows** (loader `2026-11-07-outfit-labels`): the text of an extra outfit in the game's own lists is its mod's
    label (`outfits.json`'s `label`, without control characters and `<` `>`), through one name message per slot in the pak's
    `fightercostumemessage.msg.21`; "Outfit V" when it has none. Only that text changes: `slot` here, `outfits.json`'s `name`,
@@ -171,6 +173,11 @@ Everything of contract 1, and:
      for the fighter, when it has two or more of them (an add-on worn without its main file); what the game binds there to show nothing.
      All or none: with one that has no stand-in the part is rebuilt as before. Files that come into the slot are in its `fill/` folder. The
      log names each. `SF6-FILLS-TEXTURES-1` in the DLL tells the Manager, which then asks for no texture pack for an extra outfit;
+   - **the face file nobody ships** (30/12/2026). A face's material also names a small file that is no texture (`FacialBlend_UV.gpbf`,
+     where the wrinkles go). robhal's swaps name it in the texture pack's folder too, and without the pack that link led nowhere. It is
+     bound (`fill_missing_buffers`) to the mod's own file of that path or name, else the game's of that name
+     (`esf028/C02/00/esf028_000_00_FacialBlend_UV` is the game's in `esf028/000/00/`), else the one the game binds to a face without
+     wrinkles. A link that finds its file, an installed pack's too, stays as it is;
    - **texture tables with levels left out** (28/12/2026, every mode). A texture whose table has wrong sizes for its small levels and
      names fewer levels than the file holds is repaired when the levels down to 1x1 fill the file exactly (`texture_mip_check`);
      before, the part that used it was replaced by the original costume's;
@@ -199,6 +206,25 @@ Everything of contract 1, and:
      fingerprint (not its bytes: the same names written again rebuild nothing); no file, or one that names nothing,
      adds nothing to it. Another format or no JSON: one WARN, the mods' own names. The log lists each renamed outfit
      and each name that matched nothing in the build;
+   - **World Tour masters** (any layout). The Manager writes `SF6_Costumes_Data/manager_masters.json`, whole, UTF-8, and removes
+     it when no master is given an outfit: `{ "format": "sf6-manager-masters-1", "masters": [ { "fighter_dir": "esf004",
+     "source": "<path below reframework/costume_mods, with />", "outfit": "<variant label>" } ] }`, one entry per fighter.
+     `source` and the label compare as in `manager_names.json`; a mod with one outfit for that fighter is taken whatever its
+     label. Or one of the game's own outfits, which every install has the files of: `{ "fighter_dir": "esf004", "costume": 3 }`
+     (its number: 1 = Outfit 2, 4 = DriveTech); a pak is then made without any extra outfit too. That fighter's World Tour master wears the outfit: its prefab
+     (`product/model/npc/prefab/npc0 l/npc0<number>_00.pfb`, Outfit 1's look; the second look is left alone) is made at each
+     build from the game's own, under a replacement too, by naming the files the outfit's match scene names (models, colours,
+     chains, cloth), the skeleton of the fighter prefab that scene starts from (a costume can stand on another fighter's) and, part by part, the
+     joint files and the Havok cloth the match gives it: entries the master's prefab lacks are added, ones the outfit has not are taken out
+     (`master_rsz.hpp`; a prefab it cannot write again byte for byte is left with its own entries). One of the game's own outfits under a
+     replacement is read as the replacement has it. Without a choice for a fighter one case is made too: a replacement of Outfit 1 whose match
+     scene stands on another skeleton (Sakura as Ryu Outfit 1) and that brings no prefab for the master; the master is made from that scene, and
+     the fingerprint holds the replacement (`find_swapped_masters`). A name of another length than the prefab's (Luke's materials, some of his
+     chains) is given as a copy of the file under a name that fits, one the game has not. The prefab is the one file written at a path of the game's for an
+     outfit, and only when asked; Outfit 1 and its replacements are untouched. `outfits.json` marks the outfit
+     `"world_tour_master": true`. A choice whose outfit is not in the build, or a master that cannot be made, keeps Outfit 1,
+     with a line in the log. What the file names is part of the pak fingerprint. The DLL holds the text
+     `SF6-WORLD-TOUR-MASTER-2`; one without it ignores the file;
    - **a costume options choice per outfit** (one outfit per variant): the outfits made from one mod each keep their
      own choice. In `costume_options.json` such an outfit's `mod` is `<the mod's key>#<its variant's label, lower
      case>` (the label `variants.json` gives it, its path below `costume_mods`: the same through a mod update), with a
@@ -238,7 +264,10 @@ Everything of contract 1, and:
 
      `"menu_additions": false` leaves out every one of them whose own key is not in the file. The "Display NSFW Outfits"
      row of that place has no key: it is never added in Manager mode. The stage select is not
-     concerned; `online_outfit` is still read from that file (as without the Native Core), `title_pack`
+     concerned; `online_outfit` is still read from that file (as without the Native Core; `"Outfit 1"` to `"Outfit 4"`,
+     `"DriveTech"` or `"Random"`, any other text is Outfit 1, and so is an outfit the account does not own; Outfit 2 to 4 and Random need a plugin that
+     holds the text `SF6-OTHERS-SEE-OUTFITS-2`, an older one takes them as Outfit 1; `online_outfit_chances`, five numbers 0 to 20 for Outfit 1 to 4 and
+     DriveTech: how often Random draws each, 0 never, a missing one 1; `resend_profile`, missing: on with Random, else off: the plugin's README), `title_pack`
      and `skip_intro` by the loader at the next launch, so the Manager can set them from outside the game. Not checked in the
      game yet: the interface packs' choices (`ui_choices`) with the section left out.
 

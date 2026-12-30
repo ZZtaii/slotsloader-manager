@@ -63,14 +63,14 @@ namespace SlotsInstaller
                     LinuxPlatform.TestLinux = false; bool windows = MainForm.MigrationOffered; LinuxPlatform.TestLinux = true;
                     Require(windows, "migration not offered on Windows");
                 });
-                check("Save space on Linux: there to tick, never on or suggested by itself", delegate
+                check("Save space on Linux: there to tick, never on by itself", delegate
                 {
                     string data = Path.Combine(root, "space-data"), costumes = Path.Combine(root, "space-game", "reframework", "costume_mods"); Directory.CreateDirectory(costumes);
-                    Require(!OutfitLinks.Suggested, "suggested on Linux");
+                    Require(!OutfitLinks.StartsOn, "starts on, on Linux");
                     OutfitLinks.FirstStart(data); Require(!File.Exists(Path.Combine(data, OutfitLinks.FileName)) && !OutfitLinks.On(data), "a new Manager starts with it on");
                     OutfitLinks.SetOn(true, data); Require(OutfitLinks.On(data), "a tick does not count"); Require(OutfitLinks.CouldSave(costumes) == 0, "space to save is promised without outfits");
-                    LinuxPlatform.TestLinux = false; bool windows = OutfitLinks.Suggested && OutfitLinks.On(data); LinuxPlatform.TestLinux = true;
-                    Require(windows, "not suggested on Windows");
+                    LinuxPlatform.TestLinux = false; bool windows = OutfitLinks.StartsOn && OutfitLinks.On(data); LinuxPlatform.TestLinux = true;
+                    Require(windows, "does not start on, on Windows");
                 });
                 check("signs Inter lacks are drawn as its nearest ones on Linux, and stay as they are on Windows", delegate
                 {
@@ -230,6 +230,7 @@ namespace SlotsInstaller
                     Refuses(delegate { bin.DeletePermanently(file, false); }, "permanent deletion allowed");
                     Require(File.ReadAllText(file) == "fixture source", "source lost");
                 });
+#if ASSISTANT
                 check("Linux key is session-only, preserves pre-existing key file and supports explicit environment fallback", delegate
                 {
                     string data = Path.Combine(root, "assistant"); Directory.CreateDirectory(data);
@@ -240,6 +241,7 @@ namespace SlotsInstaller
                     Require(File.ReadAllText(file) == "fixture encrypted file", "saved key file overwritten"); key.Remove();
                     Require(!key.HasSavedKey && File.ReadAllText(file) == "fixture encrypted file", "remove touched protected file");
                 });
+#endif
                 check("a language restart asks the native launcher (POST /relaunch) instead of starting a second copy", delegate
                 {
                     string seen = null;

@@ -563,7 +563,8 @@ namespace SlotsInstaller
             ModSuite.WriteFirstSettings(engine, installed, prepared.SuiteSettings);
             return installed;
         }
-        internal static PreparedInstall PrepareInstall(CompositionPlan composition, string sevenZip, ReplaceEngine engine, bool test, string replaceId)
+        // beside (1.8, presets): a record of its own next to the mod's other installed versions, which stay as they are.
+        internal static PreparedInstall PrepareInstall(CompositionPlan composition, string sevenZip, ReplaceEngine engine, bool test, string replaceId, bool beside = false)
         {
             string root = engine.StoreRoot(engine.LoadState());
             Directory.CreateDirectory(root);
@@ -572,7 +573,7 @@ namespace SlotsInstaller
             // the highest-priority record is replaced in place (priority, enabled state and method kept) and any other
             // records of that source are uninstalled recoverably, so one record remains. Test installs never collapse.
             List<ReplaceMod> others = new List<ReplaceMod>();
-            if (!test)
+            if (!test && !beside)
             {
                 ReplaceState current = engine.LoadState();
                 List<ReplaceMod> same = current.Mods.Where(m => SameSource(m.SourcePath, composition.Package.SourcePath)).ToList();
@@ -583,7 +584,7 @@ namespace SlotsInstaller
                 }
                 string block = OrderedPresetBlock(current, composition, replaceId);
                 if (block != null) throw new IOException(block);
-                if (String.IsNullOrEmpty(replaceId) && same.Count > 0) replaceId = same[0].Id;
+                if (String.IsNullOrEmpty(replaceId) && same.Count > 0) replaceId = (same.FirstOrDefault(m => m.Enabled) ?? same[0]).Id;   // 1.8: never a version a preset switch turned off while another one is on
                 // SlotsLoader from another zip (a newer build, a renamed copy) updates the installed SlotsLoader in place:
                 // one loader record, and the backup of the game's own amd_ags_x64.dll stays with it.
                 if (String.IsNullOrEmpty(replaceId) && IsLoaderComposition(composition))

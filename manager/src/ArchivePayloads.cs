@@ -194,7 +194,8 @@ namespace SlotsInstaller
 
         internal void RelinkArchives()
         {
-            if (SourceConfig == null || !File.Exists(StatePath)) return;
+            if (SourceConfig == null || !File.Exists(StatePath) || ArchivesAsRecorded()) return;
+            using (ReadFresh())
             using (Lock())
             {
                 if (JournalPending) return;

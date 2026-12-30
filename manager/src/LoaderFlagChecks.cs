@@ -154,11 +154,38 @@ namespace SlotsInstaller
             Dictionary<string, object> retyped = Obj(LoaderFlags.WithText("{\"online_outfit\": 4, \"keep\": 7}", "online_outfit", "DriveTech"));
             Require(retyped != null && (string)retyped["online_outfit"] == "DriveTech" && Convert.ToInt32(retyped["keep"]) == 7 && LoaderFlags.WithText("garbage", "online_outfit", "DriveTech") == null,
                 "a key of another type is set and the others kept; not a JSON object: refused");
-            Require(LoaderFlags.OthersSeeValue("drivetech") == "DriveTech" && LoaderFlags.OthersSeeValue("Outfit 3") == "Outfit 1" && LoaderFlags.OthersSeeValue(null) == "Outfit 1", "DriveTech in any case, else Outfit 1, as the plugin reads it");
+            Require(LoaderFlags.OthersSeeValue("drivetech") == "DriveTech" && LoaderFlags.OthersSeeValue("Outfit 3") == "Outfit 3" && LoaderFlags.OthersSeeValue("outfit4") == "Outfit 4" && LoaderFlags.OthersSeeValue("Outfit 5") == "Outfit 1" && LoaderFlags.OthersSeeValue("random") == "Random" && LoaderFlags.OthersSeeValue("Any") == "Outfit 1" && LoaderFlags.OthersSeeValue(null) == "Outfit 1"
+                && LoaderFlags.OthersSeeChoices.All(c => LoaderFlags.OthersSeeValue(c) == c) && String.Join(",", LoaderFlags.OthersSeeChoices.Where(LoaderFlags.OthersSeeNew)) == "Outfit 2,Outfit 3,Outfit 4,Random", "Outfit 1 to 4, DriveTech or Random in any case, else Outfit 1, as the plugin reads it");
+            // Outfit 2 to 4 are offered only when the installed plugin holds the mark; it is read again when the file changes
+            string plugDll = Path.Combine(f.Game, LoaderCostumePak.PluginPath.Replace('/', Path.DirectorySeparatorChar)); byte[] plugBytes = File.Exists(plugDll) ? File.ReadAllBytes(plugDll) : null;
+            Directory.CreateDirectory(Path.GetDirectoryName(plugDll));
+            File.WriteAllText(plugDll, "an older plugin"); bool knewOld = LoaderFlags.KnowsOutfits(f.Game);
+            File.WriteAllText(plugDll, "a newer plugin " + LoaderFlags.OthersSeeMark + " end"); bool knewNew = LoaderFlags.KnowsOutfits(f.Game);
+            if (plugBytes == null) File.Delete(plugDll); else File.WriteAllBytes(plugDll, plugBytes);
+            Require(!knewOld && knewNew && !LoaderFlags.KnowsOutfits(Path.Combine(f.Game, "nowhere")), "the plugin's mark: old " + knewOld + ", new " + knewNew);
+            // 30 Dec 2026: Random and how often each outfit comes up (the plugin's "online_outfit_chances", numbers)
+            const string chances = "online_outfit_chances"; Func<int[], string> told = c => String.Join(",", c);
+            Require(LoaderFlags.WithNumbers(null, chances, new[] { 1, 0, 3 }) == "{\n  \"online_outfit_chances\": [1, 0, 3]\n}\n" && LoaderFlags.WithNumbers("{\"online_outfit_chances\": [1,0,3]}", chances, new[] { 1, 0, 3 }) == "{\"online_outfit_chances\": [1,0,3]}"
+                && LoaderFlags.WithNumbers("{\n    \"online_outfit_chances\": [ 1,\n 1 ],\n    \"keep\": [7]\n}\n", chances, new[] { 2, 0 }) == "{\n    \"online_outfit_chances\": [2, 0],\n    \"keep\": [7]\n}\n", "numbers written, kept as they are, replaced in place: " + LoaderFlags.WithNumbers("{\n    \"online_outfit_chances\": [ 1,\n 1 ],\n    \"keep\": [7]\n}\n", chances, new[] { 2, 0 }));
+            Require(((object[])Obj(LoaderFlags.WithNumbers("{\"online_outfit_chances\": \"often\", \"keep\": 7}", chances, new[] { 5 }))[chances]).Length == 1 && LoaderFlags.WithNumbers("garbage", chances, new[] { 1 }) == null, "another type is set, a file that is no object refused");
+            Require(told(LoaderFlags.OthersSeeChancesValue(null)) == "1,1,1,1,1" && told(LoaderFlags.OthersSeeChancesValue(new object[] { 0, 99, -4, "x" })) == "0,20,0,1,1", "missing chances are 1, out of range is brought back: " + told(LoaderFlags.OthersSeeChancesValue(new object[] { 0, 99, -4, "x" })));
+            File.WriteAllText(settings, plugin); LoaderFlags.Sync(f.Engine);
+            LoaderFlagChoices drawn = LoaderFlags.Load(f.Data); drawn.OthersSeePending = "Random"; drawn.OthersSeeChancesPending = new[] { 0, 2, 1, 1, 3 }; LoaderFlags.Save(f.Data, drawn);
+            Require(told(LoaderFlags.OthersSeeChances(f.Game, f.Data)) == "0,2,1,1,3" && !File.ReadAllText(settings).Contains(chances), "chances that wait are what the Manager shows");
+            Require(LoaderFlags.Sync(f.Engine) && LoaderFlags.ReadText(settings, "online_outfit") == "Random" && File.ReadAllText(settings).Contains("\"online_outfit_chances\": [0, 2, 1, 1, 3]") && LoaderFlags.Load(f.Data).OthersSeeChancesPending == null
+                && told(LoaderFlags.OthersSeeChances(f.Game, f.Data)) == "0,2,1,1,3" && !LoaderFlags.Sync(f.Engine), "Random and its chances are written once: " + File.ReadAllText(settings));
+            // a click while the settings are being written is a newer change: it waits on
+            LoaderFlagChoices older = LoaderFlags.Load(f.Data); older.OthersSeeChancesPending = new[] { 5, 5, 5, 5, 5 }; LoaderFlags.Save(f.Data, older);
+            LoaderFlagChoices newer = LoaderFlags.Load(f.Data); newer.OthersSeeChancesPending = new[] { 6, 5, 5, 5, 5 }; LoaderFlags.Save(f.Data, newer);
+            typeof(LoaderFlags).GetMethod("WriteChances", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic).Invoke(null, new object[] { settings, f.Data, older });
+            Require(File.ReadAllText(settings).Contains("[5, 5, 5, 5, 5]") && told(LoaderFlags.OthersSeeChances(f.Game, f.Data)) == "6,5,5,5,5" && LoaderFlags.Sync(f.Engine) && LoaderFlags.Load(f.Data).OthersSeeChancesPending == null && File.ReadAllText(settings).Contains("[6, 5, 5, 5, 5]"), "a click during a write was lost");
             // in the game folder: written once, then the file is the truth (the game's own row may change it later)
             File.WriteAllText(settings, plugin);
             LoaderFlags.Sync(f.Engine);
             Require(LoaderFlags.OthersSee(f.Game, f.Data) == "Outfit 1", "what the game folder holds is what the Manager shows");
+            LoaderFlagChoices third = LoaderFlags.Load(f.Data); third.OthersSeePending = "Outfit 3"; LoaderFlags.Save(f.Data, third);
+            Require(LoaderFlags.Sync(f.Engine) && LoaderFlags.ReadText(settings, "online_outfit") == "Outfit 3" && LoaderFlags.OthersSee(f.Game, f.Data) == "Outfit 3" && !LoaderFlags.Sync(f.Engine), "Outfit 3 is written and shown: " + LoaderFlags.ReadText(settings, "online_outfit"));
+            File.WriteAllText(settings, plugin);
             LoaderFlagChoices seen = LoaderFlags.Load(f.Data); seen.OthersSeePending = "DriveTech"; LoaderFlags.Save(f.Data, seen);
             Require(LoaderFlags.OthersSee(f.Game, f.Data) == "DriveTech" && LoaderFlags.ReadText(settings, "online_outfit") == "Outfit 1", "a change that waits is what the Manager shows");
             Require(LoaderFlags.Sync(f.Engine) && LoaderFlags.ReadText(settings, "online_outfit") == "DriveTech" && LoaderFlags.Load(f.Data).OthersSeePending == null && menus() == "1000000"

@@ -34,7 +34,7 @@ namespace SlotsInstaller
             return PakKeyword(term) && (e.HasPakPayload ?? (e.MiscAreas != null && e.MiscAreas.Contains(ModCategories.LabelPak)));
         }
         // 2.5.9: by:name / by:"two words" keeps mods whose modinfo.ini author contains the name.
-        private static readonly Regex Tokens = new Regex(@"(^|[\s,])(?:(?:is|type):(bundle|normal|standalone|unreadable|tool|stage|misc|character)|format:(zip|rar|7z|folder)|costume:0*(\d{1,2})|by:(?:""([^""]+)""|([^\s,""]+)))(?=\s|,|$)", RegexOptions.IgnoreCase);
+        private static readonly Regex Tokens = new Regex(@"(^|[\s,])(?:(?:is|type):(bundle|normal|standalone|unreadable|tool|stage|misc|character)|format:(zip|rar|7z|folder)|costume:0*([0-9]{1,2})|by:(?:""([^""]+)""|([^\s,""]+)))(?=\s|,|$)", RegexOptions.IgnoreCase);
         private static readonly Regex CostumeWord = new Regex(@"^(?:c|o|costume|outfit)\s*0*(\d{1,2})$", RegexOptions.IgnoreCase);
 
         // 1.0.6: one word of a plain query ("juri barefoot" = juri AND barefoot); a fighter spelled in several words
@@ -136,7 +136,7 @@ namespace SlotsInstaller
         // when the mod has no natives options, so costume mods carrying colour/data JSON stay costume mods.
         internal static bool IsToolMod(LibraryEntry e)
         {
-            if (e == null || e.ToolKinds == null || e.ToolKinds.Count == 0) return false;
+            if (e == null || e.ToolKinds == null || e.ToolKinds.Count == 0 || ModCategories.StageWithScript(e)) return false;
             return HasTool(e, Library.ToolScript) || HasTool(e, Library.ToolPlugin) || HasTool(e, Library.ToolDll) || (HasTool(e, Library.ToolReframework) && e.OptionCount == 0);
         }
 
@@ -177,7 +177,9 @@ namespace SlotsInstaller
         internal static Query Parse(string text, Func<string, string> characterTerm, bool deep)
         {
             var q = new Query { Deep = deep };
-            string query = Tokens.Replace((text ?? "").Trim(), delegate(Match match)
+            // full-width digits (a Japanese or Chinese keyboard) are digits too, as the full-width comma below is a comma
+            string typed = Regex.Replace((text ?? "").Trim(), "[\uFF10-\uFF19]", m => ((char)(m.Value[0] - 0xFEE0)).ToString());
+            string query = Tokens.Replace(typed, delegate(Match match)
             {
                 if (match.Groups[2].Success) q.Type = match.Groups[2].Value.ToLowerInvariant();
                 if (match.Groups[3].Success) q.Format = match.Groups[3].Value;
@@ -253,7 +255,7 @@ namespace SlotsInstaller
         }
 
         // Costume words of a term ("c1", "o2", "costume 3", "outfit 4") go to `costumes`; returns the rest of the term.
-        private static readonly Regex CostumeInText = new Regex(@"(?<![\p{L}\p{N}])(?:c|o|costume|outfit)\s*0*(\d{1,2})(?![\p{L}\p{N}])", RegexOptions.IgnoreCase);
+        private static readonly Regex CostumeInText = new Regex(@"(?<![\p{L}\p{N}])(?:c|o|costume|outfit)\s*0*([0-9]{1,2})(?![\p{L}\p{N}])", RegexOptions.IgnoreCase);
         private static string ExtractCostumes(string term, List<int> costumes)
         {
             // Only when the term has other words too: "c1" alone is handled by CostumeNumber.
@@ -299,7 +301,9 @@ namespace SlotsInstaller
         internal static string Compact(string text)
         {
             if (String.IsNullOrEmpty(text)) return "";
-            string decomposed = text.Normalize(NormalizationForm.FormD);
+            string decomposed;
+            try { decomposed = text.Normalize(NormalizationForm.FormD); }
+            catch (ArgumentException) { decomposed = text; }   // half an emoji (the search box while one is typed, a cut keyword, a file name)
             var b = new StringBuilder(decomposed.Length);
             foreach (char c in decomposed)
             {

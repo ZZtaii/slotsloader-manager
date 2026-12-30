@@ -1,6 +1,8 @@
 // stagetest: runs the stage loader pass on a folder laid out like the game's
 // (reframework\stage_mods, reframework\data\SF6_StageSlots_Data\loader\stage_paths.txt, reframework\title_mods,
-// reframework\ui_mods), without the game. Usage: stagetest <fake game dir>   (prints the variants, the title screen's
+// reframework\ui_mods), without the game.
+//        stagetest --early-load <fake game dir>   a stage loaded seconds after the start (a mod that skips the title): the hook
+//                               waits before the plugin's first mark and is put in at once after it. Usage: stagetest <fake game dir>   (prints the variants, the title screen's
 //                               backgrounds (whose copy serves each movie) and the UI packs' tree)
 //        stagetest --selftest   unit tests of the tile / variation guess, stage_slots.ini, the menu picture conversion,
 //                               the title packs' choice (title_slots.hpp), the UI packs' tree (ui_slots.hpp) and the
@@ -28,6 +30,7 @@
 #include "../loader/stage_classify.hpp"
 #include "../loader/stage_loader.hpp"
 #include "../loader/stage_log.hpp"
+#include "../loader/stage_redirect.hpp"
 #include "../loader/title_slots.hpp"
 #include "../loader/music_slots.hpp"
 #include "../loader/music_bank.hpp"
@@ -3265,6 +3268,35 @@ int wmain(int argc, wchar_t** argv) {
         std::ofstream(argv[3], std::ios::binary).write(reinterpret_cast<const char*>(d.data()), std::streamsize(d.size()));
         printf("%zu\n", n);
         return 0;
+    }
+    if (argc >= 3 && wcscmp(argv[1], L"--early-load") == 0) {   // (this exe has no path_to_hash: the attempt is what the log tells)
+        slog_open(argv[2]);
+        static std::vector<StageVariant> vars;
+        stage_loader_run(argv[2], vars);
+        const StageVariant* tile = nullptr;
+        for (auto& v : vars) if (v.tile) { tile = &v; break; }
+        if (!tile) { printf("no tile in this folder\n"); return 2; }
+        const std::wstring dir = argv[2];
+        auto tried = [&] {
+            std::ifstream in(dir + L"\\SF6_StageSlots.log", std::ios::binary);
+            const std::string log((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+            return log.find("the hook goes in now") != std::string::npos;
+        };
+        const std::string chosen = "{ \"selected\": { \"" + std::to_string(tile->stage_id) + "\": \"" + tile->key + "\" } }";
+        std::ofstream(dir + L"\\reframework\\data\\SF6_StageSlots_Data\\state.json") << "{ \"selected\": {} }";   // left on another menu's choice
+        stage_slots_start(argv[2], &vars);
+        Sleep(300);
+        stage_slots_apply(chosen.c_str());
+        Sleep(200);
+        const bool waits = !tried();
+        stage_slots_apply("{ \"selected\": {} }");
+        stage_slots_mark("decision: training");                 // as the plugin does when Training's stage loads...
+        const bool nothing_chosen = !tried();
+        stage_slots_apply(chosen.c_str());                      // ...then its choice, served at once
+        const bool now = tried();
+        printf("waits before a stage loads: %s; nothing chosen, nothing hooked: %s; hooked as the stage loads: %s\n", waits ? "ok" : "FAILED",
+               nothing_chosen ? "ok" : "FAILED", now ? "ok" : "FAILED");
+        return waits && nothing_chosen && now ? 0 : 1;
     }
     if (argc < 2) { fprintf(stderr, "usage: stagetest <fake game dir> | stagetest --selftest | stagetest --make-base <out.pak> <path>...\n"); return 2; }
     slog_open(argv[1]);

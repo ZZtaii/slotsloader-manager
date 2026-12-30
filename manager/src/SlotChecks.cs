@@ -14,7 +14,7 @@ namespace SlotsInstaller
     // 2.5.0 (--slots-check, test.ps1 suite "slots"): several variants of one mod as extra slots, in a hidden window on a
     // generated game folder: the suggested outfit name, the hint, live ticks kept across installs, Reset options, and the
     // Installed page's group row (uninstall all / one, history, Select all).
-    internal static class SlotChecks
+    internal static partial class SlotChecks
     {
         private const BindingFlags PrivateInstance = BindingFlags.Instance | BindingFlags.NonPublic;
         private const string Mod = "Buff Leon as Luke C1", Main = "01 Main files", Hair = "02 Leon Hair", Jacket = "03 Red Jacket";
@@ -65,6 +65,11 @@ namespace SlotsInstaller
                         if (TestTier.Full) check("Archive records from another game (1.0.5): existing and absent old copies do not block a new root; their files and records stay untouched", delegate { ArchiveOtherGameRoots(root); });
                         check("Same option name, another mod (1.0.15): an edited copy of an installed mod suggests \"<name> 2\" with no hint and installs beside it, the first mod's slot and source untouched; typing the first slot's name says \"Replaces this slot, installed from <its source>.\"", delegate { OtherSourceName(form, mods, game); });
                         if (TestTier.Full) check("List header (13 Nov 2026): a mod whose top row is an option with files and with options under it gets its own name as a header above the list; that option has no arrow of its own and does not fold, ticking what is under it still ticks it, the header folds everything and selecting it is harmless; a mod without such a row gets no header", delegate { ListHeader(form, mods); });
+                        check("A mod for several fighters (1.8): both ticked = All 2 fighters, one alone picks that one; each gets an outfit with its own files, updated in place the next time; one picked by hand; the queue", delegate { SeveralFighters(form, mods, game, root); });
+                        check("One fighter's files (1.8): plans, one of two failing, Add to outfit and its reinstall, a recipe", delegate { FighterPlans(root); });
+                        check("A 7Z for several fighters is unpacked once (1.8)", delegate { FighterArchive(root); });
+                        check("install-extra for several fighters (1.8)", delegate { FighterCommands(root); });
+                        check("Windows remember their size (1.8)", delegate { WindowSizes(root); });
                         form.Close();
                     }
                 }

@@ -35,9 +35,9 @@ namespace SlotsInstaller
         internal const string LoaderDll = "amd_ags_x64.dll", LoaderMark = "SF6-LINKED-OUTFITS-1:tex1";   // in every Slotsloader that reads emptied files (and by these read rules)
         internal const long MinSize = 1024 * 1024, KeptHead = 64 * 1024;   // common/hollow_file.hpp
         private const long SpaceMargin = 256L * 1024 * 1024;
-        // Linux (OutfitLinksLinux): the box is there, but nothing suggests it: not on in a new Manager, no one-time card. It was
-        // tried under Wine on made-up outfits, not in SF6 on a player's PC yet.
-        internal static bool Suggested { get { return !LinuxPlatform.IsLinux; } }
+        // Linux (OutfitLinksLinux): never on by itself, not in a new Manager either. It was tried under Wine on made-up outfits, not in
+        // SF6 on a player's PC yet: the one-time card says so, and the player decides (the user, 31 Dec 2026; MainFormSpaceOffer.cs).
+        internal static bool StartsOn { get { return !LinuxPlatform.IsLinux; } }
 
         internal static string DataDirForTests;                    // tests: another Data folder for the setting
         internal static Func<string, long> FreeSpaceForTests;
@@ -48,7 +48,7 @@ namespace SlotsInstaller
         // null: never chosen in this app folder
         private static bool? Setting(string dataDir = null)
         {
-            Choice c = ReadChoice(dataDir); return c == null || (c.New && !Suggested) ? (bool?)null : c.On;   // (New: a Data folder from Windows, where nobody chose yet)
+            Choice c = ReadChoice(dataDir); return c == null || (c.New && !StartsOn) ? (bool?)null : c.On;   // (New: a Data folder from Windows, where nobody chose yet)
         }
         private static Choice ReadChoice(string dataDir)
         {
@@ -63,7 +63,7 @@ namespace SlotsInstaller
         {
             try
             {
-                if (!Suggested) return;
+                if (!StartsOn) return;
                 string dir = dataDir ?? DataDir;
                 if (Directory.Exists(dir) && Directory.EnumerateFileSystemEntries(dir).Any()) return;
                 Directory.CreateDirectory(dir); Json.Write(Path.Combine(dir, FileName), new Choice { On = true, New = true });
@@ -76,7 +76,7 @@ namespace SlotsInstaller
             {
                 Choice c = ReadChoice(dataDir);
                 if (c == null || !c.New || String.IsNullOrWhiteSpace(gameRoot) || !Directory.Exists(gameRoot)) return;
-                if (!Suggested || Folders(Path.Combine(gameRoot, "reframework", "costume_mods")).Any(f => Installer.ReadManaged(f) != null)) File.Delete(Path.Combine(dataDir ?? DataDir, FileName));   // never chosen
+                if (!StartsOn || Folders(Path.Combine(gameRoot, "reframework", "costume_mods")).Any(f => Installer.ReadManaged(f) != null)) File.Delete(Path.Combine(dataDir ?? DataDir, FileName));   // never chosen
                 else SetOn(true, dataDir);
             }
             catch (Exception ex) { if (ex is OutOfMemoryException) throw; Program.Log(ex); }
@@ -317,7 +317,7 @@ namespace SlotsInstaller
             using (var reader = new SourceReader(m.SourcePath, sevenZip))
             {
                 list.Stamp = MainForm.SourceStamp(m.SourcePath) ?? "";
-                CompositionPlan plan = Composer.Plan(PackageReader.Load(m.SourcePath, reader, false), m.SelectedIds);
+                CompositionPlan plan = Composer.Plan(PackageReader.Load(m.SourcePath, reader, false), m.SelectedIds, false, FighterSplit.CodeOf(m.Character));
                 Dictionary<string, uint> sums = Checksums(reader, plan);
                 var candidates = new List<LinkedFile>(); var unlisted = new List<LinkedFile>();
                 foreach (KeyValuePair<string, string> f in m.Sha256)
@@ -453,7 +453,7 @@ namespace SlotsInstaller
                         {
                             using (var reader = new SourceReader(m.SourcePath, sevenZip ?? SevenZip()))
                             {
-                                CompositionPlan plan = Composer.Plan(PackageReader.Load(m.SourcePath, reader, false), m.SelectedIds);
+                                CompositionPlan plan = Composer.Plan(PackageReader.Load(m.SourcePath, reader, false), m.SelectedIds, false, FighterSplit.CodeOf(m.Character));
                                 var known = new Dictionary<string, LinkedFile>(StringComparer.OrdinalIgnoreCase);
                                 foreach (LinkedFile f in rest) { PlannedFile p; if (plan.Files.TryGetValue(f.Path, out p) && p.Asset.Size == f.Size) known[f.Path] = f; }
                                 if (known.Count > 0)
@@ -778,11 +778,10 @@ namespace SlotsInstaller
         internal static long CouldSave(string costumeRoot)
         {
             if (!Directory.Exists(costumeRoot)) return 0;
-            if (LinuxPlatform.IsLinux) { if (OutfitLinksLinux.Holes(GameOf(costumeRoot)) != true) return 0; }
-            else { string format = new DriveInfo(Path.GetPathRoot(Path.GetFullPath(costumeRoot))).DriveFormat; if (!(format == "NTFS" || format == "ReFS")) return 0; }
+            if (!LinuxPlatform.IsLinux) { string format = new DriveInfo(Path.GetPathRoot(Path.GetFullPath(costumeRoot))).DriveFormat; if (!(format == "NTFS" || format == "ReFS")) return 0; }
             List<string> libraries = Libraries(); long bytes = 0;
             foreach (string folder in Folders(costumeRoot).Where(f => !Has(f))) { InstallManifest m = Installer.ReadManaged(folder); if (m != null && WhyNot(m, libraries) == null) bytes += BigTextures(folder, m); }
-            return bytes;
+            return bytes > 0 && LinuxPlatform.IsLinux && OutfitLinksLinux.Holes(GameOf(costumeRoot)) != true ? 0 : bytes;   // (last: it tries the drive with a file)
         }
         // Turned on: every outfit installed before is compared with its mod and linked. Slotsloader empties the files at its next
         // build, so the next start of the game makes one.

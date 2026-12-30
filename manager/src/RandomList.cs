@@ -92,7 +92,7 @@ namespace SlotsInstaller
             int id; return fighterDir != null && fighterDir.Length > 3 && Int32.TryParse(fighterDir.Substring(3), NumberStyles.Integer, CultureInfo.InvariantCulture, out id) ? id : -1;
         }
 
-        // The outfits a fighter's list can hold: the game's (its outfit tables), then the loader's extra outfits as the last
+        // The outfits a fighter's list can hold: the game's (GameReference.CostumesOf), then the loader's extra outfits as the last
         // build numbered them (outfits.json, with their mod and swatches from registry.json). The Random outfit is not one.
         // replacedBy: the game outfits a Replace original mod replaces now (costume number -> the mod's name): such a row is
         // "Outfit 1 (the mod)", its colours as the loader read them with the mod in place (game_swatches.json).
@@ -104,12 +104,12 @@ namespace SlotsInstaller
             {
                 GameReference tables = GameReference.Tables(game);
                 Dictionary<int, uint[][]> gameSwatches = GameSwatches(game, fighterDir);
-                foreach (int no in tables.CostumeByFolder.Where(kv => kv.Key.StartsWith(fighterDir + "/", StringComparison.OrdinalIgnoreCase)).Select(kv => kv.Value).Distinct().OrderBy(n => n))
+                foreach (int no in tables.CostumesOf(fighterDir))   // 1.8: also outfits newer than this Manager
                 {
                     string by = null; bool swapped = replacedBy != null && replacedBy.TryGetValue(no, out by) && !String.IsNullOrEmpty(by);
                     var o = new RandomOutfit { Game = true, CostumeNo = no, Name = "Outfit " + (no + 1).ToString(CultureInfo.InvariantCulture) + (swapped ? " (" + by + ")" : ""),
                         Label = swapped ? "Game outfit, replaced by " + by : "Game outfit" };
-                    uint[][] sw; if (gameSwatches.TryGetValue(no, out sw) && sw.Length > 0) { o.Swatches = sw; o.ColourCount = sw.Length; }
+                    uint[][] sw; if (gameSwatches.TryGetValue(no, out sw) && sw != null && sw.Length > 0) { o.Swatches = sw; o.ColourCount = sw.Length; }
                     list.Add(o);
                 }
                 if (list.Count == 0) list.Add(new RandomOutfit { Game = true, CostumeNo = 0, Name = "Outfit 1", Label = "Game outfit" });
@@ -131,12 +131,14 @@ namespace SlotsInstaller
                     list.Add(new RandomOutfit { CostumeNo = no, ModId = mod, Base = Int(s, "original_costume_no", -1), Name = name, Label = label.Replace('\\', '/'), Source = Str(row, "source").Replace('\\', '/'),
                         Nsfw = Bool(s, "nsfw") || Bool(pos, "nsfw"), Swatches = SwatchesOf(pos) });
                 }
+                list.RemoveAll(o => o.Game && list.Any(x => !x.Game && x.CostumeNo == o.CostumeNo));   // 1.8: a number an extra outfit has is that outfit's
             }
             catch (Exception ex) { if (ex is OutOfMemoryException) throw; Program.Log(ex); }
             return list;
         }
         // The game's own outfits' swatches the loader keeps (SF6_Costumes_Data\game_swatches.json, made again when the game's
-        // paks change: a replaced outfit's are the mod's); costume number -> per colour its squares (null where none)
+        // paks change: a replaced outfit's are the mod's); costume number -> per colour its squares (null: the outfit is there, its
+        // colours could not be read)
         internal static Dictionary<int, uint[][]> GameSwatches(string game, string fighterDir)
         {
             var map = new Dictionary<int, uint[][]>();
@@ -145,8 +147,8 @@ namespace SlotsInstaller
             foreach (Dictionary<string, object> o in Array(file, "outfits"))
             {
                 if (!String.Equals(Str(o, "fighter_dir"), fighterDir, StringComparison.OrdinalIgnoreCase)) continue;
-                int no = Int(o, "costume_no", -1); uint[][] sw = SwatchesOf(o);
-                if (no >= 0 && sw != null) map[no] = sw;
+                int no = Int(o, "costume_no", -1);
+                if (no >= 0) map[no] = SwatchesOf(o);
             }
             return map;
         }

@@ -195,7 +195,7 @@ namespace SlotsInstaller
             const TextFormatFlags flags = TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix;
             var bounds = Rectangle.Inflate(e.Bounds,-DpiMetrics.Px(rows,12),0);
             int stateWidth = TextRenderer.MeasureText(e.Graphics,state,Palette.Small,new Size(Int32.MaxValue,bounds.Height),flags).Width;
-            TextRenderer.DrawText(e.Graphics,state,Palette.Small,new Rectangle(bounds.Right - stateWidth,bounds.Top,stateWidth,bounds.Height),stateColor,flags);
+            TypedMarks.DrawText(e.Graphics,state,Palette.Small,new Rectangle(bounds.Right - stateWidth,bounds.Top,stateWidth,bounds.Height),stateColor,flags);
             string number = (order[e.Index] + 1) + ".";
             int numberWidth = DpiMetrics.Px(rows,30);
             TextRenderer.DrawText(e.Graphics,number,rows.Font,new Rectangle(bounds.Left,bounds.Top,numberWidth,bounds.Height),Palette.Muted,flags);
@@ -303,6 +303,8 @@ namespace SlotsInstaller
             action.Invalidate();
         }
 
+        // The mod's last known folder, else the other manager's mod folder.
+        private string LocateStart(MigrationRow row) { return FolderPicker.StartFolder(row.Source, LibraryFolder); }
         private void Locate(bool directory)
         {
             var row = SelectedRow;
@@ -310,10 +312,10 @@ namespace SlotsInstaller
             string path;
             if (directory)
             {
-                using (var d = new FolderBrowserDialog { Description = Lang.T("Choose the mod folder it was installed from") })
-                { if (d.ShowDialog(this) != DialogResult.OK) return; path = d.SelectedPath; }
+                path = FolderPicker.Pick(this, Lang.T("Choose the mod folder it was installed from"), LocateStart(row));
+                if (path == null) return;
             }
-            else using (var d = new OpenFileDialog { Title = Lang.T("Locate the archive it was installed from"), Filter = Lang.Filter("Mod archives|*.zip;*.7z;*.rar") })
+            else using (var d = new OpenFileDialog { Title = Lang.T("Locate the archive it was installed from"), Filter = Lang.Filter("Mod archives|*.zip;*.7z;*.rar"), InitialDirectory = LocateStart(row) ?? "" })
             { if (d.ShowDialog(this) != DialogResult.OK) return; path = d.FileName; }
             SetStatus("Reading " + Path.GetFileName(path) + "…", false);
             // A download located for a skipped mod takes it back into the migration.
@@ -425,7 +427,7 @@ namespace SlotsInstaller
                 Color fill = done ? Palette.Green : current ? Palette.Accent : Palette.Raised;
                 var circle = new Rectangle(x, mid - dot / 2, dot, dot);
                 using (var brush = new SolidBrush(fill)) e.Graphics.FillEllipse(brush, circle);
-                TextRenderer.DrawText(e.Graphics, done ? "✓" : (i + 1).ToString(), Palette.Tiny, circle, done || current ? Palette.Background : Palette.Muted,
+                TypedMarks.DrawText(e.Graphics, done ? "✓" : (i + 1).ToString(), Palette.Tiny, circle, done || current ? Palette.Background : Palette.Muted,
                     flags | TextFormatFlags.HorizontalCenter);
                 x += dot + gap;
                 Size text = TextRenderer.MeasureText(e.Graphics, Names[i], Font, new Size(Int32.MaxValue, Height), flags);

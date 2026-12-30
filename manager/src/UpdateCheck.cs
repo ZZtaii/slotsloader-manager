@@ -170,7 +170,8 @@ namespace SlotsInstaller
         {
             Match m = VersionPart.Match((text ?? "").Trim());
             if (!m.Success) return null;
-            int a = Int32.Parse(m.Groups[1].Value), b = Int32.Parse(m.Groups[2].Value), c = m.Groups[3].Success ? Int32.Parse(m.Groups[3].Value) : 0, d = m.Groups[4].Success ? Int32.Parse(m.Groups[4].Value) : 0;
+            int a, b, c = 0, d = 0;   // a number too long for a version ("1.20251229103000"): not a version
+            if (!Int32.TryParse(m.Groups[1].Value, out a) || !Int32.TryParse(m.Groups[2].Value, out b) || (m.Groups[3].Success && !Int32.TryParse(m.Groups[3].Value, out c)) || (m.Groups[4].Success && !Int32.TryParse(m.Groups[4].Value, out d))) return null;
             return new Version(a, b, c, d);
         }
         internal static Version Running { get { return ParseVersion(SafeHttp.AppVersion()); } }

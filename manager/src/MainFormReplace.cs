@@ -44,9 +44,8 @@ namespace SlotsInstaller
         internal string OrderNote(GameModRow row)
         {
             ModFile pak = row.Mod.Files.FirstOrDefault(f => ReplaceEngine.PatchNumber(f.Path) > 0);
-            if (pak != null) return "PAK mod: added to the game as " + ReplaceEngine.PatchPakName(ReplaceEngine.PatchNumber(pak.Path)) + ". Between PAK mods the game uses the one with the higher patch number, so the one installed last wins. The arrows by its place do not change that.";
-            string place = "Order: " + OrderPlace(row) + ". #1 is the top of the list and wins every file it shares with another mod, like the mod loaded last in other mod managers. A new install goes to #1; the arrows by its place in the details move it.";
-            return place + (row.Shares.Count == 0 ? " This mod shares no files with another mod now, so its place changes nothing." : "");
+            // 1.8: only where the arrows by its place don't decide; what they do is in the Shared files tab, when files are shared.
+            return pak == null ? "" : "Added to the game as " + ReplaceEngine.PatchPakName(ReplaceEngine.PatchNumber(pak.Path)) + ". Of several PAK mods the one installed last wins, whatever their order here.";
         }
         private string installMode = InstallModes.Slot;
         private ReplaceSettings replaceSettings = ReplaceSettings.Load();
@@ -66,13 +65,16 @@ namespace SlotsInstaller
         private bool leftoverTestPending;
         private ToolStatus toolStatus = new ToolStatus();
         private SegmentedChoice installedKind;   // 1.0.1: All · Extra · Installed (extra outfits / everything in the game folder)
-        internal static readonly string[] InstalledKinds = { "All", "Extra", "Installed" };
+        internal static readonly string[] InstalledKinds = { "All", "Extra", "Installed" }, InstalledKindLabels = { "All", "Extra", "Replacements" };
+        internal static readonly string[] InstalledStates = { "All outfits", "Enabled", "Disabled" }, InstalledStateLabels = { "On and off", "Enabled", "Disabled" };   // the first names are what view-settings.json keeps
+        private string InstalledStateFilter { get { return installedState == null ? InstalledStates[0] : InstalledStates[installedState.SelectedIndex]; } }
         private string InstalledKindFilter { get { return installedKind == null ? "All" : InstalledKinds[installedKind.SelectedIndex]; } }
         private Panel gameBanner;
         private FlatButton bannerRemovePak;   // 2.4.0
         private FlatButton bannerShowMod;     // 1.0.18: selects the mod a missing-copy notice names
         private Label gameBannerText;
         private FlatButton bannerKeep;   // 1.0.22: Keep changes (ReplaceEngine.KeepsChanges)
+        private FlatButton settingsReapplyButton;
         private FlatButton bannerReapply, bannerRestore, bannerLoader, bannerPak, moveUpButton, moveDownButton;
         private List<GameModRow> gameRows = new List<GameModRow>();
         private GameFilesStatus gameStatus = new GameFilesStatus();
@@ -80,7 +82,7 @@ namespace SlotsInstaller
         private FlatButton settingsGeneralTab, settingsReplaceTab;
         private Panel settingsReplacePanel;
         private Control[] settingsGeneralParts = new Control[0];
-        private Label settingsSubtitle;   // 2.4.0: shown on the General tab only
+        private Label settingsGameCaption, settingsMethodCaption; private Control looseLoaderRow;   // 1.8: hover texts; the row of the loose file loader's button
         private ComboBox settingsMethod;
         private FlatButton migrateModsButton;
         internal static bool MigrationOffered { get { return !LinuxPlatform.IsLinux; } }
@@ -110,7 +112,8 @@ namespace SlotsInstaller
             var tools = new FlowLayoutPanel { Dock = DockStyle.Right, Width = 270, FlowDirection = FlowDirection.RightToLeft, WrapContents = false, Padding = new Padding(0, 2, 0, 0), Margin = Padding.Empty };
             launchButton = Button("Launch SF6", false, 118, delegate { LaunchGame(); });
             launchButton.Height = 32; launchButton.Font = Palette.Small; launchButton.Margin = new Padding(8, 0, 0, 0);
-            gameStateLabel = new Label { UseMnemonic = false, Width = 140, Height = 32, TextAlign = ContentAlignment.MiddleRight, Font = Palette.Small, ForeColor = Palette.Muted, Text = "Game closed", Margin = Padding.Empty };
+            gameStateLabel = new MarkLabel { UseMnemonic = false, Width = 140, Height = 32, TextAlign = ContentAlignment.MiddleRight, Font = Palette.Small, ForeColor = Palette.Muted, Text = "Game closed", Margin = Padding.Empty };
+            gameStateLabel.MouseEnter += delegate { ShowRunningPath(); };
             tools.Controls.Add(launchButton); tools.Controls.Add(gameStateLabel);
             gameTimer = new System.Windows.Forms.Timer { Interval = 1500 };
             gameTimer.Tick += delegate { PollGame(); };
@@ -121,6 +124,13 @@ namespace SlotsInstaller
             return tools;
         }
 
+        // 1.8 (the user: "show which file path the process is running that we are detecting on hover")
+        private void ShowRunningPath()
+        {
+            string path = null;
+            try { if (gameRunning || fluffyRunning) path = GameProcesses.Probe.RunningPath(gameRunning); } catch (Exception ex) { if (ex is OutOfMemoryException) throw; Program.Log(ex); }
+            IconHint(gameStateLabel, path ?? "");
+        }
         private void PollGame()
         {
             if (IsDisposed) return;
@@ -133,12 +143,14 @@ namespace SlotsInstaller
             }
             catch (Exception ex) { if (LinuxPlatform.IsLinux) { probeError = ex.Message; game = fluffy = true; } else Program.Log(ex); }
             bool changed = game != gameRunning || fluffy != fluffyRunning;
+            if (game && !gameRunning) StopMusic();
             gameRunning = game; fluffyRunning = fluffy;
             if (probeError == null) HistoryPoll(game);   // unknown process state is not a game session
             gameStateLabel.Text = probeError != null ? "Linux link unavailable" : game ? "● Game running" : fluffy ? "● Mod manager running" : "Game closed";
             gameStateLabel.AccessibleDescription = probeError ?? gameStateLabel.Text;
             gameStateLabel.ForeColor = probeError != null ? Palette.Red : game ? Palette.Green : fluffy ? Palette.Accent : Palette.Muted;
             launchButton.Enabled = !game && !busy;
+            if (changed) ShowRunningPath();
             if (changed) { UpdateFooter(); ShowInstalledSelection(); UpdateBanner(); UpdateLibraryUninstall(); UpdateManagerBanners(); }
             if (leftoverTestPending && !gameRunning && !busy) FinishLeftoverTest();
             // Minimized: nothing to repaint, so the game and mod manager drives are left alone (about ten file
@@ -177,6 +189,7 @@ namespace SlotsInstaller
         private void LaunchGame()
         {
             if (!LaunchConfirmed()) return;   // 1.0.10: a pending Reapply is said first (MainFormGameNotice.cs)
+            StopMusic();
             try { GameProcesses.Launcher.Launch(config.GameRoot); SetPageStatus(currentPage, "Starting SF6 through Steam…"); }
             catch (Exception ex) { Error(ex); }
         }
@@ -191,19 +204,14 @@ namespace SlotsInstaller
             captionRow.Controls.Add(modeLockHint); captionRow.Controls.Add(caption);
             var toggle = new Panel { Dock = DockStyle.Top, Height = 34, Padding = new Padding(0, 0, 0, 2) };
             modeToggle = new SegmentedToggle("Extra outfit", "Replace original") { Dock = DockStyle.Fill, AccessibleName = "Install as" };
-            modeToggle.Descriptions[0] = "Extra outfit (Slotsloader): adds the outfit as a new slot; the original stays.";
-            modeToggle.Descriptions[1] = "Replace original: overwrites the game's files. Also installs tool mods (REFramework scripts, plugins, Slotsloader).";
+            modeToggle.Descriptions[0] = ExtraAbout; modeToggle.Descriptions[1] = ReplaceAbout;   // 1.8: shown on hover (MainFormModeNotice.cs)
             modeToggle.SelectionChanged += delegate { SetInstallMode(modeToggle.SelectedIndex == 1 ? InstallModes.Replace : InstallModes.Slot, true); };
             toggle.Controls.Add(modeToggle);
-            modeNotice = new Label { UseMnemonic = false, Dock = DockStyle.Fill, Font = Palette.Tiny, ForeColor = Palette.Muted, AutoEllipsis = true, Padding = new Padding(0, 4, 0, 0) };
-            // 1.0.8: REFramework first; 1.0.10: a REFramework notice without an offer (the external manager's) does nothing.
-            // 26 Nov 2026 (the user: "install in one click for newer people"): a clickable notice (hand cursor, set in
-            // UpdateModeUi: REFramework missing or old, Slotsloader missing, Native Core missing for Extra stage) installs
-            // everything that is missing in one go (MainFormSetup.cs), not one tool at a time.
-            modeNotice.Click += delegate { if (IsReplaceMode || toolStatus == null || modeNotice.Cursor != Cursors.Hand) return; RunGameSetup(); };
-            modePanel.Controls.Add(modeNotice); modePanel.Controls.Add(toggle); modePanel.Controls.Add(captionRow);
+            AddModeNotice();   // 1.8: a line or a button under the toggle, only while there is something to do (MainFormModeNotice.cs)
+            modePanel.Controls.Add(toggle); modePanel.Controls.Add(captionRow); SizeModePanel();
             return modePanel;
         }
+        internal const string ExtraAbout = "Adds a new costume slot. The original stays.", ReplaceAbout = "Swaps the game's own files. Uninstall puts them back.";
 
         private Panel BuildReplacesPanel()
         {
@@ -245,10 +253,11 @@ namespace SlotsInstaller
         internal void UpdateModeUi()
         {
             if (modePanel == null) return;
+            UpdateGuide();   // the start page's two cards (MainFormStart.cs)
             modeToggle.SelectedIndex = IsReplaceMode ? 1 : 0;
             // 25 Nov 2026: a stage mod's first side is Extra stage (MainFormStages.cs).
             if (stageInfo != null && package != null) modeToggle.SetOption(0, StageModeLabel, StageModeDescription);
-            else modeToggle.SetOption(0, "Extra outfit", "Extra outfit (Slotsloader): adds the outfit as a new slot; the original stays.");
+            else modeToggle.SetOption(0, "Extra outfit", ExtraAbout);
             bool forced = IsReplaceMode && forcedReplaceReason != null;
             modeToggle.Locked = forced;
             // 1.0.1: the external-manager lockout (ReplaceEngine.ExternalLockReason); the health check gives the full reason.
@@ -260,7 +269,7 @@ namespace SlotsInstaller
             // 1.0.11 (the user): Extra outfit mode says up front that Replace original is off and why, so it isn't a surprise after switching.
             bool replaceOff = ReplaceEngine.IsExternalLock(locked);
             modeExternalLock = locked; modeMethodNow = ""; modeExternalMods = external == null ? 0 : external.Mods.Count;   // 26 Nov 2026: the banner (MainFormManagerNotice.cs)
-            modeLockHint.Text = forced ? "· locked for this mod" : IsReplaceMode && noOutfitOpened && package != null ? (Composer.EffectsOnly(package) ? "· VFX only: Extra outfit has Add to outfit" : "· no outfit in this mod") : !IsReplaceMode && replaceOff ? "· Replace off: the external mod manager has " + ReplacePlanner.N(external.Mods.Count, "mod") : "";
+            modeLockHint.Text = forced ? forcedReplaceReason : IsReplaceMode && noOutfitOpened && package != null ? (Composer.EffectsOnly(package) ? "· VFX only: Extra outfit has Add to outfit" : "· no outfit in this mod") : !IsReplaceMode && replaceOff ? "· Replace off: the external mod manager has " + ReplacePlanner.N(external.Mods.Count, "mod") : "";
             modeLockHint.ForeColor = forced || (IsReplaceMode && noOutfitOpened) ? Palette.Muted : Palette.Accent;
             if (targetPanel != null) targetPanel.Visible = !IsReplaceMode && !StageMode;
             replacesPanel.Visible = IsReplaceMode;
@@ -270,12 +279,9 @@ namespace SlotsInstaller
                 LooseLoaderState loader = LooseLoader.State(config.GameRoot, out detail);
                 try { method = ModeMethod(Engine(), loader); } catch (Exception ex) { detail = ex.Message; }
                 modeMethodNow = method;
-                // The health check and the banner say how to turn it on; the strip only gives the state.
-                modeNotice.Text = (forced ? forcedReplaceReason + " · " : "Overwrites game files · ") + ReplaceMethods.Label(method) + (method == ReplaceMethods.Loose ? (loader == LooseLoaderState.Enabled ? " (on)" : " (off)") : "");
-                if (forcedReplaceReason == PakModReason) modeNotice.Text = PakModReason;   // 2.5.6: the replace method plays no part
-                modeNotice.ForeColor = Palette.Muted; modeNotice.Cursor = Cursors.Default;
-                // A mod that only installs as a replacement (tool mod, edit of an installed one) can't use Extra outfit instead.
-                if (locked != null) { modeNotice.Text = locked == ReplaceEngine.ReFrameworkFluffyReason ? "REFramework came from the external mod manager · update it there" : locked == ReplaceEngine.NativeCoreFluffyReason ? "Native Core came from the external mod manager · update it there" : "Off while the external mod manager has mods installed · " + (forced ? "uninstall them there first" : "use Extra outfit"); modeNotice.ForeColor = Palette.Accent; }
+                // 1.8: nothing while it is fine (the method is in Settings and the Report); the external manager's lockout has
+                // the banner across the page and the footer.
+                ShowModeNotice(locked == ReplaceEngine.ReFrameworkFluffyReason ? "REFramework came from the external mod manager. Update it there." : locked == ReplaceEngine.NativeCoreFluffyReason ? "Native Core came from the external mod manager. Update it there." : null, null, null, false);
                 // 2.4.1: INSTALL AS already names the mode; "Report" ("Health" until 4 Dec 2026) opens the health-check report.
                 installButton.Text = editingReplacement != null ? "Update" : "Install";
                 previewButton.Text = "Report"; previewButton.AccessibleName = "Report";
@@ -285,16 +291,7 @@ namespace SlotsInstaller
             {
                 toolStamp = ToolStampNow();   // 1.0.10 (CheckToolStamp)
                 toolStatus = ToolStatus.Detect(config.GameRoot, external);
-                // 1.0.8 (the user): REFramework comes first; Slotsloader is its plugin.
-                string notice = ReFrameworkNotice(toolStatus); bool clickable = toolStatus.ReFrameworkOffer;
-                if (notice == null) { notice = toolStatus.SlotsLoader ? "Adds the outfit as a new slot · Slotsloader is installed" : "Slotsloader isn't installed, so extra outfits won't load · click to install it"; clickable = !toolStatus.SlotsLoader; }
-                // 1.0.18: outfit mods are off and Slotsloader with them: say that, not "isn't installed · click to install it".
-                if (ModsAreOff && gameStatus.ModsOff.LoaderId.Length > 0 && !toolStatus.SlotsLoader && !toolStatus.ReFrameworkOffer) { notice = "Outfit mods are off, so extra outfits won't load · turn them back on in Settings"; clickable = false; }
-                bool fine = notice.StartsWith("Adds the outfit", StringComparison.Ordinal);
-                if (StageMode) { notice = StageNotice(toolStatus, out clickable); fine = StageLoaderReady && toolStatus.NativeCore; }   // 25 Nov 2026 (MainFormStages.cs)
-                modeNotice.Text = notice;
-                modeNotice.ForeColor = fine ? Palette.Muted : Palette.Accent;
-                modeNotice.Cursor = clickable ? Cursors.Hand : Cursors.Default;
+                UpdateSetupNotice();   // 1.8 (MainFormModeNotice.cs)
                 installButton.Text = "Install"; previewButton.Text = "Report"; previewButton.AccessibleName = "Report";
                 // Extra outfit mode always shows Uninstall outfit (UpdateLibraryUninstall).
             }
@@ -302,7 +299,7 @@ namespace SlotsInstaller
             UpdateLibraryUninstall();
             UpdateFooter();
             UpdateDestination();
-            UpdateManagerBanners();
+            UpdateManagerBanners(); if (BatchVisible) UpdateBatchUi();
         }
 
         // 1.0.12: the method the mode notice names, read again only when the state file, the method setting, the game
@@ -317,14 +314,14 @@ namespace SlotsInstaller
             return modeMethod;
         }
 
-        // 1.0.8: the Extra outfit notice for REFramework, or null when it is fine (then Slotsloader's notice shows).
+        // 1.0.8: the Extra outfit line for REFramework where a click can't mend it, or null. 1.8: what it can is a button.
         internal static string ReFrameworkNotice(ToolStatus tools)
         {
             if (!tools.GameFound) return null;
             // 1.0.10: REFramework the external mod manager installed is updated there, so no click.
-            if (!tools.ReFrameworkFile) return "REFramework isn't installed, so extra outfits won't load" + (tools.ReFrameworkFluffy ? " · install it in the external mod manager" : " · click to install it");
-            if (!tools.ReFramework) return "Start SF6 once so REFramework can finish setting up; extra outfits load after that";
-            if (tools.ReFrameworkOutdated) return "REFramework from " + tools.ReFrameworkBuild.DateText + " is out of date · " + (tools.ReFrameworkFluffy ? "update it in the external mod manager" : "click to update it");
+            if (!tools.ReFrameworkFile) return tools.ReFrameworkFluffy ? "Extra outfits need REFramework. Install it in the external mod manager." : null;
+            if (!tools.ReFramework) return "Start SF6 once so REFramework can finish setting up. Extra outfits load after that.";
+            if (tools.ReFrameworkOutdated && tools.ReFrameworkFluffy) return String.Format("REFramework from {0} is out of date. Update it in the external mod manager.", tools.ReFrameworkBuild.DateText);
             return null;
         }
 
@@ -332,7 +329,7 @@ namespace SlotsInstaller
         private static bool IsToolPackage(ModPackage p) { return p != null && p.Components.All(c => c.Assets.Count == 0) && p.Components.Any(c => c.RootAssets.Count > 0) && !IsPakPackage(p); }
         // 2.5.6: only .pak files outside natives (a stage, UI or other PAK mod): added as the next patch PAK (ReplacePakMods.cs).
         // Extra outfit mode copies natives files only, so it can't install one; the notice says what Replace does, nothing more.
-        internal const string PakModReason = "Adds the mod's .pak as the next patch PAK";
+        internal const string PakModReason = "· the only way for a PAK mod", ToolModReason = "· the only way for a tool mod", EditingReason = "· editing an installed mod";   // 1.8: beside INSTALL AS
         private static bool IsPakPackage(ModPackage p) { return p != null && p.Components.All(c => c.Assets.Count == 0) && p.Components.Any(c => c.RootAssets.Count > 0) && p.Components.SelectMany(c => c.RootAssets).All(a => ReplaceEngine.IsModPak(a.DestinationPath)); }
 
         private void UpdateReplaceFooter()
@@ -346,7 +343,7 @@ namespace SlotsInstaller
             else if (choicesBlock)   // 1.0.19: only while nothing is ticked (MainFormNeeds.cs)
             {
                 planSummary.Text = RequiredChoiceSummary(); planSummary.ForeColor = Palette.Accent;
-                planDetails.Text = unresolvedChoices.All(g => g.InferredChoice) ? "Select an option to install · click to choose" : "Required before Install · click to jump to the first choice";
+                planDetails.Text = unresolvedChoices.All(g => g.InferredChoice) ? "" : "Required before Install";
             }
             else if (ReviewPending)
             {
@@ -375,28 +372,35 @@ namespace SlotsInstaller
             else
             {
                 int warnings = replacePlan.Items.Count(i => i.Level == "warn");
-                planSummary.Text = "Ready to install · " + ReplacePlanner.N(replacePlan.Files.Count, "file"); planSummary.ForeColor = Palette.Green;
+                planSummary.Text = "Ready to install"; planSummary.ForeColor = Palette.Green;
                 string blocked = gameRunning && !(replacePlan.Method == ReplaceMethods.Loose && replacePlan.RootFiles == 0) ? "Close SF6 to install · " : FluffyBlocksPlan ? "Close the external mod manager to install (it edits the same PAK) · " : "";
                 string conflict = FooterConflictText(replacePlan);
                 ReplaceMod same = SameInstalledReplacement();
                 if (conflict != null) { planDetails.Text = blocked + conflict + " · View report"; detailColor = Palette.Accent; }
                 else if (replacePlan.Items.Any(i => TextureLinks.IsNote(i.Text))) { planDetails.Text = blocked + "Another mod replaced textures it uses · View report"; detailColor = Palette.Accent; }   // 28 Dec 2026
                 else if (same != null) { planDetails.Text = blocked + "Already installed as '" + same.Name + "' · Install updates it · View report"; detailColor = Palette.Accent; }
-                else planDetails.Text = blocked + String.Join(" · ", new[] { replacePlan.VanillaReplaced == 1 ? "1 replaces a game file" : String.Format("{0} replace game files", replacePlan.VanillaReplaced), String.Format("{0} auto-fixed", replacePlan.Fixed), warnings > 0 ? ReplacePlanner.N(warnings, "warning") : null, "View report" }.Where(x => x != null));   // each part an entry of its own: joined with +, French kept two in English
+                else planDetails.Text = blocked + String.Join(" · ", new[] { ReplacePlanner.N(replacePlan.Files.Count, "file"), replacePlan.Fixed > 0 ? String.Format("{0} auto-fixed", replacePlan.Fixed) : null, warnings > 0 ? ReplacePlanner.N(warnings, "warning") : null, warnings > 0 ? "View report" : null }.Where(x => x != null));   // each part an entry of its own: joined with +, French kept two in English. 1.8: only what is there
                 tip = ReplacePlanner.Report(replacePlan);
             }
             planDetails.ForeColor = detailColor;
             if (replacePlan != null && !ReviewPending)
             {
-                replacesLabel.Text = replacePlan.AffectsText;
-                replacesDetail.Text = replacePlan.Kind == "Pak" ? String.Join(", ", replacePlan.Files.Select(x => x.Path)) + " (after the patch PAKs already there)" : replacePlan.Kind == "Tool" ? (replacePlan.RootFiles == 1 ? "1 file goes" : replacePlan.RootFiles + " files go") + " to the game folder" : (replacePlan.Method == ReplaceMethods.Pak ? (replacePlan.RowsToInvalidate == 1 ? "1 PAK entry" : replacePlan.RowsToInvalidate + " PAK entries") + " invalidated" : "No PAK change (loose file loader)") + (replacePlan.Conflicts > 0 ? " · " + replacePlan.Conflicts + " shared with other replacements" : "");
+                replacesLabel.Text = AffectsShort(replacePlan.AffectsText);   // the file codes are in the Report
+                ShowReplacesDetail("");   // 1.8: the method and its PAK entries are in the Report
             }
-            else { replacesLabel.Text = ReviewPending ? "" : "—"; replacesDetail.Text = editingReplacement != null ? "Updating '" + editingReplacement.Name + "' in place" : ""; }
-            
+            else { replacesLabel.Text = ReviewPending ? "" : "—"; ShowReplacesDetail(editingReplacement != null ? "Updating '" + editingReplacement.Name + "' in place" : ""); }
+
             UpdateConflictView();
             UpdateReplaceButtons();
         }
 
+        // 1.8: the line under what it replaces takes no room while it is empty.
+        private void ShowReplacesDetail(string text)
+        {
+            replacesDetail.Text = text;
+            if (OverlayScroller.OwnVisible(replacesDetail) == (text.Length > 0)) return;
+            replacesDetail.Visible = text.Length > 0; SizeReplacesPanel();
+        }
         // An installed replacement from the same source with the same options (Install offers to update it).
         private ReplaceMod SameInstalledReplacement()
         {
@@ -463,21 +467,6 @@ namespace SlotsInstaller
         internal const string LooseLoaderExplicitText = "Turn on REFramework's loose file loader?\n\nYour Settings use the loose file loader, so SF6 ignores replaced files while it's off. Only LooseFileLoader_Enabled changes (the config is backed up first). Not now installs anyway.";
         internal static readonly string[] LooseLoaderButtons = { "&Turn on (recommended)", "&Not now" };
         internal const string LooseLoaderDontAsk = "&Don't ask again";
-
-        // 2.4.1: the Presets window restores replacements too (scope Extra outfits · Replacements · Both). It reports
-        // inline; afterwards the Installed page (outfits and replacements) is refreshed with what was restored.
-        private void ShowPresetsWindow()
-        {
-            bool outfits, replacements;
-            using (var form = new OutfitSetsForm(config.CostumeRoot, Engine, EnsureLooseLoader, delegate { return library; }))   // 1.0.10: manual drops find their library twin
-            {
-                form.ShowDialog(this);
-                outfits = form.Changed && !form.ReplacementsChanged || form.Changed && form.OutfitsChanged;
-                replacements = form.ReplacementsChanged;
-            }
-            if (!outfits && !replacements) return;
-            RefreshInstalled(replacements && !outfits ? "Restored replacements. Restart SF6 to load them." : replacements ? "Restored outfits and replacements. Restart SF6 to load them." : "Restored outfits. Restart SF6 to load them.");
-        }
 
         // Returns false when the install must not go ahead (cancelled, or the loader could not be turned on).
         // usePak: install with the Fluffy PAK method (Automatic method, loader left off), converting older loose installs.
@@ -547,8 +536,8 @@ namespace SlotsInstaller
                 FinishAddonInstall(installed, delegate(AddonInstall r)
                 {
                     ReplaceMod mod = r.Main;
-                    string method = usePak && mod.Files.Any(f => f.Path.StartsWith("natives/", StringComparison.OrdinalIgnoreCase)) ? (overridden ? " · PAK method used: loose file loader off" : " · PAK method (loose file loader off)") : "";
-                    RefreshInstalled((r.Failed.Count == 0 ? "✓ " : "") + "Installed " + mod.Name + " · " + ReplacePlanner.N(mod.Files.Count, "file") + AddonInstallText(r, false) + method + AddonInstallText(r, true) + ". " + (gameRunning ? "Restart SF6 to see it." : "Start SF6 to see it."));
+                    string method = overridden && mod.Files.Any(f => f.Path.StartsWith("natives/", StringComparison.OrdinalIgnoreCase)) ? " · PAK method used: loose file loader off" : "";   // 1.8: only when it isn't the chosen one
+                    RefreshInstalled((r.Failed.Count == 0 ? "✓ " : "") + "Installed " + mod.Name + AddonInstallText(r, false) + method + AddonInstallText(r, true) + ". " + (gameRunning ? "Restart SF6 to see it." : "Start SF6 to see it."));
                 });
             });
         }
@@ -651,9 +640,13 @@ namespace SlotsInstaller
             var result = new GameRowsResult();
             if (!Directory.Exists(config.GameRoot)) return result;
             ReplaceEngine engine = Engine();
+            using (ReplaceEngine.ReadOnce()) return LoadGameRows(allowRecovery, engine, result);   // 1.8 (ReplaceReadOnce.cs)
+        }
+        private GameRowsResult LoadGameRows(bool allowRecovery, ReplaceEngine engine, GameRowsResult result)
+        {
             try
             {
-                if (allowRecovery && engine.JournalPending && !GameProcesses.Probe.IsGameRunning() && !GameProcesses.Probe.IsFluffyRunning()) result.Recovery = engine.Recover(true);
+                if (allowRecovery && engine.JournalPending && !GameProcesses.Probe.IsGameRunning() && !GameProcesses.Probe.IsFluffyRunning()) using (ReplaceEngine.ReadFresh()) result.Recovery = engine.Recover(true);
             }
             catch (Exception ex) { Program.Log(ex); result.Recovery = ex.Message; }
             // 2.1.0: after the app folder was moved, the corrected Data paths are saved once (Data records only).
@@ -683,7 +676,7 @@ namespace SlotsInstaller
                 try
                 {
                     if (!GameProcesses.Probe.IsGameRunning() && !GameProcesses.Probe.IsFluffyRunning())
-                        using (engine.Lock()) { string gaps = ReplaceEngine.GapText(engine.FillPatchGaps()); if (gaps.Length > 0) result.Recovery = String.IsNullOrEmpty(result.Recovery) ? gaps : result.Recovery + " " + gaps; }
+                        using (ReplaceEngine.ReadFresh()) using (engine.Lock()) { string gaps = ReplaceEngine.GapText(engine.FillPatchGaps()); if (gaps.Length > 0) result.Recovery = String.IsNullOrEmpty(result.Recovery) ? gaps : result.Recovery + " " + gaps; }
                 }
                 catch (Exception ex) { Program.Log(ex); }
             }
@@ -768,6 +761,7 @@ namespace SlotsInstaller
             if (package != null && IsReplaceMode) RequestReview(ReviewDelay);
             OfferSuiteAgain();
             UpdateFooter();
+            if (portraitsRequested) EnsurePortraits(true);   // 1.8: a portrait mod, PAK or loose, may have come or gone; a game update too
             if (!String.IsNullOrEmpty(result.Recovery)) SetSharedStatus(result.Recovery, Palette.Accent);
         }
 
@@ -854,8 +848,8 @@ namespace SlotsInstaller
             rows = InstalledKindFilter == "Extra" ? rows.Where(r => r.Stage != null) : InstalledKindFilter == "Installed" ? rows.Where(r => r.Stage == null) : rows;
             if (!searchQuery.Empty) rows = rows.Where(r => GameRowMatchesSearch(searchQuery, r));
             if (installedCharacters.Count > 0) rows = rows.Where(r => r.Mod != null && installedCharacters.Any(who => (r.Mod.Affects ?? "").IndexOf(who, StringComparison.OrdinalIgnoreCase) >= 0));
-            string state = installedState == null ? "" : Convert.ToString(installedState.SelectedItem);
-            rows = rows.Where(r => state == "Enabled" ? (r.Mod == null || r.Mod.Enabled) : state == "Disabled" ? (r.Mod != null && !r.Mod.Enabled) : state == "Managed" ? r.Mod != null : state == "Manual" ? r.Mod == null : true);
+            string state = InstalledStateFilter;
+            rows = rows.Where(r => state == "Enabled" ? (r.Mod == null || r.Mod.Enabled) : state == "Disabled" ? (r.Mod != null && !r.Mod.Enabled) : true);
             return leftovers.Concat(rows);
         }
         private bool ShowOutfitRows { get { return InstalledKindFilter != "Installed"; } }
@@ -871,7 +865,7 @@ namespace SlotsInstaller
                 : row.Files != null ? LeftoverFilesRowText(row)   // 19 Dec 2026 (MainFormLeftoverFiles.cs)
                 : row.Stage != null ? StageRowText(row)   // 25 Nov 2026 (MainFormStages.cs)
                 : row.Fluffy != null ? "External mod manager   ·   " + ReplacePlanner.N(row.Fluffy.Files.Count, "file") + (row.Fluffy.CopiedFiles ? "" : "   ·   PAK install") + "   ·   uninstall it there"
-                : (SourceChanged(row.Mod.SourcePath) && !LoaderCostumePak.IsLoaderMod(row.Mod) ? "Source changed   ·   " : "") + row.KindLabel + "   ·   " + OrderPlace(row) + "   ·   " + (row.Mod.Enabled ? "Enabled" : "Disabled") + (row.Conflicts > 0 ? "   ·   " + ReplacePlanner.N(row.Conflicts, "shared file") : "") + (row.Mod.Test ? "   ·   Test" : "") + (row.Stacks.Count > 0 ? "   ·   " + row.Stacks[0] : String.IsNullOrEmpty(row.Mod.Affects) || row.Kind == "Tool" ? "" : "   ·   " + row.Mod.Affects);
+                : (SourceChanged(row.Mod.SourcePath) && !LoaderCostumePak.IsLoaderMod(row.Mod) ? "Source changed   ·   " : "") + row.KindLabel + "   ·   " + OrderPlace(row) + "   ·   " + (row.Mod.Enabled ? "Enabled" : "Disabled") + (row.Conflicts > 0 ? "   ·   " + ReplacePlanner.N(row.Conflicts, "shared file") : "") + (row.Mod.Test ? "   ·   Test" : "") + (row.Stacks.Count > 0 ? "   ·   " + row.Stacks[0] : String.IsNullOrEmpty(row.Mod.Affects) || row.Kind == "Tool" ? "" : "   ·   " + AffectsShort(row.Mod.Affects));   // 1.8: no file codes (the Report has them)
             Rectangle meta = DrawSourceGoneNote(e.Graphics, row.Mod != null && !LoaderCostumePak.IsLoaderMod(row.Mod) ? row.Mod.SourcePath : null, new Rectangle(r.Left + Px(14), r.Top + Px(36), r.Width - Px(25), Px(20)));   // 2.4.1 Delete: muted "Source deleted"
             TextRenderer.DrawText(e.Graphics, sub, Palette.Small, meta, row.Mod == null ? Palette.Muted : row.Mod.Enabled ? Palette.Accent : Palette.Muted, TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);   // 1.0.1: no "played …" (the user)
             DrawUsageAfter(e.Graphics, sub, InstalledAgo(row), Palette.Small, meta);   // 1.0.1: when it was installed, when it fits
@@ -908,11 +902,8 @@ namespace SlotsInstaller
             var lines = new List<string>();
             if (row.Fluffy != null)
             {
-                lines.Add("Installed by an external mod manager (" + row.Fluffy.IniPath + "). The Manager never overwrites its files, and while that manager has mods installed only Extra outfit, Slotsloader, Native Core and REFramework install here.");   // 1.0.1
-                string blocker = row.Fluffy.UninstallBlocker;
-                // 2.4.2: PAK installs too (FluffyPakUninstall.cs).
-                if (blocker == null && row.Fluffy.PakInstall) lines.Add("PAK install (" + row.Fluffy.InstallType + "): Uninstall also restores the game entries it invalidated (only ones the Manager can prove; otherwise nothing changes) and removes its patch PAK, leaving an empty placeholder where another PAK sits above.");
-                lines.Add(blocker ?? "Uninstall works like the manager's own: it deletes the mod's files (except those another of its mods lists), puts back its backups and _FMMBACKUP renames, and removes the empty folders it created and its installed.ini entry (installed.ini is backed up first). Close the external mod manager first. A copy is kept in gear → Recover removed outfits.");
+                // 2.4.2: PAK installs too (FluffyPakUninstall.cs). 1.8: how it is done is in Help.
+                lines.Add(row.Fluffy.UninstallBlocker ?? "Uninstall works like that manager's own: the mod's files go and the files it replaced come back. Close that manager first.");
                 lines.Add(""); lines.AddRange(row.Fluffy.Files.Take(60));
                 if (row.Fluffy.Files.Count > 60) lines.Add("… " + (row.Fluffy.Files.Count - 60) + " more");
             }
@@ -923,7 +914,7 @@ namespace SlotsInstaller
                 var shared = new List<string>();
                 if (row.HasConflicts)
                 {
-                    shared.Add("SHARED FILES AND SAME OUTFIT · higher in the list wins; the arrows by its place (" + OrderPlace(row) + ") move it");
+                    shared.Add("SHARED FILES AND SAME OUTFIT · the higher mod wins; the arrows by its place move it");
                     foreach (RowShare s in row.Shares)
                     {
                         shared.Add("• '" + s.Other + "' (#" + s.OtherPriority + ", " + (s.OtherEnabled ? "enabled" : "disabled") + ") · " + ReplacePlanner.N(s.Count, "shared file") + " · " + (!s.OtherEnabled ? "it is disabled, so this mod's copy is used" : !m.Enabled ? "this mod is disabled, so '" + s.Other + "' is used" : s.ThisWins ? "this mod wins" : "'" + s.Other + "' wins"));
@@ -932,11 +923,10 @@ namespace SlotsInstaller
                     }
                     foreach (string stack in row.Stacks) shared.Add("• " + stack);
                 }
-                lines.Add((m.Enabled ? "Installed in the game folder" : "Disabled: stored by the Manager, not in the game folder") + " · " + ReplacePlanner.N(m.Files.Count, "file") + " · " + row.Owned + " deployed.");
-                lines.Add(OrderNote(row));
-                if (!String.IsNullOrEmpty(m.Affects) && row.Kind != "Tool") lines.Add("Replaces: " + m.Affects);
+                // 1.8: the files, and only what isn't said by the chips (place, state, what it replaces)
+                string order = OrderNote(row); if (order.Length > 0) lines.Add(order);
                 foreach (string note in m.Notes.Take(12)) lines.Add("• " + note);
-                lines.Add("");
+                if (lines.Count > 0) lines.Add("");
                 foreach (ModFile f in m.Files.Take(80)) lines.Add(f.Path + (String.IsNullOrEmpty(f.Fixes) ? "" : " (" + f.Fixes + ")"));
                 if (m.Files.Count > 80) lines.Add("… " + (m.Files.Count - 80) + " more");
                 installedSectionCaption.Text = "FILES AND FIXES";
@@ -958,8 +948,8 @@ namespace SlotsInstaller
             lines.Add("From " + (String.IsNullOrEmpty(m.SourcePath) ? "an unknown source" : m.SourcePath) + (sourceGone != null ? " (" + sourceGone.ToLowerInvariant() + ")" : "") + ".");
             if (SourceChanged(m.SourcePath)) lines.Add("The source changed after the install: Reinstall applies the change.");
             if (!String.IsNullOrWhiteSpace(m.Description)) { lines.Add(""); lines.Add(m.Description.Trim()); }
-            List<string> options = (m.SelectedIds ?? new List<string>()).Select(id => (id ?? "").Replace('\\', '/').TrimEnd('/')).Select(id => id.Substring(id.LastIndexOf('/') + 1)).Where(n => n.Length > 0).Distinct().ToList();
-            if (options.Count > 0) { lines.Add(""); lines.Add("Installed with: " + String.Join(", ", options) + "."); }
+            string options = PickedOptionNames(m.SelectedIds);
+            if (options.Length > 0 && !String.Equals(options, m.Name, StringComparison.OrdinalIgnoreCase)) { lines.Add(""); lines.Add("Installed with: " + options + "."); }
             string ago = InstalledAgo(row); if (!String.IsNullOrEmpty(ago)) lines.Add(String.Format(InstalledAsKind(row.Kind), Char.ToUpperInvariant(ago[0]) + ago.Substring(1)));
             return String.Join(Environment.NewLine, lines);
         }
@@ -1006,7 +996,6 @@ namespace SlotsInstaller
             // 2.4.0: scroll the section heading to the top without selecting anything (no blue block, no focus).
             installedHelp.Select(0, 0);
             ScrollHelpToLine(installedHelp.GetLineFromCharIndex(at));
-            SetPageStatus(installedPage, "Shared files and same-outfit mods for '" + row.Name + "' are in the Shared files tab · the higher mod wins · the arrows by its place move it", Palette.Accent);
         }
 
         private bool GameIdle(string action, bool pakEdit = true)
@@ -1252,7 +1241,7 @@ namespace SlotsInstaller
                 LoadPackage(new LibraryEntry { SourcePath = source, Name = row.Name }, null, mod);
                 return;
             }
-            List<string> picked = OptionPickForm.Choose(this, "Options of " + name, WholeModHint(source, "this mod") + " Save reinstalls it with the ticked ones at the top of the list (the last install wins shared files).", opened, before, sevenZip,
+            List<string> picked = OptionPickForm.Choose(this, "Options of " + name, "Save puts this mod at the top of the list.", opened, before, sevenZip,
                 delegate(List<string> ids) { return ReplacementOptionRules(opened, ids); }, null, before, true);
             if (picked == null) return;
             if (new HashSet<string>(before.Where(optionIds.Contains), StringComparer.OrdinalIgnoreCase).SetEquals(picked)) { SetPageStatus(installedPage, "The options of " + name + " are as they were.", Palette.Muted); return; }
@@ -1334,18 +1323,15 @@ namespace SlotsInstaller
         }
 
         // ---- Settings: "Game files & replacements" tab
-        private Control BuildSettingsTabs(Label subtitle, Control[] generalParts, Panel content)
+        private Control BuildSettingsTabs(Control[] generalParts, Panel content)
         {
             settingsGeneralParts = generalParts;
             var row = new Panel { Dock = DockStyle.Top, Height = 34, Padding = new Padding(0, 0, 0, 4) };
-            settingsGeneralTab = Button("General", false, 96, delegate { ShowSettingsTab(false); });
-            settingsReplaceTab = Button("Game files & replacements", false, 210, delegate { ShowSettingsTab(true); });
-            settingsAboutTab = Button("About", false, 84, delegate { ShowAboutTab(); });   // 2.5.9 (MainFormSupport.cs)
-            settingsLoaderTab = Button("Slotsloader", false, 110, delegate { ShowLoaderTab(); });   // 13 Nov 2026 (MainFormLoaderTab.cs): the loader's options, and the update settings (no Updates tab any more)
+            settingsGeneralTab = Button("General", false, 96, delegate { OneRepaint.Do(settingsPage, delegate { ShowSettingsTab(false); }); });
+            settingsReplaceTab = Button("Game files & replacements", false, 210, delegate { OneRepaint.Do(settingsPage, delegate { ShowSettingsTab(true); }); });
+            settingsAboutTab = Button("About", false, 84, delegate { OneRepaint.Do(settingsPage, ShowAboutTab); });   // 2.5.9 (MainFormSupport.cs)
+            settingsLoaderTab = Button("Slotsloader", false, 110, delegate { OneRepaint.Do(settingsPage, ShowLoaderTab); });   // 13 Nov 2026 (MainFormLoaderTab.cs): the loader's options, and the update settings (no Updates tab any more)
             foreach (FlatButton b in new[] { settingsAboutTab, settingsLoaderTab, settingsReplaceTab, settingsGeneralTab }) { b.Dock = DockStyle.Left; b.Height = 30; b.Font = Palette.Small; b.Navigation = true; row.Controls.Add(b); }
-            row.Controls.Add(new Panel { Dock = DockStyle.Left, Width = 10 });
-            subtitle.Dock = DockStyle.Fill; subtitle.Padding = new Padding(12, 6, 0, 0);
-            row.Controls.Add(subtitle); subtitle.BringToFront(); settingsSubtitle = subtitle;
             settingsReplacePanel = BuildReplaceSettings();
             content.Controls.Add(settingsReplacePanel);
             settingsLoaderPanel = BuildLoaderSettings();
@@ -1359,7 +1345,6 @@ namespace SlotsInstaller
         private void ShowSettingsTab(bool replace)
         {
             foreach (Control c in settingsGeneralParts) c.Visible = !replace;
-            if (settingsSubtitle != null) settingsSubtitle.Visible = !replace;
             settingsReplacePanel.Visible = replace;
             HideAboutTab();   // 2.5.9
             HideLoaderTab();
@@ -1377,9 +1362,10 @@ namespace SlotsInstaller
             // 2.4.0 rhythm: caption, control, its note (Related), buttons, then a Group gap before the next caption.
             Func<string, int, Label> note = delegate(string text, int height) { return new NoteLabel { Text = text, Height = height, ForeColor = Palette.Muted, Font = Palette.Small, Padding = new Padding(0, Rhythm.Related, 0, 0) }; };
             Func<int, FlowLayoutPanel> buttonRow = delegate(int top) { return new FlowLayoutPanel { Height = 32 + top, WrapContents = false, Padding = new Padding(0, top, 0, 0), Margin = Padding.Empty }; };
-            add(left, Caption("Replacement method"));
+            add(left, settingsMethodCaption = Caption("Replacement method"));
+            IconHint(settingsMethodCaption, "How a replacement reaches the game. Automatic: loose files while REFramework's loose file loader is on, else the PAK method.");
             settingsMethod = Combo(); settingsMethod.Height = 30; settingsMethod.AccessibleName = "Replacement method";
-            settingsMethod.Items.AddRange(new object[] { "Automatic (loose file loader if it is on, else PAK method)", "REFramework loose file loader (no PAK edits)", "PAK method (works without REFramework)" });
+            settingsMethod.Items.AddRange(new object[] { "Automatic", "REFramework loose file loader (no PAK edits)", "PAK method (works without REFramework)" });
             add(left, settingsMethod);
             settingsMethodStatus = note("", 52); add(left, settingsMethodStatus);
             var loaderRow = buttonRow(8);
@@ -1387,7 +1373,7 @@ namespace SlotsInstaller
             loaderOffButton = Button("Turn it off", false, 110, delegate { SetLooseLoader(false); });
             loaderOffButton.AccessibleName = "Turn the loose file loader off";
             foreach (FlatButton b in new[] { loaderOnButton, loaderOffButton }) { b.Height = 32; b.Font = Palette.Small; b.Margin = new Padding(0, 0, 8, 0); loaderRow.Controls.Add(b); }
-            add(left, loaderRow);
+            add(left, loaderRow); looseLoaderRow = loaderRow;
             // 2.4.1: no "Ask before installing while the loose file loader is off": the question is gone (Automatic uses the PAK method then).
             // 2.3.0: no "Default install mode" here any more: the library's INSTALL AS remembers the last choice
             // (ReplaceSettings.DefaultMode stays in the file and is used only before a first choice).
@@ -1409,30 +1395,27 @@ namespace SlotsInstaller
             uninstallToolsButton.Height = 32; uninstallToolsButton.Font = Palette.Small; uninstallToolsButton.Margin = Padding.Empty; uninstallToolsButton.Visible = false;
             installSlotsLoaderButton.Margin = new Padding(0, 0, 8, 0); toolRow.Controls.Add(uninstallToolsButton);
 
-            add(right, Caption("Game files"));
-            settingsGameFiles = note("", 76); add(right, settingsGameFiles);
+            add(right, settingsGameCaption = Caption("Game files"));   // 1.8: the counts are its hover text
+            settingsGameFiles = note("", 76); add(right, settingsGameFiles); settingsGameFiles.Visible = false; settingsGameFiles.TextChanged += delegate { settingsGameFiles.Visible = settingsGameFiles.Text.Length > 0; };   // 1.8: an error only
             var gameRow = buttonRow(8);
-            FlatButton reapply = Button("Reapply all", false, 100, delegate { ReapplyAll(); });   // 1.0.18: 120 to 100, room for a third button at 1110 wide
+            FlatButton reapply = settingsReapplyButton = Button("Reapply all", false, 100, delegate { ReapplyAll(); });   // 1.0.18: 120 to 100, room for a third button at 1110 wide
             FlatButton restore = Button("Restore original game files", false, 220, delegate { RestoreOriginalGameFiles(); }); restore.Danger = true;
             // 1.0.18: Turn outfit mods off (MainFormModsOff.cs) shares the row: the column has no height to spare at 640.
             foreach (FlatButton b in new[] { reapply, restore, BuildModsOffButton() }) { b.Height = 32; b.Font = Palette.Small; b.Margin = new Padding(0, 0, 8, 0); gameRow.Controls.Add(b); }
             add(right, gameRow);
             add(right, Rhythm.Gap(Rhythm.Group));
-            add(right, Caption("Replacement store"));
-            // 1.0.11 (the user): what the store is, under its caption like Mod libraries; gives way on short windows.
-            var storeHint = new Label { UseMnemonic = false, Name = "settingsStoreNote", Text = "Archives supply active files. Disabled, overridden and repaired files stay here.", ForeColor = Palette.Muted, Font = Palette.Small, Height = 20 + Rhythm.Related, Margin = Padding.Empty, AutoEllipsis = true };
-            add(right, storeHint);
-            right.Resize += delegate { storeHint.Visible = right.Height >= right.Controls.Cast<Control>().Where(c => c != storeHint && (c != reclaimSpaceRow || reclaimShown)).Sum(c => c.Height) + storeHint.Height; };
+            Label storeCaption = Caption("Replacement store"); add(right, storeCaption);
+            IconHint(storeCaption, "Where the Manager keeps the files of disabled, overridden and repaired replacements.");   // 1.8: was a line under it
             var storeRow = new TableLayoutPanel { Height = 32, ColumnCount = 3, RowCount = 1, Margin = Padding.Empty };
             storeRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); storeRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 108)); storeRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 92)); storeRow.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             settingsStore = TextField(); settingsStore.Dock = DockStyle.Fill; settingsStore.Margin = new Padding(0, 0, 8, 0); settingsStore.AccessibleName = "Replacement store folder"; settingsStore.PlaceholderText = "Default: Data\\replace-store";
-            FlatButton browse = Button("Browse", false, 100, delegate { using (var d = new FolderBrowserDialog { Description = Lang.T("Choose a folder for the replacement store") }) if (d.ShowDialog(this) == DialogResult.OK) settingsStore.Text = d.SelectedPath; });
+            FlatButton browse = Button("Browse", false, 100, delegate { string folder = FolderPicker.Pick(this, Lang.T("Choose a folder for the replacement store"), String.IsNullOrWhiteSpace(settingsStore.Text) ? Path.Combine(AppConfig.DataDir, "replace-store") : settingsStore.Text); if (folder != null) settingsStore.Text = folder; });
             browse.Dock = DockStyle.Fill; browse.Margin = new Padding(0, 0, 8, 0); browse.Font = Palette.Small;
             FlatButton save = Button("Save", true, 84, delegate { SaveReplacePreferences(); }); save.Dock = DockStyle.Fill; save.Margin = Padding.Empty; save.Font = Palette.Small;
             save.AccessibleName = "Save the replacement store folder";
             storeRow.Controls.Add(settingsStore, 0, 0); storeRow.Controls.Add(browse, 1, 0); storeRow.Controls.Add(save, 2, 0);
             add(right, storeRow);
-            settingsStoreStatus = note("", 52); add(right, settingsStoreStatus);
+            settingsStoreStatus = note("", 52); add(right, settingsStoreStatus); settingsStoreStatus.Visible = false; settingsStoreStatus.TextChanged += delegate { settingsStoreStatus.Visible = settingsStoreStatus.Text.Length > 0; };
             // 1.0.15: its own row under the store's status (only while older installs hold full copies), so the folder
             // field keeps its width.
             var reclaimRow = buttonRow(0); reclaimRow.Name = "reclaimSpaceRow"; reclaimRow.Visible = false;
@@ -1471,6 +1454,7 @@ namespace SlotsInstaller
             ApplyReplaceView(ReadReplaceView());
         }
         private int replaceViewTurn;
+        private bool replaceViewRead;   // 1.8: read once when Settings opens, so the tab never opens with empty fields (LoadSettingsFields)
         private void LoadReplaceSettingsFieldsSoon()
         {
             if (settingsMethod == null) return;
@@ -1481,7 +1465,7 @@ namespace SlotsInstaller
                 ReplaceView view;
                 try { view = ReadReplaceView(); }
                 catch (Exception ex) { view = new ReplaceView { Error = ex }; }   // never out of the worker thread
-                try { BeginInvoke((MethodInvoker)delegate { if (turn == replaceViewTurn && !IsDisposed && SettingsReplaceShown) ApplyReplaceView(view); }); }
+                try { BeginInvoke((MethodInvoker)delegate { if (turn == replaceViewTurn && !IsDisposed && (SettingsReplaceShown || !replaceViewRead)) { replaceViewRead = true; OneRepaint.Do(settingsReplacePanel, delegate { ApplyReplaceView(view); }); } }); }
                 catch (InvalidOperationException) { }   // the window closed meanwhile
             });
         }
@@ -1499,7 +1483,6 @@ namespace SlotsInstaller
             internal FluffyInstalls Fluffy;
             internal ToolStatus Tools;
             internal SetupNeeds Needs;
-            internal int Presets;
         }
         private ReplaceView ReadReplaceView()
         {
@@ -1535,10 +1518,9 @@ namespace SlotsInstaller
                     // 2.4.2: installed copies and the removed copies (Undo, Recovery) with their keep rule; "(freed on
                     // uninstall)" was wrong since 2.0.1 (an uninstall keeps a copy in .removed).
                     string store = engine.StoreRoot(state);
-                    v.StoreStatus = StoreStatusText(InstalledStoreBytes(store), state.Mods.Count, engine.ListRemoved(), store);
+                    v.StoreStatus = StoreStatusText(InstalledStoreBytes(store), engine.ListRemoved());
                 }
                 v.PendingMigration = File.Exists(ModMigration.Pending(engine));
-                v.Presets = FluffyPresets.PresetFiles(v.Fluffy.Roots).Count;
             }
             catch (Exception ex) { if (ex is OutOfMemoryException) throw; v.Error = ex; }
             return v;
@@ -1556,15 +1538,20 @@ namespace SlotsInstaller
                 settingsStore.Text = replaceSettings.StoreLocation ?? "";
                 if (v.StateError != null) settingsGameFiles.Text = v.StateError;
                 reclaimShown = v.Reclaim; reclaimSpaceRow.Visible = reclaimShown;
-                settingsMethodStatus.Text = "In use: " + v.Current + (v.Converts ? " · changing it converts installed replacements" : "") + Environment.NewLine + v.LoaderDetail;
+                // 1.8: which one Automatic picked; the loader's state is its button (the one that applies)
+                settingsMethodStatus.Text = String.Join(Environment.NewLine, new[] { settingsMethod.SelectedIndex == 0 || v.Converts ? "In use: " + v.Current + (v.Converts ? " · changing it converts installed replacements" : "") : "", v.Loader == LooseLoaderState.Unreadable ? v.LoaderDetail : "" }.Where(x => !String.IsNullOrEmpty(x)));
                 settingsMethodStatus.ForeColor = v.Loader == LooseLoaderState.Unreadable ? Palette.Red : Palette.Muted;
                 loaderOnButton.Enabled = v.Loader == LooseLoaderState.Disabled; loaderOffButton.Enabled = v.Loader == LooseLoaderState.Enabled;
+                loaderOnButton.Visible = loaderOnButton.Enabled; loaderOffButton.Visible = loaderOffButton.Enabled; looseLoaderRow.Visible = loaderOnButton.Enabled || loaderOffButton.Enabled;
                 ToolStatus tools = v.Tools;
-                settingsToolStatus.Text = tools.ReFrameworkDetail + Environment.NewLine + tools.SlotsLoaderDetail + " · " + tools.NativeCoreDetail;
+                // 1.8: what is missing or old, a line each; one short line when all is there (the builds are its hover text)
+                bool refOk = tools.ReFramework && !tools.ReFrameworkOutdated, loaderOk = tools.SlotsLoader || v.Parked;
+                settingsToolStatus.Text = refOk && loaderOk && tools.NativeCore && !v.Parked ? "REFramework, Slotsloader and Native Core are installed." :
+                    String.Join(Environment.NewLine, new[] { refOk ? null : tools.ReFrameworkDetail, v.Parked ? "Slotsloader is switched off with the outfit mods." : loaderOk ? null : tools.SlotsLoaderDetail, tools.NativeCore ? null : tools.NativeCoreDetail }.Where(x => x != null));
+                IconHint(settingsToolStatus, tools.ReFrameworkDetail + Environment.NewLine + tools.SlotsLoaderDetail + Environment.NewLine + tools.NativeCoreDetail + Environment.NewLine + tools.CrashReporterState);
                 settingsToolStatus.ForeColor = tools.SlotsLoader && !tools.ReFrameworkOffer && tools.ReFramework && tools.NativeCore && !v.Needs.SevenZip ? Palette.Muted : Palette.Accent;
                 installSlotsLoaderButton.Enabled = v.TakeOver;
-                if (v.Parked) settingsToolStatus.Text = tools.ReFrameworkDetail + Environment.NewLine + "Slotsloader is switched off with the outfit mods.";
-                if (v.Needs.SevenZip) settingsToolStatus.Text += " · no 7-Zip for RAR and 7Z mods";
+                if (v.Needs.SevenZip) settingsToolStatus.Text += Environment.NewLine + "No 7-Zip for RAR and 7Z mods";
                 installReFrameworkButton.Visible = tools.ReFrameworkOffer;
                 installReFrameworkButton.Text = (tools.ReFrameworkFile ? "Update to " : "Install ") + ReFrameworkRelease.Pin.Label;
                 // 26 Nov 2026: anything missing: the one button for it all, in place of the single ones it covers (those
@@ -1582,10 +1569,11 @@ namespace SlotsInstaller
                 bool canUninstall = DependencyRecords.Of(tools, v.State).Any, installLoader = !(all && needs.Loader) && (v.TakeOver || !canUninstall);
                 installSlotsLoaderButton.Visible = installLoader;
                 uninstallToolsButton.Visible = canUninstall && !((all || tools.ReFrameworkOffer) && installLoader);
-                if (v.State != null) { settingsGameFiles.Text = v.GameFiles; settingsStoreStatus.Text = v.StoreStatus; }
+                if (v.State != null) { settingsGameFiles.Text = ""; IconHint(settingsGameCaption, v.GameFiles); settingsStoreStatus.Text = v.StoreStatus; }
                 migrateModsButton.Text = v.PendingMigration ? "Resume migration" : "Migrate installed mods";
-                migrateModsButton.Enabled = v.PendingMigration || v.Fluffy.Mods.Count > 0;
-                settingsFluffyStatus.Text = ReplacePlanner.N(v.Fluffy.Mods.Count, "mod") + " installed by an external mod manager (protected) · " + (fluffyRunning ? "it is running" : "it is closed") + " · " + ReplacePlanner.N(v.Presets, "preset") + (v.Fluffy.Roots.Count == 0 ? Environment.NewLine + "No external mod manager found next to your libraries." : String.Concat(v.Fluffy.Roots.Select(r => Environment.NewLine + r)));
+                migrateModsButton.Visible = migrateModsButton.Enabled = MigrationOffered && (v.PendingMigration || v.Fluffy.Mods.Count > 0);
+                settingsFluffyStatus.Text = v.Fluffy.Roots.Count == 0 && v.Fluffy.Mods.Count == 0 ? "None found next to your libraries."
+                    : ReplacePlanner.N(v.Fluffy.Mods.Count, "mod") + " installed there" + (fluffyRunning ? " · it is running" : "") + String.Concat(v.Fluffy.Roots.Select(r => Environment.NewLine + r));
             }
             catch (Exception ex) { Program.Log(ex); settingsGameFiles.Text = ex.Message; }
             finally { loadingReplaceSettings = false; }

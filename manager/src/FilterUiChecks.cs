@@ -169,10 +169,10 @@ namespace SlotsInstaller
                 ListView list = Get<ListView>(form, "modList");
                 OptionTree tree = Get<OptionTree>(form, "componentTree");
                 Require(!panel.Visible && tree.Visible, ctx + ": the panel must start closed");
-                form.ShowFilters(true, false); Settle(host);
+                StartChecks.OpenMod(form); form.ShowFilters(true, false); Settle(host);
                 Rectangle p = In(panel, host), l = In(list, host);
                 Require(panel.Visible && list.Visible && !tree.Visible && host.ClientRectangle.Contains(p) && p.Left >= l.Right && l.Width >= DpiMetrics.Px(form, 180), ctx + ": panel " + p + " list " + l);
-                foreach (string name in new[] { "preview", "packageTitle", "targetCharacter", "outfitName", "installButton", "previewButton", "libraryUninstallButton", "filterButton", "search" })
+                foreach (string name in new[] { "preview", "targetCharacter", "outfitName", "installButton", "previewButton", "libraryUninstallButton", "filterButton", "search" })
                 {
                     Control c = Get<Control>(form, name); Rectangle r = In(c, host);
                     Require(c.Visible && host.ClientRectangle.Contains(r) && !r.IntersectsWith(p), ctx + ": " + name + " " + r + " overlaps the panel " + p + " or is hidden/outside");
@@ -180,7 +180,7 @@ namespace SlotsInstaller
                 Require(!panel.Controls.Cast<Control>().Concat(panel.Body.Controls.Cast<Control>()).Any(c => c is ComboBox || c is CheckBox || c is TableLayoutPanel), ctx + ": a dropdown, checkbox or filter table is still in the panel");
                 FighterGrid grid = panel.Grid, kinds = panel.Kinds;
                 int cw = grid.CardWidth, ch = grid.CardHeight, cols = grid.ColumnCount;
-                Require(cw >= DpiMetrics.Px(form, FighterGrid.MinCardWidth) - 1 && cw <= DpiMetrics.Px(form, FighterGrid.MaxCardWidth) + 1 && Math.Abs(ch - cw * 7.0 / 5.0) <= 1.5 && cols >= 4, ctx + ": cards " + cw + "x" + ch + " in " + cols + " columns");
+                Require(Math.Abs(Math.Log(cw / (double)DpiMetrics.Px(form, FighterGrid.DefaultSize))) < 0.2 && Math.Abs(ch - cw * FighterGrid.Tall) <= 1.5 && cols >= 4, ctx + ": cards " + cw + "x" + ch + " in " + cols + " columns");
                 Require(grid.Height >= grid.ItemBounds(grid.ItemCount - 1).Bottom && grid.ItemBounds(cols - 1).Right <= grid.ClientSize.Width, ctx + ": the grid must show every card (the panel scrolls, not the grid)");
                 Require(kinds.ItemCount == 5 && kinds.Cards[0].Name == FilterPanel.CodeTile && kinds.Cards[1].Name == "Misc" && kinds.Cards[2].Name == "Installed" && kinds.Cards[3].Name == "filters" && kinds.Cards[4].Name == "other"
                     && kinds.CardWidth == cw && kinds.CardHeight == ch && kinds.Cards.All(c => c.Portrait != null), ctx + ": tiles are not face-sized tiles with placeholder art (" + String.Join(",", kinds.Cards.Select(c => c.Name)) + ")");
@@ -191,9 +191,9 @@ namespace SlotsInstaller
                 for (int i = 0; i < kinds.ItemCount; i++) Require(kinds.ItemBounds(i).Right <= kinds.ClientSize.Width && kinds.ItemBounds(i).Bottom <= kinds.Height, ctx + ": tile " + i + " outside the row");
                 Rectangle g = In(grid, host), k = In(kinds, host), title = In(panel.Title, host);
                 Require(g.Bottom <= k.Top && title.Bottom <= g.Top, ctx + ": parts out of order: grid " + g + " tiles " + k + " heading " + title);
-                // 2.4.1: the FIGHTERS row is only the heading (no summary text, no Clear); the summary is the grid's description.
+                // 2.4.1: the FIGHTERS row has no summary text and no Clear; the summary is the grid's description. 1.8: the size slider at its right end.
                 Control fightersRow = panel.Title.Parent;
-                Require(fightersRow.Controls.Count == 1 && panel.Title.Text == "FIGHTERS" && !AllIn(panel).OfType<FlatButton>().Any(b => b.Text == "Clear") && !String.IsNullOrEmpty(grid.AccessibleDescription), ctx + ": FIGHTERS row: " + String.Join(", ", fightersRow.Controls.Cast<Control>().Select(c => c.GetType().Name + " " + c.Text)) + " / description " + grid.AccessibleDescription);
+                Require(fightersRow.Controls.Count == 2 && panel.Sizer.Parent == fightersRow && panel.Sizer.Right == fightersRow.ClientSize.Width - fightersRow.Padding.Right && fightersRow.Padding.Right > 0 && panel.Title.Right <= panel.Sizer.Left && panel.Title.Text == "FIGHTERS" && !AllIn(panel).OfType<FlatButton>().Any(b => b.Text == "Clear") && !String.IsNullOrEmpty(grid.AccessibleDescription), ctx + ": FIGHTERS row: " + String.Join(", ", fightersRow.Controls.Cast<Control>().Select(c => c.GetType().Name + " " + c.Text)) + " / description " + grid.AccessibleDescription);
                 // The only Clear sits left of Filters above the mod list, appears with the first active filter, and moves neither Filters nor the count.
                 FlatButton filtersButton = Get<FlatButton>(form, "filterButton"), headerClear = Get<FlatButton>(form, "filterClearButton");
                 Label countLabel = Get<Label>(form, "libraryCount");
@@ -210,21 +210,22 @@ namespace SlotsInstaller
                 Require(!panel.MiscChips.Visible, ctx + ": chips shown without Misc");
                 Toggle(kinds, FilterPanel.MiscKind); Settle(host);
                 Rectangle chips = In(panel.MiscChips, host);
-                Require(panel.MiscChips.Visible && panel.MiscChips.Controls.Count >= 3 && chips.Top >= In(kinds, host).Bottom && chips.Bottom <= p.Bottom + (panel.VerticalScroll.Visible ? panel.Body.Height : 0), ctx + ": chips " + chips);
+                Require(panel.MiscChips.Visible && panel.MiscChips.Controls.Count >= 3 && chips.Top >= In(kinds, host).Bottom && chips.Bottom <= p.Bottom + (panel.Scroller.CanScroll ? panel.Body.Height : 0), ctx + ": chips " + chips);
                 foreach (Control chip in panel.MiscChips.Controls) { Rectangle r = In(chip, host); Require(r.Left >= chips.Left && r.Right <= chips.Right && r.Bottom <= chips.Bottom && r.Width >= TextRenderer.MeasureText(chip.Text, chip.Font).Width, ctx + ": chip " + chip.Text + " clipped " + r); }
                 // 2.3.1/2.4.0: no hover tooltip anywhere (ui-polish audits the whole app); accessible names stay.
                 Require(UiAudit.ToolTipFindings(form).Count == 0, ctx + ": tooltips: " + String.Join("; ", UiAudit.ToolTipFindings(form)));
                 Require(kinds.AccessibilityObject.GetChild(2).Name.StartsWith("Installed mods only") && kinds.AccessibilityObject.GetChild(4).Name.StartsWith(@"Library ") && panel.MiscChips.Controls.Cast<Control>().All(c => c.AccessibleName.StartsWith("Misc kind ")), ctx + ": accessible names");
                 int content = panel.Body.Height + panel.Padding.Vertical;
-                bool scrolls = panel.VerticalScroll.Visible;
+                bool scrolls = panel.Scroller.CanScroll;
+                Require(!panel.AutoScroll && !panel.VerticalScroll.Visible && panel.Scroller.ClientSize.Width == panel.ClientSize.Width - panel.Padding.Horizontal && panel.Scroller.ThumbShown == scrolls, ctx + ": Windows' scroll bar in the panel, or the thin one missing: " + panel.Scroller.ThumbShown + "/" + scrolls);
                 Require(content <= panel.ClientSize.Height || scrolls, ctx + ": content " + content + " taller than the panel " + panel.ClientSize.Height + " without scrolling");
                 if (scrolls)
                 {
-                    panel.ScrollControlIntoView(panel.MiscChips); Settle(host);
+                    panel.Scroller.ScrollIntoView(panel.MiscChips); Settle(host);
                     Rectangle last = In(panel.MiscChips, host);
                     Require(last.Bottom <= p.Bottom && last.Top >= p.Top, ctx + ": the Misc chips cannot be scrolled into view " + last);
                 }
-                panel.AutoScrollPosition = Point.Empty; Toggle(kinds, FilterPanel.MiscKind); Settle(host);
+                panel.Scroller.ScrollTo(0, false); Toggle(kinds, FilterPanel.MiscKind); Settle(host);
                 string summary = ctx + ": panel " + p.Width + "x" + p.Height + ", list " + l.Width + " px, " + cols + " columns of " + cw + "x" + ch + " px cards, content with Misc chips " + content + " px" + (scrolls ? " (panel scrolls)" : " (fits, no scrolling)");
                 if (logical.Width == 1460 && TestTier.Render)
                 {
@@ -684,7 +685,7 @@ namespace SlotsInstaller
                     foreach (FlatButton c in new[] { added, used, inst })
                     {
                         Rectangle r = In(c, w.Host);
-                        Require(r.Height == DpiMetrics.Px(form, 20) && r.Top == s.Top && r.Right <= rr.Left && r.Left >= previous.Right && r.Width >= TextRenderer.MeasureText(c.Text, c.Font, Size.Empty, TextFormatFlags.NoPadding).Width + DpiMetrics.Px(form, 4), w.Context + " (library " + (width > 0 ? width + " px" : "default") + "): chip " + c.Text + " " + r + " refresh " + rr);
+                        Require(r.Height == DpiMetrics.Px(form, 20) && r.Top == s.Top && r.Right <= rr.Left && r.Left >= previous.Right && r.Width >= TypedMarks.Width(c.Text, c.Font) + DpiMetrics.Px(form, 4), w.Context + " (library " + (width > 0 ? width + " px" : "default") + "): chip " + c.Text + " " + r + " refresh " + rr);
                         previous = r;
                     }
                     report.Add("  strip " + s.Width + "x" + s.Height + " px at " + form.DeviceDpi + " DPI (" + (width > 0 ? "narrowest library column" : "default column") + "): chips " + String.Join(", ", new[] { added, used, inst }.Select(c => c.Width.ToString())) + " px, Refresh " + rr.Width + " px");

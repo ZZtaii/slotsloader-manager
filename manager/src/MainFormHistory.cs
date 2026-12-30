@@ -139,48 +139,92 @@ namespace SlotsInstaller
         }
 
         // ---- Entry points: the Installed page's History button and gear → History
-        // Called while the Installed page is built: History sits left of Presets….
+        // Called while the Installed page is built: Recipes, World Tour, Random, Presets, History.
         private void AttachHistoryButton(Panel heading)
         {
-            var holder = new Panel { Dock = DockStyle.Right, Width = 50, Padding = new Padding(0, 0, 8, 10) };
+            var holder = new Panel { Dock = DockStyle.Right, Width = 42, Padding = new Padding(0, 0, 0, 10) };
             historyButton = Button("", false, 42, delegate { if (!busy) ShowHistory(); });   // 1.0.1: icon, hover "History"
             historyButton.Dock = DockStyle.Fill; historyButton.Margin = Padding.Empty; historyButton.Name = "historyButton"; historyButton.AccessibleName = "History";
-            historyButton.Glyph = ButtonGlyph.History; IconHint(historyButton, "History");
+            historyButton.Glyph = ButtonGlyph.History; AddInstalledTool(historyButton, holder, null, "History", 0);   // the user: no name, "it's obvious"
             holder.Controls.Add(historyButton);
             heading.Controls.Add(holder);
-            heading.Controls.SetChildIndex(holder, 1);   // docks after Presets…, so it sits to its left
+            heading.Controls.SetChildIndex(holder, heading.Controls.Count - 1);   // 1.8 (the user: "push history to most right"): docks first
             // 1.0.6 (the user): Refresh re-reads what is installed (extra outfits, game-folder mods). 1.0.24 (the user: "move refresh
             // icon to near clear button or something so its nearer"): it sits after Clear in the selection row (BuildInstalledPage).
-            refreshInstalledButton = Button("", false, 34, delegate { if (!busy) RefreshInstalled(); });   // the page status shows the fresh count
+            refreshInstalledButton = Button("", false, 34, delegate { if (!busy) { ReplaceEngine.ForgetHashes(); RefreshInstalled(); } });   // the page status shows the fresh count
             refreshInstalledButton.Margin = Padding.Empty; refreshInstalledButton.Name = "refreshInstalledButton"; refreshInstalledButton.AccessibleName = "Refresh installed";
             refreshInstalledButton.Glyph = ButtonGlyph.Refresh; IconHint(refreshInstalledButton, "Refresh");
             // 1.0.24 (the user: "we want to add random list to a button"): Random list, left of History where Refresh was.
             var randomHolder = new Panel { Dock = DockStyle.Right, Width = 50, Padding = new Padding(0, 0, 8, 10) };
             randomListButton = Button("", false, 42, delegate { if (!busy) ShowRandomList(); });
             randomListButton.Dock = DockStyle.Fill; randomListButton.Margin = Padding.Empty; randomListButton.Name = "randomListButton"; randomListButton.AccessibleName = "Random list";
-            randomListButton.Glyph = ButtonGlyph.Dice; IconHint(randomListButton, "Random list");
+            randomListButton.Glyph = ButtonGlyph.Dice; AddInstalledTool(randomListButton, randomHolder, "Random", "Random list", 8);
             randomHolder.Controls.Add(randomListButton);
             heading.Controls.Add(randomHolder);
-            heading.Controls.SetChildIndex(randomHolder, 1);   // docks after History, so it sits to its left
+            heading.Controls.SetChildIndex(randomHolder, 1);   // docks after Presets, so it sits to its left
+            // 1.8: World Tour masters, left of Random list (WorldTourMastersForm.cs).
+            var worldTourHolder = new Panel { Dock = DockStyle.Right, Width = 50, Padding = new Padding(0, 0, 8, 10) };
+            worldTourButton = Button("", false, 42, delegate { if (!busy) ShowWorldTourMasters(); });
+            worldTourButton.Dock = DockStyle.Fill; worldTourButton.Margin = Padding.Empty; worldTourButton.Name = "worldTourButton"; worldTourButton.AccessibleName = "World Tour masters";
+            worldTourButton.Glyph = ButtonGlyph.Masters; AddInstalledTool(worldTourButton, worldTourHolder, "World Tour", "World Tour masters", 8);
+            worldTourHolder.Controls.Add(worldTourButton);
+            heading.Controls.Add(worldTourHolder);
+            heading.Controls.SetChildIndex(worldTourHolder, 1);   // docks after Random list, so it sits to its left
             // 1.0.18 (the user: "how do i see all the recipes, is there a button somewhere?"): Recipes, always there, left of Refresh.
             var recipesHolder = new Panel { Dock = DockStyle.Right, Width = 50, Padding = new Padding(0, 0, 8, 10) };
             recipesIconButton = Button("", false, 42, delegate { if (!busy) ShowRecipes(); });
             recipesIconButton.Dock = DockStyle.Fill; recipesIconButton.Margin = Padding.Empty; recipesIconButton.Name = "recipesIconButton"; recipesIconButton.AccessibleName = "Recipes";
-            recipesIconButton.Glyph = ButtonGlyph.Recipes; IconHint(recipesIconButton, "Recipes");
+            recipesIconButton.Glyph = ButtonGlyph.Recipes; AddInstalledTool(recipesIconButton, recipesHolder, "Recipes", "Mini-presets", 8);   // hover: the user's word
             recipesHolder.Controls.Add(recipesIconButton);
             heading.Controls.Add(recipesHolder);
-            heading.Controls.SetChildIndex(recipesHolder, 1);   // docks after Random list, so it sits to its left
+            heading.Controls.SetChildIndex(recipesHolder, 1);   // docks after World Tour masters, so it sits to its left
             Shown += delegate { if (!Program.Headless) StartHistory(); };
             FormClosing += delegate { if (historySessions != null) historySessions.Close(History.Now); };
+        }
+
+        // 1.8 (the user: "since we'll have more space now, i think let's add text names to these buttons besides history"): the toolbar's
+        // buttons show icon and name; in a narrow window the search field gives way first, then the names, Recipes' before the others'
+        // (its name is on the outfit's own Recipes tile too). Without a name the hover says it.
+        private sealed class InstalledTool { internal FlatButton Button; internal Panel Holder; internal string Name, Hint; internal int Gap; }
+        private readonly List<InstalledTool> installedTools = new List<InstalledTool>();
+        private void AddInstalledTool(FlatButton button, Panel holder, string name, string hint, int gap)
+        {
+            button.Font = Palette.Small; button.Padding = Padding.Empty; installedTools.Add(new InstalledTool { Button = button, Holder = holder, Name = name, Hint = hint, Gap = gap }); IconHint(button, hint);
+        }
+        private bool layingTools;
+        internal void LayoutInstalledTools(Control heading, int width = 0)
+        {
+            if (width == 0) width = heading.ClientSize.Width;   // checks give a width of their own
+            if (layingTools || installedSearch == null || installedCharacterButton == null || width <= 0) return;
+            layingTools = true;
+            try
+            {
+                int room = width - installedCharacterButton.Width - Px(24), icon = Px(42), least = Px(150);
+                Func<string[], int> needs = delegate(string[] bare) { return installedTools.Sum(t => (t.Name == null || bare.Contains(t.Name) ? icon : FlatButton.NamedIconWidth(heading, t.Name, t.Button.Font)) + Px(t.Gap)); };
+                string[] all = installedTools.Select(t => t.Name).ToArray(), hidden = new[] { new string[0], new[] { "Recipes" } }.FirstOrDefault(bare => needs(bare) + least <= room) ?? all;
+                foreach (InstalledTool t in installedTools)
+                {
+                    bool named = t.Name != null && !hidden.Contains(t.Name); string text = named ? Lang.T(t.Name) : "";
+                    if (t.Button.Text != text) { t.Button.Text = text; IconHint(t.Button, t.Name == "Recipes" && !named ? "Recipes: mini-presets" : named && t.Name == t.Hint ? "" : t.Hint); }
+                    int wide = (named ? FlatButton.NamedIconWidth(heading, t.Name, t.Button.Font) : icon) + Px(t.Gap);
+                    if (t.Holder.Width != wide) t.Holder.Width = wide;
+                }
+                int search = Math.Max(least, Math.Min(Px(260), room - needs(hidden)));
+                if (installedSearch.Width != search) installedSearch.Width = search;
+            }
+            finally { layingTools = false; }
         }
 
         internal void ShowHistory()
         {
             Panel page = EnsureHistoryPage();
-            ShowPage(page);
-            navInstalled.SetActive(true);
-            historyVersionSeen = HistoryData.Version;
-            FillHistory();
+            OneRepaint.Do(pagesPanel, delegate
+            {
+                ShowPage(page);
+                navInstalled.SetActive(true);
+                historyVersionSeen = HistoryData.Version;
+                FillHistory();
+            });
         }
 
         private Panel EnsureHistoryPage()
@@ -206,7 +250,7 @@ namespace SlotsInstaller
             historyKind = Combo(); historyKind.Width = 190; historyKind.Margin = Padding.Empty; historyKind.Items.AddRange(HistoryKindFilters.Cast<object>().ToArray()); historyKind.SelectedIndex = 0; historyKind.AccessibleName = "History event filter"; historyKind.Name = "historyKind";
             filters.Controls.Add(historySearch); filters.Controls.Add(historyCharacter); filters.Controls.Add(historyKind);
             var back = new Panel { Dock = DockStyle.Right, Width = 150, Padding = new Padding(0, 0, 0, 10) };
-            historyBackButton = Button("Back to Installed", false, 150, delegate { ShowPage(installedPage); RefreshInstalled(); });
+            historyBackButton = Button("Back to Installed", false, 150, delegate { OpenInstalledPage(); });
             historyBackButton.Dock = DockStyle.Fill; historyBackButton.Margin = Padding.Empty; historyBackButton.Name = "historyBackButton";
             back.Controls.Add(historyBackButton);
             heading.Controls.Add(filters); heading.Controls.Add(back); filters.BringToFront();
@@ -260,6 +304,7 @@ namespace SlotsInstaller
                 case HistoryKinds.Undo: return "Undo";
                 case HistoryKinds.FluffyUninstall: return "Uninstalled (external manager)";
                 case HistoryKinds.Rename: return "Renamed";
+                case HistoryKinds.PresetSwitch: return "Switched to preset";
             }
             return e.Kind;
         }
@@ -270,7 +315,7 @@ namespace SlotsInstaller
                 case HistoryKinds.Install: return "Installs";
                 case HistoryKinds.Update: return "Switches";
                 case HistoryKinds.Uninstall: return "Uninstalls";
-                case HistoryKinds.Enable: case HistoryKinds.Disable: return "Enabled or disabled";
+                case HistoryKinds.Enable: case HistoryKinds.Disable: case HistoryKinds.PresetSwitch: return "Enabled or disabled";
                 case HistoryKinds.Reorder: return "Priority moves";
                 case HistoryKinds.Recover: case HistoryKinds.Undo: return "Undo and restores";
                 case HistoryKinds.FluffyUninstall: return "External mod manager";
@@ -286,7 +331,7 @@ namespace SlotsInstaller
             var rows = new List<HistoryRow>();
             foreach (HistoryEvent e in events)
             {
-                if (HistoryKinds.IsPlay(e.Kind) || e.Kind == HistoryKinds.SessionStop || e.Kind == HistoryKinds.Summary) continue;
+                if (HistoryKinds.IsPlay(e.Kind) || e.Kind == HistoryKinds.SessionStop || e.Kind == HistoryKinds.Summary || e.Via == HistoryKinds.PresetSwitch) continue;
                 var row = new HistoryRow { Utc = e.Utc, Kind = e.Kind, Verb = Verb(e), Mode = e.Mode };
                 string name = String.IsNullOrEmpty(e.Name) ? e.Slot : e.Name;
                 row.Title = e.Kind == HistoryKinds.Undo ? (e.Name ?? "") : name;
@@ -354,7 +399,7 @@ namespace SlotsInstaller
                     if (!cache.TryGetValue(key, out hit)) { hit = InstalledRowMatches(q, m.Name, m.Character, m.Source, null, m.Mode == HistoryModes.Tool) || (m.Name ?? "").IndexOf(text, StringComparison.OrdinalIgnoreCase) >= 0; cache[key] = hit; }
                     return hit;
                 };
-                rows = rows.Where(r => r.Mods.Any(matches) || (r.Kind == HistoryKinds.Undo && r.Title.IndexOf(text, StringComparison.OrdinalIgnoreCase) >= 0)).ToList();
+                rows = rows.Where(r => r.Mods.Any(matches) || ((r.Kind == HistoryKinds.Undo || r.Kind == HistoryKinds.PresetSwitch) && r.Title.IndexOf(text, StringComparison.OrdinalIgnoreCase) >= 0)).ToList();
             }
             return rows;
         }
@@ -375,9 +420,7 @@ namespace SlotsInstaller
             historyEmpty.Text = filtered ? "Nothing matches these filters." : "No history yet. Installs, changes and game launches appear here.";
             historyEmpty.Visible = rows.Count == 0;
             HistoryIndex index = HistoryData.Index();
-            string since = index.Since.HasValue ? " · " + String.Format("since {0}", History.Date(index.Since.Value, History.Now)) : "";
-            string shown = rows.Count > HistoryMaxRows ? String.Format("newest {0} of {1} events", HistoryMaxRows, rows.Count) : ReplacePlanner.N(rows.Count, "event");
-            SetPageStatus(historyPage, shown + " · " + String.Format(index.Launches == 1 ? "{0} launch recorded" : "{0} launches recorded", index.Launches) + since);
+            SetPageStatus(historyPage, rows.Count > HistoryMaxRows ? String.Format("newest {0} of {1} events", HistoryMaxRows, rows.Count) : "");   // 1.8: only when some are left out
         }
 
         private void DrawHistoryItem(object sender, DrawListViewSubItemEventArgs e)

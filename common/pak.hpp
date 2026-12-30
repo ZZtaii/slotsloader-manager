@@ -1,6 +1,7 @@
 #pragma once
 #include <cstdint>
 #include <cstdio>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -72,6 +73,13 @@ struct PakEntry {
 // and its decompressed size.
 std::vector<uint8_t> pak_decompress(std::vector<uint8_t> raw, int comp, int64_t decompressed_size);
 
+class PakReader;
+// The data of an entry of this pak cannot be right (does not decompress, a size or a place outside the file): which pak it is
+struct PakReadError : std::runtime_error {
+    const PakReader* pak;
+    PakReadError(const PakReader* p, const std::string& what) : std::runtime_error(what), pak(p) {}
+};
+
 class PakReader {
 public:
     PakReader() = default;
@@ -84,6 +92,8 @@ public:
     void close();
 
     size_t entry_count() const { return entries_.size(); }
+    // The entry's stored data lies inside the file (a pak cut short by an interrupted download: it does not)
+    bool in_file(const PakEntry& e) const { return e.offset >= 0 && e.compressed_size >= 0 && e.offset <= size_ && e.compressed_size <= size_ - e.offset; }
 
     const PakEntry* find(uint64_t hash) const;
 
@@ -148,6 +158,7 @@ public:
 
 private:
     FILE*    fp_ = nullptr;
+    int64_t  size_ = 0;   // of the file (open)
     EntryMap entries_;
     std::vector<PakReader*> over_;
     // A turned-off entry and the hashes of the entries around it (0 / UINT64_MAX at the table's ends)

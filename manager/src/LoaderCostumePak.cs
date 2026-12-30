@@ -38,8 +38,8 @@ namespace SlotsInstaller
             foreach (string file in Directory.EnumerateFiles(gameRoot, "re_chunk_000.pak.patch_*.pak"))
             {
                 Match m = PatchName.Match(System.IO.Path.GetFileName(file));
-                if (!m.Success) continue;
-                var pak = new PatchPak { Number = Int32.Parse(m.Groups[1].Value), Path = file };
+                int number; if (!m.Success || !Int32.TryParse(m.Groups[1].Value, out number)) continue;
+                var pak = new PatchPak { Number = number, Path = file };
                 uint entries; pak.Kind = Classify(file, out entries, out pak.Length); pak.Entries = entries;
                 list.Add(pak);
             }

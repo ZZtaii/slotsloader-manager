@@ -35,13 +35,13 @@ Your game and mod folders can be on internal storage or a mounted microSD card. 
 
 **Migrate installed mods** from the Windows version is not included, because other mod managers run on Linux only through workarounds. Use **Import external preset** in Settings, or reinstall those mods here with Replace original.
 
-**Save space** (Settings → Slotsloader) is off until you tick it. It needs a Slotsloader that can empty files on Linux and a drive formatted as ext4, Btrfs or XFS; exFAT and FAT cannot do it. It was tested under Wine with made-up outfits, and it still needs reports from real Steam Decks and PCs. Untick it to put every file back, and do that before going back to an older Linux version.
+**Save space** (Settings → Slotsloader) is off until you tick it, or say yes to the notice that offers it once. It needs a Slotsloader that can empty files on Linux and a drive formatted as ext4, Btrfs or XFS; exFAT and FAT cannot do it. It was tested under Wine with made-up outfits, not in the game yet, so reports from real Steam Decks and PCs are welcome. If something looks wrong, close SF6 and untick it to put every file back, and do that before going back to an older Linux version.
 
-Assistant keys are session-only on Linux. Windows encrypted keys are not imported. Desktop Mode with a mouse or trackpad is the supported workflow; controller-only use and running Manager in Gaming Mode are not established.
+Desktop Mode with a mouse or trackpad is the supported workflow; controller-only use and running Manager in Gaming Mode are not established.
 
 ## Feedback and source
 
-Report your Linux/SteamOS version, Bottles version, storage type and exact failing action. Please check a familiar outfit through install, game launch, uninstall and restoration. Do not send API keys or private mod archives.
+Report your Linux/SteamOS version, Bottles version, storage type and exact failing action. Please check a familiar outfit through install, game launch, uninstall and restoration. Do not send private mod archives.
 
 Source and releases: https://github.com/ZZtaii/slotsloader-manager
 

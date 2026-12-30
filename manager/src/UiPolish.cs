@@ -12,7 +12,7 @@ namespace SlotsInstaller
     // Vector glyphs drawn with anti-aliased GDI+ at the control's device DPI.
     // Font glyphs such as "⌄" fall back to a plain letter in Segoe UI.
     // 4 Dec 2026: Folder ... Parts are the Installed page's action tiles (MainForm.LayoutInstalledActions).
-    internal enum ButtonGlyph { None, Gear, Coffee, Chat, GitHub, Patreon, Nexus, ColorSync, History, Presets, Refresh, Recipes, Dice, Folder, Sliders, Report, Pause, Play, Order, Tag, Trash, Parts }
+    internal enum ButtonGlyph { None, Gear, Coffee, Chat, GitHub, Patreon, Nexus, ColorSync, History, Presets, Refresh, Recipes, Dice, Folder, Sliders, Report, Pause, Play, Order, Tag, Trash, Parts, Masters }
     internal enum ChevronDirection { Right, Down, Up }
 
     internal static class Glyphs
@@ -93,48 +93,16 @@ namespace SlotsInstaller
                 }
                 graphics.SmoothingMode = previous;
             }
-            else if (glyph == ButtonGlyph.Recipes)
-            {
-                // 1.0.18 Installed-page Recipes icon: a card with a ticked list (one outfit written down), History's size.
-                SmoothingMode previous = graphics.SmoothingMode; graphics.SmoothingMode = SmoothingMode.AntiAlias;
-                float s = scale, x = center.X, y = center.Y, w = 6.5F * s, h = 8F * s;
-                using (var pen = new Pen(color, stroke) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
-                {
-                    using (GraphicsPath card = Rounded(new RectangleF(x - w, y - h, w * 2, h * 2), 2.2F * s)) graphics.DrawPath(pen, card);
-                    foreach (float dy in new[] { -4F * s, 0F, 4F * s })
-                    {
-                        graphics.DrawLine(pen, x - 3.6F * s, y + dy, x - 3.2F * s, y + dy);   // the bullet
-                        graphics.DrawLine(pen, x - 0.6F * s, y + dy, x + 3.6F * s, y + dy);   // the line
-                    }
-                }
-                graphics.SmoothingMode = previous;
-            }
-            else if (glyph == ButtonGlyph.Dice)
-            {
-                // 1.0.24 Installed-page Random list icon: a die showing five, History's size.
-                SmoothingMode previous = graphics.SmoothingMode; graphics.SmoothingMode = SmoothingMode.AntiAlias;
-                float s = scale, x = center.X, y = center.Y, half = 7.2F * s, d = 1.9F * s, off = 3.4F * s;
-                using (var pen = new Pen(color, stroke) { LineJoin = LineJoin.Round })
-                using (GraphicsPath die = Rounded(new RectangleF(x - half, y - half, half * 2, half * 2), 2.6F * s)) graphics.DrawPath(pen, die);
-                using (Brush dot = new SolidBrush(color))
-                    foreach (var p in new[] { new PointF(-off, -off), new PointF(off, -off), new PointF(0, 0), new PointF(-off, off), new PointF(off, off) })
-                        graphics.FillEllipse(dot, x + p.X - d / 2, y + p.Y - d / 2, d, d);
-                graphics.SmoothingMode = previous;
-            }
-            else if (glyph == ButtonGlyph.Presets)
-            {
-                // 1.0.1 Installed-page Presets icon: three stacked layers (a saved set of outfits).
-                SmoothingMode previous = graphics.SmoothingMode; graphics.SmoothingMode = SmoothingMode.AntiAlias;
-                float s = scale, x = center.X, y = center.Y, w = 8F * s, h = 3.6F * s;
-                using (var pen = new Pen(color, stroke) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
-                {
-                    float top = y - 3.6F * s;
-                    graphics.DrawPolygon(pen, new[] { new PointF(x, top - h), new PointF(x + w, top), new PointF(x, top + h), new PointF(x - w, top) });
-                    foreach (float dy in new[] { 3.6F * s, 7.2F * s })
-                        graphics.DrawLines(pen, new[] { new PointF(x - w, top + dy), new PointF(x, top + dy + h), new PointF(x + w, top + dy) });
-                }
-                graphics.SmoothingMode = previous;
-            }
+            // 1.8 (the user chose them from drawings): a mixing flask, a stack with a bookmark, a master's gi, a solid die.
+            else if (glyph == ButtonGlyph.Recipes) Outlined(graphics, center, scale, color,
+                NotShown("M7.4 2.8H12.6M8.4 2.8V7.4L3.7 14.9A1.65 1.65 0 0 0 5.1 17.4H14.9A1.65 1.65 0 0 0 16.3 14.9L11.6 7.4V2.8M5.9 12H14.1"), "");
+            else if (glyph == ButtonGlyph.Presets) Outlined(graphics, center, scale, color,
+                "M6.6 2.6H13.4M4.8 5H15.2M5 7.4H15A2 2 0 0 1 17 9.4V15.4A2 2 0 0 1 15 17.4H5A2 2 0 0 1 3 15.4V9.4A2 2 0 0 1 5 7.4Z", "M7 7.4H13V14.8L10 12.6L7 14.8Z");
+            else if (glyph == ButtonGlyph.Masters) Outlined(graphics, center, scale, color,
+                "M7 2.8L2.6 5.2L4.2 9.6L5.8 8.9M13 2.8L17.4 5.2L15.8 9.6L14.2 8.9M5.8 8.9V17.2H14.2V8.9M7 2.8L11.6 11.2M13 2.8L10.4 7.8", "M5 11H15V13.8H5Z");
+            else if (glyph == ButtonGlyph.Dice) Outlined(graphics, center, scale, color,
+                NotShown("M10 2L17 5.9V14.1L10 18L3 14.1V5.9ZM3 5.9L10 9.8L17 5.9M10 9.8V18"),
+                NotShown("M8.30 5.90A1.7 1.05 0 1 0 11.70 5.90A1.7 1.05 0 1 0 8.30 5.90ZM4.30 10.00A1 1.35 0 1 0 6.30 10.00A1 1.35 0 1 0 4.30 10.00ZM6.80 14.20A1 1.35 0 1 0 8.80 14.20A1 1.35 0 1 0 6.80 14.20ZM12.40 12.00A1.1 1.5 0 1 0 14.60 12.00A1.1 1.5 0 1 0 12.40 12.00Z"));
             else if (glyph == ButtonGlyph.Refresh)
             {
                 // Installed-page Refresh icon (1.0.8 redraw: the 1.0.6 one, open at the top with a tiny tick, read as a power
@@ -159,6 +127,21 @@ namespace SlotsInstaller
                 graphics.SmoothingMode = previous;
             }
             else if (glyph >= ButtonGlyph.Folder) ActionGlyph(graphics, glyph, center, scale, color, stroke);
+        }
+
+        private static string NotShown(string text) { return text; }   // a drawing, not a text: tools\lang\extract_strings.py leaves it out
+        // SVG path data on a 20 by 20 grid: `lines` with the usual stroke, `solid` filled.
+        private static void Outlined(Graphics graphics, PointF center, float scale, Color color, string lines, string solid)
+        {
+            SmoothingMode previous = graphics.SmoothingMode; graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            using (var place = new Matrix())
+            using (GraphicsPath drawn = SvgPath.Parse(lines)) using (GraphicsPath filled = SvgPath.Parse(solid))
+            using (var pen = new Pen(color, 1.6F * scale) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round }) using (var brush = new SolidBrush(color))
+            {
+                place.Translate(center.X - 10 * scale, center.Y - 10 * scale); place.Scale(scale, scale);
+                drawn.Transform(place); filled.Transform(place); graphics.DrawPath(pen, drawn); graphics.FillPath(brush, filled);
+            }
+            graphics.SmoothingMode = previous;
         }
 
         // 4 Dec 2026 (the user picked icon tiles for the Installed actions): outlined like History and Recipes, about
@@ -273,7 +256,7 @@ namespace SlotsInstaller
             }
             int right = (int)(16 * s);
             TextRenderer.DrawText(e.Graphics, Title, TitleFont, new Rectangle(pad, top, Width - pad - right - (int)(20 * s), titleHeight), lit ? Palette.Accent : Palette.Text, TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter);
-            TextRenderer.DrawText(e.Graphics, "↗", Palette.Normal, new Rectangle(Width - right - (int)(16 * s), top, (int)(16 * s), titleHeight), lit ? Palette.Accent : Palette.Muted, TextFormatFlags.NoPrefix | TextFormatFlags.Right | TextFormatFlags.VerticalCenter);
+            TypedMarks.DrawText(e.Graphics, "↗", Palette.Normal, new Rectangle(Width - right - (int)(16 * s), top, (int)(16 * s), titleHeight), lit ? Palette.Accent : Palette.Muted, TextFormatFlags.NoPrefix | TextFormatFlags.Right | TextFormatFlags.VerticalCenter);
             TextRenderer.DrawText(e.Graphics, Body, Palette.Normal, new Rectangle(pad, top + titleHeight + (int)(4 * s), Width - pad - right, Height - top - titleHeight - (int)(14 * s)), Palette.Muted, TextFormatFlags.NoPrefix | TextFormatFlags.WordBreak | TextFormatFlags.EndEllipsis | TextFormatFlags.TextBoxControl);
         }
     }
@@ -432,6 +415,12 @@ namespace SlotsInstaller
                                                  : new Rectangle(box.Right - StepWidth, box.Y + inset, StepWidth - inset, box.Height - inset * 2);
             }
         }
+        internal bool OverStepper(Point at)
+        {
+            if (!IsHandleCreated) return false;
+            int k = chips.FindIndex(c => c.Stepper); if (k < 0) return false;
+            using (Graphics g = CreateGraphics()) { var boxes = Arrange(g, Math.Max(1, ClientSize.Width)); return k < boxes.Count && boxes[k].Contains(at); }
+        }
         internal void SetSteps(Control before, Control after)
         {
             StepBefore = before; StepAfter = after;
@@ -568,7 +557,7 @@ namespace SlotsInstaller
 
     // One table drives key handling, the gear menu and tooltips. None of
     // these shortcuts installs, uninstalls or removes anything.
-    internal enum ShortcutAction { FocusSearch, ClearSearch, LibraryPage, InstalledPage, AssistantPage, SettingsPage, RefreshLibraries, OpenArchive, OpenFolder, ToggleFilters, SwitchMode, ToggleNames, HelpPage }
+    internal enum ShortcutAction { FocusSearch, ClearSearch, LibraryPage, InstalledPage, AssistantPage, SettingsPage, RefreshLibraries, OpenArchive, OpenFolder, ToggleFilters, SwitchMode, ToggleNames, CopyPath, HelpPage }
     internal sealed class ShortcutInfo
     {
         internal readonly Keys Keys; internal readonly ShortcutAction Action; internal readonly string Display, Description;
@@ -582,7 +571,9 @@ namespace SlotsInstaller
             new ShortcutInfo(Keys.Escape, ShortcutAction.ClearSearch, "Esc", "Clear search"),
             new ShortcutInfo(Keys.Control | Keys.D1, ShortcutAction.LibraryPage, "Ctrl+1", "Mod library"),
             new ShortcutInfo(Keys.Control | Keys.D2, ShortcutAction.InstalledPage, "Ctrl+2", "Installed page"),
+#if ASSISTANT
             new ShortcutInfo(Keys.Control | Keys.D3, ShortcutAction.AssistantPage, "Ctrl+3", "Assistant"),
+#endif
             new ShortcutInfo(Keys.Control | Keys.Oemcomma, ShortcutAction.SettingsPage, "Ctrl+,", "Settings"),
             new ShortcutInfo(Keys.F1, ShortcutAction.HelpPage, "F1", "Help"),   // 1.0.11
             new ShortcutInfo(Keys.F5, ShortcutAction.RefreshLibraries, "F5", "Refresh libraries"),
@@ -591,6 +582,7 @@ namespace SlotsInstaller
             new ShortcutInfo(Keys.Control | Keys.Shift | Keys.F, ShortcutAction.ToggleFilters, "Ctrl+Shift+F", "Show or hide filters"),
             new ShortcutInfo(Keys.Tab, ShortcutAction.SwitchMode, "Tab", "Switch Extra outfit / Replace original"),   // 1.0.1: Mod library only
             new ShortcutInfo(Keys.Control | Keys.Shift | Keys.N, ShortcutAction.ToggleNames, "Ctrl+Shift+N", "Show mod names or file names"),   // 1.0.6: Mod library only
+            new ShortcutInfo(Keys.Control | Keys.Shift | Keys.C, ShortcutAction.CopyPath, "Ctrl+Shift+C", "Copy the selected mod's path"),   // 1.8: Mod library only
         };
         internal static ShortcutInfo Find(Keys keys) { return All.FirstOrDefault(s => s.Keys == keys); }
         internal static string Display(ShortcutAction action) { var item = All.FirstOrDefault(s => s.Action == action); return item == null ? "" : item.Display; }

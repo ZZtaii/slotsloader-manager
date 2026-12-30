@@ -14,7 +14,8 @@
 //   { "selected": { "<stage id>": "<variant key>", ... } }
 // Nothing is hooked while nothing is served (no variant selected, the title screen and the UI
 // packs as this launch wrote them), and never in the first seconds of the game
-// (other tools hook the same function at their first frame and scan for it before patching).
+// (other tools hook the same function at their first frame and scan for it before patching), unless the plugin says a stage is
+// about to load (stage_slots_mark: a mod that skips the title reaches Training within them).
 // Once installed, the hook is disarmed (original bytes back) whenever the selection is empty
 // again and armed again when a variant is selected. The detour itself is one bit test for any
 // path it does not serve (the engine hashes paths on many threads, all fight long).
@@ -40,7 +41,7 @@ int stage_slots_apply(const char* state_json);
 // A line of the plugin's in this log ("mark <text>"), so its events (a Random draw, an online battle set up, the VS screen,
 // a stage load) and this log's "selection" / "serve" / "trace" lines read in one order, to the millisecond. Exported by
 // amd_ags_x64.dll as SF6StageSlots_Mark. Written only while reframework\data\SF6_StageSlots_Data\debug.txt asks for a
-// trace (a "trace=<part of a path>" line): off, a call costs one load.
+// trace (a "trace=<part of a path>" line): off, a call costs two loads. The first one ends the hook's start delay.
 void stage_slots_mark(const char* text);
 
 // The title screen's backgrounds (stage_loader_titles), before stage_slots_start. Every visit of the title reads its movies

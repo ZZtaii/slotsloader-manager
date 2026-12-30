@@ -34,7 +34,9 @@ namespace SlotsInstaller
 
         internal static byte[] Decompress(byte[] src, int offset, int length, long expectedSize)
         {
-            if (expectedSize < 0 || expectedSize > Int32.MaxValue - 64) throw new InvalidDataException("Unsupported zstd output size.");
+            if (expectedSize < 0 || expectedSize > Int32.MaxValue - 64 || expectedSize > length * 131072L) throw new InvalidDataException("Unsupported zstd output size.");
+            // Nothing is allocated for a size the blocks can't give: a broken or made-up row
+            if (Largest(src, offset, offset + length) < expectedSize) throw new InvalidDataException("zstd output size mismatch (" + expectedSize + ").");
             var output = new byte[expectedSize];
             int outPos = 0, pos = offset, end = offset + length;
             bool any = false;
@@ -61,7 +63,31 @@ namespace SlotsInstaller
         private static void Need(int pos, int count, int end) { if (count < 0 || pos > end - count) throw new InvalidDataException("Truncated zstd data."); }
         private static int HighBit(uint v) { int n = -1; while (v != 0) { v >>= 1; n++; } return n; }
 
-        private static int DecodeFrame(byte[] src, int pos, int end, byte[] output, ref int outPos)
+        // The most bytes the data can decode to, from its block headers alone
+        private static long Largest(byte[] src, int pos, int end)
+        {
+            long most = 0;
+            while (end - pos >= 8)
+            {
+                uint magic = U32(src, pos);
+                if ((magic & 0xFFFFFFF0u) == 0x184D2A50u) { long skip = U32(src, pos + 4); if (skip > end - pos - 8) break; pos += 8 + (int)skip; continue; }
+                if (magic != FrameMagic) break;   // (Decompress tells)
+                pos += 4; bool checksum = FrameHeader(src, ref pos, end), last = false;
+                while (!last)
+                {
+                    Need(pos, 3, end);
+                    int header = src[pos] | (src[pos + 1] << 8) | (src[pos + 2] << 16), type = (header >> 1) & 3, size = header >> 3; pos += 3;
+                    last = (header & 1) != 0;
+                    most += type == 2 ? 131072 : size;
+                    int stored = type == 1 ? 1 : size; Need(pos, stored, end); pos += stored;
+                }
+                if (checksum) { Need(pos, 4, end); pos += 4; }
+            }
+            return most;
+        }
+
+        // pos: past the header afterwards. True: a checksum closes the frame
+        private static bool FrameHeader(byte[] src, ref int pos, int end)
         {
             Need(pos, 1, end);
             int fhd = src[pos++];
@@ -75,6 +101,12 @@ namespace SlotsInstaller
             pos += dictBytes;
             int fcsBytes = fcsFlag == 0 ? (single ? 1 : 0) : fcsFlag == 1 ? 2 : fcsFlag == 2 ? 4 : 8;
             Need(pos, fcsBytes, end); pos += fcsBytes;
+            return checksum;
+        }
+
+        private static int DecodeFrame(byte[] src, int pos, int end, byte[] output, ref int outPos)
+        {
+            bool checksum = FrameHeader(src, ref pos, end);
             var state = new FrameState { FrameStart = outPos };
             while (true)
             {

@@ -29,6 +29,8 @@ namespace SlotsInstaller
         [StructLayout(LayoutKind.Sequential)] private struct NativeRect { internal int Left, Top, Right, Bottom; }
         [DllImport("user32.dll")] private static extern bool AdjustWindowRectEx(ref NativeRect rect, int style, bool menu, int extendedStyle);
         [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr window);
+        [DllImport("user32.dll")] private static extern IntPtr GetLastActivePopup(IntPtr window);
+        [DllImport("user32.dll")] private static extern bool PostMessage(IntPtr window, int message, IntPtr wParam, IntPtr lParam);
         [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr window, out NativeRect rect);
         [DllImport("user32.dll")] private static extern int GetSystemMetrics(int index);
         [StructLayout(LayoutKind.Sequential)] private struct NativeScrollInfo
@@ -74,6 +76,22 @@ namespace SlotsInstaller
                 using (var context = new WindowsFormsSynchronizationContext())
                 {
                     SynchronizationContext.SetSynchronizationContext(context);
+                    // 1.8: the first start, before a mods folder is chosen: the page with the two ways to install. Linux has no Migrate button there.
+                    using (var first = new MainForm(new AppConfig { GameRoot = config.GameRoot }))
+                    {
+                        first.MinimumSize = Size.Empty; first.StartPosition = FormStartPosition.Manual; first.Location = Point.Empty; first.ShowInTaskbar = externalCapture;
+                        Set(first, "firstLoad", false);
+                        if (!externalCapture) HideWithoutActivation(first);
+                        first.Show(); SizeWindow(first, 1280, 800, externalCapture); Pump(200);
+                        Call(first, "RefreshLibrary", false); WaitIdle(first);
+                        Control start = Get<EmptyNote>(first, "startNote");
+                        Require(start.Visible && start.Controls.OfType<GuideCard>().Count() == 2, "The start page is not shown.");
+                        Require(Descendants(start).OfType<Button>().Any(b => b.Visible && b.Text == Lang.T("Migrate mods here")) == MainForm.MigrationOffered, "Migrate on the start page.");
+                        Capture(first, root, "00-start-1280x800", externalCapture, report);
+                        first.Close();
+                    }
+                    report.Add("PASS: the start page shows its two cards" + (MainForm.MigrationOffered ? "." : " without Migrate."));
+                    config.Save();
                     using (var form = new MainForm(config))
                     {
                         form.MinimumSize = Size.Empty; form.StartPosition = FormStartPosition.Manual;
@@ -82,7 +100,6 @@ namespace SlotsInstaller
                         if (!externalCapture) HideWithoutActivation(form);
                         form.Show(); SizeWindow(form, 1280, 800, externalCapture); Pump(200);
                         Call(form, "RefreshLibrary", false); WaitIdle(form);
-                        Call(form, "ShowAssistantTabForScreenshot");
                         Call(form, "LoadPackage", new LibraryEntry { SourcePath = selected, Name = "Visual Test Outfit", Character = "Cammy", Kind = "FOLDER" });
                         WaitIdle(form);
                         Require(Get<ModPackage>(form, "package") != null, "Fixture package did not open.");
@@ -98,10 +115,10 @@ namespace SlotsInstaller
                         report.Add("PASS: populated native library scrolls to its final rows and back without losing rows.");
                         Capture(form, root, "01-library-1280x800", externalCapture, report);
 
-                        filters.AutoScrollPosition = new Point(0, 250); Pump(120);
-                        Require(filters.AutoScrollPosition.Y < 0, "Fighter panel did not scroll.");
+                        filters.Scroller.ScrollTo(250, false); Pump(120);
+                        Require(filters.Scroller.Offset > 0, "Fighter panel did not scroll.");
                         Capture(form, root, "02-library-scrolled-1280x800", externalCapture, report);
-                        filters.AutoScrollPosition = Point.Empty;
+                        filters.Scroller.ScrollTo(0, false);
                         var search = Get<PaddedTextField>(form, "search");
                         search.Focus(); search.Text = "Visual Test"; Call(form, "FlushLibraryFilter"); WaitIdle(form);
                         Require(list.Items.Count > 0 && list.Items.Count < 30, "Search did not narrow the generated library.");
@@ -139,21 +156,60 @@ namespace SlotsInstaller
                         Require(installed.Items.Count >= 8, "Generated Installed page is empty.");
                         installed.Items[0].Selected = true; Call(form, "ShowInstalledSelection"); Pump(100);
                         Capture(form, root, "04-installed-1280x800", externalCapture, report);
-                        // beta4: a tour step with its real layers (dim with a hole, accent ring, card) under Wine.
-                        using (TourForm tour = TourForm.ShowPreview(form, form.InstalledTour(), 2))
+                        // 1.8: the Installed page's Filters panel and the windows behind its toolbar. A popup only on the isolated display.
+                        if (externalCapture)
                         {
-                            Pump(300);
-                            Require(tour.Visible && !tour.Hole.IsEmpty && form.ClientRectangle.Contains(tour.CardBounds) && !tour.CardBounds.IntersectsWith(tour.Hole), "Tour step layout: outline " + tour.Hole + ", card " + tour.CardBounds);
-                            Require(tour.Current != null && tour.Current.Title == "Change what's installed", "Tour preview opened '" + (tour.Current == null ? "" : tour.Current.Title) + "'.");
-                            Capture(form, root, "04b-tour-installed-1280x800", externalCapture, report);
-                            tour.Close();
+                            Call(form, "ToggleCharacterPopup"); Pump(300);
+                            Capture(form, root, "04b-installed-filters-1280x800", true, report);
+                            Get<ToolStripDropDown>(form, "characterPopup").Close(); Pump(100);
                         }
-                        Pump(150);
-                        report.Add("PASS: a tour step shows over the window (dimmed, outlined control, card) and closes with its layers.");
+                        var gridFighters = (List<KeyValuePair<string, string>>)Call(form, "GridFighters");
+                        var windows = new Dictionary<string, Func<Form>> {
+                            { "04c-world-tour", () => new WorldTourMastersForm(config.GameRoot, config.CostumeRoot, gridFighters, delegate { return null; }) },
+                            { "04d-random-list", () => new RandomListForm(config.GameRoot, "Cammy", gridFighters, filters.Grid.Cards, OutfitOrder.Counts(config.GameRoot)) },
+                            { "04e-presets", () => new OutfitSetsForm(config.CostumeRoot) },
+                            { "04f-load-order", () => new OutfitOrderForm(config.GameRoot, "Cammy", gridFighters, filters.Grid.Cards, OutfitOrder.Counts(config.GameRoot), delegate { return new List<string> { "Test installed outfit 04" }; }, false) } };
+                        foreach (var made in windows)
+                            using (Form window = made.Value())
+                            {
+                                if (!externalCapture) HideWithoutActivation(window);
+                                window.Show(form); Pump(400);
+                                foreach (FlatButton b in Descendants(window).OfType<FlatButton>().Where(b => b.Visible && b.Text.Length > 0))
+                                    Require(TypedMarks.Width(b.Text, b.Font) <= b.Width, made.Key + ": the button '" + b.Text + "' is cut off.");
+                                Capture(window, root, made.Key, externalCapture, report);
+                                window.Close();
+                            }
+                        report.Add("PASS: World Tour, Random, Presets and Load order open; no button in them is cut off.");
 
                         Call(form, "ShowPage", Get<Panel>(form, "settingsPage")); Call(form, "LoadSettingsFields");
                         Get<ListBox>(form, "settingsLibraries").SelectedIndex = 0; Pump(100);
                         Capture(form, root, "05-settings-1280x800", externalCapture, report);
+                        // 1.8: the folder window. Its picture, then its OK button: the folder it opened at comes back. Cancel after that, so it never waits for a hand.
+                        if (externalCapture)
+                        {
+                            // Wine's tree does not always find the folder it is given and then opens at another one ("etc"), in 1.7 too: that is told here, not failed.
+                            string start = config.Libraries[0], atOk = null; Exception failed = null; int seconds = 0; bool there = false, done = false;
+                            using (var press = new System.Windows.Forms.Timer { Interval = 1000 })
+                            {
+                                press.Tick += delegate
+                                {
+                                    press.Stop(); IntPtr dialog = GetLastActivePopup(form.Handle);
+                                    seconds++;   // OK once the folder it was given is the selected one, after 15 seconds anyway
+                                    there = there || (dialog != form.Handle && SelectedInTree(dialog) == Path.GetFileName(start));
+                                    if (done) { if (dialog != form.Handle) PostMessage(dialog, 0x111, (IntPtr)2, IntPtr.Zero); }
+                                    else if (there || seconds >= 15)
+                                    {
+                                        done = true; Pump(300); atOk = SelectedInTree(dialog); try { Capture(form, root, "05a-folder-1280x800", true, report); } catch (Exception ex) { failed = ex; }
+                                        PostMessage(dialog, 0x111, (IntPtr)1, IntPtr.Zero);
+                                    }
+                                    if (seconds < 25) press.Start();
+                                };
+                                press.Start(); string picked = FolderPicker.Pick(form, "Visual test: choose a folder", start); press.Stop();
+                                if (failed != null) throw failed;
+                                Require(picked != null && atOk != null && Path.GetFileName(picked) == atOk, "The folder window gave " + (picked ?? "nothing") + ", selected was " + (atOk ?? "nothing") + ".");
+                                report.Add("PASS: OK in the folder window takes the selected folder. " + (FolderPicker.Same(picked, start) ? "It opened at the current folder." : "KNOWN: it opened at " + picked + ", not at the current folder."));
+                            }
+                        }
                         Call(form, "ShowLoaderTab"); Pump(100);
                         if (LinuxPlatform.IsLinux)
                         {
@@ -174,6 +230,18 @@ namespace SlotsInstaller
                         foreach (Button b in Descendants(notice).OfType<Button>()) Require(TextRenderer.MeasureText(b.Text, b.Font, Size.Empty, TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix).Width <= b.Width - b.Padding.Horizontal, "The card's button '" + b.Text + "' is cut off.");
                         Capture(form, root, "05d-update-card-1280x800", externalCapture, report);
                         setToast.Invoke(form, new object[] { UpdateProducts.Loader, null, null }); Pump(100);
+                        // 1.8: the card that offers Save space once, whole, also in the smallest window
+                        typeof(MainForm).GetMethod("ShowSpaceOffer", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).Invoke(form, new object[] { 3L * 1024 * 1024 * 1024 }); Pump(150);
+                        Size full = form.Size; Panel offer = form.UpdateToast(MainForm.SpaceToast);
+                        foreach (bool small in new[] { false, true })
+                        {
+                            if (small) { form.Size = new Size(1110, 650); Pump(200); }   // MainForm.MinimumSize, which the test window does not have
+                            Require(offer.Visible && !offer.Controls.OfType<UpdateNewsView>().Single().Cut && offer.Controls.Cast<Control>().All(c => offer.ClientRectangle.Contains(c.Bounds)) && form.RectangleToScreen(form.ClientRectangle).Contains(offer.RectangleToScreen(offer.ClientRectangle)), "The Save space card does not fit in " + form.Size + ".");
+                            foreach (Button b in Descendants(offer).OfType<Button>()) Require(b.Parent.ClientRectangle.Contains(b.Bounds) && TextRenderer.MeasureText(b.Text, b.Font, Size.Empty, TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix).Width <= b.Width - b.Padding.Horizontal, "The card's button '" + b.Text + "' is cut off.");
+                            Capture(form, root, small ? "05g-space-offer-small" : "05f-space-offer-1280x800", externalCapture, report);
+                        }
+                        report.Add("PASS: the Save space card fits, whole, at 1280x800 and at " + form.Size + ".");
+                        Call(form, "RemoveSpaceOffer"); form.Size = full; Pump(150);
                         // The mouse is moved only on the isolated external display, never on the user's desktop.
                         if (externalCapture)
                         {
@@ -192,19 +260,6 @@ namespace SlotsInstaller
                         }
                         report.Add("PASS: More opens, the update card fits the window with its written text; Save space is there to tick.");
 
-                        Call(form, "ShowAssistant");
-                        var assistant = Get<AssistantPage>(form, "assistantPage");
-                        Require(assistant != null, "Assistant did not open.");
-                        using (var demo = AssistantDemo.Attach(assistant, Path.Combine(root, "assistant-demo")))
-                        {
-                            Require(assistant.Send(AssistantDemo.Prompt), "Mock Assistant did not start.");
-                            PumpUntil(delegate { return !assistant.Running; }, 60000, "Mock Assistant did not complete.");
-                            File.WriteAllLines(Path.Combine(root, "assistant-transcript-fixture.txt"), assistant.Transcript.Entries.Select(e => e.Kind + ": " + e.Text));
-                            Require(assistant.ActionList.Items.Count > 0, "Mock Assistant did not create its visual Plan.");
-                            assistant.ActionList.SelectedIndex = 0; Pump(150);
-                            Capture(form, root, "06-assistant-1280x800", externalCapture, report);
-                        }
-                        report.Add("PASS: Assistant uses a local mock, fake credential and generated mods; no actions applied.");
 
                         using (var dialog = new ThemedMessageForm("This is a visual test using generated files.\n\nThe sample library, previews and installed outfits are synthetic. No real game or personal mod library is changed.", "Visual test confirmation", new[] { "Keep preview", "Close" }, 0, "Remember this test choice", MessageBoxIcon.Information, ThemedMessageBox.Dark, form, 0))
                         {
@@ -287,6 +342,10 @@ namespace SlotsInstaller
                 Put(folder, "natives/visual-fixture.bin", "Synthetic installed outfit. Not playable.");
                 Json.Write(Path.Combine(folder, ".slots-installer.json"), new InstallManifest { Id = i.ToString("x32"), Character = fighter[0], Name = name, SourcePath = Path.Combine(library, fighter[0] + " Test Outfit " + i.ToString("00")), CreatedUtc = new DateTime(2026, 1, 1, 0, i, 0, DateTimeKind.Utc).ToString("o"), SelectedIds = new List<string> { "" }, Sha256 = new Dictionary<string, string> { { "natives/visual-fixture.bin", new string('a', 64) } } });
             }
+            // The Slotsloader of the package beside the app (Linux run only), so the pages show what a player with it sees
+            string bundled = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Slotsloader");
+            if (Directory.Exists(bundled)) foreach (string zip in Directory.GetFiles(bundled, "*.zip")) using (var z = System.IO.Compression.ZipFile.OpenRead(zip))
+                foreach (var e in z.Entries.Where(e => e.Name.Length > 0)) { string to = Safety.Under(game, e.FullName.Replace('/', '\\')); Directory.CreateDirectory(Path.GetDirectoryName(to)); using (Stream from = e.Open()) using (FileStream into = File.Create(to)) from.CopyTo(into); }
             return new AppConfig { GameRoot = game, Libraries = new List<string> { library }, SevenZipPath = "" };
         }
 
@@ -390,6 +449,22 @@ namespace SlotsInstaller
                 { "RangeAvailable", rangeAvailable }, { "RangeMin", range.Min }, { "RangeMax", range.Max },
                 { "Page", range.Page }, { "Position", range.Position }, { "TrackPosition", range.TrackPosition }
             };
+        }
+        [StructLayout(LayoutKind.Sequential)] private struct TreeItem { internal uint Mask; internal IntPtr Item; internal uint State, StateMask; internal IntPtr Text; internal int TextMax, Image, SelectedImage, Children; internal IntPtr Param; }
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string kind, string title);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr SendMessage(IntPtr window, int message, IntPtr w, ref TreeItem l);
+        // The name of the folder that is selected in Wine's folder tree (a dialog of this process), or null
+        private static string SelectedInTree(IntPtr dialog)
+        {
+            IntPtr tree = FindWindowEx(dialog, IntPtr.Zero, "SysTreeView32", null), item = tree == IntPtr.Zero ? IntPtr.Zero : SendMessage(tree, 0x110A, (IntPtr)9, IntPtr.Zero);   // TVM_GETNEXTITEM, TVGN_CARET
+            if (item == IntPtr.Zero) return null;
+            IntPtr text = Marshal.AllocHGlobal(1040);
+            try
+            {
+                Marshal.WriteInt16(text, 0); var asked = new TreeItem { Mask = 0x11, Item = item, Text = text, TextMax = 512 };   // TVIF_TEXT | TVIF_HANDLE, TVM_GETITEMW
+                return SendMessage(tree, 0x113E, IntPtr.Zero, ref asked) == IntPtr.Zero ? null : Marshal.PtrToStringUni(asked.Text);
+            }
+            finally { Marshal.FreeHGlobal(text); }
         }
         private static IEnumerable<Control> Descendants(Control root)
         { yield return root; foreach (Control child in root.Controls) foreach (Control item in Descendants(child)) yield return item; }

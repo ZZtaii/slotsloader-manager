@@ -9,15 +9,15 @@ namespace SlotsInstaller
     // copies, removed copies and their keep rule) and the footer's "Saved options are missing" click.
     internal sealed partial class MainForm
     {
-        // Settings → Game files & replacements, under the store folder field.
-        internal static string StoreStatusText(long installedBytes, int installed, List<RemovedReplacement> removed, string store)
+        // Settings → Game files & replacements, under the store folder field. 1.8: only what takes space.
+        internal static string StoreStatusText(long installedBytes, List<RemovedReplacement> removed)
         {
-            return Utilities.FriendlyBytes(installedBytes) + " · " + ReplacePlanner.N(installed, "installed replacement") + Environment.NewLine
-                + RemovedCopiesLine(removed == null ? 0 : removed.Count, removed == null ? 0 : removed.Sum(r => r.Bytes)) + Environment.NewLine + store;
+            string copies = RemovedCopiesLine(removed == null ? 0 : removed.Count, removed == null ? 0 : removed.Sum(r => r.Bytes));
+            return (installedBytes > 0 ? String.Format("{0} in use", Utilities.FriendlyBytes(installedBytes)) : "") + (installedBytes > 0 && copies.Length > 0 ? Environment.NewLine : "") + copies;
         }
         internal static string RemovedCopiesLine(int count, long bytes)
         {
-            return "Removed copies: " + (count == 0 ? "none" : count + " · " + Utilities.FriendlyBytes(bytes)) + " · kept only while their Undo is available";
+            return count == 0 ? "" : "Removed copies: " + count + " · " + Utilities.FriendlyBytes(bytes) + " · kept only while their Undo is available";
         }
         // 1.0.1: what Uninstall does to these outfits (OutfitSetStore.UninstallOutfits): deleted when the library still
         // has the source (reinstall is the way back), Recycle Bin when there's nothing to reinstall from.

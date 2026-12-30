@@ -25,12 +25,12 @@ namespace SlotsInstaller
             List<ModComponent> chosen = Composer.DefaultSelection(p, replace).Select(p.Find).Where(c => c != null).OrderBy(rank).ToList();
             if (chosen.Count > 1 && !chosen.Any(Composer.IsBase))
             {
-                var kept = new List<ModComponent>(); var taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                var kept = new List<ModComponent>();
                 foreach (ModComponent c in chosen.OrderByDescending(c => c.IsDefaultChoice).ThenBy(rank))
                 {
                     HashSet<string> mine = files(c);
-                    if (kept.Count > 0 && mine.Overlaps(taken)) continue;   // another variant of the same outfit
-                    kept.Add(c); taken.UnionWith(mine);
+                    if (kept.Any(k => !FighterSplit.Apart(k, c) && mine.Overlaps(files(k)))) continue;   // another variant of the same outfit
+                    kept.Add(c);
                 }
                 chosen = kept.OrderBy(rank).ToList();
             }
@@ -94,7 +94,8 @@ namespace SlotsInstaller
         {
             batchPanel = new Panel { Dock = DockStyle.Fill, BackColor = Palette.Surface, Padding = new Padding(12), Visible = false, Name = "batchPanel" };
             batchTitle = new Label { UseMnemonic = false, Text = "", Dock = DockStyle.Top, Height = 34, Font = new Font(UiFonts.Ui, 15F, FontStyle.Bold), AutoEllipsis = true };
-            batchNote = new Label { UseMnemonic = false, Text = "Each mod installs with its default options. Bundles get the main files and the first or default choice of each required group; optional variants stay off.", Dock = DockStyle.Top, Height = 42, ForeColor = Palette.Muted, Font = Palette.Small, AutoEllipsis = true };
+            batchNote = new Label { UseMnemonic = false, Text = "Each mod installs with its default options.", Dock = DockStyle.Top, Height = 26, ForeColor = Palette.Muted, Font = Palette.Small, AutoEllipsis = true };
+            IconHint(batchNote, "Bundles get the main files and the first or default choice of each required group. Optional variants stay off.");
             var modeRow = new Panel { Dock = DockStyle.Top, Height = 44, Padding = new Padding(0, 4, 0, 8) };
             Label modeCaption = Caption("INSTALL AS"); modeCaption.Dock = DockStyle.Left; modeCaption.Width = 92; modeCaption.Height = 32;
             batchMode = new SegmentedChoice("Extra outfit", "Replace original") { Dock = DockStyle.Left, Width = 300, Name = "batchMode", AccessibleName = "Install the queue as" };
@@ -123,12 +124,12 @@ namespace SlotsInstaller
             batchInstallButton.Name = "batchInstallButton"; batchDeleteButton.Name = "batchDeleteButton"; batchCloseButton.Name = "batchCloseButton";
             batchDeleteButton.AccessibleDescription = "Moves the selected mods to the Recycle Bin. Installed copies stay installed.";
             actions.Controls.Add(batchInstallButton); actions.Controls.Add(batchUninstallButton); actions.Controls.Add(batchDeleteButton); actions.Controls.Add(batchCloseButton);
-            batchSummary = new Label { UseMnemonic = false, Text = "", Dock = DockStyle.Fill, ForeColor = Palette.Muted, Font = Palette.Small, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft };
+            batchSummary = new MarkLabel { UseMnemonic = false, Text = "", Dock = DockStyle.Fill, ForeColor = Palette.Muted, Font = Palette.Small, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft };
             footer.Controls.Add(batchSummary); footer.Controls.Add(actions);
 
             var listHost = new Panel { Dock = DockStyle.Fill, Padding = new Padding(0, 0, 0, 9) };
             listHost.Controls.Add(batchList);
-            batchPanel.Controls.Add(listHost); batchPanel.Controls.Add(footer); batchPanel.Controls.Add(modeRow); batchPanel.Controls.Add(batchNote); batchPanel.Controls.Add(batchTitle);
+            batchPanel.Controls.Add(listHost); batchPanel.Controls.Add(footer); batchPanel.Controls.Add(BuildBatchSetup()); batchPanel.Controls.Add(modeRow); batchPanel.Controls.Add(batchNote); batchPanel.Controls.Add(batchTitle);
             listHost.BringToFront();
             return batchPanel;
         }
@@ -143,9 +144,9 @@ namespace SlotsInstaller
             const TextFormatFlags one = TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine;
             int stateWidth = Math.Min(r.Width / 3, TextRenderer.MeasureText(e.Graphics, item.State, Palette.Small, Size.Empty, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine).Width + Px(8));
             TextRenderer.DrawText(e.Graphics, LibraryRowName(item.Entry), Palette.Strong, new Rectangle(r.Left + Px(13), r.Top + Px(5), r.Width - Px(24) - stateWidth, Px(22)), Palette.Text, one);
-            string detail = item.Detail.Length > 0 ? item.Detail : LibraryCharacterLabel(item.Entry) + "   ·   " + (item.Entry.Kind ?? "").ToUpperInvariant() + (item.Entry.Size > 0 ? "   ·   " + Utilities.FriendlyBytes(item.Entry.Size) : "");
+            string detail = item.Detail.Length > 0 ? item.Detail : LibraryRowDetail(item.Entry, LibraryRowLabel(item.Entry, null));
             TextRenderer.DrawText(e.Graphics, detail, Palette.Tiny, new Rectangle(r.Left + Px(13), r.Top + Px(28), r.Width - Px(24), Px(18)), item.State == BatchStates.Failed ? Palette.Red : Palette.Muted, one);
-            TextRenderer.DrawText(e.Graphics, item.State, Palette.Small, new Rectangle(r.Right - Px(8) - stateWidth, r.Top + Px(5), stateWidth, Px(22)), stateColor, one | TextFormatFlags.Right);
+            TypedMarks.DrawText(e.Graphics, item.State, Palette.Small, new Rectangle(r.Right - Px(8) - stateWidth, r.Top + Px(5), stateWidth, Px(22)), stateColor, one | TextFormatFlags.Right);
         }
 
         // ---- Selection ------------------------------------------------------------------------------------------
@@ -218,7 +219,7 @@ namespace SlotsInstaller
             // One row per source: group folders can list a source once per entry.
             var unique = new List<LibraryEntry>(); var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (LibraryEntry entry in entries) if (!String.IsNullOrEmpty(entry.SourcePath) && entry.Kind != "Library" && seen.Add(entry.SourcePath)) unique.Add(entry);
-            batchItems.Clear(); batchItems.AddRange(unique.Select(x => new BatchItem { Entry = x }));
+            StopMusic(); batchItems.Clear(); batchItems.AddRange(unique.Select(x => new BatchItem { Entry = x }));
             FillBatchList();
             batchMode.SelectedIndex = BatchStartMode() == InstallModes.Replace ? 1 : 0;
             if (FiltersOpen) ShowFilters(false, false);
@@ -260,13 +261,13 @@ namespace SlotsInstaller
             bool finished = batchItems.Any(x => x.State != BatchStates.Waiting);
             batchTitle.Text = String.Format(n == 1 ? "1 mod selected" : "{0} mods selected", n);
             batchInstallButton.Text = "Install " + n; batchDeleteButton.Text = "Delete " + n;
-            batchInstallButton.Enabled = batchDeleteButton.Enabled = !busy && n > 0 && !finished;
+            batchInstallButton.Enabled = batchDeleteButton.Enabled = !busy && n > 0 && !finished; if (UpdateBatchSetup(finished)) batchInstallButton.Enabled = false;   // 1.8
             var sources = BatchSourcePaths();
             batchUninstallButton.Enabled = !busy && !batchRunning && (installed.Any(o => (o.Managed || o.WholeArchive) && sources.Contains(o.SourcePath)) ||
                 gameRows.Any(r => r.Mod != null && sources.Contains(r.Mod.SourcePath)));
             batchCloseButton.Enabled = !busy;
             batchMode.Locked = busy || finished;
-            if (!batchRunning && !finished) batchSummary.Text = "Ctrl+click or Shift+click to change the selection";
+            if (!batchRunning && !finished) batchSummary.Text = "";
             batchList.Invalidate();
         }
         private void SetBatchItem(BatchItem item, string state, string detail)
@@ -289,6 +290,7 @@ namespace SlotsInstaller
         {
             if (modeToggle != null && !modeToggle.Locked) { SetInstallMode(mode, true); return; }
             try { replaceSettings = ReplaceSettings.Load(); replaceSettings.LastMode = mode; replaceSettings.Save(); } catch (Exception ex) { Program.Log(ex); }
+            UpdateBatchUi();
         }
         internal string BatchMode { get { return batchMode != null && batchMode.SelectedIndex == 1 ? InstallModes.Replace : InstallModes.Slot; } }
 
@@ -304,7 +306,7 @@ namespace SlotsInstaller
 
         internal void RunBatchInstall()
         {
-            if (busy || batchRunning || batchItems.Count == 0 || batchItems.Any(x => x.State != BatchStates.Waiting)) return;
+            if (busy || batchRunning || batchItems.Count == 0 || batchItems.Any(x => x.State != BatchStates.Waiting) || UpdateBatchSetup(false)) return;
             var ctx = new BatchInstallContext { Replace = BatchMode == InstallModes.Replace, Root = config.CostumeRoot, SevenZip = config.SevenZipPath, Game = config.GameRoot };
             ctx.ExtraSources = new HashSet<string>(installed.Where(o => (o.Managed || o.WholeArchive) && !String.IsNullOrWhiteSpace(o.SourcePath)).Select(o => o.SourcePath), StringComparer.OrdinalIgnoreCase);
             ctx.ReplacedSources = new HashSet<string>(gameRows.Where(r => r.Mod != null && !String.IsNullOrWhiteSpace(r.Mod.SourcePath)).Select(r => r.Mod.SourcePath), StringComparer.OrdinalIgnoreCase);
@@ -404,16 +406,31 @@ namespace SlotsInstaller
                 state = BatchStates.Installed; detail = "Replace original · " + ReplacePlanner.N(mod.Files.Count, "file") + options + (prepared.Items.Any(i => FitCheck.IsNote(i.Text)) ? " · Its parts may not fit together: see its Report in the Library" : "") + (prepared.Items.Any(i => TextureLinks.IsNote(i.Text)) ? " · Another mod replaced textures it uses: see its Report in the Library" : "");
                 return;
             }
-            string character = p.Character;
+            // 1.8: the files say whose they are; a mod for several fighters gets an outfit for each (FighterSplit.cs).
+            List<string> fighters = FighterSplit.Codes(plan);
+            if (fighters.Count > 1)
+            {
+                FightersResult each = FighterInstall.Install(plan, ctx.Root, c => new FighterTarget { Name = FreeName(ctx, c, FighterSplit.OutfitName(p, null)) }, ctx.SevenZip);
+                ctx.ExtraSources.Add(entry.SourcePath);
+                state = BatchStates.Installed; detail = each.Text() + " · " + ReplacePlanner.N(each.FileCount, "file");
+                return;
+            }
+            string character = fighters.Count == 1 ? Characters.ByCode[fighters[0]] : p.Character;
             if (String.IsNullOrEmpty(character)) { state = BatchStates.Skipped; detail = "No single character found: open it to choose one"; return; }
-            HashSet<string> taken;
-            if (!ctx.TakenNames.TryGetValue(character, out taken)) ctx.TakenNames[character] = taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            string baseName = PresetInstaller.CleanName(p.Name), unique = baseName; int n = 2;
-            while (taken.Contains(unique)) unique = baseName + " " + n++;
+            string unique = FreeName(ctx, character, FighterSplit.OutfitName(p, character));
             bool unfit = FitCheck.Notes(plan, ctx.SevenZip, ctx.Engine.GameRoot).Count > 0;
             InstallResult result = Installer.Install(plan, ctx.Root, character, unique, ctx.SevenZip, false);
-            taken.Add(unique); ctx.ExtraSources.Add(entry.SourcePath);
+            ctx.ExtraSources.Add(entry.SourcePath);
             state = BatchStates.Installed; detail = character + " · " + unique + " · " + ReplacePlanner.N(result.FileCount, "file") + options + (unfit ? " · Its parts may not fit together: see its Report in the Library" : "");
+        }
+        // The mod's name, or with a number when that fighter has an outfit of this name; it counts as taken from here on.
+        private static string FreeName(BatchInstallContext ctx, string character, string modName)
+        {
+            HashSet<string> taken;
+            if (!ctx.TakenNames.TryGetValue(character, out taken)) ctx.TakenNames[character] = taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            string baseName = PresetInstaller.CleanName(modName), unique = baseName; int n = 2;
+            while (!taken.Add(unique)) unique = baseName + " " + n++;
+            return unique;
         }
         // " · Main + Red" for a bundle (the options it got), "" for a one-option mod.
         private static string OptionText(CompositionPlan plan)
@@ -533,7 +550,7 @@ namespace SlotsInstaller
             try { ApplyFilters(); foreach (ListViewItem item in modList.SelectedItems.Cast<ListViewItem>().ToList()) item.Selected = false; }
             finally { selectingMod = previous; }
             FillInstalled(); installedList.Invalidate(); UpdateLibraryUninstall();
-            if (assistantPage != null) assistantPage.LibraryChanged();
+            AssistantLibraryChanged();
         }
     }
 }

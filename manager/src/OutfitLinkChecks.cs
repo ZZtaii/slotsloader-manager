@@ -125,7 +125,7 @@ namespace SlotsInstaller
 
         private static void NewManager(Game g)
         {
-            if (!OutfitLinks.Suggested)
+            if (!OutfitLinks.StartsOn)
             {   // Linux: nobody is started with it, and what the player ticks stays
                 string fresh = Path.Combine(g.Data, "fresh"); OutfitLinks.FirstStart(fresh); OutfitLinks.Settle(g.Root, fresh); Require(!OutfitLinks.On(fresh) && !File.Exists(Path.Combine(fresh, OutfitLinks.FileName)), "a new Manager on Linux: on");
                 OutfitLinks.SetOn(true, fresh); OutfitLinks.FirstStart(fresh); OutfitLinks.Settle(g.Root, fresh); Require(OutfitLinks.On(fresh), "the player's own choice was lost"); return;
@@ -445,18 +445,6 @@ namespace SlotsInstaller
         }
         private static void Offer(Game g, string pictures)
         {
-            if (!OutfitLinks.Suggested)
-            {   // Linux: no card, whatever could be saved
-                OutfitLinks.SetOn(false); File.Delete(Path.Combine(OutfitLinks.DataDirForTests, OutfitLinks.FileName)); long was = MainForm.SpaceOfferMin; MainForm.SpaceOfferMin = 1;
-                try
-                {
-                    Installer.Install(Plan(Mod(g, "Red Dress", 1)), g.Costumes, "Juri", "Red", "", false);
-                    using (var form = new MainForm(new AppConfig { GameRoot = g.Root, Libraries = new List<string>(), SevenZipPath = "" }) { ShowInTaskbar = false, StartPosition = FormStartPosition.Manual, Location = new System.Drawing.Point(-32000, -32000) })
-                    { form.Show(); form.ShowUpdateToasts(); var t = Stopwatch.StartNew(); while (t.ElapsedMilliseconds < 1500) { Application.DoEvents(); Thread.Sleep(15); } Require(form.UpdateToast(MainForm.SpaceToast) == null && !OutfitLinks.Chosen(), "offered on Linux"); form.Close(); }
-                }
-                finally { MainForm.SpaceOfferMin = was; }
-                return;
-            }
             const BindingFlags Any = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public; string setting = Path.Combine(OutfitLinks.DataDirForTests ?? AppConfig.DataDir, OutfitLinks.FileName); long min = MainForm.SpaceOfferMin;
             OutfitLinks.SetOn(false); Installer.Install(Plan(Mod(g, "Red Dress", 1)), g.Costumes, "Juri", "Red", "", false); Require(!OutfitLinks.Has(g.Folder("Red")), "linked already"); long size = OutfitLinks.CouldSave(g.Costumes);
             Require(size > 2 * 1024 * 1024 && size == Directory.EnumerateFiles(g.Folder("Red"), "*.tex.*", SearchOption.AllDirectories).Select(f => new FileInfo(f).Length).Where(n => n >= OutfitLinks.MinSize).Sum(), "what it could save: " + size);
@@ -475,12 +463,13 @@ namespace SlotsInstaller
                 // Not offered, and the one time is kept: chosen before, an older Slotsloader or none, too little to save
                 MainForm.SpaceOfferMin = 1; Loader(g, true); Require(!window(nothing), "offered to someone who turned it off");
                 File.Delete(setting); Loader(g, false); Require(!window(nothing) && !File.Exists(setting), "an older Slotsloader"); File.Delete(Path.Combine(g.Root, OutfitLinks.LoaderDll)); Require(!window(nothing) && !File.Exists(setting), "no Slotsloader");
+                if (LinuxPlatform.IsLinux) { File.WriteAllText(Path.Combine(g.Root, OutfitLinks.LoaderDll), "loader " + OutfitLinks.LoaderMark + " only, as in 1.47.1.4"); Require(!window(nothing) && !File.Exists(setting), "a Slotsloader that empties nothing on Linux"); }
                 Loader(g, true); MainForm.SpaceOfferMin = size + 1; Require(!window(nothing) && !File.Exists(setting), "too little to save"); MainForm.SpaceOfferMin = size;
                 // Offered; not again, whatever was done with it
                 Require(window(delegate(MainForm form, Action settle)
                 {
                     Panel card = form.UpdateToast(MainForm.SpaceToast); Require(card != null, "not offered"); Require(((Label)card.Controls["toastTitle"]).Text == "Save space on your game drive" && ((Label)card.Controls["toastText"]).Text == "Frees up to " + Utilities.FriendlyBytes(size) + " the next time SF6 starts", "the card: " + ((Label)card.Controls["toastText"]).Text);
-                    UpdateNewsView text = card.Controls.OfType<UpdateNewsView>().Single(); Require(!text.Cut && text.Shown == 3 && card.Controls.Cast<Control>().All(c => card.ClientRectangle.Contains(c.Bounds)) && UiAudit.ToolTipFindings(form).Count == 0, "laid out: " + text.Shown + " lines, card " + card.Size);
+                    UpdateNewsView text = card.Controls.OfType<UpdateNewsView>().Single(); Require(!text.Cut && text.Shown == (LinuxPlatform.IsLinux ? 4 : 3) && text.AccessibleName.Contains("hasn't been tried in SF6") == LinuxPlatform.IsLinux && card.Controls.Cast<Control>().All(c => card.ClientRectangle.Contains(c.Bounds)) && UiAudit.ToolTipFindings(form).Count == 0, "laid out: " + text.Shown + " lines, card " + card.Size);
                     if (TestTier.Render) using (var b = new System.Drawing.Bitmap(card.Width, card.Height)) { card.DrawToBitmap(b, new System.Drawing.Rectangle(System.Drawing.Point.Empty, b.Size)); b.Save(Path.Combine(pictures, "space-offer.png")); }
                     form.ShowUpdateToasts(); settle(); Require(form.UpdateToast(MainForm.SpaceToast) == card && ((Panel)card.Parent).Controls.Count == 1, "a second card");
                 }) && File.Exists(setting) && !OutfitLinks.On() && !OutfitLinks.Has(g.Folder("Red")), "shown, and nothing changed by it");

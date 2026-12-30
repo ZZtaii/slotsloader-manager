@@ -49,6 +49,21 @@ namespace SlotsInstaller
             return null;
         }
 
+        // 1.8: the game folder for a folder the user picked: itself, one above it (a folder inside the game was picked), or the
+        // game's folder in a Steam library; null when StreetFighter6.exe is in none of them.
+        internal static string GameFolderAt(string picked)
+        {
+            try
+            {
+                string root = Path.GetFullPath(picked);
+                for (DirectoryInfo at = new DirectoryInfo(root); at != null; at = at.Parent) if (File.Exists(Path.Combine(at.FullName, "StreetFighter6.exe"))) return at.FullName;
+                foreach (string below in new[] { GameFolderName, Path.Combine("common", GameFolderName), Path.Combine("steamapps", "common", GameFolderName) })
+                    if (File.Exists(Path.Combine(root, below, "StreetFighter6.exe"))) return Path.Combine(root, below);
+            }
+            catch (Exception ex) { if (ex is OutOfMemoryException) throw; Program.Log(ex); }
+            return null;
+        }
+
         // "path" entries of libraryfolders.vdf (both the old "1" "D:\\Lib" and the new "path" "D:\\Lib" forms).
         internal static List<string> LibraryFolders(string vdf)
         {

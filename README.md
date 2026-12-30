@@ -22,7 +22,6 @@ Windows 10 or 11 (64-bit), with a beta for Linux and Steam Deck.
 - **Undo anything.** Disable a mod without losing it, switch outfit mods off for a while, or restore the original game files.
 - **Checks before installing.** Common problems like outdated colour files are fixed for you, and you'll see when two mods touch the same files.
 - **Plays well with others.** Keep using your other mod managers for what they do, or bring in their presets.
-- **Optional Assistant.** Ask it to find, install or explain mods. It runs on Claude by Anthropic with your own API key, and every change waits for your OK.
 
 <details> <!-- repo readers; not in the Assistant pack -->
 <summary><b>More screenshots</b></summary> <!-- repo readers; not in the Assistant pack -->

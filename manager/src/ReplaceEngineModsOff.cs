@@ -42,7 +42,7 @@ namespace SlotsInstaller
             }
             int back = 0, gone = 0; bool loader = false;
             int taken;
-            int renumbered = RenumberTakenPaks(out taken);
+            int renumbered = RenumberTakenPaks(null, out taken);
             string on = Change("Turn outfit mods back on", true, delegate(ReplaceState s)
             {
                 if (s.ModsOff == null) throw new IOException("Outfit mods are not off.");
@@ -66,15 +66,16 @@ namespace SlotsInstaller
         // copy and the record), in their order, and so does every turned-off PAK file above the first one that moves, so
         // their order among themselves stays. A copy of the mod's own PAK put back at its number (from the Recycle Bin) counts
         // as taken too: the change refuses any file there it didn't write. Returns how many moved; taken: how many were taken.
-        private int RenumberTakenPaks(out int taken)
+        // `which` (1.8, a preset switch): the records about to be turned on; null = those SetModsOff turned off.
+        private int RenumberTakenPaks(ICollection<string> which, out int taken)
         {
             taken = 0;
             using (Lock())
             {
                 if (JournalPending) return 0;   // the change itself refuses
                 ReplaceState state = LoadState();
-                if (state.ModsOff == null) return 0;
-                var ids = new HashSet<string>(state.ModsOff.ReplacementIds, StringComparer.OrdinalIgnoreCase);
+                if (which == null && state.ModsOff == null) return 0;
+                var ids = new HashSet<string>(which ?? state.ModsOff.ReplacementIds, StringComparer.OrdinalIgnoreCase);
                 var files = state.Mods.Where(m => !m.Enabled && ids.Contains(m.Id))
                     .SelectMany(m => m.Files.Where(f => IsPatchPakPath(f.Path)).Select(f => new KeyValuePair<ReplaceMod, ModFile>(m, f)))
                     .OrderBy(p => PatchNumber(p.Value.Path)).ToList();

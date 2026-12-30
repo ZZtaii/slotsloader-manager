@@ -18,8 +18,9 @@ namespace SlotsInstaller
         internal const string ToolsKind = "tools", MiscKind = "misc", InstalledKind = "installed", LibraryPrefix = "lib:";
         internal const string CodeTile = "REFramework & code";
         internal static readonly string[] CodeTileLines = { "REFramework", "& code" };   // too wide for one line on a tile
+        internal static readonly string[] CodeTileShort = { "REF" };   // 1.8: on the smallest tiles (the caption above has it in full)
         private static List<KeyValuePair<string, string>> KindTiles() { return new List<KeyValuePair<string, string>> { new KeyValuePair<string, string>(ToolsKind, CodeTile), new KeyValuePair<string, string>(MiscKind, "Misc"), new KeyValuePair<string, string>(InstalledKind, "Installed") }; }
-        private void SetTiles(List<KeyValuePair<string, string>> tiles) { Kinds.SetFighters(tiles); foreach (FighterCard c in Kinds.Cards) if (c.Code == ToolsKind) c.Lines = CodeTileLines; }
+        private void SetTiles(List<KeyValuePair<string, string>> tiles) { Kinds.SetFighters(tiles); foreach (FighterCard c in Kinds.Cards) if (c.Code == ToolsKind) { c.Lines = CodeTileLines; c.ShortLines = CodeTileShort; } }
         // Hover text of the tiles (library tiles: the full path).
         internal event EventHandler FiltersChanged;
         internal readonly FighterGrid Grid = new FighterGrid { ClickReplaces = true };   // one fighter at a time; Ctrl+click adds
@@ -34,6 +35,23 @@ namespace SlotsInstaller
         internal readonly Label CustomTitle;
         internal readonly CustomFilterEditor Editor;
         private readonly Panel body, header, kindsHeader;
+        // 1.8 (the user: "portraits size resizable"): the slider at the right of the FIGHTERS row and Ctrl+wheel over the
+        // panel; both grids share the size, kept in view-settings.json.
+        internal readonly SizeSlider Sizer;
+        internal event EventHandler TileSizeChanged;
+        internal int TileSize { get { return Grid.TileSize; } set { Grid.TileSize = Kinds.TileSize = value; Sizer.Value = Grid.TileSize; Arrange(); } }
+        private void ChooseTileSize(int size) { int before = TileSize; TileSize = size; if (TileSize == before) return; Update(); var handler = TileSizeChanged; if (handler != null) handler(this, EventArgs.Empty); }
+        private int wheel;
+        private void WheelTileSize(int delta)
+        {
+            wheel += delta; int steps = wheel / 120; wheel -= steps * 120;   // a touchpad sends parts of a notch
+            for (int i = 0; i < Math.Abs(steps); i++) ChooseTileSize(Grid.SteppedSize(Math.Sign(steps)));
+        }
+        protected override void OnMouseWheel(MouseEventArgs e)
+        {
+            if ((ModifierKeys & Keys.Control) == 0) { base.OnMouseWheel(e); return; }
+            WheelTileSize(e.Delta); var handled = e as HandledMouseEventArgs; if (handled != null) handled.Handled = true;
+        }
         // 1.0.16: a chip row whose window is made when it first shows can land elsewhere in the native z-order, and
         // WinForms then moves it in Controls (the dock order): the code chips docked under the Misc chips. Arrange keeps it.
         private readonly Control[] dockOrder;
@@ -41,12 +59,16 @@ namespace SlotsInstaller
 
         internal FilterPanel()
         {
-            BackColor = Palette.Surface; ForeColor = Palette.Text; AutoScroll = true;
+            BackColor = Palette.Surface; ForeColor = Palette.Text;
             body = new Panel { Location = Point.Empty, BackColor = Palette.Surface, Margin = Padding.Empty, Padding = Padding.Empty };
-            header = new Panel { Dock = DockStyle.Top, Height = 22, BackColor = Palette.Surface };
+            header = new Panel { Dock = DockStyle.Top, Height = 22, BackColor = Palette.Surface, Padding = new Padding(0, 0, 10, 0) };   // clear of the thin scroll bar
             // 2.4.1: the FIGHTERS row is just the heading; Clear is next to Filters above the mod list.
             Title = new Label { UseMnemonic = false, Text = "FIGHTERS", Dock = DockStyle.Fill, Font = new Font(UiFonts.Ui, 8F, FontStyle.Bold), ForeColor = Palette.Muted, TextAlign = ContentAlignment.MiddleLeft };
-            header.Controls.Add(Title);
+            Sizer = new SizeSlider(FighterGrid.MinSize, FighterGrid.MaxSize) { Dock = DockStyle.Right, Width = 116, Value = FighterGrid.DefaultSize, AccessibleName = "Fighter tile size" };
+            Sizer.Moved += delegate(int size) { ChooseTileSize(size); };
+            Sizer.Stepped += delegate(int way) { ChooseTileSize(Grid.SteppedSize(way)); };
+            Grid.ControlWheel += WheelTileSize; Kinds.ControlWheel += WheelTileSize;
+            header.Controls.Add(Title); header.Controls.Add(Sizer);
             Grid.Dock = DockStyle.Top; Grid.AutoScroll = false; Grid.AccessibleName = "Fighters";
             Grid.SelectionChanged += delegate { Raise(); };
             kindsHeader = new Panel { Dock = DockStyle.Top, Height = 22, BackColor = Palette.Surface };
@@ -72,22 +94,27 @@ namespace SlotsInstaller
             body.Controls.Add(Editor); body.Controls.Add(CustomChips);
             body.Controls.Add(MiscChips); body.Controls.Add(CodeChips); body.Controls.Add(Kinds); body.Controls.Add(kindsHeader); body.Controls.Add(Grid); body.Controls.Add(header);
             dockOrder = body.Controls.Cast<Control>().ToArray();
-            Controls.Add(body);
+            Scroller = new OverlayScroller { Dock = DockStyle.Fill, ShowAtEdge = true, LeaveControlWheel = true, AccessibleName = "Filters" };
+            Controls.Add(Scroller); Scroller.SetContent(body, HeightFor);
         }
+        // 1.8 (the user: "i see scroll bar when no mod is selected"): the thin bar that hides, as in the details column, instead of
+        // Windows' own with its dark strip. Shown for a moment when the panel opens with more than fits.
+        internal readonly OverlayScroller Scroller;
+        protected override void OnVisibleChanged(EventArgs e) { base.OnVisibleChanged(e); if (Visible && Scroller != null) { Arrange(); Scroller.ShowThumb(); } }
 
         internal Panel Body { get { return body; } }
         protected override void OnLayout(LayoutEventArgs e) { Arrange(); base.OnLayout(e); }
         protected override void OnResize(EventArgs e) { base.OnResize(e); Arrange(); }
 
         // The grids are as tall as their cards, the chips as their rows; the panel scrolls the rest.
-        internal void Arrange()
+        internal void Arrange() { if (Scroller != null) Scroller.Relayout(); }
+        private int HeightFor(int width)
         {
-            if (arranging || body == null) return;
+            if (arranging) return body.Height;
             arranging = true;
             try
             {
                 if (dockOrder != null) for (int i = 0; i < dockOrder.Length; i++) if (body.Controls.GetChildIndex(dockOrder[i], false) != i) body.Controls.SetChildIndex(dockOrder[i], i);
-                int width = Math.Max(1, ClientSize.Width - Padding.Horizontal);
                 int gridHeight = Grid.HeightFor(width), kindsHeight = Kinds.HeightFor(width);
                 if (Grid.Height != gridHeight) Grid.Height = gridHeight;
                 if (Kinds.Height != kindsHeight) Kinds.Height = kindsHeight;
@@ -97,9 +124,7 @@ namespace SlotsInstaller
                 int custom = CustomChips.GetPreferredSize(new Size(width, 0)).Height; if (CustomChips.Height != custom) CustomChips.Height = custom;
                 int editor = 0;
                 if (Editor.Visible) { editor = Editor.HeightFor(width); if (Editor.Height != editor) Editor.Height = editor; }
-                var size = new Size(width, header.Height + gridHeight + kindsHeader.Height + kindsHeight + chips + custom + editor);
-                if (body.Size != size) body.Size = size;
-                if (body.Left != Padding.Left + AutoScrollPosition.X) body.Left = Padding.Left + AutoScrollPosition.X;
+                return header.Height + gridHeight + kindsHeader.Height + kindsHeight + chips + custom + editor;
             }
             finally { arranging = false; }
         }
@@ -182,13 +207,11 @@ namespace SlotsInstaller
         internal void ShowEditor()
         {
             if (!Editor.Visible) return;
-            // Content coordinates: the client position plus the scrolled distance.
-            int top = -AutoScrollPosition.Y, view = ClientSize.Height;
-            int sectionTop = body.Top + CustomChips.Top + top, editorBottom = body.Top + Editor.Bottom + top;
+            int top = Scroller.Offset, view = Scroller.ClientSize.Height, sectionTop = CustomChips.Top, editorBottom = Editor.Bottom;
             int y = top;
             if (editorBottom > top + view) y = editorBottom - view;
             if (sectionTop < y) y = sectionTop;
-            if (y != top) AutoScrollPosition = new Point(0, Math.Max(0, y));
+            if (y != top) Scroller.ScrollTo(y, true);
         }
         internal void RaiseChanged() { Raise(); }
         private void Raise() { var handler = FiltersChanged; if (handler != null) handler(this, EventArgs.Empty); }
@@ -206,13 +229,13 @@ namespace SlotsInstaller
             {
                 g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
                 using (Brush back = FighterGrid.VerticalGradient(new Rectangle(0, 0, w, h), Color.FromArgb(70, 74, 86), Color.FromArgb(30, 32, 39))) g.FillRectangle(back, 0, 0, w, h);
-                var square = new RectangleF(w * 0.18F, h * 0.16F, w * 0.64F, w * 0.64F);
+                var square = new RectangleF(w * 0.27F, h * 0.12F, w * 0.46F, w * 0.46F);   // above a two-line name
                 Glyphs.FillRounded(g, Color.FromArgb(235, Palette.Accent), square, w * 0.12F);
                 Glyphs.DrawRounded(g, Color.FromArgb(120, Palette.Text), w * 0.012F, square, w * 0.12F);
                 Color ink = Palette.Background;
                 if (kind == FilterPanel.ToolsKind)
                 {
-                    using (var font = new Font(UiFonts.Monospace, w * 0.16F, FontStyle.Bold, GraphicsUnit.Pixel))
+                    using (var font = new Font(UiFonts.Monospace, w * 0.13F, FontStyle.Bold, GraphicsUnit.Pixel))
                     using (var brush = new SolidBrush(ink))
                     using (var format = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
                         g.DrawString("</>", font, brush, square, format);
@@ -226,7 +249,7 @@ namespace SlotsInstaller
                 }
                 else if (kind == FilterPanel.InstalledKind)
                 {
-                    using (var pen = new Pen(ink, w * 0.07F) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
+                    using (var pen = new Pen(ink, w * 0.05F) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
                         g.DrawLines(pen, new[] { new PointF(square.X + square.Width * 0.24F, square.Y + square.Height * 0.52F), new PointF(square.X + square.Width * 0.43F, square.Y + square.Height * 0.71F), new PointF(square.X + square.Width * 0.77F, square.Y + square.Height * 0.31F) });
                 }
                 else
@@ -379,6 +402,11 @@ namespace SlotsInstaller
             Rectangle r = ItemBounds(index); int top = -AutoScrollPosition.Y, pad = Px(4);
             if (!AutoScroll)
             {
+                for (Control c = Parent; c != null; c = c.Parent)
+                {
+                    var column = c as OverlayScroller; if (column == null) continue;
+                    int y0 = column.Content.PointToClient(PointToScreen(r.Location)).Y; column.ShowArea(Math.Max(0, y0 - pad), y0 + r.Height + pad); return;
+                }
                 ScrollableControl scroller = Parent as ScrollableControl; while (scroller != null && !scroller.AutoScroll) scroller = scroller.Parent as ScrollableControl;
                 if (scroller == null) return;
                 Point at = scroller.PointToClient(PointToScreen(r.Location));
@@ -436,6 +464,7 @@ namespace SlotsInstaller
     internal sealed class FighterCard
     {
         internal string Code, Name;
+        internal string[] ShortLines;   // 1.8: instead of Lines when those are too wide too
         internal string[] Lines;   // 1.0.16: the name on two lines when it is too wide for one (FighterGrid.NameLines); null = none
         internal int Count;
         internal bool Selected;
@@ -443,11 +472,91 @@ namespace SlotsInstaller
         internal string PortraitNote = "";
     }
 
-    // The fighter roster: slanted 5:7 cards in code order (the game's release order), grayscale portraits
+    // 1.8: the tiles' size: a small and a large card with a track between them, quiet until the pointer is on it. Drag or
+    // click (Moved, the size), or the arrow keys (Stepped, one column more or fewer).
+    internal sealed class SizeSlider : Control
+    {
+        private readonly int least, most; private int value; private bool hot;
+        internal event Action<int> Moved, Stepped;
+        internal SizeSlider(int least, int most)
+        {
+            this.least = least; this.most = most; value = least;
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
+            TabStop = true; BackColor = Palette.Surface; Cursor = Cursors.Hand; AccessibleRole = AccessibleRole.Slider;
+        }
+        internal int Value { get { return value; } set { int v = Math.Max(least, Math.Min(most, value)); if (v == this.value) return; this.value = v; Invalidate(); if (IsHandleCreated) AccessibilityNotifyClients(AccessibleEvents.ValueChange, -1); } }
+        private float Dpi { get { return DeviceDpi / 96F; } }
+        private RectangleF Track { get { float d = Dpi; return new RectangleF(20 * d, Height / 2F - d, Math.Max(1, Width - 46 * d), 2 * d); } }
+        // Even steps of the slider are even ratios of the size.
+        private float KnobX { get { RectangleF t = Track; return t.X + t.Width * (float)(Math.Log(value / (double)least) / Math.Log(most / (double)least)); } }
+        internal int ValueAt(int x) { RectangleF t = Track; double part = Math.Max(0, Math.Min(1, (x - t.X) / t.Width)); return (int)Math.Round(least * Math.Pow(most / (double)least, part)); }
+        private void MoveTo(int x) { Value = ValueAt(x); var handler = Moved; if (handler != null) handler(value); }
+        protected override void OnMouseDown(MouseEventArgs e) { base.OnMouseDown(e); if (CanFocus) Focus(); if (e.Button == MouseButtons.Left) MoveTo(e.X); }
+        protected override void OnMouseMove(MouseEventArgs e) { base.OnMouseMove(e); if (e.Button == MouseButtons.Left && Capture) MoveTo(e.X); }
+        protected override void OnMouseEnter(EventArgs e) { hot = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { hot = false; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnGotFocus(EventArgs e) { Invalidate(); base.OnGotFocus(e); }
+        protected override void OnLostFocus(EventArgs e) { Invalidate(); base.OnLostFocus(e); }
+        protected override bool IsInputKey(Keys keyData) { Keys k = keyData & Keys.KeyCode; return k == Keys.Left || k == Keys.Right || k == Keys.Up || k == Keys.Down || base.IsInputKey(keyData); }
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            int way = e.KeyCode == Keys.Right || e.KeyCode == Keys.Up ? 1 : e.KeyCode == Keys.Left || e.KeyCode == Keys.Down ? -1 : 0; var handler = Stepped;
+            if (way != 0 && handler != null) { e.Handled = e.SuppressKeyPress = true; handler(way); }
+            base.OnKeyDown(e);
+        }
+        protected override AccessibleObject CreateAccessibilityInstance() { return new SliderAccessible(this); }
+        private sealed class SliderAccessible : ControlAccessibleObject
+        {
+            private readonly SizeSlider owner;
+            internal SliderAccessible(SizeSlider owner) : base(owner) { this.owner = owner; }
+            public override string Value { get { return owner.value.ToString(); } set { int v; if (Int32.TryParse(value, out v)) { owner.Value = v; var handler = owner.Moved; if (handler != null) handler(owner.value); } } }
+        }
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics; float d = Dpi, middle = Height / 2F; RectangleF track = Track;
+            using (Brush back = new SolidBrush(BackColor)) g.FillRectangle(back, ClientRectangle);
+            g.SmoothingMode = SmoothingMode.AntiAlias; g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+            Color ink = hot || Focused ? Palette.Text : Palette.Muted;
+            using (var brush = new SolidBrush(ink))
+            {
+                Card(g, brush, 7 * d, middle, 7 * d); Card(g, brush, Width - 13 * d, middle, 12 * d);
+                using (var line = new SolidBrush(Palette.Border)) g.FillRectangle(line, track);
+                float knob = 10 * d, x = KnobX;
+                g.FillEllipse(brush, x - knob / 2, middle - knob / 2, knob, knob);
+                if (Focused && ShowFocusCues) using (var pen = new Pen(Palette.Text, Math.Max(1F, d))) g.DrawEllipse(pen, x - knob / 2 - 2.5F * d, middle - knob / 2 - 2.5F * d, knob + 5 * d, knob + 5 * d);
+            }
+        }
+        private static void Card(Graphics g, Brush brush, float x, float y, float size)
+        {
+            float lean = size * 0.12F, half = size / 2;
+            g.FillPolygon(brush, new[] { new PointF(x - half + lean, y - half), new PointF(x + half + lean, y - half), new PointF(x + half - lean, y + half), new PointF(x - half - lean, y + half) });
+        }
+    }
+
+    // The fighter roster: slanted cards (1.8: a little taller than wide, was 5:7) in code order (the game's release order), grayscale portraits
     // turning to colour on hover and when selected, name and mod count on each card, dimmed without mods.
     internal sealed class FighterGrid : FacetSurface
     {
-        internal const int MinCardWidth = 70, MaxCardWidth = 100, Gap = 6, Margin0 = 6;
+        internal const int MinSize = 48, DefaultSize = 76, MaxSize = 160, Gap = 6, Margin0 = 6;
+        internal const double Tall = 1.12;           // card height per width
+        // 1.8: the wanted card width in logical pixels; the cards fill the row with the number of columns nearest to it.
+        private int tileSize = DefaultSize;
+        internal int TileSize { get { return tileSize; } set { int v = Math.Max(MinSize, Math.Min(MaxSize, value)); if (v == tileSize) return; Measure(); int before = cardWidth; tileSize = v; Measure(); if (cardWidth != before) { UpdateScrollExtent(); Invalidate(); } } }
+        // The size with one column fewer (1, larger cards) or more (-1), within the limits.
+        internal int SteppedSize(int way)
+        {
+            int now = Columns, wanted = tileSize, avail = Math.Max(1, ClientSize.Width - 2 * Px(Margin0));
+            if (now - way >= 1) wanted = (int)Math.Round(CardWidthFor(avail, now - way) * 96.0 / DeviceDpi);
+            return Math.Max(MinSize, Math.Min(MaxSize, wanted));
+        }
+        private double CardWidthFor(int avail, int columns) { return (avail - (columns - 1) * Px(Gap)) / (columns + Slant * Tall); }
+        internal event Action<int> ControlWheel;
+        protected override void OnMouseWheel(MouseEventArgs e)
+        {
+            var handler = ControlWheel; var handled = e as HandledMouseEventArgs;
+            if (handler == null || (ModifierKeys & Keys.Control) == 0) { base.OnMouseWheel(e); return; }
+            handler(e.Delta); if (handled != null) handled.Handled = true;
+        }
         internal const double Slant = 0.12;          // horizontal lean per unit of card height
         private readonly List<FighterCard> cards = new List<FighterCard>();
         internal bool KeepOrder;   // kind tiles keep their given order
@@ -477,7 +586,7 @@ namespace SlotsInstaller
                 card.Name = f.Value; next.Add(card); old.Remove(f.Key);
             }
             foreach (FighterCard gone in old.Values) { if (gone.Portrait != null) gone.Portrait.Dispose(); ForgetRender(gone.Code); }
-            cards.Clear(); cards.AddRange(next);
+            cards.Clear(); cards.AddRange(next); smallFont = null;
             focusIndex = Math.Max(0, Math.Min(focusIndex, cards.Count - 1));
             UpdateScrollExtent(); Invalidate();
         }
@@ -539,15 +648,15 @@ namespace SlotsInstaller
         private void Measure(int width)
         {
             int avail = Math.Max(1, width - 2 * Px(Margin0));
-            int gap = Px(Gap), min = Px(MinCardWidth), max = Px(MaxCardWidth);
-            int cols = 1;
-            for (int c = 1; c <= 16; c++)
+            int gap = Px(Gap), cols = 1;
+            double wanted = Math.Max(1, tileSize * DeviceDpi / 96.0), w = CardWidthFor(avail, 1);
+            for (int c = 2; c <= 60; c++)
             {
-                double each = (avail - (c - 1) * gap) / (c + Slant * 1.4);
-                if (each >= min) cols = c; else break;
+                double each = CardWidthFor(avail, c);
+                if (each <= 0 || each * w < wanted * wanted) break;   // the wider one is nearer
+                cols = c; w = each;
             }
-            double w = Math.Min(max, (avail - (cols - 1) * gap) / (cols + Slant * 1.4));
-            columns = cols; cardWidth = Math.Max(1, (int)w); cardHeight = (int)Math.Round(cardWidth * 7.0 / 5.0); slant = (int)Math.Round(cardHeight * Slant);
+            columns = cols; cardWidth = Math.Max(1, (int)w); cardHeight = (int)Math.Round(cardWidth * Tall); slant = (int)Math.Round(cardHeight * Slant);
             int total = cols * cardWidth + (cols - 1) * gap + slant;
             originX = Px(Margin0) + Math.Max(0, (avail - total) / 2);
             slots.Clear();
@@ -562,8 +671,33 @@ namespace SlotsInstaller
                 }
             }
             Size size = new Size(cardWidth + slant, cardHeight);
-            if (size != renderedSize) { ClearRenders(); renderedSize = size; }
+            if (size != renderedSize) { renderedSize = size; if (IsHandleCreated && colour.Count + gray.Count > 0) ScaleForNow(); else ClearRenders(); }
         }
+
+        // 1.8: while the size changes (the slider, a splitter) the cards already rendered are stretched; once it rests they
+        // are rendered again, a few per tick.
+        private bool quick; private Timer sharpen;
+        private void ScaleForNow()
+        {
+            quick = true;
+            if (sharpen == null) { sharpen = new Timer(); sharpen.Tick += delegate { sharpen.Interval = 15; if (Sharpen(25)) Invalidate(); }; }
+            sharpen.Stop(); sharpen.Interval = 120; sharpen.Start();
+        }
+        // True when every card is rendered at the current size.
+        private bool Sharpen(int milliseconds)
+        {
+            var clock = System.Diagnostics.Stopwatch.StartNew(); quick = false;
+            foreach (FighterCard card in cards)
+                foreach (bool inColour in new[] { false, true })
+                {
+                    Bitmap b; if (!(inColour ? colour : gray).TryGetValue(card.Code, out b) || b.Size == renderedSize) continue;
+                    if (clock.ElapsedMilliseconds >= milliseconds) { quick = true; return false; }
+                    Rendered(card, inColour);
+                }
+            if (sharpen != null) sharpen.Stop();
+            return true;
+        }
+        protected override void OnPrint(PaintEventArgs e) { Measure(); if (quick) Sharpen(Int32.MaxValue); base.OnPrint(e); }   // a picture of the grid is never a stretched one
 
         internal override Rectangle ItemBounds(int index)
         {
@@ -578,46 +712,65 @@ namespace SlotsInstaller
         internal int NameWidth() { Measure(); return cardWidth - Px(4); }
         internal Font NameFont(string name)
         {
-            TextFormatFlags flags = NameFlags;
-            return TextRenderer.MeasureText(name, Palette.Small, Size.Empty, flags).Width <= NameWidth() ? Palette.Small : Palette.Tiny;
+            int width = NameWidth();
+            Func<Font, bool> fits = delegate(Font f) { return TextRenderer.MeasureText(name, f, Size.Empty, NameFlags).Width <= width; };
+            if (cardWidth >= Px(110) && fits(Palette.Normal)) return Palette.Normal;   // 1.8: large cards
+            if (cardWidth < Px(68)) return SmallFont();
+            return fits(Palette.Small) ? Palette.Small : fits(Palette.Tiny) ? Palette.Tiny : fits(Fitted(7.5F)) ? Fitted(7.5F) : fits(Fitted(7F)) ? Fitted(7F) : Palette.Tiny;
         }
+        // 1.8: small cards share the largest font that fits every fighter's name (not under 6 pt).
+        private Font smallFont; private int smallFontWidth;
+        private Font SmallFont()
+        {
+            if (smallFont != null && smallFontWidth == cardWidth) return smallFont;
+            var names = cards.Where(c => c.Lines == null && !c.Code.StartsWith(FilterPanel.LibraryPrefix, StringComparison.Ordinal)).Select(c => c.Name).ToList(); float size = 8.5F;
+            do smallFont = Fitted(size -= 0.5F); while (size > SmallestName && names.Any(n => TextRenderer.MeasureText(n, smallFont, Size.Empty, NameFlags).Width > NameWidth()));
+            smallFontWidth = cardWidth; return smallFont;
+        }
+        private const float SmallestName = 6F;
+        private static Font Fitted(float size) { Font font; lock (fittedFonts) if (!fittedFonts.TryGetValue(size, out font)) fittedFonts[size] = font = new Font(UiFonts.Ui, size); return font; }
+        private bool Small { get { return cardWidth < Px(62); } }
         // The band already supplies its inset; Wine's additional glyph padding cuts short library names.
         private static TextFormatFlags NameFlags { get { return TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | (LinuxPlatform.IsLinux ? TextFormatFlags.NoPadding : 0); } }
         internal bool NameFits(string name) { return TextRenderer.MeasureText(name, NameFont(name), Size.Empty, NameFlags).Width <= NameWidth(); }
         // 1.0.16: a card with Lines ("REFramework" / "& code") uses them when its name doesn't fit on one line; the lines
         // share the normal small font, the tiny one, or the largest smaller one (not under 6.5 pt) that fits them all.
-        internal string[] NameLines(FighterCard card) { return card.Lines != null && card.Lines.Length > 1 && !NameFits(card.Name) ? card.Lines : new[] { card.Name }; }
+        internal string[] NameLines(FighterCard card)
+        {
+            if (card.Lines == null || card.Lines.Length < 2 || NameFits(card.Name)) return new[] { card.Name };
+            return card.ShortLines != null && !LinesFit(card.Lines) ? card.ShortLines : card.Lines;
+        }
         private static readonly Dictionary<float, Font> fittedFonts = new Dictionary<float, Font>();
         internal Font LinesFont(string[] lines)
         {
             if (lines.Length < 2) return NameFont(lines[0]);
             TextFormatFlags flags = NameFlags;
             int width = NameWidth();
+            if (cardWidth < Px(68) && lines.All(l => TextRenderer.MeasureText(l, SmallFont(), Size.Empty, flags).Width <= width)) return SmallFont();
             if (lines.All(l => TextRenderer.MeasureText(l, Palette.Small, Size.Empty, flags).Width <= width)) return Palette.Small;
             int widest = lines.Max(l => TextRenderer.MeasureText(l, Palette.Tiny, Size.Empty, flags).Width);
             if (widest <= width) return Palette.Tiny;
-            float size = Math.Max(6.5F, (float)Math.Floor(Palette.Tiny.SizeInPoints * width / widest * 2) / 2);
-            Font font;
-            lock (fittedFonts) if (!fittedFonts.TryGetValue(size, out font)) fittedFonts[size] = font = new Font(UiFonts.Ui, size);
+            float least = Small ? SmallestName : 6.5F, size = Math.Max(least, (float)Math.Floor(Palette.Tiny.SizeInPoints * width / widest * 2) / 2);
+            Font font = Fitted(size);
             // Rounded font metrics can still be a pixel wider than the estimate: step down until every line fits.
-            while (size > 6.5F && lines.Any(l => TextRenderer.MeasureText(l, font, Size.Empty, flags).Width > width))
-            {
-                size -= 0.5F;
-                lock (fittedFonts) if (!fittedFonts.TryGetValue(size, out font)) fittedFonts[size] = font = new Font(UiFonts.Ui, size);
-            }
+            while (size > least && lines.Any(l => TextRenderer.MeasureText(l, font, Size.Empty, flags).Width > width)) font = Fitted(size -= 0.5F);
             return font;
         }
         internal bool CardNameFits(FighterCard card)
         {
-            string[] lines = NameLines(card); Font font = LinesFont(lines);
+            return LinesFit(NameLines(card));
+        }
+        private bool LinesFit(string[] lines)
+        {
+            Font font = LinesFont(lines);
             return lines.All(l => TextRenderer.MeasureText(l, font, Size.Empty, NameFlags).Width <= NameWidth());
         }
         // The name band's height: one line as before, two lines plus a little room.
         internal int BandHeight(string[] lines)
         {
-            if (lines.Length < 2) return Px(22);
+            if (lines.Length < 2) return Px(Small ? 16 : 22);
             int line = TextRenderer.MeasureText("Ag", LinesFont(lines), Size.Empty, NameFlags).Height;
-            return Math.Max(Px(22), lines.Length * line + Px(4));
+            return Math.Max(Px(Small ? 16 : 22), lines.Length * line + Px(4));
         }
         // The slanted card: top edge shifted right by the slant.
         internal GraphicsPath CardPath(Rectangle box)
@@ -650,14 +803,14 @@ namespace SlotsInstaller
             foreach (Bitmap b in colour.Values.Concat(gray.Values)) b.Dispose();
             colour.Clear(); gray.Clear();
         }
-        internal bool IsRendered(FighterCard card, bool inColour) { Measure(); return (inColour ? colour : gray).ContainsKey(card.Code); }   // 1.0.1: warm-up (MainFormCharacterPicker.cs)
+        internal bool IsRendered(FighterCard card, bool inColour) { Measure(); Bitmap b; return (inColour ? colour : gray).TryGetValue(card.Code, out b) && (quick || b.Size == renderedSize); }   // 1.0.1: warm-up (MainFormCharacterPicker.cs)
         // The portrait scaled to the card box (cover, top-aligned), in colour or grayscale (ColorMatrix).
         internal Bitmap Rendered(FighterCard card, bool inColour)
         {
             if (card.Portrait == null) return null;
             Measure();
             var cache = inColour ? colour : gray; Bitmap b;
-            if (cache.TryGetValue(card.Code, out b)) return b;
+            if (cache.TryGetValue(card.Code, out b)) { if (quick || b.Size == renderedSize) return b; b.Dispose(); cache.Remove(card.Code); }   // quick: PaintCard stretches it
             int w = Math.Max(1, renderedSize.Width), h = Math.Max(1, renderedSize.Height);
             b = new Bitmap(w, h, PixelFormat.Format32bppPArgb);
             using (Graphics g = Graphics.FromImage(b))
@@ -708,22 +861,23 @@ namespace SlotsInstaller
                 g.SetClip(path, CombineMode.Intersect);
                 using (Brush back = VerticalGradient(box, Color.FromArgb(58, 61, 72), Color.FromArgb(26, 28, 34))) g.FillRectangle(back, box);
                 Bitmap image = Rendered(card, card.Selected || hover);
-                if (image != null) g.DrawImage(image, box.Location);
+                if (image != null && image.Size == box.Size) g.DrawImage(image, box.Location);
+                else if (image != null) { InterpolationMode before = g.InterpolationMode; g.InterpolationMode = InterpolationMode.Low; g.DrawImage(image, box); g.InterpolationMode = before; }
                 else
                 {
                     // Name tile: until (or without) a portrait from the game.
-                    using (var font = new Font(UiFonts.Ui, 11F, FontStyle.Bold))
+                    using (var font = new Font(UiFonts.Ui, Math.Max(6.5F, Math.Min(14F, 11F * cardWidth / Px(73))), FontStyle.Bold))
                         TextRenderer.DrawText(g, card.Name, font, new Rectangle(box.Left + slant / 2 + Px(2), box.Top + Px(18), box.Width - slant - Px(4), box.Height - Px(22)), dim ? Palette.Muted : card.Selected ? Palette.Accent : Palette.Text, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix);
                 }
                 if (dim) using (Brush veil = new SolidBrush(Color.FromArgb(150, Palette.Background))) g.FillRectangle(veil, box);
                 // Name band at the bottom (1.0.16: two lines for a card with Lines that don't fit on one).
                 string[] lines = image != null ? NameLines(card) : new[] { card.Name };
                 int band = BandHeight(lines);
-                Rectangle bandRect = new Rectangle(box.Left, box.Bottom - band - Px(6), box.Width, band + Px(6));
-                using (Brush shade = VerticalGradient(bandRect, Color.FromArgb(0, 0, 0, 0), Color.FromArgb(215, 8, 9, 12))) g.FillRectangle(shade, bandRect);
+                Rectangle bandRect = new Rectangle(box.Left, box.Bottom - band - Px(10), box.Width, band + Px(10));
+                using (Brush shade = VerticalGradient(bandRect, Color.FromArgb(0, 0, 0, 0), Color.FromArgb(235, 8, 9, 12))) g.FillRectangle(shade, bandRect);
                 Color nameColor = dim ? Palette.Muted : card.Selected ? Palette.Accent : Palette.Text;
                 TextFormatFlags nameFlags = TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | NameFlags;
-                if (image != null && lines.Length == 1) TextRenderer.DrawText(g, card.Name, NameFont(card.Name), new Rectangle(box.Left + Px(3), box.Bottom - band, NameWidth(), band), nameColor, nameFlags);
+                if (image != null && lines.Length == 1) TextRenderer.DrawText(g, lines[0], NameFont(lines[0]), new Rectangle(box.Left + Px(3), box.Bottom - band, NameWidth(), band), nameColor, nameFlags);
                 else if (image != null)
                 {
                     Font font = LinesFont(lines); int line = (band - Px(4)) / lines.Length;
@@ -731,10 +885,11 @@ namespace SlotsInstaller
                 }
                 // Mod count, top right.
                 string count = card.Count.ToString();
-                Size textSize = TextRenderer.MeasureText(g, count, Palette.Tiny, Size.Empty, TextFormatFlags.NoPadding | TextFormatFlags.SingleLine);
-                Rectangle pill = new Rectangle(box.Right - textSize.Width - Px(12), box.Top + Px(4), textSize.Width + Px(8), Px(16));
-                Glyphs.FillRounded(g, dim ? Color.FromArgb(170, Palette.Raised) : card.Selected ? Palette.Accent : Color.FromArgb(215, Palette.Background), pill, Px(7));
-                TextRenderer.DrawText(g, count, Palette.Tiny, pill, dim ? Palette.Muted : card.Selected ? Palette.Background : Palette.Text, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
+                Font countFont = Small ? Fitted(6.5F) : Palette.Tiny; int pillHeight = Px(Small ? 13 : 16), edge = Px(Small ? 2 : 4);
+                Size textSize = TextRenderer.MeasureText(g, count, countFont, Size.Empty, TextFormatFlags.NoPadding | TextFormatFlags.SingleLine);
+                Rectangle pill = new Rectangle(box.Right - textSize.Width - Px(8) - edge, box.Top + edge, textSize.Width + Px(8), pillHeight);
+                Glyphs.FillRounded(g, dim ? Color.FromArgb(170, Palette.Raised) : card.Selected ? Palette.Accent : Color.FromArgb(215, Palette.Background), pill, pillHeight * 7 / 16);
+                TextRenderer.DrawText(g, count, countFont, pill, dim ? Palette.Muted : card.Selected ? Palette.Background : Palette.Text, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
                 g.Restore(state);
                 if (card.Selected) using (var pen = new Pen(Palette.Accent, Math.Max(2F, Px(2)))) g.DrawPath(pen, path);
                 else if (hover) using (var pen = new Pen(Color.FromArgb(160, Palette.Text), Math.Max(1F, Px(1)))) g.DrawPath(pen, path);
@@ -745,7 +900,7 @@ namespace SlotsInstaller
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing) { ClearRenders(); foreach (FighterCard c in cards) if (c.Portrait != null) c.Portrait.Dispose(); cards.Clear(); }
+            if (disposing) { if (sharpen != null) sharpen.Dispose(); ClearRenders(); foreach (FighterCard c in cards) if (c.Portrait != null) c.Portrait.Dispose(); cards.Clear(); }
             base.Dispose(disposing);
         }
     }

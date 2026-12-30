@@ -94,14 +94,15 @@ namespace SlotsInstaller
             return (bool)report["ok"] ? 0 : 1;
         }
 
-        internal sealed class ProcessStatus { internal bool GameRunning, FluffyRunning; }
+        internal sealed class ProcessStatus { internal bool GameRunning, FluffyRunning; internal string GamePath, FluffyPath; }
         internal static ProcessStatus Status()
         {
             Dictionary<string, object> result = Request("GET", "/status", null);
             object game, fluffy;
             if (!result.TryGetValue("game_running", out game) || !(game is bool) || !result.TryGetValue("fluffy_running", out fluffy) || !(fluffy is bool))
                 throw new IOException(Unavailable);
-            return new ProcessStatus { GameRunning = (bool)game, FluffyRunning = (bool)fluffy };
+            object gamePath, fluffyPath; result.TryGetValue("game_path", out gamePath); result.TryGetValue("manager_path", out fluffyPath);   // for the hover text only
+            return new ProcessStatus { GameRunning = (bool)game, FluffyRunning = (bool)fluffy, GamePath = gamePath as string, FluffyPath = fluffyPath as string };
         }
         internal static void RequireClosed(string action)
         {

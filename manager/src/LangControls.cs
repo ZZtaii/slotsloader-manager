@@ -36,6 +36,9 @@ namespace SlotsInstaller
     public class Form : System.Windows.Forms.Form
     {
         public override string Text { get { return base.Text; } set { base.Text = Lang.T(value); } }
+#if CHECKS
+        protected override void Dispose(bool disposing) { if (disposing) HoverChecks.Closing(this); base.Dispose(disposing); }
+#endif
     }
 
     // 28 Dec 2026 (the user: the hover text "is kinda hard to see and its white, doesn't follow app theme"): Windows drew it in its
@@ -72,7 +75,8 @@ namespace SlotsInstaller
         }
         internal static Point Place(Control target, Size box)
         {
-            System.Windows.Forms.Form form = target.FindForm(); Rectangle at = target.RectangleToScreen(target.ClientRectangle), screen = Screen.FromControl(target).WorkingArea;
+            System.Windows.Forms.Form form = target.FindForm(); var toggle = target as SegmentedToggle;   // 1.8: under the side it explains
+            Rectangle at = target.RectangleToScreen(toggle != null && toggle.HoverIndex >= 0 ? toggle.SegmentBounds(toggle.HoverIndex) : target.ClientRectangle), screen = Screen.FromControl(target).WorkingArea;
             return Place(at, box, form == null ? screen : form.Bounds, screen, 6 * DpiOf(target) / 96);
         }
         internal static void OnPopup(object sender, PopupEventArgs e)

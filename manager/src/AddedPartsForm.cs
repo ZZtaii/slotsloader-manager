@@ -42,15 +42,16 @@ namespace SlotsInstaller
         // ownMod / ownOptions: the mod the outfit itself is installed from and the options it has, for the last row.
         internal AddedPartsForm(string outfitName, List<PartGraft> parts, Func<PartGraft, bool> sourceGone, Func<List<PartGraft>, string> saveRecipe = null, string ownMod = null, string ownOptions = null)
         {
-            const int rowHeight = 52; int visibleRows = Math.Max(3, Math.Min(7, parts.Count));
+            const int rowHeight = 52; int visibleRows = Math.Max(2, Math.Min(8, parts.Count));
             original = parts.ToList();
             SuspendLayout();
             AutoScaleDimensions = new SizeF(96F, 96F); AutoScaleMode = AutoScaleMode.Dpi;
             Text = "Added parts"; StartPosition = FormStartPosition.CenterParent; Name = "addedPartsForm";
-            BackColor = Palette.Surface; ForeColor = Palette.Text; ShowInTaskbar = false; Padding = new Padding(18, 14, 18, 14); MaximizeBox = false; MinimizeBox = false; FormBorderStyle = FormBorderStyle.FixedDialog;
+            BackColor = Palette.Surface; ForeColor = Palette.Text; ShowInTaskbar = false; Padding = new Padding(18, 14, 18, 14); MinimizeBox = false;
             AppBranding.Apply(this);
             var title = new Label { UseMnemonic = false, Dock = DockStyle.Top, Height = 30, Font = new Font(UiFonts.Ui, 12F, FontStyle.Bold), AutoEllipsis = true, Text = "Added to " + outfitName };
-            note = new Label { UseMnemonic = false, Dock = DockStyle.Top, Height = 44, ForeColor = Palette.Muted, Font = Palette.Small, Padding = new Padding(0, 2, 0, 0) };
+            note = new Label { UseMnemonic = false, Dock = DockStyle.Top, Height = 28, ForeColor = Palette.Muted, Font = Palette.Small, Padding = new Padding(0, 0, 0, 10) };
+            note.SizeChanged += delegate { RememberedSize.FitNote(note); };
             rows = new PartRows(rowHeight, sourceGone) { Dock = DockStyle.Top, Name = "addedPartsRows", AccessibleName = "Added parts, the winner first" };
             var shown = parts.ToList(); shown.Reverse();   // the last one applied wins: it is the top row
             rows.SetParts(shown);
@@ -93,6 +94,12 @@ namespace SlotsInstaller
             footer.Controls.Add(cancel); footer.Controls.Add(new Panel { Dock = DockStyle.Right, Width = 8 }); footer.Controls.Add(save);
             Controls.Add(footer); Controls.Add(recipeRow); Controls.Add(baseRow); Controls.Add(listHost); Controls.Add(note); Controls.Add(title);
             ClientSize = new Size(600, Padding.Vertical + title.Height + note.Height + listHost.Height + baseRow.Height + recipeRow.Height + footer.Height);
+            // 1.8: a taller window shows more rows; the outfit's own mod stays right under them.
+            Action fit = delegate
+            {
+                int left = ClientSize.Height - Padding.Vertical - title.Height - note.Height - baseRow.Height - (recipeRow.Visible || saveRecipe != null ? recipeRow.Height : 0) - footer.Height, row = DpiMetrics.Px(this, rowHeight);
+                listHost.Height = Math.Max(row, Math.Min(left, Math.Max(row * 2, rows.Height) + 2));
+            };
             rows.Changed += delegate { said = null; rows.Height = DpiMetrics.Px(this, rowHeight) * Math.Max(1, rows.Count); baseRow.Invalidate(); UpdateState(); };
             rows.SelectionChanged += delegate { UpdateState(); };
             KeyPreview = true;
@@ -102,7 +109,7 @@ namespace SlotsInstaller
                 else if (e.KeyCode == Keys.Enter && save.Enabled) { e.Handled = true; Accept(); }
                 else if (e.KeyCode == Keys.Delete && remove.Enabled) { e.Handled = true; rows.RemoveSelected(); }
             };
-            DarkTheme.Apply(this); ResumeLayout(true); PerformAutoScale();
+            DarkTheme.Apply(this); ResumeLayout(true); PerformAutoScale(); Resize += delegate { fit(); }; note.SizeChanged += delegate { fit(); }; RememberedSize.Attach(this, new Size(480, 320));
             ActiveControl = rows;
             UpdateState();
         }
@@ -112,9 +119,10 @@ namespace SlotsInstaller
             save.Enabled = Changed;
             remove.Enabled = rows.SelectedIndex >= 0;
             int removed = original.Count - rows.Count;
-            note.Text = said != null ? said : removed > 0 ? ReplacePlanner.N(removed, "part") + " will be removed. Save puts the outfit together again from its own mod with the parts listed here."
-                : Changed ? "Save puts the outfit together again from its own mod with the parts in this order."
-                : "The top part wins: it overwrites the files it shares with the parts below it. Drag to change the order, or remove a part.";
+            note.Text = said != null ? said : removed > 0 ? ReplacePlanner.N(removed, "part") + " will be removed when you save."
+                : Changed ? "Save applies this order."
+                : "Where parts share a file, the top one wins. Drag to change the order.";
+            RememberedSize.FitNote(note);
         }
         private void Accept() { if (!save.Enabled) return; DialogResult = DialogResult.OK; Close(); }
     }

@@ -304,6 +304,23 @@ namespace SlotsInstaller
             if (kept == null || leftOut == null) return kept == null ? null : selection;
             return OnlyFiles(selection, kept);
         }
+        // 1.8: of a mod for several fighters, this one's files and the shared ones (a mod with none of this fighter's stays as it
+        // is: the caller says whose it is).
+        internal static CompositionPlan ForFighter(CompositionPlan plan, string code)
+        {
+            HashSet<string> others = plan == null ? null : FighterSplit.Others(plan.Layers, code);
+            if (others == null) return plan;
+            List<ModComponent> own = FighterSplit.Layers(plan.Layers, code);   // another fighter's option goes with the shared files it has
+            var cut = new CompositionPlan { Package = plan.Package, ReplaceMode = plan.ReplaceMode, OnlyParts = plan.OnlyParts };
+            foreach (var kv in plan.Files)
+            {
+                if (FighterSplit.Foreign(kv.Key, code, others)) continue;
+                if (own.Contains(kv.Value.Component)) { cut.Files[kv.Key] = kv.Value; continue; }
+                foreach (ModComponent c in own) foreach (NativeAsset a in c.Assets) if (String.Equals(a.DestinationPath, kv.Key, StringComparison.OrdinalIgnoreCase)) cut.Files[kv.Key] = new PlannedFile { Asset = a, Component = c };
+            }
+            cut.Layers = own.Where(c => c.Assets.Any(a => cut.Files.ContainsKey(a.DestinationPath))).ToList();
+            return cut;
+        }
         // A copy of the plan with only these files; options left with no file drop out.
         private static CompositionPlan OnlyFiles(CompositionPlan plan, ICollection<string> keep)
         {
@@ -340,6 +357,7 @@ namespace SlotsInstaller
             if (selection == null || selection.Files.Count == 0 || selection.Errors.Count > 0) throw new IOException(selection == null ? "Open a mod first." : String.Join(" ", selection.Errors.DefaultIfEmpty("Tick the options to add.")));
             string root = ValidateRoot(costumeRoot); InstallManifest m = ValidateOutfit(outfit, root);
             string code = Characters.ByCode.First(k => k.Value == m.Character).Key;
+            selection = ForFighter(selection, code);
             if (SharedEffectsOnly(selection)) throw new IOException(SharedEffectsHint);
             List<string> wrong = WrongFighters(selection, code);
             if (wrong.Count > 0) throw new IOException("These files belong to " + String.Join(", ", wrong.Select(c => Characters.ByCode.ContainsKey(c) ? Characters.ByCode[c] : "esf" + c)) + ", not " + m.Character + "; the Manager can't retarget mods.");
@@ -378,10 +396,10 @@ namespace SlotsInstaller
                 foreach (CompositionPlan whole2 in pieces)
                 {
                     // A piece SplitOverlaps read again from the mod is cut like the selection (FitToOutfit).
-                    CompositionPlan piece = forSlots.Count == 0 ? whole2 : OnlyFiles(whole2, whole2.Files.Keys.Where(fittedFiles.Contains).ToList());
+                    CompositionPlan piece = ForFighter(forSlots.Count == 0 ? whole2 : OnlyFiles(whole2, whole2.Files.Keys.Where(fittedFiles.Contains).ToList()), code);
                     if (piece.Files.Count == 0) continue;
                     graft = new PartGraft { SourcePath = piece.Package.SourcePath, Mod = piece.Package.Name ?? "", AddedUtc = DateTime.UtcNow.ToString("o"), SelectedIds = piece.Layers.Select(c => c.Id).ToList(), Options = piece.Layers.Select(c => c.Name).ToList(), Parts = (piece.OnlyParts ?? new List<string>()).ToList(), ForSlots = forSlots.ToList() };
-                    ApplyGraft(stage, hashes, graft, transaction, sevenZipPath, piece);
+                    ApplyGraft(stage, hashes, graft, transaction, sevenZipPath, piece, code);
                     // The same options of the same mod added again replace that entry.
                     PartGraft added = graft;
                     grafts.RemoveAll(g => SamePart(g, added));   // 1.0.18: the same options with other parts are another addition
@@ -418,8 +436,9 @@ namespace SlotsInstaller
             var added = new List<PartGraft>();
             if (selections == null || selections.Count == 0) return added;
             List<string> folders = BodyFolders(hashes.Keys);
-            foreach (CompositionPlan selection in selections)
+            foreach (CompositionPlan ticked in selections)
             {
+                CompositionPlan selection = ForFighter(ticked, code);
                 OperationContext.ThrowIfCancellationRequested();
                 string from = Path.GetFileName(selection.Package.SourcePath ?? "");
                 if (selection.Files.Count == 0 || selection.Errors.Count > 0) throw new IOException(from + ": " + String.Join(" ", selection.Errors.DefaultIfEmpty("Tick the options to add.")));
@@ -428,10 +447,10 @@ namespace SlotsInstaller
                 if (wrong.Count > 0) throw new IOException(from + ": these files belong to " + String.Join(", ", wrong.Select(c => Characters.ByCode.ContainsKey(c) ? Characters.ByCode[c] : "esf" + c)) + "; the Manager can't retarget mods.");
                 string mismatch = SlotMismatch(selection.Files.Keys, folders, SceneOn(stage));
                 if (mismatch != null) throw new IOException("Can't add " + OptionText(selection) + " from " + from + ": these files are made for " + mismatch + (folders.Count == 0 ? "" : " and the outfit is built on " + SlotText(folders)) + ". Materials point at their own outfit slot's files.");
-                foreach (CompositionPlan piece in SplitOverlaps(selection))   // 3 Dec 2026: one part per option that ships a same file
+                foreach (CompositionPlan piece in SplitOverlaps(selection).Select(p => ForFighter(p, code)))   // 3 Dec 2026: one part per option that ships a same file
                 {
                     var graft = new PartGraft { SourcePath = piece.Package.SourcePath, Mod = piece.Package.Name ?? "", AddedUtc = DateTime.UtcNow.ToString("o"), SelectedIds = piece.Layers.Select(c => c.Id).ToList(), Options = piece.Layers.Select(c => c.Name).ToList(), Parts = (piece.OnlyParts ?? new List<string>()).ToList() };
-                    ApplyGraft(stage, hashes, graft, transaction, sevenZipPath, piece);
+                    ApplyGraft(stage, hashes, graft, transaction, sevenZipPath, piece, code);
                     kept.RemoveAll(g => SamePart(g, graft));
                     added.Add(graft);
                 }
@@ -450,7 +469,7 @@ namespace SlotsInstaller
         // graft.Files follow. `opened` (the selection the user saw) must still match the mod; null = a reinstall.
         // checkFolders (a reinstall): the outfit's costume folders; a part that doesn't fit them is refused (FitPaths, so
         // a texture of another outfit's folder that its material names still fits, as when it was added).
-        private static void ApplyGraft(string stage, Dictionary<string, string> hashes, PartGraft graft, string transaction, string sevenZipPath, CompositionPlan opened, IList<string> checkFolders = null)
+        private static void ApplyGraft(string stage, Dictionary<string, string> hashes, PartGraft graft, string transaction, string sevenZipPath, CompositionPlan opened, string code, IList<string> checkFolders = null)
         {
             using (var reader = new SourceReader(graft.SourcePath, sevenZipPath))
             {
@@ -458,6 +477,7 @@ namespace SlotsInstaller
                 CompositionPlan current = SelectionFiles(fresh, graft.SelectedIds);
                 if (current.Errors.Count == 0 && graft.Parts != null && graft.Parts.Count > 0) OutfitParts.Keep(current, graft.Parts, reader);   // 1.0.18
                 if (current.Errors.Count > 0) throw new IOException(String.Join(" ", current.Errors));
+                current = ForFighter(current, code);
                 bool cut = graft.ForSlots != null && graft.ForSlots.Count > 0;
                 var had = new HashSet<string>(opened != null ? opened.Files.Keys : (IEnumerable<string>)graft.Files ?? new string[0], StringComparer.OrdinalIgnoreCase);
                 current = WithoutOtherSlots(current, graft.ForSlots, SceneOn(stage), TexturesIn(current, reader), had);   // 21 Dec 2026
@@ -472,9 +492,21 @@ namespace SlotsInstaller
                 }
                 if (opened != null && (current.Files.Count != opened.Files.Count || current.Files.Any(k => !opened.Files.ContainsKey(k.Key) || opened.Files[k.Key].Asset.Size != k.Value.Asset.Size || opened.Files[k.Key].Asset.EntryPath != k.Value.Asset.EntryPath)))
                     throw new IOException("The mod changed after it was opened. Reload it and try again.");
-                foreach (string path in current.Files.Keys) { string file = Safety.Under(stage, path); if (File.Exists(file)) File.Delete(file); }
-                string scratch = Safety.NewFolder(transaction, "a");
-                Dictionary<string, string> copied = reader.CopyFiles(current.Files.Values, stage, scratch);
+                // The files it goes over are set aside until all of its own are there: a mod that can't be read leaves the outfit as it was.
+                string scratch = Safety.NewFolder(transaction, "a"), aside = Path.Combine(scratch, "o"); Directory.CreateDirectory(aside);
+                List<string> files = current.Files.Keys.Select(p => Safety.Under(stage, p)).ToList(), there = files.Where(File.Exists).ToList(); var under = new List<KeyValuePair<string, string>>();
+                Dictionary<string, string> copied;
+                try
+                {
+                    foreach (string file in there) { string to = Path.Combine(aside, under.Count.ToString()); File.Move(file, to); under.Add(new KeyValuePair<string, string>(file, to)); }
+                    copied = reader.CopyFiles(current.Files.Values, stage, scratch);
+                }
+                catch
+                {
+                    foreach (string file in files.Except(there).Concat(under.Select(kv => kv.Key)).Where(File.Exists)) File.Delete(file);
+                    foreach (var kv in under) File.Move(kv.Value, kv.Key);
+                    throw;
+                }
                 foreach (var kv in copied) hashes[kv.Key] = kv.Value;
                 graft.Files = copied.Keys.OrderBy(k => k, StringComparer.OrdinalIgnoreCase).ToList();
                 graft.Options = current.Layers.Select(c => c.Name).ToList();
@@ -548,7 +580,7 @@ namespace SlotsInstaller
                 try
                 {
                     if (!File.Exists(graft.SourcePath) && !Directory.Exists(graft.SourcePath)) throw new IOException("its mod is gone");
-                    ApplyGraft(stage, hashes, graft, transaction, sevenZipPath, null, folders);   // 21 Dec 2026: the slot check is FitPaths there
+                    ApplyGraft(stage, hashes, graft, transaction, sevenZipPath, null, FighterSplit.CodeOf(previous.Character), folders);   // 21 Dec 2026: the slot check is FitPaths there
                     kept.Add(graft);
                 }
                 catch (OperationCanceledException) { throw; }

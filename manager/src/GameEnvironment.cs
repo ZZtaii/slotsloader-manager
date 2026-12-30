@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
 
@@ -13,6 +14,7 @@ namespace SlotsInstaller
     {
         bool IsGameRunning();
         bool IsFluffyRunning();
+        string RunningPath(bool game);   // the program found (the game, else the mod manager): its full path, its name when Windows doesn't tell, null when none runs
     }
 
     internal sealed class SystemProcessProbe : IProcessProbe
@@ -32,6 +34,29 @@ namespace SlotsInstaller
         }
         public bool IsGameRunning() { return LinuxPlatform.IsLinux ? LinuxPlatform.Status().GameRunning : Any(GameNames); }
         public bool IsFluffyRunning() { return LinuxPlatform.IsLinux ? LinuxPlatform.Status().FluffyRunning : Any(FluffyNames); }
+        // 1.8: asked with the least right there is, which also works for a program started as administrator (Process.MainModule doesn't)
+        [DllImport("kernel32.dll", SetLastError = true)] private static extern IntPtr OpenProcess(uint access, bool inherit, int id);
+        [DllImport("kernel32.dll")] private static extern bool CloseHandle(IntPtr handle);
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] private static extern bool QueryFullProcessImageName(IntPtr process, uint flags, StringBuilder path, ref uint length);
+        internal static string PathOf(int id)
+        {
+            IntPtr handle = OpenProcess(0x1000, false, id); if (handle == IntPtr.Zero) return null;   // PROCESS_QUERY_LIMITED_INFORMATION
+            try { var path = new StringBuilder(32768); uint length = (uint)path.Capacity; return QueryFullProcessImageName(handle, 0, path, ref length) && length > 0 ? path.ToString() : null; }
+            finally { CloseHandle(handle); }
+        }
+        public string RunningPath(bool game)
+        {
+            if (LinuxPlatform.IsLinux) { LinuxPlatform.ProcessStatus s = LinuxPlatform.Status(); return game ? s.GamePath : s.FluffyPath; }   // Wine lists only this prefix's programs
+            string name = null;
+            foreach (string wanted in game ? GameNames : FluffyNames)
+                foreach (Process p in Process.GetProcessesByName(wanted))
+                    using (p)
+                    {
+                        string path = PathOf(p.Id); if (path != null) return path;
+                        name = name ?? wanted + ".exe";
+                    }
+            return name;
+        }
         // The 1.5 s poll: one process snapshot for all four names instead of one per name (each
         // GetProcessesByName lists every process; measured 23 ms against 6 ms per poll with 400 processes).
         internal void Both(out bool game, out bool fluffy)
@@ -55,9 +80,10 @@ namespace SlotsInstaller
 
     internal sealed class FakeProcessProbe : IProcessProbe
     {
-        internal bool Game, Fluffy;
+        internal bool Game, Fluffy; internal string Path;
         public bool IsGameRunning() { return Game; }
         public bool IsFluffyRunning() { return Fluffy; }
+        public string RunningPath(bool game) { return Path; }
     }
 
     // Starts SF6. Tests replace Current with a recording launcher.

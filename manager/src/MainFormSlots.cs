@@ -40,13 +40,12 @@ namespace SlotsInstaller
             return installed.Where(o => o.Managed && String.Equals(o.Character, character, StringComparison.OrdinalIgnoreCase) && ReplacePlanner.SameSource(o.SourcePath, package.SourcePath))
                 .OrderBy(o => o.Name, StringComparer.OrdinalIgnoreCase).ToList();
         }
-        private string TargetCharacter() { return Convert.ToString(targetCharacter.SelectedItem); }
 
         // The ticked options that make this variant: not main files, not the implicit root, not a parent of another tick.
         internal List<string> VariantOptionNames()
         {
             if (package == null) return new List<string>();
-            var ticked = new HashSet<string>(selectedOrder, StringComparer.OrdinalIgnoreCase);
+            var ticked = new HashSet<string>(TargetTicks(selectedOrder), StringComparer.OrdinalIgnoreCase);
             var chosen = package.Components.Where(c => ticked.Contains(c.Id) && !c.IsDummy && c.HasFiles(false) && c.Id.Length > 0 && !Composer.IsBase(c)).ToList();
             return chosen.Where(c => !chosen.Any(d => d != c && IsAncestor(c, d))).Select(c => (c.Name ?? "").Trim()).Where(n => n.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         }
@@ -65,11 +64,11 @@ namespace SlotsInstaller
         internal string SuggestedOutfitName()
         {
             if (package == null) return "";
-            string plain = CleanName(package.Name), character = TargetCharacter();
+            string plain = CleanName(FighterSplit.OutfitName(package, ForEveryFighter ? null : TargetCharacter())), character = TargetCharacter();
             List<InstalledOutfit> slots = ModSlots(character);
             if (slots.Count == 0) return Untaken(plain, character);
             // 1.0.16: the main mod's own ids; PR #22 review (F3): and the addons' ticks (Barefoot vs Full is another outfit)
-            AddonSplit split = CurrentSplit(); var selection = new HashSet<string>(split.MainIds, StringComparer.OrdinalIgnoreCase);
+            AddonSplit split = CurrentSplit(); var selection = new HashSet<string>(TargetTicks(split.MainIds), StringComparer.OrdinalIgnoreCase);
             InstalledOutfit same = slots.FirstOrDefault(o => o.Enabled && o.SelectedIds != null && Composer.MatchesSavedSelection(SourcePackage, selection, o.SelectedIds, true) && AddonPartsMatch(split, o));
             if (same != null) return same.Name;
             List<string> options = VariantOptionNames();
@@ -229,7 +228,7 @@ namespace SlotsInstaller
             Glyphs.Chevron(e.Graphics, new PointF(r.Left + Px(20), r.Top + Px(22)), Px(4), expandedGroups.Contains(group.Key) ? ChevronDirection.Down : ChevronDirection.Right, Palette.Muted, 1.6F * DeviceDpi / 96F);
             TextRenderer.DrawText(e.Graphics, group.Label, Palette.Strong, new Rectangle(r.Left + Px(34), r.Top + Px(10), r.Width - Px(45), Px(24)), Palette.Text, TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
             int enabled = group.Slots.Count(o => o.Enabled);
-            string sub = "Extra   ·   " + group.Character + "   ·   " + (enabled == group.Slots.Count ? "Enabled" : enabled + " of " + group.Slots.Count + " enabled") + "   ·   Managed";
+            string sub = "Extra   ·   " + group.Character + "   ·   " + (enabled == group.Slots.Count ? "Enabled" : enabled + " of " + group.Slots.Count + " enabled");
             Rectangle line = new Rectangle(r.Left + Px(34), r.Top + Px(36), r.Width - Px(45), Px(20));
             TextRenderer.DrawText(e.Graphics, sub, Palette.Small, line, enabled > 0 ? Palette.Green : Palette.Muted, TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
             DrawUsageAfter(e.Graphics, sub, InstalledAgo(group), Palette.Small, line);   // 1.0.1: the newest slot's install time
@@ -249,12 +248,11 @@ namespace SlotsInstaller
             var chips = new List<ChipStrip.Chip> { ChipStrip.Neutral(group.Character), ChipStrip.Neutral(ReplacePlanner.N(group.Slots.Count, "slot")) };
             AddAuthorChip(chips, group.Source);
             int disabled = group.Slots.Count(o => !o.Enabled); if (disabled > 0) chips.Add(ChipStrip.Quiet(disabled + " disabled"));
-            chips.Add(ChipStrip.Neutral("Managed"));
             installedChips.SetChips(chips);
             installedDetail.Text = group.Source; installedPathRow.Visible = true;
             installedSectionCaption.Text = "SLOTS";
             installedHelp.Text = String.Join(Environment.NewLine + Environment.NewLine, group.Slots.Select(o => o.Name + Environment.NewLine + SlotOptions(o) + (AddedPartsShort(o) == null ? "" : "  ·  " + AddedPartsShort(o)) + (String.IsNullOrEmpty(o.LoaderOutfitName) ? "" : "  ·  " + o.LoaderOutfitName) + (o.Enabled ? "" : "  ·  disabled")))
-                + Environment.NewLine + Environment.NewLine + "Uninstall deletes every slot; reinstall from the Mod library. Expand the row to pick one.";
+                + Environment.NewLine + Environment.NewLine + "Uninstall removes every slot. Expand the row to pick one.";
             installedHelp.Select(0, 0);
         }
     }

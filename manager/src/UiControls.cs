@@ -103,6 +103,16 @@ namespace SlotsInstaller
             TextRenderer.DrawText(g, keyHint, capFont, capRect, capColor, flags | TextFormatFlags.HorizontalCenter);
             KeyHintBounds = capRect;
         }
+        // 1.8: an icon with its name beside it (the Installed page's toolbar), centred together.
+        internal static int NamedIconWidth(Control on, string name, Font font) { return DpiMetrics.Px(on, 11 + 20 + 6 + 11) + TextRenderer.MeasureText(name, font, Size.Empty, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding).Width; }
+        private void PaintNamedIcon(Graphics g, Color foreground)
+        {
+            const TextFormatFlags flags = TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding | TextFormatFlags.VerticalCenter;
+            int icon = DpiMetrics.Px(this, 20), gap = DpiMetrics.Px(this, 6), text = TextRenderer.MeasureText(g, Text, Font, new Size(Int32.MaxValue, Int32.MaxValue), flags).Width;
+            int x = Math.Max(DpiMetrics.Px(this, 4), (Width - icon - gap - text) / 2), left = x + icon + gap;
+            Glyphs.Draw(g, Glyph, new Rectangle(x, 0, icon, Height), foreground, DeviceDpi);
+            TextRenderer.DrawText(g, Text, Font, new Rectangle(left, 0, Math.Max(1, Width - left - DpiMetrics.Px(this, 2)), Height), foreground, flags | TextFormatFlags.EndEllipsis);
+        }
         // Next-step hint: an accent outline on an enabled secondary action.
         internal bool Emphasis { get { return emphasis; } set { if (emphasis == value) return; emphasis = value; Invalidate(); } }
         internal ButtonGlyph Glyph { get { return glyph; } set { glyph = value; Invalidate(); } }
@@ -176,14 +186,15 @@ namespace SlotsInstaller
                 Glyphs.Chevron(e.Graphics, new PointF(Width / 2F, Height / 2F), DpiMetrics.Px(this, 4), ChevronDirection.Down, !Enabled ? DisabledText : hovering ? Palette.Text : Palette.Muted, Math.Max(1.5F, DpiMetrics.Px(this, 1) * 1.6F));
             }
             else if (Glyph != ButtonGlyph.None && String.IsNullOrEmpty(Text))
-                Glyphs.Draw(e.Graphics, Glyph, ClientRectangle, Navigation && !Active && !hovering ? Palette.Text : foreground, DeviceDpi);
+                Glyphs.Draw(e.Graphics, Glyph, ClientRectangle, Navigation && !Active && !hovering ? Palette.Text : foreground, Glyph == ButtonGlyph.Refresh ? DeviceDpi * 78 / 100 : DeviceDpi);   // Refresh: beside small text buttons
+            else if (Glyph != ButtonGlyph.None && !Tile) PaintNamedIcon(e.Graphics, foreground);
             else if (!String.IsNullOrEmpty(KeyHint)) PaintWithKeyHint(e.Graphics, foreground);
             else
             {
                 TextFormatFlags alignment = TextAlign == ContentAlignment.MiddleLeft ? TextFormatFlags.Left : TextFormatFlags.HorizontalCenter;
                 const TextFormatFlags plain = TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix;
                 int room = Math.Max(0, Width - Padding.Horizontal);
-                TextRenderer.DrawText(e.Graphics, Text, FitText.For(e.Graphics, Text, Font, room, plain), new Rectangle(Padding.Left, DpiMetrics.Px(this, 2), room, Height - DpiMetrics.Px(this, 4)), foreground, alignment | plain);
+                TypedMarks.DrawText(e.Graphics, Text, FitText.For(e.Graphics, Text, Font, room, plain), new Rectangle(Padding.Left, DpiMetrics.Px(this, 2), room, Height - DpiMetrics.Px(this, 4)), foreground, alignment | plain);
             }
             if (Focused && ShowFocusCues)
             {
@@ -213,12 +224,15 @@ namespace SlotsInstaller
         internal int LogicalRowHeight;
         internal bool InputLocked;
         internal bool RepaintAfterScroll;
-        internal bool SuppressIdleHover;
+        // 1.8 (the user: "as you're hovering over these, there's a slight flicker"): in every list, not the library's alone. No list of
+        // the app shows a hover, yet under the dark theme Windows repainted the row at each move.
+        internal bool SuppressIdleHover = true;
         internal Func<Point, bool> BeforePointerSelection;
         private bool fittingColumn;
         internal BufferedModList() { DoubleBuffered = true; }
         [StructLayout(LayoutKind.Sequential)] private struct NativeRect { public int Left, Top, Right, Bottom; }
         [DllImport("user32.dll")] private static extern bool GetClientRect(IntPtr window, out NativeRect rect);
+        [DllImport("user32.dll")] private static extern int GetWindowLong(IntPtr window, int index);
         internal void FitSingleColumn(bool rowsChanged = false)
         {
             if (Columns.Count != 1 || fittingColumn || !IsHandleCreated) return;
@@ -234,6 +248,13 @@ namespace SlotsInstaller
                 NativeRect rect;
                 int width = GetClientRect(Handle, out rect) ? rect.Right - rect.Left : ClientSize.Width;
                 Columns[0].Width = Math.Max(1, width - DpiMetrics.Px(this, 2));
+                // 1.8: a list made narrower can keep the horizontal scroll bar its old, wider column needed.
+                if ((GetWindowLong(Handle, -16) & 0x00100000) != 0)
+                {
+                    Columns[0].Width = 1;
+                    width = GetClientRect(Handle, out rect) ? rect.Right - rect.Left : ClientSize.Width;
+                    Columns[0].Width = Math.Max(1, width - DpiMetrics.Px(this, 2));
+                }
             }
             finally { fittingColumn = false; }
         }
@@ -273,7 +294,7 @@ namespace SlotsInstaller
                 long pos = message.LParam.ToInt64();
                 if (BeforePointerSelection(new Point((short)(pos & 0xffff), (short)((pos >> 16) & 0xffff)))) return;
             }
-            // The library has no hover action. Keep the native ListView and
+            // A list has no hover action. Keep the native ListView and
             // WinForms mouse-move path from partially repainting custom rows.
             // Button/capture movement still reaches the control for dragging.
             if (SuppressIdleHover && ((message.Msg == 0x200 &&
@@ -295,6 +316,17 @@ namespace SlotsInstaller
             // The owner-drawn library rail is part of every row. A native
             // scroll can move old pixels without calling DrawSubItem again.
             if (scroll && IsHandleCreated && !IsDisposed) Invalidate();
+            if ((kind == 0x0F || kind == 0x318) && Columns.Count == 1 && View == View.Details && !VirtualMode) CoverColumnEdge(kind == 0x318 ? message.WParam : IntPtr.Zero);
+        }
+        // 1.8: the dark theme draws the column's right edge below the last row, a thin line in every short list
+        private void CoverColumnEdge(IntPtr dc)
+        {
+            if (!IsHandleCreated || IsDisposed) return;
+            int top, left = Columns[0].Width - 3;
+            try { top = Items.Count == 0 ? 0 : GetItemRect(Items.Count - 1).Bottom; }
+            catch (ArgumentException) { return; }   // Windows paints while a row is being added or removed: the next paint does it
+            if (top >= ClientSize.Height || left < 0) return;
+            using (Graphics g = dc == IntPtr.Zero ? Graphics.FromHwnd(Handle) : Graphics.FromHdc(dc)) using (Brush back = new SolidBrush(BackColor)) g.FillRectangle(back, left, Math.Max(0, top), 6, ClientSize.Height - top);
         }
     }
 
@@ -358,6 +390,7 @@ namespace SlotsInstaller
             DrawMode = DrawMode.OwnerDrawFixed; ItemHeight = 22;
             DrawItem += delegate(object sender, DrawItemEventArgs e)
             {
+                if ((e.State & DrawItemState.ComboBoxEdit) != 0 && DropDownStyle == ComboBoxStyle.DropDownList) return;   // the closed field is PaintFace's
                 using (Brush fill = new SolidBrush((e.State & DrawItemState.Selected) != 0 ? Palette.Selected : Palette.Raised)) e.Graphics.FillRectangle(fill, e.Bounds);
                 if (e.Index >= 0) TextRenderer.DrawText(e.Graphics, GetItemText(Items[e.Index]), Font, Rectangle.Inflate(e.Bounds, -DpiMetrics.Px(this,5), 0), Palette.Text, TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
                 if ((e.State & DrawItemState.Focus) != 0) e.DrawFocusRectangle();
@@ -370,18 +403,46 @@ namespace SlotsInstaller
             base.OnDropDown(e);
         }
         private bool hovering;
-        protected override void OnMouseEnter(EventArgs e) {base.OnMouseEnter(e);hovering=true;Invalidate();}
-        protected override void OnMouseLeave(EventArgs e) {base.OnMouseLeave(e);hovering=false;Invalidate();}
+        protected override void OnMouseEnter(EventArgs e) {base.OnMouseEnter(e);SetHover(true);}
+        protected override void OnMouseLeave(EventArgs e) {base.OnMouseLeave(e);SetHover(false);}
+        private bool lookChanged;
+        private void SetHover(bool value) {if(hovering==value)return;hovering=value;if(Focused)return;lookChanged=true;Invalidate();}   // focused, its frame stays orange
         protected override void OnGotFocus(EventArgs e) {base.OnGotFocus(e);Invalidate();}
         protected override void OnLostFocus(EventArgs e) {base.OnLostFocus(e);Invalidate();}
+        protected override void OnSelectedIndexChanged(EventArgs e) {Invalidate();base.OnSelectedIndexChanged(e);}
+        protected override void OnTextChanged(EventArgs e) {Invalidate();base.OnTextChanged(e);}
+        protected override void OnEnabledChanged(EventArgs e) {base.OnEnabledChanged(e);Invalidate();}
         protected override void OnDpiChangedAfterParent(EventArgs e) {base.OnDpiChangedAfterParent(e);ItemHeight=DpiMetrics.Px(this,22);AlignFieldHeight();}
         protected override void OnHandleCreated(EventArgs e) {base.OnHandleCreated(e);ItemHeight=DpiMetrics.Px(this,22);AlignFieldHeight();}
+        [StructLayout(LayoutKind.Sequential)] private struct PaintStruct { public IntPtr Dc; public int Erase; public NativeRect Paint; public int Restore, IncUpdate; [MarshalAs(UnmanagedType.ByValArray, SizeConst = 32)] public byte[] Reserved; }
+        [DllImport("user32.dll")] private static extern IntPtr BeginPaint(IntPtr window, out PaintStruct paint);
+        [DllImport("user32.dll")] private static extern bool EndPaint(IntPtr window, ref PaintStruct paint);
+        internal int WindowsPaints;   // checks: how often Windows drew its own field first
+        // 1.8 (the user: "if you hover this, it kind of flickers"): Windows drew its own field and this drew over it, so every hover
+        // showed both. The closed field is now painted here alone, in one piece.
         protected override void WndProc(ref Message m)
         {
-            base.WndProc(ref m);
-            if ((m.Msg == 15 || m.Msg == 0x318 || m.Msg == 0x317) && DropDownStyle == ComboBoxStyle.DropDownList)
+            bool own = DropDownStyle == ComboBoxStyle.DropDownList;
+            if (own && m.Msg == 0x14) { m.Result = new IntPtr(1); return; }   // no separate erase
+            if (own && HoverPaint.Idle(m) && !DroppedDown) { lookChanged = false; bool due = HoverPaint.Before(this); base.WndProc(ref m); HoverPaint.After(this, due || lookChanged); return; }
+            if (own && m.Msg == 15 && m.WParam == IntPtr.Zero)
             {
-                using (Graphics g = m.Msg == 15 ? CreateGraphics() : Graphics.FromHdc(m.WParam))
+                PaintStruct paint; IntPtr dc = BeginPaint(Handle, out paint);
+                try
+                {
+                    if (dc != IntPtr.Zero && Width > 0 && Height > 0)
+                        using (BufferedGraphics buffer = BufferedGraphicsManager.Current.Allocate(dc, new Rectangle(0, 0, Width, Height))) { PaintFace(buffer.Graphics); buffer.Render(dc); }
+                }
+                finally { EndPaint(Handle, ref paint); }
+                m.Result = IntPtr.Zero; return;
+            }
+            if (own && m.Msg == 15) WindowsPaints++;
+            base.WndProc(ref m);
+            if (own && (m.Msg == 15 || m.Msg == 0x318 || m.Msg == 0x317)) using (Graphics g = Graphics.FromHdc(m.WParam)) PaintFace(g);
+        }
+        private void PaintFace(Graphics g)
+        {
+            {
                 {
                     using (Brush outside = new SolidBrush(Parent == null ? Palette.Surface : Parent.BackColor)) g.FillRectangle(outside, ClientRectangle);
                     float radius = DpiMetrics.Px(this, 4);
@@ -418,6 +479,9 @@ namespace SlotsInstaller
             options[index] = text; Descriptions[index] = description ?? ""; Invalidate(); AccessibilityNotifyClients(AccessibleEvents.NameChange, index);
         }
         internal readonly string[] Descriptions = { "", "" };
+        // 1.8: the side under the mouse (-1: none): its description is the hover text (MainFormModeNotice.cs)
+        internal int HoverIndex { get { return hover; } }
+        internal event EventHandler HoverChanged;
         internal int SelectedIndex { get { return selected; } set { int v = Math.Max(0, Math.Min(1, value)); if (v == selected) return; selected = v; Invalidate(); AccessibilityNotifyClients(AccessibleEvents.StateChange, 0); AccessibilityNotifyClients(AccessibleEvents.StateChange, 1); } }
         internal bool Locked { get { return locked; } set { if (locked == value) return; locked = value; Cursor = value ? Cursors.Default : Cursors.Hand; Invalidate(); } }
         internal Rectangle SegmentBounds(int index) { int half = Width / 2; return index == 0 ? new Rectangle(0, 0, half, Height) : new Rectangle(half, 0, Width - half, Height); }
@@ -429,8 +493,10 @@ namespace SlotsInstaller
         }
         private int Px(int logical) { return DpiMetrics.Px(this, logical); }
         protected override void OnMouseDown(MouseEventArgs e) { base.OnMouseDown(e); if (CanFocus) Focus(); if (e.Button == MouseButtons.Left) Choose(e.X < Width / 2 ? 0 : 1); }
-        protected override void OnMouseMove(MouseEventArgs e) { base.OnMouseMove(e); int h = e.X < Width / 2 ? 0 : 1; if (h != hover) { hover = h; Invalidate(); } }
-        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); hover = -1; Invalidate(); }
+        protected override void OnMouseMove(MouseEventArgs e) { base.OnMouseMove(e); int h = e.X < Width / 2 ? 0 : 1; if (h != hover) { SetHover(h); var handler = HoverChanged; if (handler != null) handler(this, EventArgs.Empty); } }
+        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); SetHover(-1); }
+        private int Lit { get { return hover == selected || locked ? -1 : hover; } }   // the side drawn lighter
+        private void SetHover(int to) { int was = Lit; hover = to; if (Lit != was) Invalidate(); }
         protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); Invalidate(); }
         protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); Invalidate(); }
         protected override bool IsInputKey(Keys keyData) { Keys k = keyData & Keys.KeyCode; return k == Keys.Left || k == Keys.Right || k == Keys.Up || k == Keys.Down || base.IsInputKey(keyData); }

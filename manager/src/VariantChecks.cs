@@ -34,7 +34,9 @@ namespace SlotsInstaller
                 check("choices file: a malformed file is read as all on and replaced by the next change; an unknown version is read as all on and never overwritten; a missing or broken variants.json shows nothing", delegate { Malformed(Path.Combine(root, "malformed")); });
                 check("Installed listing: a manual archive and a loose folder with several variants get them; a single variant, a Manager-composed outfit and a disabled outfit don't; no variants.json with several Slotsloader outfits = an older Slotsloader", delegate { Listing(Path.Combine(root, "listing")); });
                 check("CLI variants: lists archives, on/off and slots; --set off/on writes the file (also while SF6 runs, saying so); an unknown source or label is exit 1; bad arguments exit 2; no variants.json says Slotsloader is too old", delegate { CommandLineFlow(Path.Combine(root, "cli")); });
+#if ASSISTANT
                 check("Assistant list_installed: variants read-only (label, on, slot, applies_next_launch); the too-old note; no write tool", delegate { Assistant(Path.Combine(root, "assistant")); });
+#endif
                 check("variant pictures (4 Dec 2026): a variant label finds its option by the name that ends it (the user's Ingrid C1 Bare Legs Bundle names)", VariantLabelRule);
                 check("Installed page: a dropped archive shows VARIANTS with its rows and slots; a click writes at once, the status says it applies at the next launch with Undo; Undo restores the file exactly; while SF6 runs it still writes and says it applies after a restart; a loose folder too; no toggles for a single variant or a managed outfit; an older Slotsloader shows one line; pictures (4 Dec 2026): the mod's picture beside the title, each variant's option picture in its row (none for a variant no option names), the header follows the hovered row, a toggle keeps them; renders", delegate { Window(Path.Combine(root, "window"), probe); });
             }
@@ -187,6 +189,7 @@ namespace SlotsInstaller
         }
         private static void probe(bool running) { var p = GameProcesses.Probe as FakeProcessProbe; if (p != null) p.Game = running; }
 
+#if ASSISTANT
         private static void Assistant(string root)
         {
             string game = Game(root), costume = CostumeRoot(game);
@@ -211,6 +214,7 @@ namespace SlotsInstaller
             content = AssistantJson.Write(tools.Execute("list_installed", new Dictionary<string, object> { { "character", "" } }).Content);
             Require(content.Contains(MainForm.VariantsTooOld), "too-old note missing: " + content);
         }
+#endif
 
         // ---- The Installed page in a hidden window
         private static void Window(string root, FakeProcessProbe probe)
@@ -247,15 +251,20 @@ namespace SlotsInstaller
                         Require(rows.Rows[0].Note == "Outfit V" && rows.Rows[1].Note == "Outfit VI" && rows.Rows[2].Note == "" && !rows.Rows[2].On, "rows: " + String.Join("|", rows.Rows.Select(r => r.Label + ":" + r.Note)));
                         // 3 Dec 2026 (layout A): the list fills its tab, the run card and About are tabs of their own
                         Require(panel.Dock == DockStyle.Fill && rows.Height >= 3 * rows.RowHeight && !Get<Label>(form, "installedSectionCaption").Visible && !Get<Panel>(form, "detailHelpCard").Visible, "variants tab: list " + rows.Height);
-                        form.PickDetailTabForTest(MainForm.DetailTab.Run); Application.DoEvents();
                         TextBox help = Get<TextBox>(form, "installedHelp");
                         var lukePack = (InstalledOutfit)list.SelectedItems[0].Tag;
+                        // 1.8: a run that said nothing about the outfit has no tab; Source is there instead
+                        string ran = lukePack.LoaderOutfitDetails; lukePack.LoaderOutfitDetails = ""; Call(form, "ShowInstalledSelection"); Application.DoEvents();
+                        form.PickDetailTabForTest(MainForm.DetailTab.Source); Application.DoEvents();
+                        Require(sourceTab.Active && !runTab.Visible && help.Text.StartsWith("Added by hand, not by the Manager."), "Source without a run: " + help.Text);
+                        lukePack.LoaderOutfitDetails = String.IsNullOrEmpty(ran) ? "esf032 · Outfit VI · Pack/Red" : ran; Call(form, "ShowInstalledSelection"); Application.DoEvents();
+                        form.PickDetailTabForTest(MainForm.DetailTab.Run); Application.DoEvents();
                         // 4 Dec 2026 (the user: "just put the source info below the last run"): no Source tab beside Last run
                         Require(!panel.Visible && runTab.Active && runTab.Text == "Last run" && Get<Panel>(form, "detailHelpCard").Visible
-                            && help.Text.StartsWith(MainForm.LastRunText(lukePack.LoaderGenerated, lukePack.LoaderOutfitDetails).Replace("\r\n", "\n").Replace("\n", Environment.NewLine) + "SOURCE" + Environment.NewLine)
-                            && help.Text.Contains("Uninstall") && !sourceTab.Visible, "Last run tab: " + help.Text);
+                            && help.Text.StartsWith(MainForm.FormatLoaderDetails(lukePack.LoaderOutfitDetails).Replace("\r\n", "\n").Replace("\n", Environment.NewLine) + "SOURCE" + Environment.NewLine)
+                            && help.Text.Contains("Added by hand, not by the Manager.") && !sourceTab.Visible, "Last run tab: " + help.Text);
                         Render(form, Path.Combine(root, "installed-last-run-" + form.DeviceDpi + ".png"));
-                        Require(MainForm.LastRunText("2026-12-03 23:17", "esf032 · Outfit VI · Pack/Red").StartsWith("Slotsloader ran 2026-12-03 23:17.\r\n\r\nOutfit VI  ·  esf032\r\nPack/Red"), "Last run text: " + MainForm.LastRunText("2026-12-03 23:17", "esf032 · Outfit VI · Pack/Red"));
+                        Require(MainForm.FormatLoaderDetails("esf032 · Outfit VI · Pack/Red").StartsWith("Outfit VI  ·  esf032\r\nPack/Red") && MainForm.FormatLoaderDetails("") == "", "Last run text: " + MainForm.FormatLoaderDetails("esf032 · Outfit VI · Pack/Red"));
                         form.PickDetailTabForTest(MainForm.DetailTab.Source); Application.DoEvents();
                         Require(runTab.Active && !sourceTab.Active, "a Source tab could be picked");
                         form.PickDetailTabForTest(MainForm.DetailTab.Variants); Application.DoEvents();

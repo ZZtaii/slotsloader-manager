@@ -186,9 +186,6 @@ namespace SlotsInstaller
             }
         }
 
-        // Tours' titles and buttons: Segoe UI Semibold, or the language's font (its letters have no semibold of their own).
-        internal static string UiFontSemibold { get { return UiFont == "Segoe UI" ? "Segoe UI Semibold" : UiFont; } }
-
         // ---- choosing the language ----------------------------------------------------------------------------------
 
         internal static string ChoicePath { get { return Path.Combine(AppConfig.DataDir, ChoiceFileName); } }
@@ -436,6 +433,8 @@ namespace SlotsInstaller
             if (!LinuxPlatform.IsLinux || shown == null || shown.IndexOfAny(NotInInter) < 0) return shown;
             return Produced(shown, shown.Replace('\u25B8', '\u25B6').Replace('\u25BE', '\u25BC').Replace('\u25D0', '\u25CB').Replace('\u2715', '\u00D7'));
         }
+        // The same with every sign as it is written, for what draws the signs itself (TypedMarks.cs).
+        internal static string Signs(string s) { return Text(s); }
         private static string Text(string s)
         {
             if (String.IsNullOrEmpty(s) || IsEnglish) return s;

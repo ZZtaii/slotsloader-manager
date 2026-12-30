@@ -648,10 +648,10 @@ namespace {
 std::pair<size_t, uint32_t> user_instance_table(const std::vector<uint8_t>& b) {
     if (b.size() < 48 || memcmp(b.data(), "USR\0", 4) != 0) return {0, 0};
     const size_t R = (size_t)rd<uint64_t>(b, 32);
-    if (R + 48 > b.size() || memcmp(b.data() + R, "RSZ\0", 4) != 0) return {0, 0};
+    if (R > b.size() - 48 || memcmp(b.data() + R, "RSZ\0", 4) != 0) return {0, 0};
     const uint32_t ic = rd<uint32_t>(b, R + 12);
     const size_t io = R + (size_t)rd<uint64_t>(b, R + 24);
-    if (io + 8ull * ic > b.size()) return {0, 0};
+    if (io < R || io > b.size() || 8ull * ic > b.size() - io) return {0, 0};
     return {io, ic};
 }
 }
@@ -1260,7 +1260,7 @@ std::string mdf_str(const std::vector<uint8_t>& b, uint64_t o) {
 struct MdfTex { std::string param, path; size_t entry_at; };
 struct MdfParam { std::string name; uint32_t offset = 0, count = 0; };
 struct MdfMat { std::string name, master; uint32_t block = 0, params = 0, flags = 0; size_t header = 0;
-                uint64_t param_data = 0; std::vector<MdfParam> plist; std::vector<MdfTex> tex; };
+                uint64_t param_data = 0; std::vector<MdfParam> plist; std::vector<MdfTex> tex; std::vector<MdfTex> buffers; };
 bool mdf_read(const std::vector<uint8_t>& b, std::vector<MdfMat>& out) {
     if (b.size() < 16 || memcmp(b.data(), "MDF\0", 4) != 0) return false;
     int16_t count; memcpy(&count, b.data() + 6, 2);
@@ -1292,6 +1292,16 @@ bool mdf_read(const std::vector<uint8_t>& b, std::vector<MdfMat>& out) {
             uint64_t po, ph; memcpy(&po, b.data() + e, 8); memcpy(&ph, b.data() + e + 16, 8);
             m.tex.push_back({mdf_str(b, po), mdf_str(b, ph), e});
         }
+        // GPU buffers (a face's FacialBlend_UV.gpbf): 32 bytes each, the name's place, then the path's at +16 as a texture's. A
+        // table that does not fit is left alone: the rest of the file is read as before
+        uint32_t buf_count; uint64_t buf_off;
+        memcpy(&buf_count, b.data() + h + 24, 4); memcpy(&buf_off, b.data() + h + 68, 8);
+        if (buf_count <= 4096 && buf_off <= b.size() && 32ull * buf_count <= b.size() - buf_off)
+            for (uint32_t t = 0; t < buf_count; t++) {
+                const size_t e = size_t(buf_off) + 32ull * t;
+                uint64_t po, ph; memcpy(&po, b.data() + e, 8); memcpy(&ph, b.data() + e + 16, 8);
+                m.buffers.push_back({mdf_str(b, po), mdf_str(b, ph), e});
+            }
         out.push_back(std::move(m));
     }
     return true;
@@ -1372,13 +1382,21 @@ std::vector<MdfBinding> mdf2_texture_bindings(const std::vector<uint8_t>& data) 
     return out;
 }
 
-size_t mdf2_rebind_textures(std::vector<uint8_t>& data,
-                            const std::unordered_map<std::string, std::string>& to) {
+std::vector<MdfBinding> mdf2_buffer_bindings(const std::vector<uint8_t>& data) {
+    std::vector<MdfBinding> out;
+    std::vector<MdfMat> mats;
+    if (!mdf_read(data, mats)) return out;
+    for (auto& m : mats) for (auto& t : m.buffers) out.push_back({m.name, t.param, t.path, mdf_texture_key(t.path)});
+    return out;
+}
+
+static size_t mdf2_rebind(std::vector<uint8_t>& data, const std::unordered_map<std::string, std::string>& to,
+                          std::vector<MdfTex> MdfMat::*list) {
     std::vector<MdfMat> mats;
     if (!mdf_read(data, mats)) return 0;
     size_t n = 0;
     for (auto& m : mats)
-        for (auto& t : m.tex) {
+        for (auto& t : m.*list) {
             auto it = to.find(mdf_texture_key(t.path));
             if (it == to.end()) continue;
             // the new path goes to the end of the file, the binding points at it (as modernize_mdf2)
@@ -1389,6 +1407,12 @@ size_t mdf2_rebind_textures(std::vector<uint8_t>& data,
             n++;
         }
     return n;
+}
+size_t mdf2_rebind_textures(std::vector<uint8_t>& data, const std::unordered_map<std::string, std::string>& to) {
+    return mdf2_rebind(data, to, &MdfMat::tex);
+}
+size_t mdf2_rebind_buffers(std::vector<uint8_t>& data, const std::unordered_map<std::string, std::string>& to) {
+    return mdf2_rebind(data, to, &MdfMat::buffers);
 }
 
 // The level texture_channel_means reads: format, block size, level size in pixels and blocks, place in the file
@@ -1410,7 +1434,7 @@ static bool small_level(const std::vector<uint8_t>& b, uint64_t file_size, Small
         if (40 + 16ull * (i + 1) > b.size() || mw < 4 || mh < 4) return false;
         const uint64_t off = rd<uint64_t>(b, 40 + 16ull * i);
         const uint32_t bw = (mw + 3) / 4, bh = (mh + 3) / 4;
-        if (off + uint64_t(bw) * bh * bs > file_size) return false;
+        if (off > file_size || uint64_t(bw) * bh * bs > file_size - off) return false;
         lv = {fmt, bs, mw, mh, bw, bh, off, uint64_t(bw) * bh * bs};
         return true;
     }
