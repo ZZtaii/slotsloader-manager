@@ -18,9 +18,9 @@
 //     (next_colour), as it keeps the Random outfit's next draw.
 //   - Local modes (the outfit is picked on a select screen): drawn when the cursor lands on Random, on a copy of the rounds,
 //     given in the rounds (give_draw) once a battle wears it.
-//   - Online, rooms, Battle Hub (Battle Settings' choice): the next draw is made before matchmaking. An outfit the account
-//     owns goes in the save in Color 1 / 2, which the fighter profile sends (the opponent sees it); any other outfit (a Slots
-//     Loader outfit, one not owned) and a colour from Color 3 on leave the carrier there and the alias wears them on this
+//   - Online, rooms, Battle Hub (Battle Settings' choice): the next draw is made before matchmaking. Outfit 1 or DriveTech goes
+//     in the save in Color 1 / 2, which the fighter profile sends (the opponent sees it); any other outfit (a Slots Loader
+//     outfit, the game's Outfit 2, 3...) and a colour from Color 3 on leave the carrier there and the alias wears them on this
 //     PC only (save_holds). A match against a new opponent (the first load of its fighters' files) takes the next draw for the
 //     whole set (rematches keep it) and makes the one after (bind_set).
 // The rounds and the next draw are kept in state.json ("random"): they go on after a restart (forget: numbers no longer known
@@ -312,9 +312,6 @@ inline std::map<int, List> parse_lists(const std::string& text, const Resolve& r
 // known, every number is taken as the game's) and the numbers neither one of the loader's (`is_slot`) nor the table's (a pak
 // another program left: never drawn). The loader's outfits and Random's own number (`random_no`) are left out: pool_of adds the
 // loader's from the registry.
-// A list without Outfit 1 (every character's, nothing hides it) is no answer: the inventory is not loaded yet (at the game's
-// start, before the login). What was read before stays, else the pool is "not read yet".
-inline bool list_answers(const std::vector<int>& listed) { return has(listed, 0); }
 struct Listed { std::vector<int> game, unknown; };
 inline Listed split_listed(const std::vector<int>& listed, int random_no, const std::function<bool(int)>& is_slot,
                            const std::function<bool(int)>& in_table) {

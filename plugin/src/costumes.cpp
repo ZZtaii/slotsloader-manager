@@ -10,7 +10,7 @@
 //     list it: Manager mode as the Manager's fork does, normal mode while ownership.hpp kLimitToOwnedOutfits
 //     is on (Wael 24/11/2026: on);
 //   - online alias: Battle Settings keeps in the save what the network may hold (carrier.hpp decide: the
-//     carrier, Outfit 1 unless another is asked for and owned, for a slot or an outfit the account does not really own,
+//     carrier, Outfit 1 or DriveTech, for a slot or an outfit the account does not really own,
 //     true_owner.hpp; an outfit and a colour the account owns as they are, Wael 24/11/2026),
 //     which is what other players see, and the slot chosen there as an intent; when the game asks for
 //     the carrier's files for a match, the player's own fighter in the battle description gets the slot
@@ -34,7 +34,6 @@
 #include "codecheck_rt.hpp"
 #include "colormod_link.hpp"
 #include "perf.hpp"
-#include "profile_resend_logic.hpp"
 #include "random_logic.hpp"
 #include "replay_outfits.hpp"
 #include "throw_kd_logic.hpp"
@@ -216,15 +215,11 @@ std::map<std::pair<int, int>, int> g_moved;
 // ---- per character ----
 struct Fighter {
     int carrier = -1;                // the alias's outfit (carrier.hpp), -1 not decided or none
-    carrier::Own want_own = carrier::Own::Unknown;   // the account really owns the outfit asked for as the carrier (true_owner.hpp), as it was decided
-    carrier::Deck deck;              // "Outfit Others See" on Random: the cards this character's carrier is drawn from (carrier::draw)
-    bool draw_again = false;         // ... an online set was played with it: the next one gets another
-    std::set<int> former;            // the outfits that were its carrier earlier in this session (stands_in)
-    bool trouble = false;            // the carrier did not work out in this session: Outfit 1 (to_outfit1)
+    carrier::Own dt_own = carrier::Own::Unknown;   // the account really owns its DriveTech (true_owner.hpp), as the carrier was decided
     bool left_out = false;           // no carrier: no alias for this character
     std::set<int> costumes;          // the character's own outfits in the game's costume table
     std::set<int> base_colors; int base_min = 0; bool base_known = false;   // the carrier's colours
-    std::map<int, std::set<int>> colours;   // the colours of the outfits a carrier can be (the carrier's are copied above)
+    std::map<int, std::set<int>> colours;   // Outfit 1's and DriveTech's colours (the carrier's are copied above)
     std::vector<int> o1_colors;      // Outfit 1's colours (an NSFW outfit hidden goes back to it), empty: not known
 };
 std::map<int, Fighter> g_f;
@@ -232,13 +227,12 @@ std::map<int, Fighter> g_f;
 // Carriers decided (g_carriers_done), from the game's costume table (g_table_ok) or, when the table
 // gives no answer, from the folders of the scene
 bool g_carriers_done = false, g_table_ok = false;
-// The carrier the player chose (settings.json "online_outfit"): Outfit 1 to 4 or DriveTech, a costume number, or carrier::kRandom. A change is
-// applied by the tick outside Battle Settings (g_carrier_apply): carriers decided again, saves moved (safety_net).
-std::atomic<int> g_online_cos{ carrier::kOutfit1 };
-std::atomic<bool> g_carrier_apply{ false };
-carrier::Chances g_chances = carrier::kEven;   // "online_outfit_chances" (game thread)
+// The carrier the player chose (settings.json "online_outfit"): DriveTech, else Outfit 1. A change is applied by
+// the tick outside Battle Settings (g_carrier_apply): carriers decided again, saves moved (safety_net).
+bool g_online_dt = false;
+bool g_carrier_apply = false;
 
-// The fighter's carrier from the setting and whether the account owns that outfit, with its colours when they are known
+// The fighter's carrier from the setting and whether the account owns its DriveTech, with its colours when they are known
 void set_carrier(int fid);
 
 int carrier_of(int fid) {
@@ -246,59 +240,21 @@ int carrier_of(int fid) {
     return it == g_f.end() ? -1 : it->second.carrier;
 }
 // What the save data holds while a slot is the intent: the carrier (Outfit 1 until it is decided: whether the account owns
-// another is not known then, Wael 24/11/2026)
+// DriveTech is not known then, Wael 24/11/2026)
 int save_cos_of(int fid) {
     int c = carrier_of(fid);
     return c >= 0 ? c : carrier::kOutfit1;
 }
 
-// Random: the cards the outfit others see is drawn from: what the character has and the account really owns, by the chances
-std::vector<int> others_cards(int fid) {
-    return carrier::cards(g_f[fid].costumes, g_chances, [fid](int c) { return trueown::outfit(fid, c); });
-}
-// `cos` stands in for the slot chosen: the carrier, or one it had earlier in this session. The training area the player comes back to
-// after an online set was described with the one before; only the carrier is ever in the save, and in a description made from it, for a slot
-bool stands_in(int fid, int cos) {
-    auto it = g_f.find(fid);
-    return it != g_f.end() && it->second.carrier >= 0 && (cos == it->second.carrier || it->second.former.count(cos) != 0);
-}
 void set_carrier(int fid) {
     Fighter& fr = g_f[fid];
-    // another outfit than Outfit 1 only when the account really owns it (Wael 24/11/2026: "costume 1 ou drive tech selon le choix et dispo du costume")
-    int want = fr.trouble ? carrier::kOutfit1 : g_online_cos.load();
-    if (want == carrier::kRandom) {   // kept until a set was played with it, or the outfits it is drawn from changed (a purchase, the chances)
-        const std::vector<int> cards = others_cards(fid);
-        if (fr.draw_again || fr.deck.made_of != cards || fr.deck.last < 0)
-            carrier::draw(fr.deck, cards, [](size_t n) { return std::uniform_int_distribution<size_t>(0, n - 1)(g_rng); });
-        fr.draw_again = false;
-        want = cards.empty() || fr.deck.last < 0 ? carrier::kOutfit1 : fr.deck.last;
-    }
-    fr.want_own = trueown::outfit(fid, want);
-    const int was = fr.carrier;
-    fr.carrier = carrier::owned_carrier(fr.costumes, want, fr.want_own);
-    if (was >= 0 && was != fr.carrier) fr.former.insert(was);
+    // DriveTech only when the account really owns it (Wael 24/11/2026: "costume 1 ou drive tech selon le choix et dispo du costume")
+    fr.dt_own = trueown::outfit(fid, carrier::kDriveTech);
+    fr.carrier = carrier::owned_carrier(fr.costumes, g_online_dt, fr.dt_own);
     auto c = fr.colours.find(fr.carrier);
     fr.base_known = c != fr.colours.end() && !c->second.empty();
     fr.base_colors = fr.base_known ? c->second : std::set<int>{};
     fr.base_min = fr.base_known ? *c->second.begin() : 0;
-}
-// Something went wrong while another outfit than Outfit 1 stood in for `fid`'s slot. The battle goes on in what the match holds, whose
-// files the game loads itself; from the next tick on the character is back on Outfit 1, as when no other is asked for, until the option
-// changes or the game starts again. The other fighter always keeps the outfit its player chose: nothing of ours is ever put on it.
-void to_outfit1(int fid, const char* why) {
-    try {
-        std::lock_guard lk(g_alias_mx);
-        auto it = g_f.find(fid);
-        if (it == g_f.end() || it->second.trouble || it->second.carrier <= carrier::kOutfit1) return;
-        it->second.trouble = true;
-        g_carrier_apply = true;
-        logf("[F%d] Outfit Others See: %s did not work out (%s): Outfit 1 from the next battle on", fid, ownership::outfit_label(it->second.carrier).c_str(), why);
-    } catch (...) {}
-}
-// Another outfit was chosen: another try for everybody
-void forget_trouble() {
-    std::lock_guard lk(g_alias_mx);
-    for (auto& [fid, fr] : g_f) fr.trouble = false;
 }
 std::string carrier_name(int fid) { return ownership::outfit_label(save_cos_of(fid)); }
 
@@ -365,12 +321,8 @@ int saved_carrier_of(int fid) {
 
 // The carriers in log lines: the setting's outfit, with the characters that wear another named
 std::string carriers_text() {
-    const int want = g_online_cos;
+    const int want = g_online_dt ? carrier::kDriveTech : carrier::kOutfit1;
     std::string out;
-    if (want == carrier::kRandom) {
-        for (int fid : g_fighters) out += (out.empty() ? "" : ", ") + std::string("F") + std::to_string(fid) + " " + ownership::outfit_label(save_cos_of(fid));
-        return "Random (" + out + ")";
-    }
     for (int fid : g_fighters)
         if (int c = carrier_of(fid); c != want)
             out += (out.empty() ? "" : ", ") + (c < 0 ? std::string("none") : ownership::outfit_label(c)) + " for F" + std::to_string(fid);
@@ -398,12 +350,6 @@ void load_registry() {
     if (!json_parse(read_file(kRegistry), j)) { logf("costumes: no registry"); return; }
     const Json* pos = j.get("possession");
     if (!pos || pos->kind != Json::Array) return;
-    // No patch pak in the game folder at all: the loader's went too (deleted by hand, the loader itself no longer running). The
-    // files the registry names are nowhere, and the game waits for ever for a fighter's files that are not there: no slot
-    WIN32_FIND_DATAA found;
-    const HANDLE paks = FindFirstFileA("re_chunk_000.pak.patch_*.pak", &found);
-    if (paks != INVALID_HANDLE_VALUE) FindClose(paks);
-    else if (GetLastError() == ERROR_FILE_NOT_FOUND) { logf("costumes: the registry names outfits but the game folder holds no patch pak: no slots"); return; }
     // The outfit each slot is made from: the registry's "slots" (fighter, original_costume_no,
     // new_costume_no), written by every version of the loader; its mod's name from outfits.json
     std::map<std::pair<int, int>, int> base_of;
@@ -511,26 +457,19 @@ uint64_t settings_stamp() {
     if (!GetFileAttributesExA(kSettings, GetFileExInfoStandard, &fa)) return 0;
     return ((uint64_t(fa.ftLastWriteTime.dwHighDateTime) << 32) | fa.ftLastWriteTime.dwLowDateTime) ^ fa.nFileSizeLow;
 }
-// Reads "display_nsfw" (false when the file or the key is missing) and "online_outfit" (carrier::wanted_of: "Outfit 2" to
-// "Outfit 4", "DriveTech" or "Random", with "online_outfit_chances", else Outfit 1; a change is applied by the tick). Returns true when the NSFW setting changed.
+// Reads "display_nsfw" (false when the file or the key is missing) and "online_outfit" ("DriveTech", else Outfit 1;
+// a change is applied by the tick). Returns true when the NSFW setting changed.
 bool read_nsfw_setting(const char* why) {
     const uint64_t st = settings_stamp();
     if (st && st == g_settings_stamp) return false;
     g_settings_stamp = st;
-    bool on = false;
-    int cos = carrier::kOutfit1;
-    carrier::Chances chances = carrier::kEven;
+    bool on = false, dt = false;
     Json j;
     std::string text = st ? read_file(kSettings) : std::string();
     if (text.compare(0, 3, "\xEF\xBB\xBF") == 0) text.erase(0, 3);   // saved by an editor with a BOM
     if (st && json_parse(text, j)) {
         if (const Json* d = j.get("display_nsfw"); d && d->kind == Json::Bool) on = d->b;
-        if (const Json* o = j.get("online_outfit"); o && o->kind == Json::String) cos = carrier::wanted_of(o->s);
-        if (const Json* c = j.get("online_outfit_chances"); c && c->kind == Json::Array) {
-            std::vector<int> v;
-            for (const Json& x : c->arr) v.push_back(x.kind == Json::Number ? static_cast<int>(x.as_int()) : 1);
-            chances = carrier::chances_of(v);
-        }
+        if (const Json* o = j.get("online_outfit"); o && o->kind == Json::String) dt = _stricmp(o->s.c_str(), "DriveTech") == 0;
     }
     if (st && !text.empty()) {   // 18/12: the costume options' pad button R1 -> R2, once (marker select_options_button_v)
         std::string moved;
@@ -543,14 +482,10 @@ bool read_nsfw_setting(const char* why) {
         CreateDirectoryA("reframework/data/SF6_CostumeSlots_data", nullptr);
         if (write_file(kSettings, kSettingsDefault)) g_settings_stamp = settings_stamp();
     }
-    if (chances != g_chances) {
-        g_chances = chances;
-        if (cos == carrier::kRandom) g_carrier_apply = true;
-    }
-    if (cos != g_online_cos || std::strcmp(why, "start") == 0) {
-        if (cos != g_online_cos) { forget_trouble(); g_carrier_apply = true; }
-        g_online_cos = cos;
-        logf("costumes: Outfit Others See: %s (%s)", carrier::wanted_text(cos).c_str(), why);
+    if (dt != g_online_dt || std::strcmp(why, "start") == 0) {
+        if (dt != g_online_dt) g_carrier_apply = true;
+        g_online_dt = dt;
+        logf("costumes: Outfit Others See: %s (%s)", dt ? "DriveTech" : "Outfit 1", why);
     }
     if (!g_nsfw_slots && !rto::nsfw_options() && !g_nsfw_row) return false;
     if (on == g_show_nsfw && std::strcmp(why, "start") != 0) return false;
@@ -561,9 +496,6 @@ bool read_nsfw_setting(const char* why) {
     return changed;
 }
 
-bool g_after_title = false;             // the title screen was left (login) or a screen listing outfits opened
-std::set<int> g_gone;                    // characters whose chosen outfit's mod is gone since the last run (load_state): safety_net
-std::set<int> g_gone_done;               // those it has looked at: state.json still names the outfit until the player chooses another
 void save_state();
 void load_state() {
     Json j;
@@ -612,7 +544,7 @@ void load_state() {
         if (in.slot && !is_slot(fid, in.slot)) {
             auto so = g_slot_of.find(fid);
             const bool game = in.slot > 0 && (so == g_slot_of.end() || so->second.empty() || in.slot < so->second.begin()->first);
-            if (!game) { in = Intent{}; g_gone.insert(fid); }
+            if (!game) in = Intent{};
         }
         g_intent[fid] = in;
     }
@@ -1167,26 +1099,18 @@ void rand_read_lists(const char* why) {
         return;
     }
     std::map<int, rnd::Listed> got;
-    int failed = 0, empty = 0;
+    int failed = 0;
     for (auto& [fid, rno] : g_random_no) {
         bool ok = false;
         const std::vector<uint32_t> listed = listed_outfits(m_list, ci, fid, &ok);
         if (!ok) { ++failed; continue; }
         std::vector<int> v;
         for (uint32_t c : listed) v.push_back(static_cast<int>(c));
-        // At the game's start the rows are empty until the login, or without what was bought (ownership.hpp): taken as an answer, a
-        // game outfit kept as the next draw was "no longer in the pool" and drawn again at each launch (a list played in order lost
-        // its place)
-        if (!g_after_title || !rnd::list_answers(v)) { ++empty; continue; }
         const int f = fid;
         got[fid] = rnd::split_listed(v, rno, [f](int c) { return is_slot(f, c); },
                                      g_table_ok ? std::function<bool(int)>([f](int c) { return in_table(f, c); }) : nullptr);
     }
     if (failed) logf("Random: %d Costume row%s could not be read: their pools keep what was read before (%s)", failed, failed == 1 ? "" : "s", why);
-    static bool told_early = false;         // (before the login: once, the start asks several times)
-    if (empty && (g_after_title || !std::exchange(told_early, true)))
-        logf("Random: %d Costume row%s not taken as they are (%s): their pools and next draws keep what they had (%s)", empty, empty == 1 ? "" : "s",
-             g_after_title ? "without Outfit 1: the inventory is not loaded yet" : "before the login", why);
     std::lock_guard lk(g_alias_mx);
     for (auto& [fid, l] : got) {
         std::vector<int>& seen = g_rand_unknown_seen[fid];
@@ -1307,12 +1231,8 @@ carrier::Choice settings_shows(int fid, int cos, int col) {
 // PC wears over it
 void on_menu_close() {
     logf("costumes: Battle Settings closed");
-    bool chosen_over_gone = false;
     for (auto& [fid, e] : save_entries()) {
         int v = get_cos(e);
-        // another outfit chosen where the one chosen before is gone: state.json is written, or the next start would take the game
-        // outfit that stood for the old one ("Outfit Others See") for its stand-in again and undo the choice
-        if (v != carrier::kOutfit1 && g_gone_done.count(fid)) chosen_over_gone = true;
         const int col_shown = get_col(e);
         // The menu showed the carrier in place of a hidden slot: left so, the choice is kept for the
         // day the outfit is the player's again (until then the alias leaves it out)
@@ -1343,7 +1263,6 @@ void on_menu_close() {
                                                                                    : "a colour the network may hold chosen");
         set_col(e, p.net_col, fid, "what the network must see");
     }
-    if (chosen_over_gone) { g_gone_done.clear(); save_state(); }
 }
 
 // "Display NSFW Outfits" off: a choice of an NSFW outfit (Battle Settings' choice kept as the intent, the save holding
@@ -1389,15 +1308,6 @@ void safety_net() {
         int v = get_cos(e);
         auto& fr = g_f[fid];
         auto& in = g_intent[fid];
-        // The mod of the outfit chosen here is gone (load_state): the save holds the game outfit the plugin had put there for it
-        // ("Outfit Others See"), not a choice of the player's. Back to Outfit 1, once.
-        const bool gone = g_gone.erase(fid) != 0;
-        if (gone) g_gone_done.insert(fid);
-        if (gone && !in.slot && v != carrier::kOutfit1 && v == saved_carrier_of(fid)) {
-            logf("[F%d] the outfit chosen is no longer installed: %s, which stood for it, goes back to Outfit 1", fid, ownership::outfit_label(v).c_str());
-            set_cos(e, carrier::kOutfit1, fid, "the outfit chosen is gone");
-            v = carrier::kOutfit1;
-        }
         // A retouch's former outfit chosen in Battle Settings: the game outfit it is an option of now, in the
         // colour chosen when the carrier has it (load_state, rto::migrate_former)
         if (auto tg = g_to_game.find(fid); tg != g_to_game.end()) {
@@ -1500,6 +1410,7 @@ bool online_now() {
 const char* kProbe = "reframework/data/SF6_CostumeSlots_data/ownership_probe.txt";
 int g_probe_left = -1;              // -1: switch file not looked for yet
 bool g_probe_boot = false;          // one pass logged before the title screen (boot passes repeat)
+bool g_after_title = false;         // the title screen was left (login) or a screen listing outfits opened
 
 std::vector<uint32_t> listed_outfits(Method* m_list, Obj* ci, int fid, bool* ok) {
     std::vector<uint32_t> out;
@@ -1704,7 +1615,7 @@ void color_cleanup_slice() {
 constexpr int kTablePasses = 60;
 int g_table_passes = 0;
 
-// The carriers from the folders the scene has (fighterNNN/esfNNNv00 to ...v04), one walk: only when the costume
+// The carriers from the folders the scene has (fighterNNN/esfNNNv00 and ...v04), one walk: only when the costume
 // table gives no answer (a game update). false while the scene has no folder.
 bool carriers_from_folders() {
     if (!cache_folder_methods()) return false;
@@ -1713,7 +1624,7 @@ bool carriers_from_folders() {
     if (!root) return false;
     std::map<std::string, std::pair<int, int>> want;   // folder suffix -> fighter, costume
     for (int fid : g_fighters)
-        for (int c = carrier::kOutfit1; c <= carrier::kDriveTech; ++c) {
+        for (int c : { carrier::kOutfit1, carrier::kDriveTech }) {
             char b[64]; snprintf(b, sizeof b, "fighter%03d/esf%03dv%02d", fid, fid, c);
             want[b] = { fid, c };
         }
@@ -1784,10 +1695,10 @@ void read_carriers() {
                 }
             }
         }
-    // The colours of every outfit a carrier can be (the setting can change during the session), the current one's copied for use
+    // Both carriers' colours (the setting can change during the session), the current one's copied for use
     for (int fid : g_fighters) {
         auto& fr = g_f[fid];
-        for (int cn = carrier::kOutfit1; cn <= carrier::kDriveTech; ++cn) {
+        for (int cn : { carrier::kOutfit1, carrier::kDriveTech }) {
             auto r = rid_of[fid].find(cn);
             if (fr.colours.count(cn) || r == rid_of[fid].end()) continue;
             auto* cls = call_obj(m_cols, tm, { arg_i32(r->second), arg_bool(false) });
@@ -2009,7 +1920,7 @@ std::map<int, int> g_mlive;             // fighter -> slot of the last managed r
 bool g_mbatch_open = false;
 ULONGLONG g_mbatch_at = 0;              // the open batch's last managed request (a batch whose fighters are never built ends)
 // The FighterDescs the plugin gave a slot as their override (seq: the order they were dressed in)
-struct Dressed { int fid, slot, color; uint32_t seq; int over; };   // over: the outfit the game shows, declared to the core with it
+struct Dressed { int fid, slot, color; uint32_t seq; };
 // Each FighterDesc here is held (add_ref in dress, release in undress): the plugin takes the override off later, at the next
 // fighters' build, and the game may have dropped that description by then (a ranked match's: its VS screen's description
 // freed before the battle's fighters were built, 09/11: ResetOverwriteDesc ran on freed memory, an access violation
@@ -2144,47 +2055,6 @@ int colour_only(const DescInfo& d, const DescFighter& f) {
     return c >= 0 && !rnd::is_entry(c) && !colour_sendable(f.fid, f.cos, c) && c != f.color ? c : -1;
 }
 
-// ---- the fighter profile asked for again between sets (profile_resend_logic.hpp) ----
-// settings.json "resend_profile", or Random chosen; followed when "Outfit Others See" changes. Off: nothing below runs.
-std::atomic<resend::Mode> g_rs_mode{ resend::Mode::Off };
-bool g_rs_off = false;                  // off once what is due has been sent or given up (Random left for another choice)
-// The flow maps of an online match, each with an end of its own (OnlineMatchFlowMap: ranked, casual, rooms)
-struct OnlineEnd { const char* type; TD* td = nullptr; Method* end = nullptr; bool on = false; };   // on: its hook is in
-OnlineEnd g_rs_ends[] = { { "app.network.OnlineMatchFlowMap" }, { "app.network.OnlineTeamBattleFlowMap" }, { "app.battle.OnlineTrainingFlowMap" } };
-bool resend_watched(Obj* map) {
-    TD* td = alive(map) ? map->get_type_definition() : nullptr;
-    for (auto& e : g_rs_ends) if (e.on && td == e.td) return true;
-    return false;
-}
-// Under g_alias_mx: what the last profile the game sent held, how the game asks for one, and when we do (resend_tick, game thread)
-resend::Ledger g_rs_book;
-resend::Asker g_rs;
-uint64_t g_rs_sent_at = 0;              // GetTickCount64 of the last profile sent
-std::set<int> g_others_played;          // characters whose slot was worn in an online set since the last one ended (others_next)
-bool g_others_over = false;             // ... and that set is over
-// A match holds this outfit for the player's fighter: the last profile's, or an older one's. A mirror tells nothing (the game
-// changes a fighter's colour there).
-void resend_match(int fid, const DescFighter& mine, const DescInfo& d) {
-    if (g_rs_mode == resend::Mode::Off || !g_rs_book.any()) return;
-    for (auto& f : d.f) if (f.fid == fid && !f.ours) return;
-    const resend::Worn* s = g_rs_book.sent(fid);
-    if (!s) return;
-    const resend::Worn sent = *s;
-    const bool same = g_rs_book.match(fid, { mine.cos, mine.color });
-    g_rs.match(same);
-    logf("[F%d] profile: the match holds %s colour %d: %s (sent %llu s ago: %s colour %d)%s", fid, ownership::outfit_label(mine.cos).c_str(),
-         mine.color, same ? "what the last profile sent" : "NOT what the last profile sent, it came too late or was not taken",
-         (GetTickCount64() - g_rs_sent_at) / 1000, ownership::outfit_label(sent.cos).c_str(), sent.col,
-         g_rs.stopped() ? ": asking does nothing here, not asked again in this session" : "");
-}
-
-// Once per match and character, whatever is worn: does it hold what was sent?
-std::set<int> g_rs_batch;               // characters looked at in this batch of managed requests
-void resend_judge(int fid, const DescInfo& d) {
-    if (!d.net || g_rs_batch.count(fid)) return;
-    for (auto& f : d.f) if (f.fid == fid && f.ours) { g_rs_batch.insert(fid); resend_match(fid, f, d); return; }
-}
-
 // A match's first managed load of the player's fighter of `fid` (a new opponent): Random's next draw is taken for the whole set,
 // unless the match holds another game outfit than the one drawn (random_logic.hpp bind_set), and the one after is made
 std::set<int> g_rand_batch;             // characters whose set was taken in this batch of managed requests (until fighters are built)
@@ -2247,7 +2117,7 @@ void rand_bind_colour(int fid, const DescInfo& d) {
 // or another outfit when the server had another one (the Custom Room took Outfit 1 for a slot, 23/10): the slot is
 // worn over it all the same (the intent is the slot, others see that outfit).
 bool wears_slot(const DescInfo& d, const DescFighter& f, int slot) {
-    return slot && f.ours && !d.picked && (d.net || stands_in(f.fid, f.cos));
+    return slot && f.ours && !d.picked && (d.net || f.cos == carrier_of(f.fid));
 }
 // The slot's files asked for next to the carrier's: online only the managed ones of that battle count (the not managed
 // ones belong to the scene being left, a Custom Room's training area: the game unloads them while the online fighters
@@ -2302,41 +2172,38 @@ void alias_line(int fid, const char* what, const DescInfo& d) {
 }
 
 // The player's fighter gets the slot (and its colour, wanted_color) as its override; false if the game refused it
-void declare_effective(int fid, int over);
 bool dress(const DescFighter& f, int slot, int col) {
     auto dr = g_dressed.find(f.fd);
     auto now = call(m_fd_get_cos, f.fd);
-    if (dr != g_dressed.end() && dr->second.slot == slot && dr->second.color == col && dr->second.over == f.cos && !now.exception_thrown
+    if (dr != g_dressed.end() && dr->second.slot == slot && dr->second.color == col && !now.exception_thrown
         && static_cast<int32_t>(now.dword) == slot) return true;
     auto r = call(m_fd_set_ow, f.fd, { arg_i32(slot), arg_i32(col) });
     if (wjournal::on()) wjournal::log("ALIAS_SET fd=%p F%d v%d c%d ok=%d", (void*)f.fd, f.fid, slot, col, r.exception_thrown ? 0 : 1);
     if (r.exception_thrown) { logf("[F%d] alias: the game refused the override", f.fid); return false; }
-    const int over = dr != g_dressed.end() ? dr->second.over : f.cos, whose = dr != g_dressed.end() ? dr->second.fid : f.fid;
-    if (g_dressed.insert_or_assign(f.fd, Dressed{ f.fid, slot, col, ++g_dress_seq, f.cos }).second) f.fd->add_ref();
-    if (over != f.cos || whose != f.fid) declare_effective(whose, over);   // (the same FighterDesc, described with another outfit)
-    ui::set_effective(f.fid, f.cos, slot, col);
-    logf("[F%d] alias: the player's fighter wears slot v%02d colour %d over %s", f.fid, slot, col, ownership::outfit_label(f.cos).c_str());
+    if (g_dressed.insert_or_assign(f.fd, Dressed{ f.fid, slot, col, ++g_dress_seq }).second) f.fd->add_ref();
+    ui::set_effective(f.fid, carrier_of(f.fid), slot, col);
+    logf("[F%d] alias: the player's fighter wears slot v%02d colour %d over %s", f.fid, slot, col, carrier_name(f.fid).c_str());
     return true;
 }
 // dress, in the colour drawn for it (wanted_value): an entry rides on colour 02 and the Color Mod dresses it on this PC
 bool dress_drawn(const DescInfo& d, const DescFighter& f, int slot) {
     const int v = wanted_value(d, f);
-    if (!dress(f, slot, rnd::worn_colour(v))) { to_outfit1(f.fid, "the game refused the override"); return false; }
+    if (!dress(f, slot, rnd::worn_colour(v))) return false;
     rand_wear_entry(f.team + 1, f.fid, slot, v, "the alias's outfit");
     return true;
 }
 
-// What `fid` wears for the core over outfit `over` after an override was taken off. The core keeps one effective selection per fighter and
-// outfit shown, shared by all its FighterDescs: a FighterDesc still dressed for that fighter (and alive) keeps it (the last dressed);
+// What `fid` wears for the core after an override was taken off. The core keeps one effective selection per fighter and
+// carrier, shared by all its FighterDescs: a FighterDesc still dressed for that fighter (and alive) keeps it (the last dressed);
 // cleared only when none is left. A Custom Room match: its description is dressed when its files are asked for, then the
 // training area's is undressed when the match's fighters are built: clearing there left the match's fighter without its
 // slot for the Color Mod (the game colour worn instead of a custom one, 27/10).
-void declare_effective(int fid, int over) {
+void declare_effective(int fid) {
     const Dressed* still = nullptr;
     for (auto& [o, d] : g_dressed)
-        if (d.fid == fid && d.over == over && (!still || d.seq > still->seq) && game_holds(o)) still = &d;
-    if (!still) { ui::set_effective(fid, over, -1, -1); return; }
-    ui::set_effective(fid, over, still->slot, still->color);
+        if (d.fid == fid && (!still || d.seq > still->seq) && game_holds(o)) still = &d;
+    if (!still) { ui::set_effective(fid, carrier_of(fid), -1, -1); return; }
+    ui::set_effective(fid, carrier_of(fid), still->slot, still->color);
     logf("[F%d] alias: another FighterDesc of the player's still wears slot v%02d colour %d: still declared to the core",
          fid, still->slot, still->color);
 }
@@ -2354,7 +2221,7 @@ void undress(Obj* fd, const char* why, bool declare = true) {
     }
     fd->release();
     logf("[F%d] alias: slot v%02d taken off the player's fighter (%s)", w.fid, w.slot, why);
-    if (declare) declare_effective(w.fid, w.over);
+    if (declare) declare_effective(w.fid);
 }
 
 // ---- hooks: the fighters' files asked for and unloaded, the fighters built (BattleFlowMap) ----
@@ -2386,16 +2253,14 @@ Obj* request_desc(Obj* map) {
 
 // The game asks for the files of `fid`'s carrier: the slot's files are asked for too, once per fighter of the
 // player's that will wear it (the description of the battle, or of the reload being set up)
-void on_carrier_load(Obj* map, int fid, int cos, int cls, int n) {
-    ++g_held[{ fid, cos }];
+void on_carrier_load(Obj* map, int fid, int cls, int n) {
+    ++g_held[{ fid, carrier_of(fid) }];
     g_mlive.erase(fid);   // this battle's files are not managed ones
     DescInfo d;
     if (!read_desc(request_desc(map), d, true)) return;
     const int slot = wanted_slot(fid, &d);
-    // (offline the request is the player's when it is of the outfit that fighter is in: a mirror's opponent may be in one that stood in earlier)
-    const auto wears = [&](const DescFighter& f) { return f.fid == fid && wears_slot(d, f, slot) && (d.net || f.cos == cos); };
     int need = 0;
-    for (auto& f : d.f) if (wears(f)) ++need;
+    for (auto& f : d.f) if (f.fid == fid && wears_slot(d, f, slot)) ++need;
     if (!need) {
         std::string what = d.picked ? "picked on a select screen" : !slot ? "no slot" : "not the player's";
         if (slot && !d.picked) {   // who the fighters are, for a battle where the player could not be told apart
@@ -2416,9 +2281,9 @@ void on_carrier_load(Obj* map, int fid, int cos, int cls, int n) {
     auto r = call(m_req_load, map, { arg_i32(fid), arg_i32(cls), arg_i32(slot), arg_i32(n) });
     g_in_request = false;
     if (wjournal::on()) wjournal::log("ALIAS_LOAD map=%p F%d v%d cls=%d n=%d ok=%d", (void*)map, fid, slot, cls, n, r.exception_thrown ? 0 : 1);
-    if (r.exception_thrown) { logf("[F%d] alias: the slot's files could not be asked for: no alias", fid); to_outfit1(fid, "the files could not be asked for"); return; }
-    g_extra[fid].push_back({ slot, cls, n, cos, map });
-    for (auto& f : d.f) if (wears(f)) dress_drawn(d, f, slot);
+    if (r.exception_thrown) { logf("[F%d] alias: the slot's files could not be asked for: no alias", fid); return; }
+    g_extra[fid].push_back({ slot, cls, n, carrier_of(fid), map });
+    for (auto& f : d.f) if (f.fid == fid && wears_slot(d, f, slot)) dress_drawn(d, f, slot);
     alias_line(fid, ("slot v" + std::to_string(slot)).c_str(), d);
     if (d.net) {   // (an online battle that asks for its fighters' files not managed: a spectated match)
         auto* td = map ? map->get_type_definition() : nullptr;
@@ -2446,12 +2311,12 @@ void on_carrier_unload(Obj* map, int fid, int cos) {
         if (wjournal::on()) wjournal::log("ALIAS_UNLOAD F%d v%d ok=%d", fid, e.slot, r.exception_thrown ? 0 : 1);
         logf("[F%d] alias: slot v%02d's files unloaded with the last of %s's", fid, e.slot, ownership::outfit_label(cos).c_str());
         if (!slot_held(fid, e.slot)) {
-            std::set<int> over;
+            bool any = false;
             for (auto d = g_dressed.begin(); d != g_dressed.end();) {
                 auto cur = d++;
-                if (cur->second.fid == fid && cur->second.slot == e.slot) { over.insert(cur->second.over); undress(cur->first, "its files unloaded", false); }
+                if (cur->second.fid == fid && cur->second.slot == e.slot) { undress(cur->first, "its files unloaded", false); any = true; }
             }
-            for (int o : over) declare_effective(fid, o);
+            if (any) declare_effective(fid);
         }
     }
 }
@@ -2921,11 +2786,9 @@ int pre_asset_load(int argc, void** argv, REFrameworkTypeDefinitionHandle*, unsi
         try { std::lock_guard lk(g_alias_mx); rand_on_load(reinterpret_cast<Obj*>(argv[1]), arg_int(argv[2]), argv); } catch (...) {}
     const int fid = arg_int(argv[2]), cos = arg_int(argv[4]);
     auto it = g_f.find(fid);
-    bool carries = false;
-    try { std::lock_guard lk(g_alias_mx); carries = stands_in(fid, cos); } catch (...) {}
-    if (carries)
-        try { tell_thread(); std::lock_guard lk(g_alias_mx); on_carrier_load(reinterpret_cast<Obj*>(argv[1]), fid, cos, arg_int(argv[3]), arg_int(argv[5])); }
-        catch (...) { g_in_request = false; to_outfit1(fid, "an exception"); }
+    if (it != g_f.end() && it->second.carrier >= 0 && cos == it->second.carrier)
+        try { tell_thread(); std::lock_guard lk(g_alias_mx); on_carrier_load(reinterpret_cast<Obj*>(argv[1]), fid, arg_int(argv[3]), arg_int(argv[5])); }
+        catch (...) { g_in_request = false; }
     else if (it != g_f.end() && cos > 0)   // (the decision reads the carriers' colours: under the lock, as the tick writes them)
         try {
             std::lock_guard lk(g_alias_mx);
@@ -2957,14 +2820,13 @@ void on_carrier_managed(Obj* map, int fid, int cls, int n) {
     int need = 0;
     for (auto& f : d.f) if (f.fid == fid && wears_slot(d, f, slot)) ++need;
     if (!need) { alias_line(fid, d.picked ? "picked on a select screen" : !slot ? "no slot" : "not the player's", d); return; }
-    if (d.net && g_rs_mode != resend::Mode::Off) g_others_played.insert(fid);
     int& have = g_mbatch[fid];
     if (have >= need) return;
     g_in_request = true;
     auto r = call(m_req_managed, map, { arg_i32(fid), arg_i32(cls), arg_i32(slot), arg_i32(n) });
     g_in_request = false;
     if (wjournal::on()) wjournal::log("ALIAS_LOAD_MANAGED map=%p F%d v%d cls=%d n=%d ok=%d", (void*)map, fid, slot, cls, n, r.exception_thrown ? 0 : 1);
-    if (r.exception_thrown) { logf("[F%d] alias: the slot's files could not be asked for: no alias", fid); to_outfit1(fid, "the files could not be asked for"); return; }
+    if (r.exception_thrown) { logf("[F%d] alias: the slot's files could not be asked for: no alias", fid); return; }
     ++have;
     g_mlive[fid] = slot;
     for (auto& f : d.f)
@@ -2998,7 +2860,6 @@ int pre_managed_load(int argc, void** argv, REFrameworkTypeDefinitionHandle*, un
             g_mbatch.clear();
             g_rand_batch.clear();
             g_rand_cbatch.clear();
-            g_rs_batch.clear();
         }
         g_mbatch_at = now;
         if (!g_mbatch_open) {
@@ -3007,11 +2868,6 @@ int pre_managed_load(int argc, void** argv, REFrameworkTypeDefinitionHandle*, un
             g_mlive.clear();
             g_raw_told.clear();
             rand_clear_worn("a new match's fighters asked for");
-            g_rs.set_begins();   // (also while it is off: it can be turned on during the match. Its end not watched: nothing is asked until one that is watched ends)
-        }
-        if (g_rs_mode != resend::Mode::Off && g_rs_book.any() && !g_rs_batch.count(fid)) {
-            DescInfo d;
-            if (read_desc(request_desc(reinterpret_cast<Obj*>(argv[1])), d, true)) resend_judge(fid, d);
         }
         // Battle Settings' Random colour: the set against this opponent
         if (rand_colour_of(fid) && !rand_intent(fid) && !g_rand_cbatch.count(fid)) {
@@ -3028,7 +2884,7 @@ int pre_managed_load(int argc, void** argv, REFrameworkTypeDefinitionHandle*, un
                 on_carrier_managed(reinterpret_cast<Obj*>(argv[1]), fid, arg_int(argv[3]), arg_int(argv[5]));
             else if (is_mod_slot(fid, cos) || alias_game(fid, cos))
                 raw_request(reinterpret_cast<Obj*>(argv[1]), fid, cos);
-        } catch (...) { g_in_request = false; to_outfit1(fid, "an exception"); }
+        } catch (...) { g_in_request = false; }
     return REFRAMEWORK_HOOK_CALL_ORIGINAL;
 }
 
@@ -3247,7 +3103,6 @@ void on_cpu_load(Obj* map) {
         if (!asked) {
             logf("[F%d] alias: slot v%02d's files could not be asked of the CPU battle's flow map (%d paths): no alias", f.fid, slot, n);
             undress(f.fd, "its files could not be asked for");
-            to_outfit1(f.fid, "the files could not be asked for");
             continue;
         }
         g_content.map = map;
@@ -3316,27 +3171,19 @@ int pre_setup_fighters(int argc, void** argv, REFrameworkTypeDefinitionHandle*, 
                 }
                 if (dress_drawn(d, f, slot)) keep.insert(f.fd);
             }
-        std::set<std::pair<int, int>> gone;   // fighter, the outfit it was dressed over
+        std::set<int> gone;
         for (auto it = g_dressed.begin(); it != g_dressed.end();) {
             auto cur = it++;
-            if (!keep.count(cur->first)) { gone.insert({ cur->second.fid, cur->second.over }); undress(cur->first, "not the player's slot in these fighters", false); }
+            if (!keep.count(cur->first)) { gone.insert(cur->second.fid); undress(cur->first, "not the player's slot in these fighters", false); }
         }
-        for (auto& [fid, over] : gone) declare_effective(fid, over);
-    } catch (...) {   // nothing of ours is worn then: everybody in the outfit the match holds, its files are there
-        logf("costumes: EXCEPTION as the fighters are built: every override taken off");
-        for (int n = 0; !g_dressed.empty() && n < 16; ++n) {
-            const int fid = g_dressed.begin()->second.fid;
-            try { undress(g_dressed.begin()->first, "an exception as the fighters are built"); } catch (...) {}
-            to_outfit1(fid, "an exception");
-        }
-    }
+        for (int fid : gone) declare_effective(fid);
+    } catch (...) {}
     g_reload_desc = nullptr;
     g_reload_map = nullptr;
     g_mbatch.clear();
     g_mbatch_open = false;
     g_rand_batch.clear();
     g_rand_cbatch.clear();
-    g_rs_batch.clear();
     g_rand_pending.clear();
     g_rand_last.clear();
     g_rand_done.clear();
@@ -3435,194 +3282,6 @@ int pre_profile(int, void**, REFrameworkTypeDefinitionHandle*, unsigned long lon
     } catch (...) {}
     return REFRAMEWORK_HOOK_CALL_ORIGINAL;
 }
-// ---- the fighter profile asked for again between sets: the game's own upload, called by us (profile_resend_logic.hpp) ----
-// app.TemporarilyDataManager.UploadData(success, error, the Custom Room's answer, the Battle Hub's): what Battle Settings calls when
-// it closes. It builds the profile (CreatePostFighterProfileBody, our hook above puts in what the network may hold), posts it, and once
-// the server took it tells the Custom Room or the Battle Hub the player is in. The game itself leaves the last two answers out when a
-// rental character expires. We give four empty callbacks: the game's code runs each target a callback has, and these have none.
-// (Until 30/12/2026 this asked app.FighterProfileSyncManager.RequestUpdateFighterProfile, which posts the avatar's parameters and the
-// play time, no outfit: PostFighterProfileParameterSetIn.)
-constexpr const char* kRsManager = "app.TemporarilyDataManager";
-Method* g_rs_upload = nullptr;          // UploadData, null: not the one method known (upload_shape)
-Obj* g_rs_none[4] = {};                 // an empty callback for each of its four, held for the session; null: could not be made
-
-// The methods (game thread, once), when it is first on
-void resend_find() {
-    static bool done = false;
-    if (done) return;
-    done = true;
-    auto* td = api().tdb()->find_type(kRsManager);
-    Method* found = nullptr;
-    int n = 0;
-    if (td) for (auto* m : td->get_methods()) if (m && m->get_name() && !std::strcmp(m->get_name(), "UploadData")) { found = m; ++n; }
-    std::vector<std::string> params;
-    std::string ret, sig;
-    if (n == 1) {
-        if (found->get_num_params() > 0)
-            for (auto& p : found->get_params()) { auto* t = reinterpret_cast<TD*>(p.t); params.push_back(t ? t->get_full_name() : std::string()); }
-        if (auto* r = found->get_return_type()) ret = r->get_full_name();
-        for (auto& x : params) sig += (sig.empty() ? "" : ", ") + x;
-        if (resend::upload_shape(found->is_static(), params, ret)) g_rs_upload = found;
-    }
-    logf("profile: asked for again between sets: %s; UploadData x%d %s(%s): %s", g_rs_mode == resend::Mode::Log ? "log only" : "on", n,
-         ret.c_str(), sig.c_str(), g_rs_upload ? "known" : "not the one known, never called");
-}
-// A callback without a target: the game reads the number of targets at +10h (test eax, eax; je: its code of 17/12/2026), the targets
-// behind it, so 0 does nothing. A delegate's size depends on its targets, and the one the framework makes may end at +10h: its header
-// (the type) is copied to memory of our own, all zeros behind it. Never freed: the game only counts its references, from a high number on.
-// Made once. False: not made, nothing is asked.
-struct alignas(16) EmptyCallback { uint8_t b[0x40]; };
-EmptyCallback g_rs_empty[4] = {};
-bool resend_callbacks() {
-    static int state = 0;               // 0 not tried, 1 made, 2 not
-    if (state) return state == 1;
-    state = 2;
-    if (!g_rs_upload) return false;
-    auto params = g_rs_upload->get_params();
-    std::string how;
-    for (size_t i = 0; i < 4 && i < params.size(); ++i) {
-        const char* from = "its own type";
-        Obj* o = nullptr;
-        if (auto* t = reinterpret_cast<TD*>(params[i].t)) o = t->create_instance(0);
-        if (!o) { from = "System.Action"; if (auto* t = api().tdb()->find_type("System.Action")) o = t->create_instance(0); }
-        if (o) o->add_ref();                                     // (kept: freeing it would read its targets)
-        Obj* mine = nullptr;
-        if (alive(o)) {
-            std::memcpy(g_rs_empty[i].b, o, 0x10);
-            const int32_t many = 0x20000000;
-            std::memcpy(g_rs_empty[i].b + 8, &many, sizeof many);
-            mine = reinterpret_cast<Obj*>(g_rs_empty[i].b);
-        }
-        const bool ok = alive(mine) && mine->get_type_definition() == o->get_type_definition();
-        how += (how.empty() ? "" : ", ") + std::string(!o ? "NOT made" : ok ? from : "NOT usable");
-        if (!ok) { logf("profile: empty callbacks for the upload: %s: nothing is asked in this session", how.c_str()); return false; }
-        g_rs_none[i] = mine;
-    }
-    logf("profile: empty callbacks for the upload: %s", how.c_str());
-    state = 1;
-    return true;
-}
-// What the save sends for each character now
-resend::Save save_sends() {
-    resend::Save s;
-    for (auto& [fid, e] : save_entries()) s[fid] = { get_cos(e), get_col(e) };
-    return s;
-}
-std::string resend_text(const std::vector<int>& due, const resend::Save& now) {
-    std::string t;
-    for (int fid : due) {
-        const auto w = now.find(fid);
-        if (w != now.end()) t += (t.empty() ? "F" : ", F") + std::to_string(fid) + " " + ownership::outfit_label(w->second.cos) + " colour " + std::to_string(w->second.col);
-    }
-    return t;
-}
-// A profile left (under g_alias_mx)
-void resend_sent(const char* how) {
-    g_rs_sent_at = GetTickCount64();
-    const bool ours = g_rs.went_out();
-    static int told = 0;
-    if (ours || told++ < 20) logf("profile: the fighter profile is sent (%s)%s%s", how, ours ? ": the one asked for again" : "",
-                                       ours && g_rs.stopped() ? ", too late: not asked again in this session" : "");
-}
-int pre_profile_upload(int argc, void** argv, REFrameworkTypeDefinitionHandle* tys, unsigned long long ret) {
-    if (!g_closing.load(std::memory_order_relaxed) && g_rs_mode != resend::Mode::Off)
-        try { std::lock_guard lk(g_alias_mx); if (g_rs_book.going_out(GetTickCount64())) resend_sent("UploadData"); } catch (...) {}
-    return pre_profile(argc, argv, tys, ret);
-}
-// CreatePostFighterProfileBody: the profile is built from the save as the hook above left it
-int pre_profile_build(int argc, void** argv, REFrameworkTypeDefinitionHandle* tys, unsigned long long ret) {
-    const int r = pre_profile(argc, argv, tys, ret);
-    if (g_closing.load(std::memory_order_relaxed) || g_rs_mode == resend::Mode::Off) return r;
-    try {
-        std::lock_guard lk(g_alias_mx);
-        const resend::Save now = save_sends();
-        if (now.empty()) return r;
-        const std::string what = resend_text(g_rs_book.due(now), now);
-        static int told = 0;
-        if (g_rs.waiting() || told++ < 20)
-            logf("profile: the game builds the fighter profile: %s", what.empty() ? "nothing new since the last one sent" : ("new since the last one sent: " + what).c_str());
-        if (g_rs_book.built(now, GetTickCount64())) resend_sent("built by the call that sends it");
-    } catch (...) {}
-    return r;
-}
-// onEnd(Index, Index, FlowMap.eID) of an online match's flow map: the set is over, its rematches too
-int pre_online_end(int argc, void** argv, REFrameworkTypeDefinitionHandle*, unsigned long long) {
-    if (g_closing.load(std::memory_order_relaxed) || argc < 2 || !argv[1]) return REFRAMEWORK_HOOK_CALL_ORIGINAL;
-    try { if (resend_watched(reinterpret_cast<Obj*>(argv[1]))) {
-        { std::lock_guard lk(g_alias_mx); g_rs.set_over(GetTickCount64()); g_others_over = true; }   // (here, not at the event: the next set may begin before it)
-        post(EV_SET_OVER);
-    } } catch (...) {}
-    return REFRAMEWORK_HOOK_CALL_ORIGINAL;
-}
-// "Outfit Others See" on Random: the characters whose slot was worn in the set that ended get another outfit for the next one, in the
-// save at once (safety_net, carrier::stale); resend_tick sends it. Not while Battle Settings is open or the next set runs already: at the
-// first tick after that.
-void others_next() {
-    std::lock_guard lk(g_alias_mx);
-    if (!g_others_over || g_menu_open || g_rs.in_set() || !g_carriers_done || !g_bc_done) return;
-    g_others_over = false;
-    const std::set<int> played = std::move(g_others_played);
-    g_others_played.clear();
-    if (g_online_cos != carrier::kRandom || played.empty()) return;
-    for (int fid : played) {
-        if (!g_f.count(fid)) continue;
-        const std::string was = carrier_name(fid);
-        g_f[fid].draw_again = true;
-        set_carrier(fid);
-        logf("[F%d] Outfit Others See, Random: %s after this set, %s in the next one", fid, was.c_str(), carrier_name(fid).c_str());
-    }
-    safety_net();
-}
-
-// Asks the game for a profile when the save holds something the server does not have. Game thread, never in Battle Settings (the
-// menu sends its own), never while a set runs.
-void resend_tick(uint32_t ev) {
-    if (g_rs_mode == resend::Mode::Off) return;
-    const uint64_t now = GetTickCount64();
-    {
-        std::lock_guard lk(g_alias_mx);
-        if (ev & EV_SET_OVER) logf("profile: the online match's flow ended: the set is over");
-        if (ev & EV_TITLE_END) g_rs.title_left(now);
-        if (g_rs.too_long(now))
-            logf("profile: asked for again, and none was sent in %llu s%s", resend::Asker::kAnswer / 1000, g_rs.stopped() ? ": not asked again in this session" : "");
-        if (g_rs_off && g_rs.idle()) {
-            g_rs_off = false;
-            g_rs_mode = resend::Mode::Off;
-            logf("profile: asked for again between sets: off");
-            return;
-        }
-        if (!g_boot_done || !g_rs.moment(now, g_menu_open)) return;
-    }
-    // Never before the game has the account's settings from the server: an upload then would replace them with whatever is there
-    auto* data = api().get_managed_singleton(kRsManager);
-    bool k1 = false, k2 = false;
-    const bool have = alive(data) && call_bool(data, "get_IsDownload", {}, &k1), coming = alive(data) && call_bool(data, "get_IsDownloading", {}, &k2);
-    const int queue = !k1 || !k2 ? -1 : have && !coming ? 1 : 0;
-    {
-        std::lock_guard lk(g_alias_mx);
-        safety_net();                                            // the save as the profile's own hook makes it: Random's next draw, a Random colour's
-        const resend::Save save = save_sends();
-        const std::vector<int> due = g_rs_book.due(save);
-        const bool usable = g_rs_mode == resend::Mode::On && g_rs_upload && resend_callbacks();
-        const char* why = g_rs.why();
-        const auto what = g_rs.decide(now, !due.empty(), queue, usable);
-        if (what == resend::Asker::Do::Later || due.empty()) return;
-        if (what == resend::Asker::Do::Nothing) {
-            static int told = 0;
-            if (told++ < 20)
-                logf("profile: %s and the server does not have %s: not asked for (%s): the opponent sees the last one sent until Battle Settings is "
-                     "opened and closed", why, resend_text(due, save).c_str(),
-                     g_rs_mode == resend::Mode::Log ? "log only" : queue < 0 ? "whether the game has the account's settings is not known" : !g_rs_upload ? "the method is not the one known"
-                     : !usable ? "no empty callback could be made" : "the game's settings stayed on their way");
-            return;
-        }
-        logf("profile: %s: asked for again: %s", why, resend_text(due, save).c_str());
-    }
-    bool threw = true;                                           // (not under g_alias_mx: the hooks of the call take it)
-    const int depth = tl_profile_depth;                          // (a method that throws runs no post hook)
-    try { threw = call(g_rs_upload, data, { g_rs_none[0], g_rs_none[1], g_rs_none[2], g_rs_none[3] }).exception_thrown; } catch (...) {}
-    if (threw) { tl_profile_depth = depth; logf("profile: UploadData threw"); }
-}
 void post_profile(void**, REFrameworkTypeDefinitionHandle, unsigned long long) {
     if (tl_profile_depth > 0 && --tl_profile_depth > 0) return;
     if (!g_swapped_n.load(std::memory_order_relaxed)) return;     // nothing swapped (menu closed): no lock
@@ -3697,7 +3356,7 @@ std::mutex g_cl_mx;                                     // the list type's metho
 TD* g_cl_td = nullptr;
 Method *g_cl_count = nullptr, *g_cl_item = nullptr;
 codecheck::Batch g_cl_check;
-bool g_cl_check_started = false, g_cl_hooked = false, g_rs_hooked = false;
+bool g_cl_check_started = false, g_cl_hooked = false;
 
 thread_local int tl_cl_fid = -1, tl_cl_cos = -1;      // a game outfit's Color row asked for (rand_seen_row)
 std::map<std::pair<int, int>, int> g_row_len;           // under g_cl_mx: each row's length when its colours were read
@@ -3788,15 +3447,13 @@ template <perf::Id ID> int pre_select_end(int, void**, REFrameworkTypeDefinition
 int pre_title_end(int, void**, REFrameworkTypeDefinitionHandle*, unsigned long long)    { if (g_closing.load(std::memory_order_relaxed)) return REFRAMEWORK_HOOK_CALL_ORIGINAL; int64_t pt = perf::begin(); post(EV_TITLE_END); perf::end(perf::HkCosTitleOnDestroy, pt); return REFRAMEWORK_HOOK_CALL_ORIGINAL; }
 
 // What the account really owns, read again (true_owner.hpp, game thread; Wael 24/11/2026): when an answer may have changed (the
-// tables read at last, a purchase, Steam), the carriers are decided again if the ownership of the one asked for changed, and the saves get
+// tables read at last, a purchase, Steam), the carriers are decided again if a DriveTech's ownership changed, and the saves get
 // the decision again (safety_net, at the tick's end)
 void own_refresh(const char* why) {
     if (!trueown::refresh(why)) return;
     g_save_check = true;
-    const int want = g_online_cos;
     for (int fid : g_fighters)   // (the setting on Outfit 1: no carrier to change; a change of the setting decides them again)
-        if (auto it = g_f.find(fid); want != carrier::kOutfit1 && it != g_f.end()
-            && (want == carrier::kRandom ? others_cards(fid) != it->second.deck.made_of : trueown::outfit(fid, want) != it->second.want_own)) {
+        if (auto it = g_f.find(fid); g_online_dt && it != g_f.end() && trueown::outfit(fid, carrier::kDriveTech) != it->second.dt_own) {
             g_carrier_apply = true;
             break;
         }
@@ -3833,7 +3490,7 @@ void set_display_nsfw(bool on) {
     g_nsfw_apply = true;
 }
 
-int online_outfit() { return g_online_cos; }
+bool online_drivetech() { return g_online_dt; }
 namespace {
 // "title_pack" and "skip_intro" (the title-screen packs, read by the loader at the next launch): read from settings.json
 // when its stamp changes, kept apart from the NSFW reading above because nothing here applies to the running game.
@@ -3848,7 +3505,6 @@ int g_raw_dr = 0, g_raw_dr_online = 0;   // "raw_dr" / "raw_dr_online": Options'
 bool g_two_pc_diag = false;       // "two_pc_diag": the 2-PC Test Room match's sync log and probe (two_pc.cpp), off when missing
 bool g_two_pc_vanilla = false;    // "two_pc_vanilla": the 2-PC test's player without the mod (handshake.cpp), off when missing
 bool g_hs_offline_test = false;   // "hs_offline_test": the handshake run in an offline Versus, told, never applied (handshake.cpp)
-resend::Mode g_resend_profile = resend::Mode::Off;   // "resend_profile": the fighter profile asked for again between sets, off when missing (profile_resend_logic.hpp)
 int g_test_room_slots = 0;        // "test_room_slots": the Custom Room slots last saved as a Test Room (throw_kd.cpp), 4 bits
 uint64_t g_title_stamp = 0;
 void read_title_settings() {
@@ -3865,7 +3521,6 @@ void read_title_settings() {
     g_raw_dr = g_raw_dr_online = 0;
     g_two_pc_diag = g_two_pc_vanilla = g_hs_offline_test = false;
     g_test_room_slots = 0;
-    g_resend_profile = resend::Mode::Off;
     if (!st) return;
     std::string text = read_file(kSettings);
     if (text.compare(0, 3, "ï»¿") == 0) text.erase(0, 3);
@@ -3885,9 +3540,6 @@ void read_title_settings() {
     if (const Json* k = j.get("two_pc_diag"); k) g_two_pc_diag = (k->kind == Json::Bool && k->b) || (k->kind == Json::Number && k->as_int() == 1);
     if (const Json* k = j.get("two_pc_vanilla"); k) g_two_pc_vanilla = (k->kind == Json::Bool && k->b) || (k->kind == Json::Number && k->as_int() == 1);
     if (const Json* k = j.get("hs_offline_test"); k) g_hs_offline_test = (k->kind == Json::Bool && k->b) || (k->kind == Json::Number && k->as_int() == 1);
-    if (const Json* k = j.get("resend_profile"); k) g_resend_profile = resend::mode_of(k->kind == Json::Bool, k->b, k->s);
-    else if (const Json* o = j.get("online_outfit"); o && o->kind == Json::String && carrier::wanted_of(o->s) == carrier::kRandom)
-        g_resend_profile = resend::Mode::On;   // (Random is another outfit after each set: only a profile sent then shows it)
     if (const Json* k = j.get("test_room_slots"); k && k->kind == Json::Number) g_test_room_slots = static_cast<int>(throwkd::sanitize_slots(k->as_int()));
 }
 void write_title_setting(const char* key, const Json& v) {
@@ -3901,17 +3553,16 @@ void write_title_setting(const char* key, const Json& v) {
 
 // The row "Outfit Others See" was changed in the game (core callback, game thread): written to settings.json, applied on
 // the next tick outside Battle Settings (carriers decided again, the saves that hold a slot's carrier moved)
-void set_online_outfit(int costume) {
+void set_online_drivetech(bool on) {
     CreateDirectoryA("reframework/data/SF6_CostumeSlots_data", nullptr);
     Json v;
     v.kind = Json::String;
-    v.s = carrier::wanted_text(costume);
+    v.s = on ? "DriveTech" : "Outfit 1";
     const bool ok = write_file(kSettings, settings_with("online_outfit", v));
     if (ok) g_settings_stamp = settings_stamp();
-    logf("costumes: Outfit Others See: %s (option row)%s", v.s.c_str(), ok ? "" : ": settings.json NOT written");
-    if (costume == g_online_cos) return;
-    forget_trouble();
-    g_online_cos = costume;
+    logf("costumes: Outfit Others See: %s (option row)%s", on ? "DriveTech" : "Outfit 1", ok ? "" : ": settings.json NOT written");
+    if (on == g_online_dt) return;
+    g_online_dt = on;
     g_carrier_apply = true;
 }
 
@@ -4042,6 +3693,21 @@ bool set_ui_choices(const Json& v) {
     logf("costumes: ui_choices changed (%zu pack(s) with a choice)%s", v.obj.size(), ok ? "" : ": settings.json NOT written");
     return ok;
 }
+// "hud_choice" (hud_mods.cpp: the battle HUD mod in use, "" none)
+std::string hud_choice() {
+    std::string text = read_file(kSettings);
+    if (text.compare(0, 3, "\xEF\xBB\xBF") == 0) text.erase(0, 3);
+    Json j;
+    if (json_parse(text, j) && j.kind == Json::Object)
+        if (const Json* c = j.get("hud_choice"); c && c->kind == Json::String) return c->s;
+    return {};
+}
+void set_hud_choice(const std::string& key) {
+    Json v;
+    v.kind = Json::String;
+    v.s = key;
+    write_title_setting("hud_choice", v);
+}
 // "voice_choices" (voice_choice.cpp: a fighter's voice mod chosen in the game's Character-Specific Settings): as ui_choices
 Json voice_choices() {
     std::string text = read_file(kSettings);
@@ -4138,15 +3804,9 @@ void install_hooks() {
         hook_all(tdb->find_type("app.UIFlowGenericCharacterSetting.Param"), "WaitFlowOnEnd", pre_vr_popup_end, nullptr);
     } else logf("costumes: the battle description's costume override is missing (game update?): no alias");
     // the fighter profile sent to the server: built, sent, checked (see "the fighter profile")
-    read_title_settings();
-    g_rs_mode = g_resend_profile;
     if (auto* tdm = tdb->find_type("app.TemporarilyDataManager"))
-    {
-        if (g_rs_mode != resend::Mode::Off) resend_find();
-        hook_all(tdm, "CreatePostFighterProfileBody", pre_profile_build, post_profile);   // (pre_profile and, while it is on, the book)
-        hook_all(tdm, "UploadData", pre_profile_upload, post_profile);
-        hook_all(tdm, "InvalidCheck", pre_profile, post_profile);
-    }
+        for (const char* m : { "CreatePostFighterProfileBody", "UploadData", "InvalidCheck" })
+            hook_all(tdm, m, pre_profile, post_profile);
     auto* ms = tdb->find_type("app.UIFlowMatchingSetting.Param");
     hook_all(ms, "CreatedObject", pre_menu_open<perf::HkCosMenuCreatedObject>, nullptr);
     hook_all(ms, "ShowedObject", pre_menu_open<perf::HkCosMenuShowedObject>, nullptr);
@@ -4177,12 +3837,6 @@ void install_hooks() {
     {
         TD* ci = tdb->find_type("app.InventoryManager.ColorInventory");
         g_cl_check.add(ci ? method_of(ci, "GetColorList", 2) : nullptr, "app.InventoryManager.ColorInventory.GetColorList(Int32, Int32)");
-        // (the profile asked for again: the same check for the methods it follows, a set's begin and end are followed while it is off too)
-        for (auto& e : g_rs_ends) {
-            e.td = tdb->find_type(e.type);
-            e.end = e.td ? method_of(e.td, "onEnd", 3) : nullptr;
-            g_cl_check.add(e.end, std::string(e.type) + ".onEnd(Index, Index, FlowMap.eID)");
-        }
         g_cl_check.start("reframework/data/SF6_CostumeSlots_data/codecheck_random.txt", "costumes: Random's Color row");
         g_cl_check_started = true;
     }
@@ -4194,10 +3848,6 @@ bool busy() {
     if (g_slots.empty()) return false;
     if (!g_boot_done || g_revoke_cursor >= kStaticMin || g_color_cursor >= kColorMin) return true;
     if (g_cl_check_started && !g_cl_hooked) return true;     // Random's Color row: the code check's verdict not acted on yet
-    if (g_rs_mode != resend::Mode::Off) {                    // a fighter profile to ask for, or asked for
-        std::lock_guard lk(g_alias_mx);
-        if (g_rs.waiting() || g_rs.active(g_menu_open) || g_others_over || (g_rs_off && g_rs.idle())) return true;
-    }
     return g_nsfw_apply || g_carrier_apply || g_rand_dirty.load() || g_save_check.load();
 }
 
@@ -4234,18 +3884,6 @@ void tick(uint32_t ev) {
             logf("costumes: ColorInventory.GetColorList %s: the Random outfit's one colour keeps the game's name for it, a Random "
                  "colour draws among the colours read for the Random outfit (else Color 1) and the Color Mod's entries",
                  m ? ("refused by the code check (R18, another method enters its code: " + g_cl_check.other_label(0) + ")").c_str() : "not found");
-    }
-
-    if (g_cl_hooked && !g_rs_hooked) {
-        g_rs_hooked = true;
-        std::string told;
-        for (size_t i = 0; i < std::size(g_rs_ends); ++i) {
-            OnlineEnd& e = g_rs_ends[i];
-            const bool in = e.end && g_cl_check.unique(1 + i) && e.end->add_hook(pre_online_end, hook_post_pass, false);
-            { std::lock_guard lk(g_alias_mx); e.on = in; }
-            told += (told.empty() ? "" : ", ") + std::string(e.type) + (in ? " yes" : " NO");
-        }
-        logf("profile: the end of a set watched: %s (NO: nothing is asked after such a match, until another one ends)", told.c_str());
     }
 
     // ---- sweeps of stale ownership: a slice per frame, then never again ----
@@ -4299,25 +3937,12 @@ void tick(uint32_t ev) {
     // A fighter on screen keeps what it was built from; the files asked for with the former carrier are unloaded with it.
     if (g_carrier_apply && g_carriers_done && g_bc_done && !g_menu_open) {
         g_carrier_apply = false;
-        // Random is another outfit after each set: only a profile sent then shows it. Any other choice: as settings.json says, off when missing
-        read_title_settings();
-        if (g_resend_profile != g_rs_mode) {
-            if (g_resend_profile == resend::Mode::Off) g_rs_off = true;   // (the outfit chosen now is still sent, resend_tick)
-            else {
-                std::lock_guard lk(g_alias_mx);
-                if (g_rs_mode == resend::Mode::Off) g_rs_book = {};       // (what was sent meanwhile was not followed)
-                g_rs_mode = g_resend_profile;
-                g_rs_off = false;
-                resend_find();
-            }
-        } else g_rs_off = false;
         {
             std::lock_guard lk(g_alias_mx);
             for (int fid : g_fighters) set_carrier(fid);
         }
         logf("costumes: carriers now %s", carriers_text().c_str());
         safety_net();
-        if (g_rs_mode != resend::Mode::Off) { std::lock_guard lk(g_alias_mx); g_rs.setting_changed(GetTickCount64()); }
     }
     // The network decision again (Wael 24/11/2026): after a battle was set up from a save that held a slot number or an outfit /
     // colour the network must not hold (desc_to_net, raw_request), and when the account's ownership was read again (own_refresh)
@@ -4325,12 +3950,6 @@ void tick(uint32_t ev) {
         g_save_check = false;
         safety_net();
     }
-
-    // ---- "Outfit Others See" on Random: another outfit after an online set, before the profile is looked at ----
-    others_next();
-
-    // ---- the fighter profile asked for again, when it is on ----
-    resend_tick(ev);
 
     // ---- online alias: it works in the hooks on the fighters' files (see "Online alias"), nothing here
 
@@ -4497,10 +4116,6 @@ int random_now(int side, int fighter, int costume) {
 }
 
 } // namespace slots::costumes
-
-// The Slotsloader Manager offers Outfit 2, 3 and 4 for "online_outfit" only when the installed plugin holds this text
-// (docs/MANAGER_CONTRACT.md): an older one takes them as Outfit 1
-extern "C" __declspec(dllexport) const char SF6Slots_OthersSee[] = "SF6-OTHERS-SEE-OUTFITS-2";
 
 // Asked by the Color Mod at each Color row it fills (any thread, no game call): see random_colour above
 extern "C" __declspec(dllexport) int SF6Slots_RandomColour(int fighter, int costume, char* word, int cap) {

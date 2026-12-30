@@ -2,6 +2,24 @@
   "format": "sf6suite-notes-1",
   "releases": [
     {
+      "version": "1.80.0",
+      "date": "2026-12-30",
+      "new": [
+        "SF6 OVERDRIVE Manager: every mod you add now has its own Install button at the right of its row, and \"Install all\" at the bottom right installs the rest in one click.",
+        "SF6 OVERDRIVE Manager: a mod you already have shows Replace instead. \"Install all\" leaves it as it is.",
+        "SF6 OVERDRIVE Manager: a short tutorial at the first start, in 4 steps. To see it again: the gear > Show the tutorial."
+      ]
+    },
+    {
+      "version": "1.79.0",
+      "date": "2026-12-30",
+      "new": [
+        "Battle HUD mods: drop one on SF6 OVERDRIVE Manager and it joins the game's own HUDs in Battle Settings > Other > Battle HUD Design, with its picture. Its own Round and Fight announcements show too. Like the game's HUDs, it does not apply to Special Matches, Avatar Battles or World Tour.",
+        "SF6 OVERDRIVE Manager: a \"Battle HUD\" category for these mods.",
+        "SF6 OVERDRIVE Manager: a crash report now also says whether the mod loader was running and what it did at its last start. Nothing is sent without you."
+      ]
+    },
+    {
       "version": "1.78.7",
       "date": "2026-12-27",
       "new": [
