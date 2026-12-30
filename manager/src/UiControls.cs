@@ -321,7 +321,9 @@ namespace SlotsInstaller
         private void CoverColumnEdge(IntPtr dc)
         {
             if (!IsHandleCreated || IsDisposed) return;
-            int top = Items.Count == 0 ? 0 : GetItemRect(Items.Count - 1).Bottom, left = Columns[0].Width - 3;
+            int top, left = Columns[0].Width - 3;
+            try { top = Items.Count == 0 ? 0 : GetItemRect(Items.Count - 1).Bottom; }
+            catch (ArgumentException) { return; }   // Windows paints while a row is being added or removed: the next paint does it
             if (top >= ClientSize.Height || left < 0) return;
             using (Graphics g = dc == IntPtr.Zero ? Graphics.FromHwnd(Handle) : Graphics.FromHdc(dc)) using (Brush back = new SolidBrush(BackColor)) g.FillRectangle(back, left, Math.Max(0, top), 6, ClientSize.Height - top);
         }

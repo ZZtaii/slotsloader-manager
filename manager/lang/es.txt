@@ -2498,7 +2498,7 @@ tr: Borrar
 #     public override string DefaultAction { get { return owner.IsItemSelected(index) ? "Clear" : "Select"; } }
 # 85982229  SegmentedChoice.cs:127  
 #     public override string DefaultAction { get { return "Select"; } }
-# 85982229  UiControls.cs:561  
+# 85982229  UiControls.cs:563  
 #     public override string DefaultAction { get { return "Select"; } }
 en: Select
 tr: Seleccionar

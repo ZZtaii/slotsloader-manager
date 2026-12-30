@@ -77,9 +77,25 @@ namespace SlotsInstaller
                 Library.SaveIndex(); string file = Directory.GetFiles(cache).Single(); var records = Json.Read<LibraryIdentityCache>(file); foreach (LibraryIdentityRecord r in records.Records.Where(r => r.SourcePath.EndsWith("Night Street.zip"))) r.MiscAreas = new List<string>(); Json.Write(file, records);
                 Library.IdentityCacheDirectory = Path.Combine(root, "stage-scripts-other"); Library.IdentityCacheDirectory = cache; List<LibraryEntry> pending, names;
                 all = Library.ScanQuick(new[] { lib }, "", out pending, out names); Require(pending.Count == 1 && pending[0].Name == "Night Street", "read again: " + pending.Count); LibraryEntry copy = Library.IndexCopy(pending[0]); Library.IndexEntry(copy, ""); Library.TakeIdentity(pending[0], copy); Library.SaveIndex();
-                Require(ModCategories.IsStage(pending[0]), "the stage after it"); Library.IdentityCacheDirectory = Path.Combine(root, "stage-scripts-other"); Library.IdentityCacheDirectory = cache; Library.ScanQuick(new[] { lib }, "", out pending, out names); Require(pending.Count == 0, "read at every start: " + pending.Count);
+                Require(ModCategories.IsStage(pending[0]), "the stage after it"); PakStageScript(root); Library.IdentityCacheDirectory = Path.Combine(root, "stage-scripts-other"); Library.IdentityCacheDirectory = cache; Library.ScanQuick(new[] { lib }, "", out pending, out names); Require(pending.Count == 0, "read at every start: " + pending.Count);
             }
             finally { Library.IdentityCacheDirectory = previous; }
+        }
+
+        // The review of 30 Dec 2026: the stage of a PAK is known only after the kinds; such a mod with a script was in no tile and read at every start
+        private static void PakStageScript(string root)
+        {
+            string lib = Path.Combine(root, "pak-stage"), src = Path.Combine(root, "pak-stage-src"), index = Path.Combine(root, "pak-stage-index"), previous = Library.IdentityCacheDirectory; Func<string> saved = StageMods.LibraryGameRoot;
+            string game = StageModChecks.Game(Path.Combine(root, "pak-stage-game"), true); Directory.CreateDirectory(lib); Directory.CreateDirectory(Path.Combine(src, "reframework", "autorun")); File.WriteAllText(Path.Combine(src, "reframework", "autorun", "sign.lua"), "x");
+            PakWriter.WriteFixture(Path.Combine(src, "Arena.pak"), new List<KeyValuePair<string, byte[]>> { new KeyValuePair<string, byte[]>(StageModChecks.LevelPath, new byte[] { 1, 2, 3 }) }, 0, 0);
+            System.IO.Compression.ZipFile.CreateFromDirectory(src, Path.Combine(lib, "Arena.zip"));
+            try
+            {
+                StageMods.LibraryGameRoot = delegate { return game; }; Library.IdentityCacheDirectory = index; LibraryEntry e = Library.Scan(new[] { lib }, "").Single(); List<LibraryEntry> pending, names;
+                Require(ModCategories.IsStage(e) && !LibraryCode.Any(e) && MainForm.LibraryRowLabel(e, null).StartsWith("Stage · "), "a stage PAK with a script: " + MainForm.LibraryRowLabel(e, null) + " / " + String.Join("+", e.MiscAreas));
+                Library.SaveIndex(); Library.IdentityCacheDirectory = Path.Combine(root, "pak-stage-other"); Library.IdentityCacheDirectory = index; Library.ScanQuick(new[] { lib }, "", out pending, out names); Require(pending.Count == 0, "a stage PAK with a script is read at every start");
+            }
+            finally { Library.IdentityCacheDirectory = previous; StageMods.LibraryGameRoot = saved; }
         }
 
         // An index from before 1.0.16 has no CodeKinds: ScanQuick keeps the identity without opening the archive (the

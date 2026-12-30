@@ -28,11 +28,19 @@ namespace SlotsInstaller
             Compare(held); StateReads++; ReplaceState read = ReadJsonShared<ReplaceState>(path);
             held.Path = path; held.Stamp = stamp; held.State = read; held.Before = null; held.For = null; held.Moved = null; return read;
         }
+#if CHECKS
+        private static string Plain(object o)
+        {
+            var map = o as IDictionary<string, object>; var list = o as System.Collections.IList;
+            if (map != null) return "{" + String.Join(",", map.OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => x.Key + ":" + Plain(x.Value))) + "}";
+            return list != null ? "[" + String.Join(",", list.Cast<object>().Select(Plain)) + "]" : o == null ? "null" : o.GetType().Name + "=" + Convert.ToString(o, System.Globalization.CultureInfo.InvariantCulture);
+        }
+#endif
         private static void Compare(OneRead held)
         {
 #if CHECKS
             if (held == null || held.State == null || held.Before == null) return;
-            string now = Json.Serializer().Serialize(held.State); if (now == held.Before) return;
+            string now = Json.Serializer().Serialize(held.State); if (now == held.Before || Plain(Json.Serializer().DeserializeObject(now)) == Plain(Json.Serializer().DeserializeObject(held.Before))) return;   // (.NET can write a class's fields in another order)
             int at = 0; while (at < now.Length && at < held.Before.Length && now[at] == held.Before[at]) at++;
             Func<string, string> near = t => t.Substring(Math.Max(0, at - 120), Math.Min(t.Length - Math.Max(0, at - 120), 200));
             throw new InvalidOperationException("code inside ReadOnce changed the record: " + near(held.Before) + "  =>  " + near(now));

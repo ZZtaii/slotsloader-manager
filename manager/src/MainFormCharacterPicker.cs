@@ -140,7 +140,7 @@ namespace SlotsInstaller
             installedKind.SetBounds(0, Px(34), inside, Px(32)); installedState.SetBounds(0, Px(72), inside, Px(32));
             installedKind.Descriptions[1] = "Extra outfits and extra stages"; installedKind.Descriptions[2] = "Replacements and tool mods";
             var caption = new Label { UseMnemonic = false, Text = "CHARACTERS", Bounds = new Rectangle(0, Px(110), inside, Px(PopupTop - 110)), Font = new Font(Lang.UiFont, 8F, FontStyle.Bold), ForeColor = Palette.Muted, TextAlign = ContentAlignment.MiddleLeft };
-            characterPopupClear = Button("Clear", false, 72, delegate { ClearInstalledFilters(); installedFighters.SetSelected(new string[0], false); });
+            characterPopupClear = Button("Clear", false, 72, delegate { if (busy) return; ClearInstalledFilters(); installedFighters.SetSelected(new string[0], false); });
             characterPopupClear.Font = Palette.Small; characterPopupClear.Margin = Padding.Empty; characterPopupClear.SetBounds(inside - Px(72), 0, Px(72), Px(28));
             top.Controls.Add(show); top.Controls.Add(characterPopupClear); top.Controls.Add(installedKind); top.Controls.Add(installedState); top.Controls.Add(caption);
             installedFighters = new FighterGrid { Dock = DockStyle.Fill, Name = "installedFighters", AccessibleName = "Characters" };

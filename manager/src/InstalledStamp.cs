@@ -43,7 +43,8 @@ namespace SlotsInstaller
                 foreach (string sub in new[] { @"reframework\stage_mods" }) Folder(s, Path.Combine(gameRoot, sub), 1);
                 foreach (string sub in new[] { @"reframework\plugins", @"reframework\data\SF6_Costumes_Data", @"reframework\data\SF6_CostumeSlots_data" }) Folder(s, Path.Combine(gameRoot, sub), 0);
             }
-            foreach (string name in new[] { "replace-state.json", "archive-installs.json", "replace-settings.json", "linked-outfits.json" }) Files(s, new[] { Path.Combine(dataDir, name) });
+            foreach (string name in new[] { "replace-state.json", "archive-installs.json", "replace-settings.json", "linked-outfits.json", "loader-flags.json" }) Files(s, new[] { Path.Combine(dataDir, name) });
+            foreach (string sub in new[] { "replace-backups", "pak-backups" }) Folder(s, Path.Combine(dataDir, sub), 0);   // (a stored copy of a mod deleted by hand shows after a refresh)
             // An interrupted change or a removal to retry is work for the read itself; so is what waits for SF6 or the other manager to close
             if (File.Exists(Path.Combine(dataDir, "replace-journal.json")) || File.Exists(Path.Combine(dataDir, "replace-trash-pending.json"))) s.Append(Guid.NewGuid());
             try { s.Append(GameProcesses.Probe.IsGameRunning()).Append(GameProcesses.Probe.IsFluffyRunning()); } catch (Exception ex) { if (ex is OutOfMemoryException) throw; s.Append(Guid.NewGuid()); }
@@ -56,7 +57,8 @@ namespace SlotsInstaller
             foreach (string path in paths)
             {
                 s.Append(path).Append('=');
-                try { var file = new FileInfo(path); if (file.Exists) s.Append(file.Length).Append('@').Append(file.LastWriteTimeUtc.Ticks); else { var folder = new DirectoryInfo(path); s.Append(folder.Exists ? "folder@" + folder.LastWriteTimeUtc.Ticks : "-"); } }
+                // A folder mod: a file deep in it counts too ("Source changed")
+                try { var file = new FileInfo(path); if (file.Exists) s.Append(file.Length).Append('@').Append(file.LastWriteTimeUtc.Ticks); else s.Append(Directory.Exists(path) ? MainForm.SourceStamp(path) ?? "?" : "-"); }
                 catch (Exception ex) { if (ex is OutOfMemoryException) throw; s.Append('?'); }
                 s.Append('\n');
             }
@@ -88,7 +90,15 @@ namespace SlotsInstaller
             {
                 string stamp; try { stamp = now(); } catch (Exception ex) { Program.Log(ex); stamp = null; }   // never out of the worker thread
                 if (stamp == last) return;
-                try { BeginInvoke((MethodInvoker)delegate { if (!IsDisposed && !busy && currentPage == installedPage && installedStamp == last) ReadInstalledQuietly(); }); }
+                try
+                {
+                    BeginInvoke((MethodInvoker)delegate
+                    {
+                        if (IsDisposed || installedStamp != last) return;
+                        if (busy || currentPage != installedPage) installedStamp = null;   // something else runs or shows now: read at the next opening
+                        else ReadInstalledQuietly();
+                    });
+                }
                 catch (InvalidOperationException) { }   // the window closed meanwhile
             });
         }

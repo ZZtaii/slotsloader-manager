@@ -469,7 +469,7 @@ namespace SlotsInstaller
         {
             if (keys == null || keys.Count == 0) return;
             entry.StageIds = StageMods.Sorted((entry.StageIds ?? new List<string>()).Concat(keys));
-            if (entry.MiscAreas != null && entry.MiscAreas.Count > 0)
+            if (entry.MiscAreas != null && (entry.MiscAreas.Count > 0 || ModCategories.StageWithScript(entry)))   // 1.8: a stage PAK that brings a script had no kind yet
                 entry.MiscAreas = ModCategories.SortLabels(entry.MiscAreas.Where(l => l != ModCategories.LabelPak).Concat(new[] { ModCategories.LabelStage }));
         }
         private static List<string> CachedCodeKinds(LibraryIdentityRecord cached)
