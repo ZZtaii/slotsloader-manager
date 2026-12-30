@@ -74,6 +74,9 @@ The first two come from the user's random-outfit-fixes ZIP (made on 1.7), merged
   clothing to a npc"), then the extra ones; Outfit 1 as the start. `WorldTourMasters.cs` writes `manager_masters.json`; the loader
   (`master_prefab.hpp`, `dress_masters`) makes the master's prefab at each build. Needs Slotsloader 1.47.1.5. Tested offline with 40 real outfits of
   13 fighters, made from Outfit 1 to 5, and all 105 official ones of the 30 masters.
+- Masters that fell apart in the game (the user, 30 and 31 Dec 2026: Manon's cuffs, Ryu with the Sakura mod): a match gives an outfit its own skeleton, joint files
+  and Havok cloth, the master's prefab kept Outfit 1's. The loader writes them in now (`master_rsz.hpp`), and also makes the master of a replacement of Outfit 1
+  that stands on another fighter's skeleton, which nobody chose (`find_swapped_masters`). Both seen fixed in the game.
 - No extra stage in World Tour: it loads stage 0's files, and no battle hook runs there, so Training's extra stage stayed on.
   `pre_world_tour` (plugin `stages.cpp`) puts every stage back when World Tour starts. A precaution: World Tour's missing effects and
   sounds, the reason it was made, came from the user's own 120 fps mod.

@@ -214,7 +214,12 @@ Everything of contract 1, and:
      (its number: 1 = Outfit 2, 4 = DriveTech); a pak is then made without any extra outfit too. That fighter's World Tour master wears the outfit: its prefab
      (`product/model/npc/prefab/npc0 l/npc0<number>_00.pfb`, Outfit 1's look; the second look is left alone) is made at each
      build from the game's own, under a replacement too, by naming the files the outfit's match scene names (models, colours,
-     chains, cloth) and the joint files of the outfit it is made from. A name of another length than the prefab's (Luke's materials, some of his
+     chains, cloth), the skeleton of the fighter prefab that scene starts from (a costume can stand on another fighter's) and, part by part, the
+     joint files and the Havok cloth the match gives it: entries the master's prefab lacks are added, ones the outfit has not are taken out
+     (`master_rsz.hpp`; a prefab it cannot write again byte for byte is left with its own entries). One of the game's own outfits under a
+     replacement is read as the replacement has it. Without a choice for a fighter one case is made too: a replacement of Outfit 1 whose match
+     scene stands on another skeleton (Sakura as Ryu Outfit 1) and that brings no prefab for the master; the master is made from that scene, and
+     the fingerprint holds the replacement (`find_swapped_masters`). A name of another length than the prefab's (Luke's materials, some of his
      chains) is given as a copy of the file under a name that fits, one the game has not. The prefab is the one file written at a path of the game's for an
      outfit, and only when asked; Outfit 1 and its replacements are untouched. `outfits.json` marks the outfit
      `"world_tour_master": true`. A choice whose outfit is not in the build, or a master that cannot be made, keeps Outfit 1,
