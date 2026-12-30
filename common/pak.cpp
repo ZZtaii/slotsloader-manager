@@ -610,6 +610,18 @@ void PakWriter::cancel_update() { undo_update(); }
 bool PakWriter::commit_update() {
     if (!updated_ || spill_pak_.empty()) return true;
     const std::string up = spill_pak_ + ".undo";
+    // Linux (Wine, Proton): on Btrfs a deletion may be lost in a power cut while files flushed after it are kept, and the undo file that is back
+    // would cut the entries of textures emptied since out of the pak. A new name is on the disk once the file is flushed under it.
+    static const bool wine = GetProcAddress(GetModuleHandleA("ntdll.dll"), "wine_get_version") != nullptr;
+    if (wine && GetFileAttributesA(up.c_str()) != INVALID_FILE_ATTRIBUTES) {
+        const std::string done = up + ".done";
+        if (!MoveFileExA(up.c_str(), done.c_str(), MOVEFILE_REPLACE_EXISTING)) return false;
+        HANDLE h = CreateFileA(done.c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        const bool ok = h != INVALID_HANDLE_VALUE && FlushFileBuffers(h) != 0;
+        if (h != INVALID_HANDLE_VALUE) CloseHandle(h);
+        DeleteFileA(done.c_str());   // (left behind by a power cut, it means nothing: the next update writes over it)
+        return ok;
+    }
     return DeleteFileA(up.c_str()) != 0 || GetFileAttributesA(up.c_str()) == INVALID_FILE_ATTRIBUTES;
 }
 

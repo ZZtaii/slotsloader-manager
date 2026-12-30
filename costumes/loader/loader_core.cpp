@@ -862,6 +862,9 @@ static bool cache_guard(const std::string& path);
 static bool g_put_reading = false;
 static bool cache_virtual(const std::string& path, std::vector<uint8_t>& out);   // a hollow file of a hollow archive, from the previous pak
 static const std::string* linked_older_key(const std::string& path, const std::string& lasting);   // (with cache_virtual)
+static bool g_linux_locked = false;                           // Linux: this build has the lock it shares with the Manager (LinuxLock)
+static bool g_marks_seen = false;                             // a file emptied on Linux was read where a list, or the sparse flag, did not tell of it
+static bool linked_unlisted(const std::string& path);       // Linux: an emptied file no list names was read (below, with the linked outfits)
 static std::set<std::string> g_linked_held;   // mod ids of the linked outfits left out of this build: their outfit numbers stay theirs
 static std::set<std::string> g_noted_ids;   // files (ids) put in the pak by this build
 // A read of a file under costume_mods\.cache that failed (its archive could not give it back, the previous pak does not hold it,
@@ -990,6 +993,14 @@ static std::vector<uint8_t> read_file_long(const std::string& path) {
     CloseHandle(h);
     if (!rok || rd != data.size()) {   // a short read: not a file
         if (!cache_read_failed(path)) file_unread(path);
+        data.clear();
+    }
+    // Its own bytes say it was emptied on Linux, and nothing else did (lost lists; a copy with other dates, here or on Windows; a copy
+    // outside the outfit folders): never built from zeros. In an outfit folder the read fails as one of an emptied file does.
+    if (hollow::mark_in(data.data(), data.size())) {
+        g_marks_seen = true;
+        if (!linked_unlisted(path) || !cache_read_failed(path))
+            logf("  WARN: %s was emptied by Save space on Linux and holds no texture any more: not used. Take it from the mod again\n", path.c_str());
         data.clear();
     }
     return data;
@@ -1979,7 +1990,7 @@ static bool retire_pak(const PakInfo& op, int top_foreign, bool* kept_as_stub = 
 // 28/11): what a crash or a power cut left of them is removed. The stage loader, which runs before, has finished
 // with its own .tmp files by then.
 static void drop_temp_paks(const std::string& pak_dir) {
-    for (const char* ext : {".pak.tmp", ".pak.tmp.copy", ".pak.spill", ".pak.undo.tmp"}) {   // (<pak>.undo itself stays: pak_undo_apply)
+    for (const char* ext : {".pak.tmp", ".pak.tmp.copy", ".pak.spill", ".pak.undo.tmp", ".pak.undo.done"}) {   // (<pak>.undo itself stays: pak_undo_apply)
         WIN32_FIND_DATAA fd;
         HANDLE h = FindFirstFileA((pak_dir + "\\re_chunk_000.pak.patch_*" + ext).c_str(), &fd);
         if (h == INVALID_HANDLE_VALUE) continue;
@@ -9206,7 +9217,9 @@ static bool hollow_save(const std::string& folder, const HollowFolder& hf) {
 //    replacement installed over the game (another base pak date) does not send the build to the library;
 //  - what the pak held and no slot uses in this build is kept in the new pak (add_kept_entries);
 //  - an outfit the pak cannot give back is left out, never built from zeros, and listed for the Manager
-//    (linked_needs_restore.json), which puts its files back from the library. This loader never opens the library.
+//    (linked_needs_restore.json), which puts its files back from the library. This loader never opens the library;
+//  - Linux (Wine, Proton): the same, but a file is swapped for an emptied one (hollow::swap_hollow) after ALL its bytes were compared with
+//    the pak's, and the emptied file carries a mark (read on Windows too, for a folder that was copied there): with both lists gone it is still known, listed again and read from the pak.
 // The reading side works in every mode: the files may have been emptied before the loader left Manager mode, and their outfit
 // moved to costume_mods_nsfw since.
 struct LinkedFile { uint64_t size = 0, mtime = 0; };
@@ -9220,6 +9233,11 @@ static std::vector<std::pair<std::string, std::string>> g_linked_restore;       
 // The Slotsloader Manager looks for this text in the installed DLL: a loader without it (an older one, or one with other read rules)
 // would read the emptied files as zeros, so the Manager puts them back first. Keep it in the binary (load_linked_outfits logs it).
 static const char LINKED_MARK[] = "SF6-LINKED-OUTFITS-1:" SLOTS_RULES_TEX;
+// The same for Linux: this loader empties there, and knows a file emptied there by its mark. The Linux Manager offers the setting only then.
+static const char LINKED_LINUX_MARK[] = "SF6-LINKED-LINUX-1";
+// Linux: the emptied file before it takes the texture's name (linked_swap). In the outfit's own folder: a dot file the scan, the fingerprint
+// and the Manager pass over. A start cut short leaves it, whole and with its mark: it is nobody's texture (hollow_list_files) and goes.
+static const char LINKED_TMP[] = ".hollow.new";
 // The outfit folder keeps its own dates when a list is written in it (the Manager reads them: "changed since the last build")
 struct KeptFolderDate {
     std::wstring dir; hollow::Times t; bool ok;
@@ -9259,15 +9277,59 @@ static bool linked_split(const std::string& path, std::string& folder, std::stri
 // is no longer the one the Manager recorded (another size or date) was put there since: its own bytes decide for it too.
 static bool linked_emptied(const std::string& path, const std::string& folder, const std::string& rel) {
     const std::string fl = str_lower(folder);
+    const bool marks = hollow::on_wine() || g_marks_seen;
     if (hollow_folder(fl, folder).rel.count(rel)) {
         auto of = g_linked_files.find(fl);
+        if (hollow::on_wine()) {
+            // Linux: the bytes alone decide. A start cut short after the list was written leaves whole files in it. A file Windows emptied has
+            // no mark and shows no flag here, and a copied game folder has other dates: nothing but zeros after the head tells of it.
+            uint64_t size = 0, date = 0;
+            if (hollow::marked(hollow_w(path))) return true;
+            const LinkedFile* own = nullptr;
+            if (of != g_linked_files.end()) { auto lf = of->second.find(rel); if (lf != of->second.end()) own = &lf->second; }
+            if (!file_stat_long(path, size, date) || (own && size != own->size)) return false;
+            static std::unordered_map<std::string, bool> zeros;   // asked several times in a build, and an emptied file is read to its end for it
+            const auto known = zeros.emplace(str_lower(path) + "|" + std::to_string(size) + "|" + std::to_string(date), false);
+            if (known.second) known.first->second = hollow::rest_is_zero(hollow_w(path));
+            return known.first->second;
+        }
         if (of == g_linked_files.end()) return true;
         auto lf = of->second.find(rel);
         uint64_t sz = 0, mt = 0;
         if (lf == of->second.end() || !file_stat_long(path, sz, mt) || (lf->second.size == sz && lf->second.mtime == mt)) return true;
     }
     uint64_t sz = 0;
+    if (marks && hollow::marked(hollow_w(path))) return true;   // (Wine shows no file as sparse, nor does Windows a copy of an emptied one)
     return hollow::is_sparse(hollow_w(path), &sz) && sz > hollow::kKeepHead && hollow::tail_is_zero(hollow_w(path));
+}
+// An emptied file was read as any other: its outfit has no list any more. The folder counts as linked from here on, so that the read fails
+// as one of an emptied file does and the build starts again (linked_relist). True when the path is one of an outfit folder.
+static bool linked_unlisted(const std::string& path) {
+    const std::string& root = g_linked_root;
+    if (root.empty() || path.size() <= root.size() + 1 || _strnicmp(path.c_str(), root.c_str(), root.size()) != 0) return false;
+    size_t at = root.size() + (_strnicmp(path.c_str() + root.size(), "_nsfw", 5) == 0 ? 5 : 0);
+    auto is_sep = [&](size_t i) { return path[i] == '\\' || path[i] == '/'; };
+    if (!is_sep(at)) return false;
+    for (int part = 0; part < 2; part++) {   // <Character>, <Outfit> (not .cache, where archives are unpacked)
+        if (at + 1 < path.size() && path[at + 1] == '.') return false;
+        for (++at; at < path.size() && !is_sep(at); ++at) {}
+        if (at >= path.size()) return false;
+    }
+    std::string folder = path.substr(0, at);
+    for (auto& c : folder) if (c == '/') c = '\\';
+    const std::string low = str_lower(folder);
+    if (g_linked.count(low)) return true;
+    // (a key's path is in lower case: the names as the disk has them, for the lists and the log)
+    WIN32_FIND_DATAA fd;
+    for (size_t cut = folder.find('\\', root.size()); cut != std::string::npos;) {
+        const size_t next = folder.find('\\', cut + 1), n = (next == std::string::npos ? folder.size() : next) - cut - 1;
+        HANDLE h = FindFirstFileA(folder.substr(0, cut + 1 + n).c_str(), &fd);
+        if (h != INVALID_HANDLE_VALUE) { FindClose(h); if (strlen(fd.cFileName) == n) folder.replace(cut + 1, n, fd.cFileName); }
+        cut = next;
+    }
+    g_linked.emplace(low, folder);
+    g_linked_hollow = true;
+    return true;
 }
 static bool linked_path_emptied(const std::string& path) {
     std::string folder, rel;
@@ -9309,6 +9371,7 @@ static bool linked_source_there(const std::string& folder_lower) {
 }
 
 // The outfit folders that have one of the two lists
+static bool linked_relist(const std::string& folder_lower);
 static void load_linked_folder(const std::string& mods_dir);
 static void load_linked_outfits(const std::string& costume_mods_dir) {
     g_linked.clear(); g_linked_files.clear(); g_linked_source.clear(); g_linked_restore.clear(); g_linked_hollow = false;
@@ -9328,7 +9391,7 @@ static void load_linked_folder(const std::string& costume_mods_dir) {
         do {
             if (o.cFileName[0] == '.' || !(o.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) continue;
             const std::string dir = cd + "\\" + o.cFileName, low = str_lower(dir);
-            const bool emptied = GetFileAttributesW(hollow_w(dir + "\\.hollow").c_str()) != INVALID_FILE_ATTRIBUTES;
+            bool emptied = GetFileAttributesW(hollow_w(dir + "\\.hollow").c_str()) != INVALID_FILE_ATTRIBUTES;
             std::map<std::string, LinkedFile> files;
             LinkedSource source;
             const std::string txt = read_text_file(dir + "\\.slots-linked");   // (in every mode: it also tells a file put there since)
@@ -9357,6 +9420,12 @@ static void load_linked_folder(const std::string& costume_mods_dir) {
                 }
             if (!emptied && files.empty()) continue;
             g_linked[low] = dir;
+            if (!emptied && hollow::on_wine())   // Linux: .hollow alone was lost: found now, so that this build keeps what no slot uses
+                for (auto& f : files) if (hollow::marked(hollow_w(dir + "\\" + f.first))) { emptied = true; if (g_linux_locked) linked_relist(low); break; }
+            if (const std::wstring tmp = hollow_w(dir + "\\" + LINKED_TMP); g_linux_locked && GetFileAttributesW(tmp.c_str()) != INVALID_FILE_ATTRIBUTES) {
+                KeptFolderDate date(dir);
+                DeleteFileW(tmp.c_str());   // (left by a start that was cut short)
+            }
             if (!files.empty()) g_linked_files[low] = std::move(files);
             g_linked_source[low] = std::move(source);
             g_linked_hollow = g_linked_hollow || emptied;
@@ -9416,14 +9485,15 @@ static void hollow_list_files(const std::wstring& dir, const std::wstring& rel, 
     if (h == INVALID_HANDLE_VALUE) return;
     do {
         const std::wstring n = fd.cFileName;
-        if (n == L"." || n == L"..") continue;
+        if (n == L"." || n == L".." || (rel.empty() && w2a(n.c_str()) == LINKED_TMP)) continue;
         if (fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) continue;
         const std::wstring r = rel.empty() ? n : rel + L"\\" + n;
         if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) { hollow_list_files(dir + L"\\" + n, r, hf, out); continue; }
         std::wstring rl(r);
         for (auto& c : rl) c = (wchar_t)towlower(c);
         const uint64_t sz = (uint64_t(fd.nFileSizeHigh) << 32) | fd.nFileSizeLow;
-        if (sz > hollow::kKeepHead && ((fd.dwFileAttributes & FILE_ATTRIBUTE_SPARSE_FILE) || hf.rel.count(w2a(rl.c_str()))))
+        if (sz > hollow::kKeepHead && ((fd.dwFileAttributes & FILE_ATTRIBUTE_SPARSE_FILE) || hf.rel.count(w2a(rl.c_str()))
+                                       || (sz >= hollow::kMinSize && (hollow::on_wine() || g_marks_seen) && hollow::marked(long_w(dir + L"\\" + n)))))
             out.push_back({ r, sz });
     } while (FindNextFileW(h, &fd));
     FindClose(h);
@@ -9880,13 +9950,35 @@ static std::vector<std::pair<std::wstring, uint64_t>> linked_emptied_files(const
     }
     return out;
 }
+// Linux: files of the outfit that were emptied and that its list (.hollow) does not name, the list or both lists being lost: listed again.
+// True when some were, so that the next pass of this run reads them from the pak in place or leaves the outfit out for the Manager.
+static bool linked_relist(const std::string& folder_lower) {
+    auto own = g_linked.find(folder_lower);
+    if (!hollow::on_wine() || own == g_linked.end()) return false;
+    const std::string folder = own->second;
+    HollowFolder& hf = hollow_folder(folder_lower, folder);
+    size_t n = 0;
+    std::vector<std::pair<std::wstring, uint64_t>> files;
+    hollow_list_files(a2w_path(folder), L"", hf, files);
+    for (auto& f : files) {
+        const std::string rel = str_lower(w2a(f.first.c_str()));
+        if (!hf.rel.count(rel) && hollow::marked(hollow_w(folder + "\\" + w2a(f.first.c_str())))) { hf.rel.insert(rel); n++; }
+    }
+    if (!n) return false;
+    g_linked_hollow = true;   // (the folder may have been known by its other list only: the pak in place is needed now)
+    KeptFolderDate date(folder);
+    if (!hollow_save(folder, hf)) return false;
+    logf("  linked outfits: %s had %zu emptied textures no list named (the list was lost): listed again\n", folder.c_str(), n);
+    return true;
+}
 // Before a linked outfit is read: true when it must be left out of this build, the pak in place not giving back its emptied files
 // (or one of them could not be read in the first pass of this run)
 static bool linked_left_out(const std::string& folder) {
-    if (!g_linked_hollow || !g_linked.count(str_lower(folder))) return false;
+    const bool excluded = g_excluded_archives.count(str_lower(folder)) > 0;
+    if ((!g_linked_hollow || !g_linked.count(str_lower(folder))) && !(excluded && g_marks_seen)) return false;   // (no list, and none could be written)
     const auto files = linked_emptied_files(folder);
     if (files.empty()) return false;
-    const char* why = g_excluded_archives.count(str_lower(folder)) ? "its files could not be read" : nullptr;
+    const char* why = excluded ? "its files could not be read" : nullptr;
     for (size_t i = 0; i < files.size() && !why; i++) {
         const std::string p = folder + "\\" + w2a(files[i].first.c_str());
         uint64_t sz = 0, mt = 0;
@@ -10129,7 +10221,11 @@ static size_t add_kept_entries(PakWriter& w) {
             const std::string id = key_file_id(key, &path);
             if (id.empty() || held.count(key) || !linked_path_emptied(path)) continue;
             uint64_t sz = 0, mt = 0;
-            if (!file_stat_long(path, sz, mt) || path + "|" + std::to_string(sz) + "|" + std::to_string(mt) != id) continue;
+            if (!file_stat_long(path, sz, mt)) continue;
+            // (emptied on Linux: known by its bytes, so also in a game folder copied without its dates, here or to Windows. This build can't read it
+            // from the pak then, the Manager can: it goes by the SHA-256)
+            const std::string same = path + "|" + std::to_string(sz) + "|";
+            if (same + std::to_string(mt) != id && !(id.compare(0, same.size(), same) == 0 && (hollow::on_wine() || hollow::marked(hollow_w(path))))) continue;
             uint64_t h = 14695981039346656037ull;
             for (unsigned char c : "hollow-keep|" + key) { h ^= c; h *= 1099511628211ull; }
             if (w.find(h)) continue;
@@ -10249,10 +10345,90 @@ static size_t hollow_managed_archives(const std::function<bool(const std::string
     return arch;
 }
 
+static void costume_test_stop(const char* where);   // tests only (below, with pak_sources.tsv)
+// Linux: a file and the name it has now are on the disk. Btrfs keeps a flushed file through a power cut, but not a rename that came after
+// the flush: textures were found emptied beside a pak that still had its temporary name (seen in a test, 30 Dec 2026).
+static bool linked_flush(const std::string& path) {
+    HANDLE h = CreateFileW(hollow_w(path).c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                           OPEN_EXISTING, 0, nullptr);
+    if (h == INVALID_HANDLE_VALUE) return false;
+    const bool ok = FlushFileBuffers(h) != FALSE;
+    CloseHandle(h);
+    return ok;
+}
+// Wine shows a symbolic link to a file as that file, and a rename over it would put a file in the link's place. The path Wine gives back
+// leads through links, in Wine 9 and 10 (11 gives the name it was opened by; the Manager's launcher refuses folders with links in them).
+static bool linked_through_link(const std::string& folder, const std::string& rel) {
+    auto final_of = [](const std::string& p) {
+        std::wstring out(32768, L'\0');
+        HANDLE h = CreateFileW(hollow_w(p).c_str(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+        const DWORD n = h == INVALID_HANDLE_VALUE ? 0 : GetFinalPathNameByHandleW(h, &out[0], (DWORD)out.size(), 0);
+        if (h != INVALID_HANDLE_VALUE) CloseHandle(h);
+        out.resize(n < out.size() ? n : 0);
+        for (auto& c : out) c = (wchar_t)towlower(c);
+        return out;
+    };
+    const std::wstring dir = final_of(folder), file = final_of(folder + "\\" + rel);
+    std::wstring want = dir + L"\\" + a2w_path(rel);
+    for (auto& c : want) c = (wchar_t)towlower(c);
+    return !dir.empty() && !file.empty() && file != want;
+}
+enum class Emptied { Yes, Differs, No };
+// Linux: one file emptied, once the pak in place has given back every byte of it as it is on the disk now
+static Emptied linked_swap(PakReader& pak, const PakEntry& e, const std::string& folder, const std::string& rel, const LinkedFile& f, uint64_t& freed) {
+    const std::string path = folder + "\\" + rel;
+    if (linked_through_link(folder, rel)) return Emptied::No;
+    {
+        std::vector<uint8_t> in_pak;
+        try { in_pak = pak.read(e); } catch (const std::exception&) { return Emptied::No; }
+        if (in_pak.size() != f.size) return Emptied::Differs;
+        HANDLE h = CreateFileW(hollow_w(path).c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
+        if (h == INVALID_HANDLE_VALUE) return Emptied::No;
+        std::vector<uint8_t> part(1u << 20);
+        size_t at = 0;
+        DWORD got = 0;
+        bool read = true;
+        while ((read = ReadFile(h, part.data(), (DWORD)part.size(), &got, nullptr) != FALSE) && got > 0) {
+            if (at + got > in_pak.size() || memcmp(in_pak.data() + at, part.data(), got) != 0) { CloseHandle(h); return Emptied::Differs; }
+            at += got;
+        }
+        CloseHandle(h);
+        if (!read || at != in_pak.size()) return Emptied::No;
+    }
+    KeptFolderDate date(path.substr(0, path.find_last_of('\\')));   // a new name in the folder moves its date
+    FILETIME when;
+    when.dwLowDateTime = (DWORD)f.mtime; when.dwHighDateTime = (DWORD)(f.mtime >> 32);
+    return hollow::swap_hollow(hollow_w(path), hollow_w(folder + "\\" + LINKED_TMP), f.size, when, freed) == hollow::Swap::Done ? Emptied::Yes : Emptied::No;
+}
+
+// Linux: a file taken from the previous pak by its size and date is not read, so an emptied one that lost its lists goes unnoticed: each
+// big texture of the pak's outfits that no list names is looked at, and listed again. Before a build (linked_find_lost), so that the new
+// pak keeps those no slot uses, and after it, for the Manager, which goes by the lists.
+template <class Sources> static void linked_find_unlisted(const Sources& sources) {
+    if (!hollow::on_wine()) return;
+    std::set<std::string> again;   // outfit folders (lower case)
+    for (auto& [key, sd] : sources) {
+        std::string path, folder, rel;
+        if (key_file_id(key, &path).empty() || (uint64_t)sd.decompressed_size < hollow::kMinSize || path.find(".tex.") == std::string::npos) continue;
+        const bool known = linked_split(path, folder, rel);
+        if (known && (again.count(folder) || hollow_folder(folder, g_linked[folder]).rel.count(rel))) continue;
+        if (!hollow::marked(hollow_w(path)) || (!known && !linked_unlisted(path)) || !linked_split(path, folder, rel)) continue;
+        again.insert(folder);
+    }
+    for (auto& f : again) linked_relist(f);
+}
+
 // The same moment, Manager mode: the big textures of the linked outfits that the new pak holds are emptied in their folders
 static void empty_linked_outfits(const std::vector<std::pair<std::string, PakWriter::SourceData>>& sources, const std::string& pak_path) {
+    linked_find_unlisted(sources);
     if (!g_manager_mode || !g_hollow_on || g_linked_files.empty()) return;
-    if (!hollow::supported(hollow_w(g_linked_root))) {
+    const bool wine = hollow::on_wine();
+    if (wine && !g_linux_locked) {
+        logf("  linked outfits (%s): the lock shared with the Slotsloader Manager was not free (or its file could not be made), nothing emptied "
+             "by this build\n", LINKED_LINUX_MARK);
+        return;
+    }
+    if (!wine && !hollow::supported(hollow_w(g_linked_root))) {
         logf("  linked outfits: the volume cannot make sparse files, nothing emptied\n");
         return;
     }
@@ -10260,6 +10436,7 @@ static void empty_linked_outfits(const std::vector<std::pair<std::string, PakWri
     const std::string rules = std::string("|r=") + RULES_TEX;
     std::map<std::string, std::vector<std::pair<std::string, PakWriter::SourceData>>> found;   // outfit folder (lower case) -> rel
     std::map<std::string, std::vector<std::string>> todo;
+    std::unordered_map<std::string, PakEntry> entry;   // Linux: "<folder>\\<rel>" (lower case) -> where the pak has it
     size_t already = 0, files = 0, failed = 0, other = 0, gone = 0;
     uint64_t freed = 0;
     for (auto& [key, sd] : sources) {
@@ -10297,6 +10474,20 @@ static void empty_linked_outfits(const std::vector<std::pair<std::string, PakWri
             try { in_pak = pak.read_head(e, here.size()); } catch (const std::exception&) {}
             if (got == 0 || in_pak != here || !file_stat_long(g_linked[low] + "\\" + rel, sz, mt) || (uint64_t)sd.decompressed_size != sz) { other++; continue; }
             todo[low].push_back(rel);
+            if (wine) entry[low + "\\" + rel] = e;
+        }
+    }
+    if (wine && !todo.empty()) {
+        const std::string& first = g_linked[todo.begin()->first];
+        KeptFolderDate date(first);
+        if (!hollow::makes_holes(hollow_w(first + "\\" + LINKED_TMP))) {
+            logf("  linked outfits (%s): the drive has no room to try, or its format can't leave a part of a file empty (exFAT, FAT, NTFS): "
+                 "nothing emptied\n", LINKED_LINUX_MARK);
+            return;
+        }
+        if (!linked_flush(pak_path) || !linked_flush(g_game_dir + "\\reframework\\data\\SF6_Costumes_Data\\pak_sources.tsv")) {
+            logf("  linked outfits (%s): the pak or its list could not be written out to the disk, nothing emptied\n", LINKED_LINUX_MARK);
+            return;
         }
     }
     for (auto& [low, rels] : todo) {
@@ -10304,25 +10495,33 @@ static void empty_linked_outfits(const std::vector<std::pair<std::string, PakWri
         KeptFolderDate date(folder);
         HollowFolder& hf = hollow_folder(low, folder);
         for (auto& r : rels) hf.rel.insert(r);
-        if (!hollow_save(folder, hf)) {   // the list first, on the disk: a crash then leaves whole files that are listed, never the other way
+        if (!hollow_save(folder, hf) || (wine && !linked_flush(folder + "\\.hollow"))) {   // the list first, on the disk: a crash then leaves whole files that are listed, never the other way
             for (auto& r : rels) hf.rel.erase(r);
             failed += rels.size();
             continue;
         }
+        if (wine) costume_test_stop("listed");
         bool undone = false;
         for (auto& r : rels) {
             uint64_t got = 0;
             const std::wstring p = hollow_w(folder + "\\" + r);
+            if (wine) {
+                const Emptied e = linked_swap(pak, entry[low + "\\" + r], folder, r, g_linked_files[low][r], got);
+                if (e == Emptied::Yes) { files++; freed += got; costume_test_stop("emptied1"); continue; }
+                if (e == Emptied::Differs) other++; else failed++;
+                hf.rel.erase(r); undone = true;   // (swapped whole or not at all: its bytes are still there)
+                continue;
+            }
             if (hollow::hollow_file(p, got)) { files++; freed += got; }
             else { failed++; if (!hollow::tail_is_zero(p)) { hf.rel.erase(r); undone = true; } }   // (its bytes are still there: not listed)
         }
         if (undone) hollow_save(folder, hf);
     }
     const std::string more = (failed ? ", " + std::to_string(failed) + " could not be" : "")
-        + (other ? ", " + std::to_string(other) + " left whole (the pak has them repaired)" : "")
+        + (other ? ", " + std::to_string(other) + (wine ? " left whole (the pak has other bytes)" : " left whole (the pak has them repaired)") : "")
         + (gone ? ", " + std::to_string(gone) + " outfits left whole (their mod is not in the library as it was)" : "");
     logf("  linked outfits (%s): %zu textures of %zu outfits emptied (%.1f MB given back to the disk), %zu already empty%s (%.0f ms)\n",
-         LINKED_MARK, files, todo.size(), freed / 1048576.0, already, more.c_str(),
+         wine ? LINKED_LINUX_MARK : LINKED_MARK, files, todo.size(), freed / 1048576.0, already, more.c_str(),
          std::chrono::duration<double, std::milli>(std::chrono::high_resolution_clock::now() - t0).count());
 }
 
@@ -17354,6 +17553,11 @@ static void scan_mods_root(const std::string& base_dir, bool nsfw, ScanOutputs& 
             process_units(units, rel, o);
         }
 
+        // (emptied files moved up here from their outfit's folder: the pak does not know them by this path)
+        if (has_direct_natives && g_excluded_archives.count(str_lower(char_dir + "\\natives"))) {
+            logf("  WARN: %s\\natives holds textures emptied by Save space, moved out of their outfit's folder: left out of this build\n", char_dir.c_str());
+            has_direct_natives = false;
+        }
         // A mod unpacked straight into the character folder (no costume sub-folder)
         if (has_direct_natives || !direct_paks.empty()) {
             build_progress::report("outfits.scan", scan_done++, scan_total);
@@ -18088,7 +18292,8 @@ static std::string prev_sources_path(const std::string& sources_path) {
 }
 
 // Tests only: SF6_COSTUME_TEST_STOP=list|live ends the process there, as a crash or a power cut would (list: the new pak's list
-// saved, the pak not live yet; live: the new pak renamed in place, the old ones and the registry not done yet)
+// saved, the pak not live yet; live: the new pak renamed in place, the old ones and the registry not done yet; Linux, linked outfits:
+// listed: the list of what is to be emptied saved, nothing emptied yet; emptied1: one file emptied)
 static void costume_test_stop(const char* where) {
     char v[16];
     const DWORD n = GetEnvironmentVariableA("SF6_COSTUME_TEST_STOP", v, sizeof v);
@@ -18183,6 +18388,19 @@ static void linked_keys_here(std::unordered_map<std::string, PakWriter::SourceDa
         all.insert(std::move(node));
     }
     if (!moved.empty()) logf("  the game folder was at another path at the last build: %zu files of its list looked up here\n", moved.size());
+}
+
+// Linux, before a build: the outfits of the pak in place whose emptied files no list names any more (linked_find_unlisted)
+static void linked_find_lost(const std::string& sources_path) {
+    if (!hollow::on_wine() || !g_linux_locked) return;
+    for (const std::string& file : { sources_path, prev_sources_path(sources_path) }) {
+        std::string header;
+        const std::vector<std::string> f = pak_sources_fields(file, &header);
+        std::unordered_map<std::string, PakWriter::SourceData> all;
+        if (f.size() != 5 || f[0] != PAK_SOURCES_FORMAT || !load_pak_sources(file, header, all)) continue;
+        linked_keys_here(all);
+        linked_find_unlisted(all);
+    }
 }
 
 static void load_previous_for_hollow(const std::string& game_dir, const std::string& base_path, const std::string& sources_path,
@@ -18732,13 +18950,55 @@ static void refresh_costume_slots_ini(const std::string& game_dir) {
     log_close();
 }
 
+// Linux: the Manager runs in Wine's prefix of its own, the game in Proton's, and a named mutex (Local\\SF6_SlotsLoader_paks) is known in one
+// prefix only. A lock on a file is Linux's own (fcntl), so both see it: this loader holds it from before it reads the outfits' lists until the
+// build is over, the Manager while it changes outfits. One byte of an empty file, gone with the process that has it.
+struct LinuxLock {
+    HANDLE h = INVALID_HANDLE_VALUE;
+    bool held = false, busy = false;
+    void take(const std::string& game_dir, DWORD wait_ms) {
+        h = CreateFileW(hollow_w(game_dir + "\\reframework\\data\\SF6_Costumes_Data\\linux_outfits.lock").c_str(), GENERIC_READ | GENERIC_WRITE,
+                        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (h == INVALID_HANDLE_VALUE) return;
+        for (const ULONGLONG t0 = GetTickCount64();;) {
+            OVERLAPPED at{};
+            held = LockFileEx(h, LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, &at) != FALSE;
+            busy = !held && (GetLastError() == ERROR_LOCK_VIOLATION || GetLastError() == ERROR_IO_PENDING);
+            if (held || !busy || GetTickCount64() - t0 >= wait_ms) return;
+            Sleep(100);
+        }
+    }
+    void release() { if (h != INVALID_HANDLE_VALUE) CloseHandle(h); h = INVALID_HANDLE_VALUE; held = busy = false; }
+};
+static LinuxLock g_linux_lock;
+void costume_loader_release_lock() {
+    g_linux_lock.release();
+    g_linux_locked = false;
+}
+static const DWORD kLinuxLockWait = 20000;   // the game has no window yet: longer than that it starts with the pak in place
+
 // A read of an unpacked file that fails (the disk is full again, a lock, a hollow file nobody can give back) never becomes an
 // empty entry of the pak: the archive concerned is left out and the build starts again without it (twice at most), the rest
 // builds. "A mod that cannot be built" is listed in overdrive_needs_reinstall.json when the Manager installed it.
+static bool hollow_present(const std::string& game_dir);
 int costume_loader_run(const wchar_t* game_dir_w, const wchar_t* base_pak_override) {
     g_excluded_archives.clear();
     if (const std::string gd = w2a(game_dir_w); !gd.empty()) log_rotate(gd);
     g_excluded_paks.clear();
+    LinuxLock& linux_lock = g_linux_lock;
+    struct Release { ~Release() { costume_loader_release_lock(); } } release;
+    costume_loader_release_lock();
+    if (const std::string gd = hollow::on_wine() ? w2a(game_dir_w) : std::string(); !gd.empty()) {
+        linux_lock.take(gd, kLinuxLockWait);
+        g_linux_locked = linux_lock.held;
+        if (linux_lock.busy && hollow_present(gd)) {   // as costume_loader_skip_unlocked does on Windows
+            log_open(gd);
+            logf("The Slotsloader Manager is changing outfits (or another build is running) and outfits here have emptied files: no build at this "
+                 "start, the pak in place stays; the next start builds\n");
+            log_close();
+            return 2;   // (the game takes no notice; for a program that asked for a build it is none)
+        }
+    }
     int rc = 0;
     for (int pass = 0; pass < 3; pass++) {
         try { rc = costume_loader_run_once(game_dir_w, base_pak_override); }
@@ -19462,6 +19722,7 @@ static int costume_loader_run_once(const wchar_t* game_dir_w, const wchar_t* bas
     // The Manager's installed archives, the ones already hollow, and the previous pak (a hollow file is read from it)
     load_managed_archives(game_dir, registry_dir);
     load_linked_outfits(costume_mods_dir);
+    linked_find_lost(registry_dir + "\\" + PAK_SOURCES_FILE);
     load_previous_for_hollow(game_dir, base_path, registry_dir + "\\" + PAK_SOURCES_FILE, our_paks);
     bcache_open(game_dir, registry_dir, costume_mods_dir, base_path, tsv_path, meta_path, mod_paks, has_loose);
     struct BcacheClose { ~BcacheClose() { bcache::close(); } } bcache_close;   // (saved by a build that completes)
@@ -20116,6 +20377,7 @@ static int costume_loader_run_once(const wchar_t* game_dir_w, const wchar_t* bas
         for (auto& f : g_read_failed_folders) {
             auto ar = g_cache_archive.find(f);
             if (ar != g_cache_archive.end() && g_excluded_archives.insert(str_lower(ar->second)).second) added = true;
+            if (g_linked.count(f) && linked_relist(f)) { added = true; continue; }          // (its lost list is back: read again with it)
             if (g_linked.count(f) && g_excluded_archives.insert(f).second) added = true;   // (a linked outfit: by its folder)
         }
         g_prev_pak.reset();
