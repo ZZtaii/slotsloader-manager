@@ -8,7 +8,7 @@ if exist "%VSWHERE%" for /f "usebackq delims=" %%i in (`"%VSWHERE%" -latest -pro
 call "%VSDIR%\VC\Auxiliary\Build\vcvars64.bat" >nul 2>&1
 cd /d "%~dp0\.."
 if not exist ..\..\build\sorter_tests mkdir ..\..\build\sorter_tests
-cl /nologo /utf-8 /std:c++17 /EHa /O2 /MT /W3 /D_CRT_SECURE_NO_WARNINGS /DNOMINMAX /I ..\..\common /I ..\..\common\third_party /Fo..\..\build\sorter_tests\ /Fe..\..\build\sorter_tests\crash_report_net_test.exe tests\crash_report_net_test.cpp crash_report.cpp ..\..\common\third_party\miniz.c /link /nologo ws2_32.lib winhttp.lib bcrypt.lib dxgi.lib shell32.lib version.lib advapi32.lib ole32.lib user32.lib
+cl /nologo /utf-8 /std:c++20 /EHa /O2 /MT /W3 /D_CRT_SECURE_NO_WARNINGS /DNOMINMAX /external:I ..\..\colormod\third_party /external:W0 /I ..\..\common /I ..\..\common\third_party /Fo..\..\build\sorter_tests\ /Fe..\..\build\sorter_tests\crash_report_net_test.exe tests\crash_report_net_test.cpp crash_report.cpp ..\..\updater\src\update_pe.cpp ..\..\updater\src\update_fs.cpp ..\..\updater\src\update_logic.cpp ..\..\common\third_party\miniz.c /link /nologo ws2_32.lib winhttp.lib bcrypt.lib dxgi.lib shell32.lib version.lib advapi32.lib ole32.lib user32.lib
 if errorlevel 1 exit /b 1
 cd /d "%~dp0\..\..\..\build\sorter_tests"
 .\crash_report_net_test.exe
