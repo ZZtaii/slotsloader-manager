@@ -194,7 +194,23 @@ namespace SlotsInstaller
         // Its own bytes say it: sparse, and zeros up to its end (hollow::tail_is_zero)
         private static bool LooksEmptied(string file)
         {
-            if ((File.GetAttributes(file) & FileAttributes.SparseFile) == 0) return false;
+            if ((File.GetAttributes(file) & FileAttributes.SparseFile) != 0 && ZeroTail(file)) return true;
+            // A game folder that was copied here from Linux. Slotsloader knows such a file by the mark too, and leaves the outfit out
+            try { return MarkedOnLinux(file); } catch (Exception ex) { if (!(ex is IOException || ex is UnauthorizedAccessException)) throw; return false; }
+        }
+        // Emptied on Linux, where it isn't a sparse file: after the head it says so, with its size (hollow::marked)
+        internal static bool MarkedOnLinux(string file)
+        {
+            using (var s = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+            {
+                if (s.Length < MinSize) return false;
+                byte[] want = Encoding.ASCII.GetBytes("SF6-EMPTIED-1|" + s.Length.ToString(CultureInfo.InvariantCulture) + "\n"), have = new byte[want.Length]; s.Position = KeptHead; int read = 0;
+                while (read < have.Length) { int n = s.Read(have, read, have.Length - read); if (n <= 0) return false; read += n; }
+                return have.SequenceEqual(want);
+            }
+        }
+        private static bool ZeroTail(string file)
+        {
             using (var s = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
             {
                 if (s.Length <= KeptHead) return false;
@@ -531,35 +547,38 @@ namespace SlotsInstaller
             internal int Count { get { return files.Count; } }
 
             // The pak a list names, or null
-            internal static string PakOf(string gameRoot, string list)
+            // (anyDate: in a game folder that was copied the pak has another one)
+            internal static string PakOf(string gameRoot, string list, bool anyDate = false)
             {
                 if (!File.Exists(list)) return null;
                 string header; using (var r = new StreamReader(new FileStream(list, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete), Bytes)) header = r.ReadLine();
                 string[] f = (header ?? "").Split('\t');
                 if (f.Length != 5 || f[0] != "sf6-pak-sources-2") return null;
                 foreach (string p in Directory.EnumerateFiles(gameRoot, "re_chunk_000.pak.patch_*.pak"))
-                    if (new FileInfo(p).Length.ToString(CultureInfo.InvariantCulture) == f[3] && Time(p).ToString(CultureInfo.InvariantCulture) == f[4]) return p;
+                    if (new FileInfo(p).Length.ToString(CultureInfo.InvariantCulture) == f[3] && (anyDate || Time(p).ToString(CultureInfo.InvariantCulture) == f[4])) return p;
                 return null;
             }
-            internal static string ListInPlace(string gameRoot, out string pak)
+            internal static string ListInPlace(string gameRoot, out string pak, bool anyDate = false)
             {
                 pak = null;
                 if (String.IsNullOrEmpty(gameRoot) || !Directory.Exists(gameRoot)) return null;
                 string list = Path.Combine(gameRoot, SourcesRelative);
-                foreach (string l in new[] { list, list.Substring(0, list.Length - 4) + ".prev.tsv" }) { pak = PakOf(gameRoot, l); if (pak != null) return l; }
+                foreach (string l in new[] { list, list.Substring(0, list.Length - 4) + ".prev.tsv" }) { pak = PakOf(gameRoot, l, anyDate); if (pak != null) return l; }
                 return null;
             }
+            internal bool Exact;   // the list names the pak by its date too. Else a file is in it only when its bytes there have the recorded SHA-256 (Read)
             internal static PakMap Load(string gameRoot)
             {
                 try
                 {
-                    string pak, list = ListInPlace(gameRoot, out pak);
+                    string pak, list = ListInPlace(gameRoot, out pak); bool exact = list != null;
+                    if (!exact) list = ListInPlace(gameRoot, out pak, true);
                     if (list == null) return null;
                     string now = list + "|" + new FileInfo(list).Length + "|" + Time(list) + "|" + pak + "|" + Time(pak);
                     lock (gate)
                     {
                         if (last != null && last.stamp == now) return last;
-                        var map = new PakMap { pak = pak, stamp = now };
+                        var map = new PakMap { pak = pak, stamp = now, Exact = exact };
                         using (var r = new StreamReader(new FileStream(list, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 20), Bytes))
                         {
                             r.ReadLine(); string line;
@@ -586,12 +605,41 @@ namespace SlotsInstaller
                 for (int i = 0; i < b.Length; i++) if (b[i] >= 'A' && b[i] <= 'Z') b[i] += 32;
                 return Bytes.GetString(b) + "|" + f.Size.ToString(CultureInfo.InvariantCulture) + "|" + f.Time.ToString(CultureInfo.InvariantCulture);
             }
-            internal bool Holds(string place, LinkedFile f) { return files.ContainsKey(Key(place, f)); }
+            // A game folder that was copied has other dates: then the files of the same path below natives\ and the same size are tried, and the
+            // SHA-256 decides (Read). The index is made at the first miss.
+            private Dictionary<string, List<Place>> byTail;
+            private static string Tail(string path, string size) { int n = path.IndexOf("\\natives\\", StringComparison.Ordinal); return n < 0 ? "" : path.Substring(n + 1) + "|" + size; }
+            private List<Place> SameTail(LinkedFile f)
+            {
+                lock (files)
+                {
+                    List<Place> same;
+                    if (byTail == null)
+                    {
+                        byTail = new Dictionary<string, List<Place>>(StringComparer.Ordinal);
+                        foreach (KeyValuePair<string, Place> e in files) { string[] k = e.Key.Split('|'); string n = Tail(k[0], k[1]); if (n.Length == 0) continue; if (!byTail.TryGetValue(n, out same)) byTail[n] = same = new List<Place>(); same.Add(e.Value); }
+                    }
+                    return byTail.TryGetValue(Tail("\\" + f.Path.Replace('/', '\\').ToLowerInvariant(), f.Size.ToString(CultureInfo.InvariantCulture)), out same) ? same : new List<Place>();
+                }
+            }
+            internal bool Holds(string place, LinkedFile f)
+            {
+                if (Exact && files.ContainsKey(Key(place, f))) return true;
+                try { return !String.IsNullOrEmpty(f.Sha) && Read(place, f) != null; } catch (Exception ex) { if (!(ex is IOException || ex is UnauthorizedAccessException)) throw; Program.Log(ex); return false; }
+            }
             // The file's bytes, or null: not in the pak, or not the recorded bytes (never handed out then). Throws when the pak
             // could not be read: it may well have them.
             internal byte[] Read(string place, LinkedFile f)
             {
-                Place p; if (!files.TryGetValue(Key(place, f), out p) || p.Full != f.Size || p.Size <= 0 || p.Size > Int32.MaxValue - 64) return null;
+                Place p; bool known = files.TryGetValue(Key(place, f), out p); byte[] data = known ? Read(p, f) : null;
+                if (data != null) return data;
+                var tried = new HashSet<long>(); if (known) tried.Add(p.Offset);
+                foreach (Place q in SameTail(f)) if (tried.Add(q.Offset) && (data = Read(q, f)) != null) return data;
+                return null;
+            }
+            private byte[] Read(Place p, LinkedFile f)
+            {
+                if (p.Full != f.Size || p.Size <= 0 || p.Size > Int32.MaxValue - 64) return null;
                 try
                 {
                     var raw = new byte[p.Size]; int read = 0;
@@ -782,13 +830,14 @@ namespace SlotsInstaller
                 var work = new List<KeyValuePair<string, string>>();
                 foreach (string folder in folders)
                 {
-                    InstallManifest m = Installer.ReadManaged(folder); LinkedList list = ReadList(folder); bool emptied = File.Exists(Path.Combine(folder, EmptiedName));
+                    InstallManifest m = Installer.ReadManaged(folder); LinkedList list = ReadList(folder); bool left = leftOut.Contains(RelativeOf(folder).Replace('\\', '/')), emptied = File.Exists(Path.Combine(folder, EmptiedName));
+                    if (!emptied && left) try { emptied = Emptied(folder, list).Count > 0; } catch (Exception ex) { if (!(ex is IOException || ex is UnauthorizedAccessException)) throw; Program.Log(ex); }   // copied from Linux without that list
                     string source = m == null ? null : m.SourcePath, stamp = String.IsNullOrEmpty(source) ? null : MainForm.SourceStamp(source), why = null;
                     if (set == false) why = "off";   // turned off, not finished then
                     else if (list != null && ((stamp == null && DriveThere(source)) || (stamp != null && libraries != null && !InLibrary(source, libraries)))) why = "gone";
                     else if (list != null && stamp != null && stamp != list.Stamp) why = "changed";
                     else if (emptied && reads == false) why = "old";
-                    else if (emptied && reads == true && (!listed || leftOut.Contains(RelativeOf(folder).Replace('\\', '/')))) why = "lost";
+                    else if (emptied && reads == true && (!listed || left)) why = "lost";
                     else if (list != null && stamp != null && !String.Equals(list.Source, source, StringComparison.Ordinal)) why = "moved";
                     if (why != null && !gaveUp.Contains(folder + "|" + why + "|" + stamp)) work.Add(new KeyValuePair<string, string>(folder, why + "|" + stamp));
                 }
@@ -861,12 +910,12 @@ namespace SlotsInstaller
         {
             string root = Path.Combine(gameRoot, "reframework", "costume_mods"); string pak;
             List<string> folders = EmptiedFolders(root); if (folders.Count == 0) return;
-            bool listed = PakMap.ListInPlace(gameRoot, out pak) != null; var only = new List<string>();
+            bool exact = PakMap.ListInPlace(gameRoot, out pak) != null, listed = exact || PakMap.Load(gameRoot) != null; var only = new List<string>();
             foreach (string folder in folders)
             {
                 if (listed)
                     try { MakeWhole(folder, null, null, true); continue; }
-                    catch (LostException ex) { Program.Log(ex); continue; }   // the pak doesn't have them either
+                    catch (LostException ex) { Program.Log(ex); if (exact) continue; }   // the pak doesn't have them either
                     catch (IOException ex) { Program.Log(ex); }
                 LinkedList list = ReadList(folder); InstallManifest m = Installer.ReadManaged(folder);
                 if (InLibraryAsListed(m, list) && Emptied(folder, list).All(list.Files.ContainsKey)) continue;
@@ -889,7 +938,8 @@ namespace SlotsInstaller
             {
                 LinkedFile f = null; if (list != null) list.Files.TryGetValue(e, out f);
                 string file = Safety.Under(folder, e);
-                if ((library && f != null) || (pak != null && pak.Holds(RelativeOf(folder), new LinkedFile { Path = e, Size = new FileInfo(file).Length, Time = Time(file) }))) set.Add(e);
+                string sha = null; if (f != null) sha = f.Sha.ToLowerInvariant(); else if (m != null && m.Sha256 != null) sha = m.Sha256.Where(k => k.Key.Equals(e, StringComparison.OrdinalIgnoreCase)).Select(k => k.Value.ToLowerInvariant()).FirstOrDefault();
+                if ((library && f != null) || (pak != null && pak.Holds(RelativeOf(folder), new LinkedFile { Path = e, Sha = sha, Size = new FileInfo(file).Length, Time = Time(file) }))) set.Add(e);
             }
             return set;
         }

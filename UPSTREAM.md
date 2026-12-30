@@ -34,6 +34,9 @@ built from the source here, which is v1.78.7 plus these changes that are **not i
 - Extra stages (same loader): the hook goes in when the first stage loads instead of after 20 s (`stage_redirect.cpp` `g_stage_loads`), and the game's own
   files under a mod that replaces the stage (`stage_loader.cpp` `replaced_stage_files`), and every stage plain in World Tour (plugin `stages.cpp`
   `pre_world_tour`). All are of use to the suite.
+- Save space on Linux (`SF6-LINKED-LINUX-1`, next loader, 30 Dec 2026): under Wine and Proton a big texture is swapped for a small file with a mark
+  and a hole, and a lock file is shared with the Manager. `common/hollow_file.hpp`, `common/pak.cpp` (`commit_update`), `loader_core.cpp` (`linked_*`,
+  `LinuxLock`), `loader_core.hpp`, `proxy/slots_proxy.cpp`, test `common/tests/hollow_linux_test.cpp`. Not tried in SF6 on Linux yet.
 - World Tour masters (`SF6-WORLD-TOUR-MASTER-2`, next loader): `costumes/loader/master_prefab.hpp` (new) and `load_manager_masters`, `dress_masters` in
   `loader_core.cpp`. Manager mode only.
 - File properties for `amd_ags_x64.dll`: `proxy/slots_proxy.rc` and its two lines in `build.bat`. They must never describe the
@@ -50,7 +53,7 @@ The sync treats v1.78.7 as done (a carried build: the approved pre-release's tag
 release is synced as always, with `dependencies.json` moving to it in its pull request.
 
 The paths in [.github/upstream-paths.txt](.github/upstream-paths.txt) are byte for byte that commit, except
-`costumes/loader/loader_core.cpp`, `patch.cpp`, `patch.hpp`, `common/pak.cpp`, `pak.hpp`, `stages/loader/vfx_mods.cpp`, `vfx_mods.hpp`,
+`costumes/loader/loader_core.cpp`, `loader_core.hpp`, `patch.cpp`, `patch.hpp`, `common/pak.cpp`, `pak.hpp`, `hollow_file.hpp`, `proxy/slots_proxy.cpp`, `stages/loader/vfx_mods.cpp`, `vfx_mods.hpp`,
 `docs/MANAGER_CONTRACT.md`, `build.bat` and the added `proxy/slots_proxy.rc` (above):
 
 - the Slots Loader: `costumes/`, `plugin/`, `common/`, `proxy/`, `stages/`, `updater/`, `tools/`, `packaging/`,

@@ -380,6 +380,35 @@ bytes from the pak in place. The pak's entries are the same as without the list.
 - A moved game folder changes nothing: the pak's list is read by the path after `reframework\costume_mods\`.
 - When the pak is gone and only left out outfits remain, `registry.json` keeps its slots (their numbers) and no possession.
 
+Under Wine and Proton (Linux, 30 Dec 2026) the same lists hold, and the emptying differs:
+
+- A file cannot be emptied in place there. The loader writes `.hollow.new` in the outfit's folder (the first 64 KiB, then the text
+  `SF6-EMPTIED-1|<size>` and a line end, then a hole up to the same size, the same dates), checks it, and renames it over the
+  texture. The texture is whole or emptied at every moment. A left over `.hollow.new` holds nothing of the user's: no build takes it
+  for a texture, and the next one deletes it.
+- That text is how an emptied file is known when the lists are lost. No size, date or attribute tells it from a whole one there. The
+  loader looks for lost lists before a build too, so that the new pak keeps the bytes of textures no slot uses.
+- A file `.hollow` names is emptied when it has that text, or when nothing but zeros comes after its head (emptied by Windows). Its date
+  doesn't matter: a copied game folder has others. With another date the outfit is left out, and the pak keeps the bytes for the Manager.
+  A black texture of the user's looks the same: the Manager puts nothing over a file without that text whose head isn't the original's,
+  and takes it out of `.hollow`.
+- Before the swap, every byte of the texture is compared with the pak in place, and the pak, `pak_sources.tsv` and `.hollow` are flushed.
+- The loader tries a 1 MiB file first. On a drive that gives it real space (exFAT, FAT) nothing is emptied. A texture that is
+  read-only, a link, or has a second name (hard link) stays whole.
+- `SF6_Costumes_Data/linux_outfits.lock`: byte 0 is locked (`LockFileEx`, exclusive) by the loader for its whole run and by the
+  Manager while it puts files back, changes lists or asks for a build; when the setting is turned off, from the first texture to the
+  last list. SF6 and the Manager are in two Wine prefixes there, and a named mutex is known in one. The loader waits 20 s for it.
+  Still held then: with emptied files in place nothing is built at that start, else that build empties nothing. The file itself stays.
+  The stage pass runs before it is taken, so on Linux only the game may start a build.
+- `<pak>.undo` is renamed to `<pak>.undo.done` and flushed before it is deleted (Btrfs may lose a deletion in a power cut). A left
+  over `.undo.done` means nothing.
+- The mark is read on Windows too, by the loader and the Manager, when nothing else tells of an emptied file (a folder copied there from
+  Linux): the outfit is left out and named in `linked_needs_restore.json`. Outside the outfit folders such a file is not used.
+- The two prefixes may have other ANSI code pages, and a copied folder has other dates. When `pak_sources.tsv` has no line for a file, the
+  Manager looks for the same path below `natives` and the same size, and takes the bytes whose SHA-256 is the recorded one.
+- A loader that empties there has the text `SF6-LINKED-LINUX-1` in `amd_ags_x64.dll`. An older one with
+  `SF6-LINKED-OUTFITS-1:` reads emptied files by their lists and empties nothing.
+
 In Manager mode the header of `pak_sources.tsv` names the game's paks by what the build asked of them, not by the base pak's
 date: a Replace original install or uninstall changes that date, and the next build no longer reads every outfit again.
 

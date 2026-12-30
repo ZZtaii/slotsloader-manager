@@ -170,10 +170,32 @@ namespace SlotsInstaller
                 check("a new Manager starts with it on: not one that is updated, not beside outfits that are there already; a choice stays", NewManager);
                 check("update-rollback to a Manager from before this: whole first, else refused; one that knows it leaves them", OlderManager);
                 check("only mods in the libraries; renamed there, the list follows; no longer in one: whole again", Outside);
+                check("emptied on Linux, then copied here with other dates: known by the mark, put back from the pak, and the pak stays while it has the only copy", CopiedFromLinux);
             }
             finally { GameProcesses.Probe = probe; Installer.MaterialReference = null; OutfitLinks.DataDirForTests = null; }
             File.WriteAllLines(Path.Combine(root, "report.txt"), report); foreach (string l in report) Console.WriteLine(l);
             return failures == 0 ? 0 : 1;
+        }
+
+        // What a copy of a file emptied on Linux is: every byte there, another date
+        private static void Copied(string folder)
+        {
+            foreach (string path in new[] { Albd, Nrrc })
+            {
+                string file = Path.Combine(folder, path.Replace('/', '\\')); byte[] b = File.ReadAllBytes(file); Array.Clear(b, (int)OutfitLinks.KeptHead, b.Length - (int)OutfitLinks.KeptHead);
+                byte[] m = Encoding.ASCII.GetBytes("SF6-EMPTIED-1|" + b.Length + "\n"); m.CopyTo(b, (int)OutfitLinks.KeptHead);
+                File.Delete(file); File.WriteAllBytes(file, b); File.SetLastWriteTimeUtc(file, new DateTime(2026, 1, 2, 3, 4, 5, DateTimeKind.Utc));
+            }
+        }
+        private static bool Recorded(Game g, string name) { return Installer.CheckInstalledHealth(g.Outfit(name), g.Costumes).Errors.Count == 0 && Whole(g.Folder(name)); }
+        private static void CopiedFromLinux(Game g)
+        {
+            string mod = Mod(g, "Red Dress", 1); Installer.Install(Plan(mod), g.Costumes, "Juri", "Red", "", false); Require(Build(g) == 2, "two emptied"); Copied(g.Folder("Red")); foreach (PatchPak k in LoaderCostumePak.Generated(g.Root)) File.SetLastWriteTimeUtc(k.Path, new DateTime(2026, 1, 2, 3, 4, 5, DateTimeKind.Utc)); File.Move(mod, mod + ".away"); File.WriteAllText(Path.Combine(g.Library, "another.txt"), "x");
+            Require(OutfitLinks.Emptied(g.Folder("Red")).Count == 2, "taken for real textures: " + OutfitLinks.Emptied(g.Folder("Red")).Count); Require(Installer.CheckInstalledHealth(g.Outfit("Red"), g.Costumes).Errors.Count == 0, "the health check: the pak has them");
+            OutfitLinks.FreeSpaceForTests = p => 1000; bool stays = false; try { LoaderCostumePak.Remove(g.Root); } catch (IOException) { stays = true; } OutfitLinks.FreeSpaceForTests = null; Require(stays && LoaderCostumePak.Generated(g.Root).Count > 0, "the pak went with the only copy");
+            // Slotsloader leaves it out and names it; its own list may have been lost in the copy
+            File.Delete(Path.Combine(g.Folder("Red"), OutfitLinks.EmptiedName)); File.WriteAllText(Path.Combine(g.Root, OutfitLinks.RestoreRelative), "{\"outfits\":[{\"source\":\"Juri/Red\",\"why\":\"x\"}]}"); File.Move(mod + ".away", mod);
+            string said = OutfitLinks.Refresh(g.Costumes, ""); Require(Recorded(g, "Red") && OutfitLinks.Emptied(g.Folder("Red")).Count == 0, "not the recorded bytes: " + said);
         }
 
         private static void Listed(Game g)
