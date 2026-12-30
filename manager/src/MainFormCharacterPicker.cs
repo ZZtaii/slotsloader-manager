@@ -22,7 +22,7 @@ namespace SlotsInstaller
 
         private Control BuildInstalledCharacterPicker()
         {
-            installedCharacterButton = new PickerButton { Width = 170, Height = 30, Margin = new Padding(0, 0, 8, 0), Name = "installedCharacterButton", AccessibleName = "Character filter" };
+            installedCharacterButton = new PickerButton { Width = 180, Height = 30, Margin = new Padding(0, 0, 8, 0), Name = "installedCharacterButton", AccessibleName = "Installed filters" };
             // The press that closed the open popup (Closing, AppClicked over this button) must not reopen it on release.
             // Decided per click: every press takes the flag, so it can never swallow a later click.
             installedCharacterButton.MouseDown += delegate { suppressCharacterClick = characterPopupClosedByButton; characterPopupClosedByButton = false; };
@@ -49,9 +49,15 @@ namespace SlotsInstaller
         {
             if (installedCharacterButton == null) return;
             List<string> names = InstalledCharacterFilter.ToList();
-            installedCharacterButton.Text = names.Count == 0 ? "All characters" : names.Count == 1 ? names[0] : names[0] + " + " + (names.Count - 1);
-            installedCharacterButton.Active = names.Count > 0;
-            installedCharacterButton.AccessibleDescription = names.Count == 0 ? "All characters" : String.Join(", ", names);
+            // 1.8: "Filters", or what is chosen: "Extra · Disabled · Ingrid + 1".
+            var chosen = new List<string>();
+            if (installedKind != null && installedKind.SelectedIndex > 0) chosen.Add(Lang.T(InstalledKindLabels[installedKind.SelectedIndex]));
+            if (installedState != null && installedState.SelectedIndex > 0) chosen.Add(Lang.T(InstalledStateLabels[installedState.SelectedIndex]));
+            if (names.Count > 0) chosen.Add(names.Count == 1 ? names[0] : names[0] + " + " + (names.Count - 1));
+            installedCharacterButton.Text = chosen.Count == 0 ? Lang.T("Filters") : String.Join(" · ", chosen);
+            installedCharacterButton.Active = chosen.Count > 0;
+            installedCharacterButton.AccessibleDescription = chosen.Count == 0 ? "Everything installed" : String.Join(", ", chosen.Take(chosen.Count - (names.Count > 0 ? 1 : 0)).Concat(names));
+            if (characterPopupClear != null) characterPopupClear.Enabled = chosen.Count > 0;
         }
 
         // A click on the button while the popup is open first auto-closes it (an outside click), then reaches the
@@ -75,11 +81,13 @@ namespace SlotsInstaller
                 if (card.Portrait != null && !installedFighters.Cards.Any(c => c.Code == card.Code && c.Portrait != null)) installedFighters.SetPortrait(card.Code, (Bitmap)card.Portrait.Clone(), card.PortraitNote);
             installedFighters.SetCounts(InstalledCharacterCounts());
             installedFighters.SetSelected(installedCharacters.Select(CodeOfFighter).Where(c => c != null), false);
-            characterPopupClear.Enabled = installedCharacters.Count > 0;
-            int width = Px(720), gridHeight = Math.Min(Px(560), installedFighters.HeightFor(width - Px(16)));
+            characterPopupClear.Enabled = InstalledFiltersSet;
+            // Never taller than what the screen has under the button; the portraits scroll.
+            int above = Px(PopupTop + 16), under = Screen.FromControl(installedCharacterButton).WorkingArea.Bottom - installedCharacterButton.PointToScreen(new Point(0, installedCharacterButton.Height)).Y - Px(12);
+            int width = Px(720), gridHeight = Math.Min(Math.Max(Px(200), Math.Min(Px(560), under - above)), installedFighters.HeightFor(width - Px(16)));
             if (installedFighters.Size != new Size(width - Px(16), gridHeight)) installedFighters.Size = new Size(width - Px(16), gridHeight);
             var host = (ToolStripControlHost)characterPopup.Items[0];
-            Size panel = new Size(width, gridHeight + Px(52));
+            Size panel = new Size(width, gridHeight + above);
             if (host.Control.Size != panel) { host.Control.Size = panel; host.Size = panel; }
         }
 
@@ -121,21 +129,25 @@ namespace SlotsInstaller
             characterWarmTimer.Start();
         }
 
+        private const int PopupTop = 138;   // the two rows of choices and the captions above the portraits
         private void EnsureCharacterPopup()
         {
             if (characterPopup != null) return;
             var panel = new Panel { BackColor = Palette.Surface, Padding = new Padding(Px(8)), Name = "characterPopupPanel" };
-            var top = new Panel { Dock = DockStyle.Top, Height = Px(36) };
-            var caption = new Label { UseMnemonic = false, Text = "CHARACTERS", Dock = DockStyle.Fill, Font = new Font(Lang.UiFont, 8F, FontStyle.Bold), ForeColor = Palette.Muted, TextAlign = ContentAlignment.MiddleLeft };
-            characterPopupClear = Button("Clear", false, 72, delegate { SetInstalledCharacters(new string[0]); installedFighters.SetSelected(new string[0], false); characterPopupClear.Enabled = false; });
-            characterPopupClear.Dock = DockStyle.Right; characterPopupClear.Font = Palette.Small; characterPopupClear.Margin = Padding.Empty; characterPopupClear.Height = Px(28); characterPopupClear.Width = Px(72);
-            top.Controls.Add(caption); top.Controls.Add(characterPopupClear);
+            var top = new Panel { Dock = DockStyle.Top, Height = Px(PopupTop) };
+            var show = new Label { UseMnemonic = false, Text = "SHOW", Bounds = new Rectangle(0, 0, Px(300), Px(32)), Font = new Font(Lang.UiFont, 8F, FontStyle.Bold), ForeColor = Palette.Muted, TextAlign = ContentAlignment.MiddleLeft };
+            int inside = Px(720 - 16);
+            installedKind.SetBounds(0, Px(34), inside, Px(32)); installedState.SetBounds(0, Px(72), inside, Px(32));
+            installedKind.Descriptions[1] = "Extra outfits and extra stages"; installedKind.Descriptions[2] = "Replacements and tool mods";
+            var caption = new Label { UseMnemonic = false, Text = "CHARACTERS", Bounds = new Rectangle(0, Px(110), inside, Px(PopupTop - 110)), Font = new Font(Lang.UiFont, 8F, FontStyle.Bold), ForeColor = Palette.Muted, TextAlign = ContentAlignment.MiddleLeft };
+            characterPopupClear = Button("Clear", false, 72, delegate { ClearInstalledFilters(); installedFighters.SetSelected(new string[0], false); });
+            characterPopupClear.Font = Palette.Small; characterPopupClear.Margin = Padding.Empty; characterPopupClear.SetBounds(inside - Px(72), 0, Px(72), Px(28));
+            top.Controls.Add(show); top.Controls.Add(characterPopupClear); top.Controls.Add(installedKind); top.Controls.Add(installedState); top.Controls.Add(caption);
             installedFighters = new FighterGrid { Dock = DockStyle.Fill, Name = "installedFighters", AccessibleName = "Characters" };
             installedFighters.SelectionChanged += delegate
             {
                 var names = installedFighters.Selected.Select(code => { string n; return Characters.ByCode.TryGetValue(code, out n) ? n : FighterPortraits.DisplayName(code); });
                 SetInstalledCharacters(names);
-                characterPopupClear.Enabled = installedCharacters.Count > 0;
             };
             panel.Controls.Add(installedFighters); panel.Controls.Add(top); installedFighters.BringToFront();
             var host = new ToolStripControlHost(panel) { AutoSize = false, Margin = Padding.Empty, Padding = Padding.Empty };

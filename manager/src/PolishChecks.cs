@@ -70,6 +70,7 @@ namespace SlotsInstaller
                         form.Close();
                     }
                     StartChecks.Run(root, report);   // 1.8
+                    ToolbarChecks.Controls(report);   // 1.8
                 }
                 report.Add("ALL PASS");
                 File.WriteAllLines(Path.Combine(root, "polish-checks.txt"), report);
@@ -337,6 +338,7 @@ namespace SlotsInstaller
                 { Keys.Control | Keys.O, ShortcutAction.OpenArchive }, { Keys.Control | Keys.Shift | Keys.O, ShortcutAction.OpenFolder },
                 { Keys.Control | Keys.Shift | Keys.F, ShortcutAction.ToggleFilters }, { Keys.Tab, ShortcutAction.SwitchMode },   // 1.0.1: Tab flips INSTALL AS in the Mod library
                 { Keys.Control | Keys.Shift | Keys.N, ShortcutAction.ToggleNames },   // 1.0.6: mod names / file names in the Mod library
+                { Keys.Control | Keys.Shift | Keys.C, ShortcutAction.CopyPath },   // 1.8
                 { Keys.F1, ShortcutAction.HelpPage } };   // 1.0.11: Help
             Require(Shortcuts.All.Length == expected.Count && Shortcuts.All.All(s => expected.ContainsKey(s.Keys) && expected[s.Keys] == s.Action), "Shortcut table differs from the documented mapping.");
             Require(Enum.GetNames(typeof(ShortcutAction)).All(n => n.Replace("InstalledPage", "").IndexOf("Install", StringComparison.OrdinalIgnoreCase) < 0 &&n.IndexOf("Remove", StringComparison.OrdinalIgnoreCase) < 0 && n.IndexOf("Delete", StringComparison.OrdinalIgnoreCase) < 0), "A shortcut can install, uninstall or remove.");
@@ -352,6 +354,22 @@ namespace SlotsInstaller
                     Require(form.RunShortcut(ShortcutAction.SwitchMode) && form.IsReplaceMode == before, "A second Tab did not switch INSTALL AS back.");
                     report.Add("PASS: Tab switches INSTALL AS in the Mod library and back.");
                 }
+            }
+            // 1.8: Ctrl+Shift+C copies the selected mods' paths (the real clipboard is left alone).
+            {
+                Action<string> realCopy = MainForm.CopyText; string copied = null; MainForm.CopyText = delegate(string text) { copied = text; };
+                ListView mods = Get<ListView>(form, "modList"); var selected = mods.SelectedItems.Cast<ListViewItem>().ToList(); var added = new List<ListViewItem>();
+                WaitIdle(form); Set(form, "busy", true);   // the made-up mods are selected, not opened
+                try
+                {
+                    foreach (ListViewItem i in selected) i.Selected = false;
+                    foreach (string path in new[] { @"C:\my mods\One.zip", @"C:\my mods\Two" }) { var item = new ListViewItem("path check") { Tag = new LibraryEntry { SourcePath = path, Name = "path check" } }; mods.Items.Add(item); added.Add(item); }
+                    added[0].Selected = true; Application.DoEvents(); Set(form, "busy", false); Require(form.RunShortcut(ShortcutAction.CopyPath) && copied == @"C:\my mods\One.zip" && Get<Label>(form, "statusText").Text == "Path copied.", "Ctrl+Shift+C copied " + copied + ", status " + Get<Label>(form, "statusText").Text);
+                    Set(form, "selectingMod", true); added[0].Selected = added[1].Selected = true; Set(form, "selectingMod", false);   // as with Ctrl held
+                    Require(form.RunShortcut(ShortcutAction.CopyPath) && copied == @"C:\my mods\One.zip" + Environment.NewLine + @"C:\my mods\Two", "Ctrl+Shift+C with two mods copied " + copied);
+                }
+                finally { MainForm.CopyText = realCopy; foreach (ListViewItem i in added) { i.Selected = false; mods.Items.Remove(i); } foreach (ListViewItem i in selected) i.Selected = true; Application.DoEvents(); Set(form, "busy", false); }
+                report.Add("PASS: Ctrl+Shift+C copies the selected mod's full path, several one per line (1.8).");
             }
             Panel library = Get<Panel>(form, "libraryPage"), installed = Get<Panel>(form, "installedPage"), settings = Get<Panel>(form, "settingsPage");
             MethodInfo process = typeof(MainForm).GetMethod("ProcessCmdKey", PrivateInstance);
@@ -424,7 +442,7 @@ namespace SlotsInstaller
             var title = Get<ClampedLabel>(form, "installedTitle");
             int line; using (Graphics g = title.CreateGraphics()) line = TextRenderer.MeasureText(g, "Ag", title.Font).Height;
             Require(title.Height <= line * 2 + title.Padding.Vertical + 2 && title.Height >= line, "Installed title is not limited to two lines: " + title.Height + " vs line " + line);
-            Require(Get<ChipStrip>(form, "installedChips").Chips.Any(c => c.Text == "Juri") && Get<ChipStrip>(form, "installedChips").Chips.Any(c => c.Text == "Manual"), "Installed chips omit character or managed state.");
+            Require(Get<ChipStrip>(form, "installedChips").Chips.Any(c => c.Text == "Juri") && Get<ChipStrip>(form, "installedChips").Chips.Any(c => c.Text == "Installed elsewhere"), "Installed chips omit character or managed state.");
             Require(Get<Panel>(form, "installedPathRow").Visible && Get<Label>(form, "installedDetail").Text == manual.Folder, "Installed path row is missing.");
             manualItem.Selected = false; managedItem.Selected = true; Application.DoEvents();
             visible = buttons.Where(b => b.Visible).ToArray();
@@ -677,17 +695,23 @@ namespace SlotsInstaller
                     Require(over.Bottom <= icon.Top && over.Bottom > icon.Top - 20 && seen.Contains(over), "a hover of the status bar at " + over + ", icon " + icon + ", window " + window);
                     Require(under.Top >= button.Bottom && under.Left == button.Left && seen.Contains(under), "a hover at " + under + ", button " + button);
                 }
-            var found = new List<string>();
+            var found = new List<string>(); var blinks = new List<string>();   // 1.8: a hover that repaints a control without changing it (HoverChecks.cs)
+            Action hovers = delegate { blinks.AddRange(HoverChecks.Findings(form).Where(f => f.EndsWith("nothing changes"))); };
             foreach (string page in new[] { "libraryPage", "installedPage", "settingsPage" })
             {
                 FieldInfo field = typeof(MainForm).GetField(page, PrivateInstance);
                 if (field == null) continue;
                 Call(form, "ShowPage", field.GetValue(form)); Application.DoEvents();
-                found.AddRange(UiAudit.ToolTipFindings(form));
+                found.AddRange(UiAudit.ToolTipFindings(form)); hovers();
             }
             Call(form, "ShowSettingsTab", true); Application.DoEvents(); found.AddRange(UiAudit.ToolTipFindings(form));
             Call(form, "ShowLoaderTab"); Application.DoEvents(); found.AddRange(UiAudit.ToolTipFindings(form));
             Call(form, "ShowSettingsTab", false); Call(form, "ShowPage", typeof(MainForm).GetField("libraryPage", PrivateInstance).GetValue(form)); Application.DoEvents();
+            // 1.8 (the user: "do we have these issues when changing tabs too"): while a tab changes, nothing of the page is drawn; then all of it, once
+            var settings = Get<Panel>(form, "settingsPage"); Call(form, "ShowPage", settings); Application.DoEvents(); var early = new List<string>(); bool changing = false; PaintEventHandler painted = delegate { if (changing) early.Add("painted half way"); };
+            settings.Paint += painted; try { OneRepaint.Do(settings, delegate { changing = true; Call(form, "ShowSettingsTab", true); settings.Refresh(); Application.DoEvents(); changing = false; }); } finally { settings.Paint -= painted; }
+            Require(early.Count == 0 && Get<Panel>(form, "settingsReplacePanel").Visible, "a Settings tab change shows in steps: " + early.Count); Call(form, "ShowSettingsTab", false); Application.DoEvents();
+            Require(blinks.Count == 0, "flicker under the mouse: " + String.Join("; ", blinks.Distinct()));
             Require(found.Count == 0, "tooltips in the window: " + String.Join("; ", found.Distinct()));
             report.Add("PASS: no tooltips (2.4.0), the few hovers in the app's theme: " + scanned + " method bodies scanned for ToolTip / ToolTipText; every page and Settings tab of the window has no ToolTip, list, tree or menu tooltip.");
         }

@@ -551,7 +551,7 @@ namespace SlotsInstaller
                 Require(list.ClientRectangle.IntersectsWith(gray.Bounds) && list.ClientRectangle.IntersectsWith(green.Bounds), context + ": rail colors are not in the scroll viewport.");
                 gray.Selected = true;
                 Require(((BufferedModList)list).SuppressIdleHover && !list.HotTracking && !list.HoverSelection && !list.ShowItemToolTips, context + ": library hover is not fully disabled.");
-                Require(!((BufferedModList)ControlField<ListView>(form,"installedList")).SuppressIdleHover && !((BufferedModList)ControlField<ListView>(form,"fileList")).SuppressIdleHover, context + ": library hover policy leaked into other lists.");
+                Require(((BufferedModList)ControlField<ListView>(form,"installedList")).SuppressIdleHover && ((BufferedModList)ControlField<ListView>(form,"fileList")).SuppressIdleHover, context + ": a list repaints under the mouse.");
                 int moves=0,hovers=0;
                 MouseEventHandler onMove=delegate {moves++;}; EventHandler onHover=delegate {hovers++;};
                 list.MouseMove+=onMove; list.MouseHover+=onHover;

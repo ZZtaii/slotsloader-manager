@@ -76,7 +76,6 @@ namespace SlotsInstaller
                         results.Add("PASS: Installed search matches like the library: aki = A.K.I (outfit by character, replacement by its costume folder), cam = Cammy, name words, aki, c3; clearing restores every row.");                        results.Add("PASS: Installed search has the library's × (Clear search; hidden while empty, clears, scaled, text stops before it) and Esc clears it.");
                     }
                     CheckAligned(Get<PaddedTextField>(form,"installedSearch"),Get<PickerButton>(form,"installedCharacterButton"),"Installed search and character",results);   // 1.0.1: the portrait picker button
-                    CheckAligned(Get<PickerButton>(form,"installedCharacterButton"),Get<DarkCombo>(form,"installedState"),"Installed filters",results);
                     Save(form,outputDirectory,"installed-fields");
                     Show(form,"settingsPage");
                     typeof(MainForm).GetMethod("LoadSettingsFields",PrivateInstance).Invoke(form,null);

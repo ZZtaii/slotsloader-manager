@@ -39,6 +39,7 @@ namespace SlotsInstaller
                     Set(form,"installed",Installer.ListInstalled(config.CostumeRoot));Call(form,"FillInstalled");
                     Call(form,"ShowPage",Get<Panel>(form,"installedPage"));
                     var list=Get<ListView>(form,"installedList");
+                    ToolbarChecks.Installed(form,report);
                     Console.WriteLine("Fixture window ready; exercising native selection.");
                     Require(list.MultiSelect && list.Items.Count==5,"Installed list did not enable native multiselect or fixture discovery.");
                     ClickRow(list,0,0);ClickRow(list,2,8);
@@ -57,13 +58,14 @@ namespace SlotsInstaller
                     // 2.5.4: Clear also puts the character/outfit/type filters back to All; with only a filter set it is enabled.
                     {
                         // 1.0.1: the character filter is the portrait picker (a set of names), the type filter a segmented toggle.
-                        var stateFilter=Get<ComboBox>(form,"installedState");var kindFilter=Get<SegmentedChoice>(form,"installedKind");var clear=Get<Button>(form,"clearInstalledSelectionButton");int all=list.Items.Count;
+                        var stateFilter=Get<SegmentedChoice>(form,"installedState");var kindFilter=Get<SegmentedChoice>(form,"installedKind");var clear=Get<Button>(form,"clearInstalledSelectionButton");int all=list.Items.Count;
                         Func<int> characters=delegate { return ((System.Collections.Generic.IEnumerable<string>)typeof(MainForm).GetProperty("InstalledCharacterFilter",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic).GetValue(form,null)).Count(); };
                         Require(!clear.Enabled,"Clear enabled with nothing to clear.");
-                        Call(form,"SetInstalledCharacters",(object)new[]{"Juri"});stateFilter.SelectedItem="Enabled";kindFilter.Choose(1);Application.DoEvents();
+                        Call(form,"SetInstalledCharacters",(object)new[]{"Juri"});stateFilter.Choose(1);kindFilter.Choose(1);Application.DoEvents();
                         Require(clear.Enabled && list.SelectedItems.Count==0,"Clear not enabled for set filters.");
+                        var picker=Get<PickerButton>(form,"installedCharacterButton");Require(picker.Active && picker.Text=="Extra · Enabled · Juri","The Filters button does not say what is chosen: "+picker.Text);
                         clear.PerformClick();Application.DoEvents();
-                        Require(characters()==0 && stateFilter.SelectedIndex==0 && kindFilter.SelectedIndex==0 && list.Items.Count==all && !clear.Enabled,"Clear did not reset the filters: "+characters()+"/"+stateFilter.SelectedIndex+"/"+kindFilter.SelectedIndex+", rows "+list.Items.Count+" of "+all);
+                        Require(characters()==0 && stateFilter.SelectedIndex==0 && kindFilter.SelectedIndex==0 && picker.Text=="Filters" && !picker.Active && list.Items.Count==all && !clear.Enabled,"Clear did not reset the filters: "+picker.Text+" "+characters()+"/"+stateFilter.SelectedIndex+"/"+kindFilter.SelectedIndex+", rows "+list.Items.Count+" of "+all);
                         report.Add("PASS: Clear also resets the character, outfit and type filters (2.5.4).");
                     }
                     var search=Get<PaddedTextField>(form,"installedSearch");search.Text="A Manual";Application.DoEvents();
@@ -223,6 +225,7 @@ namespace SlotsInstaller
                 act("add",no);Require(Rows(manager).EndsWith("|[Replacements and tool mods]|Cammy Alt|Cammy Colors|") && status()=="Added 1 mod to “Saturday”.","Add mods: "+Rows(manager)+" "+status());
                 act("remove",new[]{"Cammy Colors","Goth Juri"});Require(Rows(manager).EndsWith("|[Replacements and tool mods]|Cammy Alt|") && !Rows(manager).Contains("Goth Juri") && status()=="Removed 2 mods from the preset.","Remove: "+Rows(manager)+" "+status());
                 act("undo",no);Require(Rows(manager).Contains("|Goth Juri (") && Rows(manager).EndsWith("|Cammy Alt|Cammy Colors|"),"Undo of a removal: "+Rows(manager));
+                List<string> blinks=HoverChecks.Findings(manager).Where(x=>x.EndsWith("nothing changes")).ToList();Require(blinks.Count==0,"the presets window flickers under the mouse: "+String.Join("; ",blinks));   // the user, 1.8
                 var contents=Get<BufferedModList>(manager,"contents");Rectangle cross=PresetRows.CrossBounds(contents,contents.Items[contents.Items.Count-1].Bounds);int at=((cross.Top+cross.Height/2)<<16)|(cross.Left+cross.Width/2);
                 contents.EnsureVisible(contents.Items.Count-1);PostMessage(contents.Handle,0x201,new IntPtr(1),new IntPtr(at));PostMessage(contents.Handle,0x202,IntPtr.Zero,new IntPtr(at));Application.DoEvents();WaitIdle(manager);
                 Require(Rows(manager).EndsWith("|[Replacements and tool mods]|Cammy Alt|"),"The row's × : "+Rows(manager));

@@ -65,13 +65,16 @@ namespace SlotsInstaller
         private bool leftoverTestPending;
         private ToolStatus toolStatus = new ToolStatus();
         private SegmentedChoice installedKind;   // 1.0.1: All · Extra · Installed (extra outfits / everything in the game folder)
-        internal static readonly string[] InstalledKinds = { "All", "Extra", "Installed" };
+        internal static readonly string[] InstalledKinds = { "All", "Extra", "Installed" }, InstalledKindLabels = { "All", "Extra", "Replacements" };
+        internal static readonly string[] InstalledStates = { "All outfits", "Enabled", "Disabled" }, InstalledStateLabels = { "On and off", "Enabled", "Disabled" };   // the first names are what view-settings.json keeps
+        private string InstalledStateFilter { get { return installedState == null ? InstalledStates[0] : InstalledStates[installedState.SelectedIndex]; } }
         private string InstalledKindFilter { get { return installedKind == null ? "All" : InstalledKinds[installedKind.SelectedIndex]; } }
         private Panel gameBanner;
         private FlatButton bannerRemovePak;   // 2.4.0
         private FlatButton bannerShowMod;     // 1.0.18: selects the mod a missing-copy notice names
         private Label gameBannerText;
         private FlatButton bannerKeep;   // 1.0.22: Keep changes (ReplaceEngine.KeepsChanges)
+        private FlatButton settingsReapplyButton;
         private FlatButton bannerReapply, bannerRestore, bannerLoader, bannerPak, moveUpButton, moveDownButton;
         private List<GameModRow> gameRows = new List<GameModRow>();
         private GameFilesStatus gameStatus = new GameFilesStatus();
@@ -108,7 +111,7 @@ namespace SlotsInstaller
             var tools = new FlowLayoutPanel { Dock = DockStyle.Right, Width = 270, FlowDirection = FlowDirection.RightToLeft, WrapContents = false, Padding = new Padding(0, 2, 0, 0), Margin = Padding.Empty };
             launchButton = Button("Launch SF6", false, 118, delegate { LaunchGame(); });
             launchButton.Height = 32; launchButton.Font = Palette.Small; launchButton.Margin = new Padding(8, 0, 0, 0);
-            gameStateLabel = new Label { UseMnemonic = false, Width = 140, Height = 32, TextAlign = ContentAlignment.MiddleRight, Font = Palette.Small, ForeColor = Palette.Muted, Text = "Game closed", Margin = Padding.Empty };
+            gameStateLabel = new MarkLabel { UseMnemonic = false, Width = 140, Height = 32, TextAlign = ContentAlignment.MiddleRight, Font = Palette.Small, ForeColor = Palette.Muted, Text = "Game closed", Margin = Padding.Empty };
             gameStateLabel.MouseEnter += delegate { ShowRunningPath(); };
             tools.Controls.Add(launchButton); tools.Controls.Add(gameStateLabel);
             gameTimer = new System.Windows.Forms.Timer { Interval = 1500 };
@@ -242,6 +245,7 @@ namespace SlotsInstaller
         internal void UpdateModeUi()
         {
             if (modePanel == null) return;
+            UpdateGuide();   // the start page's two cards (MainFormStart.cs)
             modeToggle.SelectedIndex = IsReplaceMode ? 1 : 0;
             // 25 Nov 2026: a stage mod's first side is Extra stage (MainFormStages.cs).
             if (stageInfo != null && package != null) modeToggle.SetOption(0, StageModeLabel, StageModeDescription);
@@ -628,9 +632,13 @@ namespace SlotsInstaller
             var result = new GameRowsResult();
             if (!Directory.Exists(config.GameRoot)) return result;
             ReplaceEngine engine = Engine();
+            using (ReplaceEngine.ReadOnce()) return LoadGameRows(allowRecovery, engine, result);   // 1.8 (ReplaceReadOnce.cs)
+        }
+        private GameRowsResult LoadGameRows(bool allowRecovery, ReplaceEngine engine, GameRowsResult result)
+        {
             try
             {
-                if (allowRecovery && engine.JournalPending && !GameProcesses.Probe.IsGameRunning() && !GameProcesses.Probe.IsFluffyRunning()) result.Recovery = engine.Recover(true);
+                if (allowRecovery && engine.JournalPending && !GameProcesses.Probe.IsGameRunning() && !GameProcesses.Probe.IsFluffyRunning()) using (ReplaceEngine.ReadFresh()) result.Recovery = engine.Recover(true);
             }
             catch (Exception ex) { Program.Log(ex); result.Recovery = ex.Message; }
             // 2.1.0: after the app folder was moved, the corrected Data paths are saved once (Data records only).
@@ -660,7 +668,7 @@ namespace SlotsInstaller
                 try
                 {
                     if (!GameProcesses.Probe.IsGameRunning() && !GameProcesses.Probe.IsFluffyRunning())
-                        using (engine.Lock()) { string gaps = ReplaceEngine.GapText(engine.FillPatchGaps()); if (gaps.Length > 0) result.Recovery = String.IsNullOrEmpty(result.Recovery) ? gaps : result.Recovery + " " + gaps; }
+                        using (ReplaceEngine.ReadFresh()) using (engine.Lock()) { string gaps = ReplaceEngine.GapText(engine.FillPatchGaps()); if (gaps.Length > 0) result.Recovery = String.IsNullOrEmpty(result.Recovery) ? gaps : result.Recovery + " " + gaps; }
                 }
                 catch (Exception ex) { Program.Log(ex); }
             }
@@ -832,8 +840,8 @@ namespace SlotsInstaller
             rows = InstalledKindFilter == "Extra" ? rows.Where(r => r.Stage != null) : InstalledKindFilter == "Installed" ? rows.Where(r => r.Stage == null) : rows;
             if (!searchQuery.Empty) rows = rows.Where(r => GameRowMatchesSearch(searchQuery, r));
             if (installedCharacters.Count > 0) rows = rows.Where(r => r.Mod != null && installedCharacters.Any(who => (r.Mod.Affects ?? "").IndexOf(who, StringComparison.OrdinalIgnoreCase) >= 0));
-            string state = installedState == null ? "" : Convert.ToString(installedState.SelectedItem);
-            rows = rows.Where(r => state == "Enabled" ? (r.Mod == null || r.Mod.Enabled) : state == "Disabled" ? (r.Mod != null && !r.Mod.Enabled) : state == "Managed" ? r.Mod != null : state == "Manual" ? r.Mod == null : true);
+            string state = InstalledStateFilter;
+            rows = rows.Where(r => state == "Enabled" ? (r.Mod == null || r.Mod.Enabled) : state == "Disabled" ? (r.Mod != null && !r.Mod.Enabled) : true);
             return leftovers.Concat(rows);
         }
         private bool ShowOutfitRows { get { return InstalledKindFilter != "Installed"; } }
@@ -1311,10 +1319,10 @@ namespace SlotsInstaller
         {
             settingsGeneralParts = generalParts;
             var row = new Panel { Dock = DockStyle.Top, Height = 34, Padding = new Padding(0, 0, 0, 4) };
-            settingsGeneralTab = Button("General", false, 96, delegate { ShowSettingsTab(false); });
-            settingsReplaceTab = Button("Game files & replacements", false, 210, delegate { ShowSettingsTab(true); });
-            settingsAboutTab = Button("About", false, 84, delegate { ShowAboutTab(); });   // 2.5.9 (MainFormSupport.cs)
-            settingsLoaderTab = Button("Slotsloader", false, 110, delegate { ShowLoaderTab(); });   // 13 Nov 2026 (MainFormLoaderTab.cs): the loader's options, and the update settings (no Updates tab any more)
+            settingsGeneralTab = Button("General", false, 96, delegate { OneRepaint.Do(settingsPage, delegate { ShowSettingsTab(false); }); });
+            settingsReplaceTab = Button("Game files & replacements", false, 210, delegate { OneRepaint.Do(settingsPage, delegate { ShowSettingsTab(true); }); });
+            settingsAboutTab = Button("About", false, 84, delegate { OneRepaint.Do(settingsPage, ShowAboutTab); });   // 2.5.9 (MainFormSupport.cs)
+            settingsLoaderTab = Button("Slotsloader", false, 110, delegate { OneRepaint.Do(settingsPage, ShowLoaderTab); });   // 13 Nov 2026 (MainFormLoaderTab.cs): the loader's options, and the update settings (no Updates tab any more)
             foreach (FlatButton b in new[] { settingsAboutTab, settingsLoaderTab, settingsReplaceTab, settingsGeneralTab }) { b.Dock = DockStyle.Left; b.Height = 30; b.Font = Palette.Small; b.Navigation = true; row.Controls.Add(b); }
             settingsReplacePanel = BuildReplaceSettings();
             content.Controls.Add(settingsReplacePanel);
@@ -1382,7 +1390,7 @@ namespace SlotsInstaller
             add(right, settingsGameCaption = Caption("Game files"));   // 1.8: the counts are its hover text
             settingsGameFiles = note("", 76); add(right, settingsGameFiles); settingsGameFiles.Visible = false; settingsGameFiles.TextChanged += delegate { settingsGameFiles.Visible = settingsGameFiles.Text.Length > 0; };   // 1.8: an error only
             var gameRow = buttonRow(8);
-            FlatButton reapply = Button("Reapply all", false, 100, delegate { ReapplyAll(); });   // 1.0.18: 120 to 100, room for a third button at 1110 wide
+            FlatButton reapply = settingsReapplyButton = Button("Reapply all", false, 100, delegate { ReapplyAll(); });   // 1.0.18: 120 to 100, room for a third button at 1110 wide
             FlatButton restore = Button("Restore original game files", false, 220, delegate { RestoreOriginalGameFiles(); }); restore.Danger = true;
             // 1.0.18: Turn outfit mods off (MainFormModsOff.cs) shares the row: the column has no height to spare at 640.
             foreach (FlatButton b in new[] { reapply, restore, BuildModsOffButton() }) { b.Height = 32; b.Font = Palette.Small; b.Margin = new Padding(0, 0, 8, 0); gameRow.Controls.Add(b); }
@@ -1436,6 +1444,7 @@ namespace SlotsInstaller
             ApplyReplaceView(ReadReplaceView());
         }
         private int replaceViewTurn;
+        private bool replaceViewRead;   // 1.8: read once when Settings opens, so the tab never opens with empty fields (LoadSettingsFields)
         private void LoadReplaceSettingsFieldsSoon()
         {
             if (settingsMethod == null) return;
@@ -1446,7 +1455,7 @@ namespace SlotsInstaller
                 ReplaceView view;
                 try { view = ReadReplaceView(); }
                 catch (Exception ex) { view = new ReplaceView { Error = ex }; }   // never out of the worker thread
-                try { BeginInvoke((MethodInvoker)delegate { if (turn == replaceViewTurn && !IsDisposed && SettingsReplaceShown) ApplyReplaceView(view); }); }
+                try { BeginInvoke((MethodInvoker)delegate { if (turn == replaceViewTurn && !IsDisposed && (SettingsReplaceShown || !replaceViewRead)) { replaceViewRead = true; OneRepaint.Do(settingsReplacePanel, delegate { ApplyReplaceView(view); }); } }); }
                 catch (InvalidOperationException) { }   // the window closed meanwhile
             });
         }

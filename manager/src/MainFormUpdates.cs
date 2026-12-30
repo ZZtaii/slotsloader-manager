@@ -474,7 +474,7 @@ namespace SlotsInstaller
                 object[] read;
                 try { read = ReadLoaderFlagFields(); }
                 catch (Exception ex) { Program.Log(ex); return; }   // never out of the worker thread: the tab keeps what it showed
-                try { BeginInvoke((MethodInvoker)delegate { if (turn == loaderFlagTurn && !IsDisposed && settingsLoaderPanel != null && settingsLoaderPanel.Visible) ApplyLoaderFlagFields(read); }); }
+                try { BeginInvoke((MethodInvoker)delegate { if (turn == loaderFlagTurn && !IsDisposed && settingsLoaderPanel != null && settingsLoaderPanel.Visible) OneRepaint.Do(settingsLoaderPanel, delegate { ApplyLoaderFlagFields(read); }); }); }
                 catch (InvalidOperationException) { }   // the window closed meanwhile
             });
         }

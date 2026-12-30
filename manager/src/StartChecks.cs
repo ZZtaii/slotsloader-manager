@@ -100,6 +100,13 @@ namespace SlotsInstaller
                 step("no game", "Choose your SF6 folder", "Choose folder");
                 step("no library", "Add your mods folder", "Add folder");
                 step("empty", "No mods here yet", "Add another folder");
+                // The two ways to install, below the step: the button for what extra outfits need, and where to move another manager's mods.
+                List<GuideCard> cards = start.Cards; Require(cards.Count == 2 && cards.All(c => Shown(c)) && cards[0].Title.Text == "Extra outfit" && cards[1].Title.Text == "Replace original", "cards: " + cards.Count);
+                foreach (GuideCard card in cards) foreach (Control c in card.Controls.Cast<Control>().Where(x => Shown(x) && x.Text.Length > 0)) Require(card.ClientRectangle.Contains(c.Bounds), "card text cut off: " + c.Text + " " + c.Bounds + " in " + card.ClientSize);
+                Require(Shown(cards[0].Button) && cards[0].Button.Text.StartsWith("Install REFramework, Slotsloader") && cards[0].Note.Text == "Needs REFramework and Slotsloader", "extra card: " + cards[0].Button.Text + " / " + cards[0].Note.Text);
+                foreach (GuideCard card in cards.Where(c => Shown(c.Button)))   // the user: "why aren't these buttons smooth": corners in the page's colour, not the card's
+                    using (var b = new Bitmap(card.Button.Width, card.Button.Height)) { card.Button.DrawToBitmap(b, new Rectangle(0, 0, b.Width, b.Height)); Color corner = b.GetPixel(0, 0), end = b.GetPixel(b.Width - 1, b.Height - 1); Require(corner.ToArgb() == Palette.Raised.ToArgb() && end.ToArgb() == Palette.Raised.ToArgb(), "dark corners on " + card.Button.Text + ": " + corner + " / " + end); }
+                Shot(form, "start-cards"); cards[1].Button.PerformClick(); Application.DoEvents(); Require(Get<Panel>(form, "settingsPage").Visible && Get<Panel>(form, "settingsReplacePanel").Visible && Get<Label>(form, "statusText").Text.Contains("mods folder"), "Migrate with nothing to migrate: " + Get<Label>(form, "statusText").Text);
                 step("library", null, null);
                 Require(!Shown(inspector) && !Shown(footer), "with no mod open, the parts of a mod are there");
                 Require(Get<OptionTree>(form, "componentTree").EmptyText == MainForm.NoModHint, "no mod open: " + Get<OptionTree>(form, "componentTree").EmptyText);

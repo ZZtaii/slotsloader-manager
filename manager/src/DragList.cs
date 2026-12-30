@@ -168,7 +168,7 @@ namespace SlotsInstaller
         {
             base.OnMouseMove(e);
             if (dragFrom >= 0 && (e.Button & MouseButtons.Left) != 0) { MoveDrag(e.Y); if (lifted) Cursor = Cursors.SizeAll; return; }
-            int h = IndexAt(e.Y); if (h != hover) { hover = h; Invalidate(); }
+            int h = IndexAt(e.Y); SetHover(h);
             Cursor = h < 0 ? Cursors.Default : e.X < GripWidth ? Cursors.SizeAll : ActiveAt(items[h], ContentBounds(h), e.Location) ? Cursors.Hand : Cursors.Default;
         }
         protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); if (dragFrom >= 0) Release(); }
@@ -197,7 +197,9 @@ namespace SlotsInstaller
             return true;
         }
         protected override void OnMouseCaptureChanged(EventArgs e) { base.OnMouseCaptureChanged(e); if (!Capture && dragFrom >= 0) { EndDrag(); Invalidate(); } }
-        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); hover = -1; Invalidate(); }
+        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); SetHover(-1); }
+        private int Lit { get { return hover == selected ? -1 : hover; } }   // the row drawn lighter: a selected one shows no hover
+        private void SetHover(int to) { int was = Lit; hover = to; if (Lit != was) Invalidate(); }
         protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); Invalidate(); }
         protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); Invalidate(); }
         protected override bool IsInputKey(Keys keyData) { Keys k = keyData & Keys.KeyCode; return k == Keys.Up || k == Keys.Down || base.IsInputKey(keyData); }

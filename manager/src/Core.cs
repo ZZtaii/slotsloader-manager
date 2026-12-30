@@ -290,7 +290,7 @@ namespace SlotsInstaller
         {
             return record != null && record.Stamp == stamp && record.CharacterCodes != null && record.OptionCount.HasValue && record.OptionCount.Value >= 0
                 && record.OptionIds != null && record.OptionIds.Count == record.OptionCount.Value && record.CostumeKeys != null && record.ToolKinds != null
-                && record.StageIds != null && record.MiscAreas != null
+                && record.StageIds != null && record.MiscAreas != null && !(record.MiscAreas.Count == 0 && ModCategories.StageWithScript(record.CharacterCodes, record.StageIds, record.ToolKinds))   // 1.8: listed as a script before: read once more
                 && (record.CodesVersion >= CodesVersion || record.CharacterCodes.Count <= 1);
         }
         // 1.0.6: the modinfo.ini names (authors, display name, option names) are read in a second, later pass for RAR/7Z

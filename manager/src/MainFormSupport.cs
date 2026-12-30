@@ -41,7 +41,7 @@ namespace SlotsInstaller
         {
             // Scrolls only when the window is too short for all three rows of cards.
             var panel = new FlowLayoutPanel { Dock = DockStyle.Fill, Visible = false, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true, Padding = new Padding(2, 10, 0, 8), Name = "settingsAboutPanel" };
-            panel.Controls.Add(new Label { UseMnemonic = false, Text = "Slotsloader Manager " + UpdateCheck.ShortVersion(SafeHttp.AppVersion()), AutoSize = true, Font = new Font(Lang.UiFont, 16F, FontStyle.Bold), ForeColor = Palette.Text, Margin = new Padding(0, 0, 0, 6), Name = "aboutTitle" });
+            panel.Controls.Add(new Label { UseMnemonic = false, Text = "Slotsloader Manager", AutoSize = true, Font = new Font(Lang.UiFont, 16F, FontStyle.Bold), ForeColor = Palette.Text, Margin = new Padding(0, 0, 0, 6), Name = "aboutTitle" });
             panel.Controls.Add(new Label { UseMnemonic = false, AutoSize = false, Width = AboutWidth, Height = 56, Font = new Font(Lang.UiFont, 12F), ForeColor = Palette.Text, Margin = new Padding(0, 2, 0, 4), Name = "aboutIntro",
                 Text = "A mod manager with lots of goodies, optimized for Street Fighter 6. Install mods as replacements or extra slots. Fast searches, safer installs and more." });
             AddAboutSection(panel, "Community & support",
@@ -115,6 +115,25 @@ namespace SlotsInstaller
         private void HideAboutTab() { if (settingsAboutPanel != null) { settingsAboutPanel.Visible = false; settingsAboutTab.SetActive(false); } }
 
         // 1.0.1: the Installed page's icon-only History and Presets buttons name themselves on hover (the user's request).
+        // 1.8 (the user: "any other areas you think a hover text would be useful?", then "Add all"): what a click does, where the name
+        // alone does not say it. Not on Install, Save, Cancel and the like. Texts that depend on the button's state are set with it:
+        // Install all variants (UpdateAllVariants) and Turn outfit mods off (UpdateModsOffControls).
+        internal const string AllVariantsHint = "Copies the whole mod in, with every variant", ModsOffHint = "Play without outfit mods. Tool mods stay on. Click again to turn them back on", OrderHint = "When mods share files, the higher one wins";
+        private void AddHoverTexts()
+        {
+            IconHint(navSettings, "Settings, help and language"); IconHint(refreshLibraryButton, "Refresh (F5)");
+            IconHint(filterButton, Shortcuts.Display(ShortcutAction.ToggleFilters)); IconHint(openArchiveButton, Shortcuts.Display(ShortcutAction.OpenArchive)); IconHint(openFolderButton, Shortcuts.Display(ShortcutAction.OpenFolder));
+            IconHint(deepSearch, "Also searches the options inside bundles");
+            IconHint(addPartsButton, "Adds the ticked options to an extra outfit you already have");
+            IconHint(loadOrderButton, "The order of this fighter's extra outfits in the game");
+            IconHint(moveUpButton, OrderHint); IconHint(moveDownButton, OrderHint);
+            // the place between the arrows, and an arrow that is off, belong to the chips
+            bool over = false; installedChips.MouseMove += delegate(object sender, MouseEventArgs e) { bool now = installedChips.OverStepper(e.Location); if (now != over) { over = now; IconHint(installedChips, now ? OrderHint : ""); } };
+            IconHint(settingsReapplyButton, "Puts your replacements back, for example after a game update");
+            IconHint(modsOffButton, ModsOffHint); IconHint(settingsHideAddons, "Add-ons then only show inside their main mod");
+            IconHint(uninstallToolsButton, "Removes Slotsloader and Native Core. REFramework and your mods stay");
+            IconHint(batchUninstallButton, "Your mod files stay in the library"); IconHint(batchDeleteButton, "Moves the mod files to the Recycle Bin");
+        }
         private void IconHint(Control control, string hint)
         {
             if (supportTip == null) { supportTip = new ToolTip { InitialDelay = 250, ShowAlways = true }; Disposed += delegate { supportTip.Dispose(); }; }

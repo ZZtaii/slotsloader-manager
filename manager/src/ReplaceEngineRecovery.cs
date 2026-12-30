@@ -161,7 +161,7 @@ namespace SlotsInstaller
             string state = Path.Combine(dataDir, "replace-state.json");
             try
             {
-                ReplaceState s = File.Exists(state) ? ReadJsonShared<ReplaceState>(state) : null;
+                ReplaceState s = File.Exists(state) ? ReadState(state) : null;
                 if (s != null)
                 {
                     if (!String.IsNullOrEmpty(s.StoreRoot)) roots.Add(DataRelocation.Rebase(s.StoreRoot, dataDir, null));

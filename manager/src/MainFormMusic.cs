@@ -12,7 +12,8 @@ namespace SlotsInstaller
     // 30 Dec 2026 (the user: "for stages that have BGM, if its easy to preview the bgm then that could be cool to see what you
     // want"): Play at the right of the option's name plays the song that option brings (WwiseAudio.cs, SongPlayer.cs), Stop
     // ends it. The button is there only for an option with a song the Manager can play: a ZIP's or folder's songs are looked
-    // into when the mod opens; a RAR's or 7Z's (slow to read in part) only when Play is pressed.
+    // into when the mod opens; a RAR's or 7Z's (slow to read in part) only when Play is pressed. An option that only names one of
+    // the game's own songs plays that one (GameSongs.cs).
     internal sealed partial class MainForm
     {
         private FlatButton musicButton;
@@ -48,7 +49,8 @@ namespace SlotsInstaller
         {
             StopMusic(); songs.Clear(); songsOf = package;
             ModPackage current = package; string sevenZip = config.SevenZipPath;
-            var found = current.Components.Select(c => new KeyValuePair<string, NativeAsset>(c.Id, SongFile(c))).Where(x => x.Value != null).ToList();
+            string game = config.GameRoot;
+            var found = current.Components.Select(c => new KeyValuePair<string, NativeAsset>(c.Id, SongFile(c) ?? GameSongs.ContainerOf(c))).Where(x => x.Value != null).ToList();
             var look = new List<KeyValuePair<string, NativeAsset>>();
             foreach (var x in found) { string source = SongSource(current, x.Key).SourcePath; if (Directory.Exists(source) || source.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)) look.Add(x); else songs[x.Key] = x.Value; }
             UpdateMusicButton();
@@ -57,11 +59,12 @@ namespace SlotsInstaller
             {
                 var playable = new List<KeyValuePair<string, NativeAsset>>();
                 foreach (var source in look.GroupBy(x => SongSource(current, x.Key).SourcePath, StringComparer.OrdinalIgnoreCase))
-                    try { using (var reader = new SourceReader(source.Key, sevenZip)) playable.AddRange(source.Where(x => WwiseAudio.Playable(reader.ReadStart(x.Value.EntryPath, WwiseAudio.StartBytes)))); }
+                    try { using (var reader = new SourceReader(source.Key, sevenZip)) playable.AddRange(source.Where(x => InGame(current, x.Key) ? GameSongs.Has(game, GameSongs.ReadContainer(reader, x.Value)) : WwiseAudio.Playable(reader.ReadStart(x.Value.EntryPath, WwiseAudio.StartBytes)))); }
                     catch (Exception ex) { Program.Log(ex); }   // no button; opening the mod already said what is wrong with it
                 OnUi(delegate { if (songsOf != current) return; foreach (var x in playable) songs[x.Key] = x.Value; UpdateMusicButton(); });
             });
         }
+        private static bool InGame(ModPackage p, string id) { return SongFile(p.Find(id)) == null; }   // a container alone
         private void OnUi(Action action)
         {
             if (IsDisposed || !IsHandleCreated) return;
@@ -95,8 +98,8 @@ namespace SlotsInstaller
             StopMusic();
             if (id == null || stop || busy) return;
             ModPackage source = SongSource(package, id); NativeAsset file = songs[id]; string sevenZip = config.SevenZipPath; SongPlayer mine = null;
-            songPlaying = id;
-            songPlayer = mine = new SongPlayer(delegate { using (var reader = new SourceReader(source.SourcePath, sevenZip, source.PreviewEntries, source.PreviewSourceStamp)) return reader.ReadBytes(file.EntryPath, WwiseAudio.FileLimit); }, delegate(Exception error)
+            songPlaying = id; bool inGame = InGame(package, id); string game = config.GameRoot;
+            songPlayer = mine = new SongPlayer(delegate { using (var reader = new SourceReader(source.SourcePath, sevenZip, source.PreviewEntries, source.PreviewSourceStamp)) return inGame ? GameSongs.Read(game, GameSongs.ReadContainer(reader, file)) : reader.ReadBytes(file.EntryPath, WwiseAudio.FileLimit); }, delegate(Exception error)
             {
                 OnUi(delegate
                 {

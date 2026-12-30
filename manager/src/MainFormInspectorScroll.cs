@@ -101,6 +101,7 @@ namespace SlotsInstaller
         // Another mod opened: compact again, at the top.
         private void CollapseInspectorDetails()
         {
+            conflictPlaceId = null;
             if (inspectorScroller != null) inspectorScroller.ScrollTo(0, false);
             if (!inspectorDetailsOpen) return;
             inspectorDetailsOpen = false;

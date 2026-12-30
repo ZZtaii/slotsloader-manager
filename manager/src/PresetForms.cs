@@ -70,7 +70,7 @@ namespace SlotsInstaller
                 left = (int)box.Right + px(10);
             }
             else left += px(8);
-            if (removable) { TextRenderer.DrawText(g, "×", Palette.Normal, CrossBounds(list, b), e.Item.Selected ? Palette.Text : Palette.Muted, One | TextFormatFlags.HorizontalCenter); right = CrossBounds(list, b).Left; }
+            if (removable) { TypedMarks.DrawText(g, "×", Palette.Normal, CrossBounds(list, b), e.Item.Selected ? Palette.Text : Palette.Muted, One | TextFormatFlags.HorizontalCenter); right = CrossBounds(list, b).Left; }
             if (row.Note.Length > 0)
             {
                 string note = row.Note; int most = Math.Max(1, (right - left) / 2);

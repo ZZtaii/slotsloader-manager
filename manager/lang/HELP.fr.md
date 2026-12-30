@@ -28,7 +28,7 @@ Le Manager installe des mods Street Fighter 6 depuis vos propres dossiers de mod
 - Beaucoup de commandes expliquent ce qu'elles font quand vous laissez la souris dessus, comme les deux côtés de **MODE**. Cette aide s'ouvre à tout moment avec F1 ou **Engrenage → Aide**.
 
 ### Votre première tenue ajoutée
-- Ouvrez la **Bibliothèque** et choisissez un mod. Ctrl+F lance la recherche, et Entrée ouvre le premier résultat. Vous pouvez aussi déposer une archive ou un dossier sur la fenêtre.
+- Ouvrez la **Bibliothèque** et choisissez un mod. Ctrl+F lance la recherche, et Entrée ouvre le premier résultat. Vous pouvez aussi déposer une archive ou un dossier sur la fenêtre. Ctrl+Maj+C copie le chemin du mod sélectionné.
 - Faites glisser l'espace à côté de la liste des mods ou des détails pour changer leur largeur ; double-cliquez dessus pour revenir à la largeur automatique. Les fenêtres comme **Ordre de chargement** gardent la taille que vous leur donnez.
 - **Filtres** affiche une vignette pour chaque combattant. Le curseur règle la taille des vignettes (ou maintenez Ctrl et tournez la molette de la souris). Pour y voir les images d'un mod de portraits sans l'installer, faites un clic droit sur le mod et choisissez **Utiliser ses portraits ici** ; un clic droit sur une vignette permet de revenir en arrière.
 - La recherche trouve aussi les mods selon leur contenu : `color pack` liste les packs de couleurs (les mods faits surtout de fichiers de couleurs, quel que soit leur nom), et `cmd` liste tous les mods qui ont des fichiers de couleurs, les packs de couleurs en premier.
@@ -200,10 +200,10 @@ Sur la page Installés, sélectionnez une tenue ou un remplacement et cliquez su
 Sélectionnez une tenue ajoutée et cliquez sur **Ordre de chargement**. Faites glisser les tenues du combattant à leur place et cliquez sur **Enregistrer l'ordre**. Cela s'applique au prochain démarrage de SF6 ; fermez d'abord SF6. Les tenues que SF6 n'a pas encore chargées reçoivent un emplacement après un démarrage.
 
 ### Liste aléatoire
-L'icône de dé (**Liste aléatoire**) définit ce que choisit Aléatoire : **Dans l'ordre** ou **Mélangé**, avec les répétitions et les couleurs que chaque tenue peut porter (aucune cochée : n'importe laquelle). Faites glisser les lignes pour les ordonner. **Aléatoire** garde le tirage habituel. Les nouvelles tenues d'une mise à jour du jeu apparaissent ici d'elles-mêmes.
+**Aléatoire**, sur la page Installés, définit ce que choisit Aléatoire : **Dans l'ordre** ou **Mélangé**, avec les répétitions et les couleurs que chaque tenue peut porter (aucune cochée : n'importe laquelle). Faites glisser les lignes pour les ordonner. **Aléatoire** garde le tirage habituel. Les nouvelles tenues d'une mise à jour du jeu apparaissent ici d'elles-mêmes.
 
 ### Maîtres du World Tour
-L'icône de globe (**Maîtres du World Tour**) définit ce que porte le maître de chaque combattant dans World Tour : une tenue du jeu, que vous la possédiez ou non, ou l'une de vos tenues ajoutées. La Tenue 1 reste la même partout ailleurs. Cela s'applique au prochain lancement de SF6. Les tenues faites à partir de la Tenue 1 conviennent le mieux ; sur les autres, de petits détails des vêtements peuvent bouger moins. Les nouvelles tenues ajoutées apparaissent ici après un lancement de SF6.
+**World Tour**, sur la page Installés, définit ce que porte le maître de chaque combattant dans World Tour : une tenue du jeu, que vous la possédiez ou non, ou l'une de vos tenues ajoutées. La Tenue 1 reste la même partout ailleurs. Cela s'applique au prochain lancement de SF6. Les tenues faites à partir de la Tenue 1 conviennent le mieux ; sur les autres, de petits détails des vêtements peuvent bouger moins. Les nouvelles tenues ajoutées apparaissent ici après un lancement de SF6.
 
 ### Ce que voient les autres joueurs
 Les autres joueurs n'ont pas vos mods : en ligne, ils voient votre tenue ajoutée comme une des tenues du jeu. Choisissez laquelle dans **Réglages → Slotsloader**, sous **Les autres joueurs voient vos tenues ajoutées comme**. Vous devez la posséder ; pour un combattant sans elle, ils voient la Tenue 1. **Aléatoire** en tire une parmi celles que vous possédez, et le nombre à côté de chaque tenue indique sa fréquence (0× = jamais).

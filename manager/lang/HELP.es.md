@@ -28,7 +28,7 @@ El Manager instala mods de Street Fighter 6 desde tus propias carpetas de mods: 
 - Muchos controles dicen lo que hacen cuando dejas el ratón sobre ellos, como los dos lados de **INSTALAR COMO**. Esta Ayuda se abre en cualquier momento con F1 o **Engranaje → Ayuda**.
 
 ### Tu primer atuendo extra
-- Abre **Biblioteca** y elige un mod. Ctrl+F busca, y Enter abre el primer resultado. También puedes soltar un archivo comprimido o una carpeta en la ventana.
+- Abre **Biblioteca** y elige un mod. Ctrl+F busca, y Enter abre el primer resultado. También puedes soltar un archivo comprimido o una carpeta en la ventana. Ctrl+Mayús+C copia la ruta del mod seleccionado.
 - Arrastra el espacio junto a la lista de mods o a los detalles para cambiar su tamaño; haz doble clic en él para volver al ancho automático. Las ventanas como **Orden de carga** conservan el tamaño que les des.
 - **Filtros** muestra una casilla con imagen para cada luchador. El control deslizante cambia el tamaño de las casillas (o mantén pulsada Ctrl y gira la rueda del ratón). Para ver en ellas las imágenes de un mod de retratos sin instalarlo, haz clic derecho en el mod y elige **Usar sus retratos aquí**; haz clic derecho en una casilla para volver a los anteriores.
 - La búsqueda también encuentra mods por lo que contienen: `color pack` muestra los packs de colores (mods que son sobre todo archivos de colores, se llamen como se llamen), y `cmd` muestra todos los mods con archivos de colores, primero los packs de colores.
@@ -200,10 +200,10 @@ En la página Instalados, selecciona un atuendo o un reemplazo y pulsa **Opcione
 Selecciona un atuendo extra y pulsa **Orden de carga**. Arrastra los atuendos del luchador a su sitio y pulsa **Guardar orden**. Se aplica la próxima vez que se inicie SF6; cierra antes SF6. Los atuendos que SF6 aún no ha cargado reciben una ranura tras un inicio.
 
 ### Lista aleatoria
-El icono del dado (**Lista aleatoria**) fija lo que elige Aleatorio: **En orden** o **Barajada**, con repeticiones y los colores que puede llevar cada atuendo (sin marcar ninguno: cualquiera). Arrastra las filas para ordenarlas. **Aleatorio** mantiene la elección habitual. Los atuendos que añade una actualización del juego aparecen aquí por sí solos.
+**Aleatorio**, en la página Instalados, fija lo que elige Aleatorio: **En orden** o **Barajada**, con repeticiones y los colores que puede llevar cada atuendo (sin marcar ninguno: cualquiera). Arrastra las filas para ordenarlas. **Aleatorio** mantiene la elección habitual. Los atuendos que añade una actualización del juego aparecen aquí por sí solos.
 
 ### Maestros del World Tour
-El icono del globo (**Maestros del World Tour**) fija qué lleva el maestro de cada luchador en el World Tour: un atuendo del juego, lo tengas o no, o uno de tus atuendos extra. El Atuendo 1 sigue igual en todo lo demás. Se aplica en el siguiente inicio de SF6. Los atuendos hechos a partir del Atuendo 1 son los que mejor encajan; en otros, algunos detalles de la ropa pueden moverse menos. Los atuendos extra nuevos aparecen aquí después de iniciar SF6 una vez.
+**World Tour**, en la página Instalados, fija qué lleva el maestro de cada luchador en el World Tour: un atuendo del juego, lo tengas o no, o uno de tus atuendos extra. El Atuendo 1 sigue igual en todo lo demás. Se aplica en el siguiente inicio de SF6. Los atuendos hechos a partir del Atuendo 1 son los que mejor encajan; en otros, algunos detalles de la ropa pueden moverse menos. Los atuendos extra nuevos aparecen aquí después de iniciar SF6 una vez.
 
 ### Lo que ven los demás jugadores
 Los demás jugadores no tienen tus mods: en línea ven tu atuendo extra como uno de los atuendos del juego. Elige cuál en **Ajustes → Slotsloader**, en **Los demás ven tus atuendos extra como**. Tienes que tenerlo; con un luchador sin él ven el Atuendo 1. **Aleatorio** elige uno de los que tienes, y el número junto a cada atuendo indica con qué frecuencia sale (0× = nunca).

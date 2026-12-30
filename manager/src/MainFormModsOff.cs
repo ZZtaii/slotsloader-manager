@@ -29,7 +29,7 @@ namespace SlotsInstaller
             bool off = ModsAreOff, idle = !busy && !gameRunning && !FluffyBlocksPak;
             if (bannerModsOn != null) { bannerModsOn.Visible = off; bannerModsOn.Enabled = idle; }
             if (modsOffButton == null) return;
-            modsOffButton.Text = off ? ModsOnLabel : ModsOffLabel;
+            modsOffButton.Text = off ? ModsOnLabel : ModsOffLabel; IconHint(modsOffButton, off ? "" : ModsOffHint);
             modsOffButton.Enabled = !busy;
         }
 

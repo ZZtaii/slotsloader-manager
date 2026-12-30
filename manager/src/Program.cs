@@ -41,6 +41,7 @@ namespace SlotsInstaller
                     try { Directory.CreateDirectory(AppConfig.DataDir); ProfileOptimization.SetProfileRoot(AppConfig.DataDir); ProfileOptimization.StartProfile("startup.jitprofile"); }
                     catch (Exception profileError) { Log(profileError); }
                 }
+                StartTimes.Mark("main");
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
                 Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);

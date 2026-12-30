@@ -21,7 +21,7 @@ namespace SlotsInstaller
             GameProcesses.Probe = new FakeProcessProbe();
             int failures = 0, n = 0;
             var checks = real ? new Dictionary<string, Action<string>> { { "real songs against their references", Real } }
-                : new Dictionary<string, Action<string>> { { "Wwise Vorbis", Vorbis }, { "PCM and ADPCM", Plain }, { "damaged and made-up data", Damaged }, { "which file is an option's song", Files }, { "Play and Stop", Page } };
+                : new Dictionary<string, Action<string>> { { "Wwise Vorbis", Vorbis }, { "PCM and ADPCM", Plain }, { "damaged and made-up data", Damaged }, { "which file is an option's song", Files }, { "an option that names a song of the game", InTheGame }, { "Play and Stop", Page } };
             foreach (var t in checks)
             {
                 string folder = Path.Combine(root, "m" + n++); Directory.CreateDirectory(folder);
@@ -177,6 +177,23 @@ namespace SlotsInstaller
             Require(song(new[] { file("natives/stm/product/sound/wwise/vo_ryu.spck.1.x64", 90000) }) == "" && song(new[] { file(Streamed, 1L << 40) }) == "", "voices, or a size no song has");
         }
 
+        // 1.8: an option that only names one of the game's songs (SiRN Training Room, "Choose Stage BGM")
+        private const string ContainerPath = "natives/stm/product/sound/resource/snd_container/cnt_bgm/snd_cnt_bgm_battle_ess0000_00.user.2";
+        private static byte[] SongContainer(string name) { return new byte[] { (byte)'U', (byte)'S', (byte)'R', 0 }.Concat(Encoding.Unicode.GetBytes("Product/Sound/Resource/snd_eventlist/el_bgm/snd_bgm_battle_" + name + ".user\0Product/Sound/Resource/snd_package/pac_bgm/snd_pac_bgm_battle_" + name + ".user\0")).ToArray(); }
+        private static void InTheGame(string root)
+        {
+            string game = Path.Combine(root, "song game"); Directory.CreateDirectory(game); const string folder = "natives/stm/streaming/product/sound/wwise/";
+            byte[] song = Package(PcmWem(20000, 2), 0), other = Package(PcmWem(9000, 2), 0);
+            PakWriter.WriteFixture(Path.Combine(game, "re_chunk_000.pak"), new List<KeyValuePair<string, byte[]>> { new KeyValuePair<string, byte[]>(folder + "bgm_battle_esf030.spck.1.x64", song), new KeyValuePair<string, byte[]>(folder + "bgm_battle_text.spck.1.x64", new byte[500]) }, 7, 0);
+            Require(GameSongs.Names(SongContainer("esf030")).SequenceEqual(new[] { "bgm_battle_esf030" }) && GameSongs.Names(new byte[] { 1 }.Concat(SongContainer("esf030")).ToArray()).SequenceEqual(new[] { "bgm_battle_esf030" }) && GameSongs.Names(new byte[3]).Count == 0, "the song's name");
+            Require(GameSongs.Has(game, SongContainer("esf030")) && GameSongs.Read(game, SongContainer("esf030")).SequenceEqual(song), "the game's pak");
+            Require(!GameSongs.Has(game, SongContainer("event_009")) && !GameSongs.Has("", SongContainer("esf030")) && !GameSongs.Has(Path.Combine(root, "nowhere"), SongContainer("esf030")), "a song the game has not, or no game");
+            foreach (string name in new[] { "event_009", "text" }) { bool said = false; try { GameSongs.Read(game, SongContainer(name)); } catch (InvalidDataException) { said = true; } Require(said, "no song: " + name); }
+            Write(Path.Combine(game, folder, "bgm_battle_esf030.spck.1.x64"), other); Require(GameSongs.Read(game, SongContainer("esf030")).SequenceEqual(other), "a replacement's song is what the game plays");
+            Func<string, long, ModComponent> option = delegate(string path, long size) { var c = new ModComponent { Id = "a", Name = "a" }; c.Assets.Add(new NativeAsset { DestinationPath = path, EntryPath = path, Size = size }); return c; };
+            Require(GameSongs.ContainerOf(option(ContainerPath, 800)) != null && GameSongs.ContainerOf(option(ContainerPath, 1 << 20)) == null && GameSongs.ContainerOf(option("natives/stm/product/sound/resource/snd_container/cnt_se/snd_cnt_se_a.user.2", 800)) == null, "which file is a song's container");
+        }
+
         private static void Write(string path, byte[] bytes) { Directory.CreateDirectory(Path.GetDirectoryName(path)); File.WriteAllBytes(path, bytes); }
         private static void Page(string root)
         {
@@ -190,6 +207,8 @@ namespace SlotsInstaller
             };
             byte[] opus = PcmWem(20000, 2); opus[20] = 0x41; opus[21] = 0x30;
             option("Coast", null, true); option("Song A", Package(VorbisWem(60), 40000), false); option("Song B", Package(PcmWem(20000, 2), 0), false); option("Song C", Package(opus, 0), false);
+            foreach (string name in new[] { "D|esf030", "E|event_009" }) { string[] n = name.Split('|'); option("Song " + n[0], null, false); Write(Path.Combine(mod, "Song " + n[0], ContainerPath), SongContainer(n[1])); }
+            Write(Path.Combine(game, "natives/stm/streaming/product/sound/wwise/bgm_battle_esf030.spck.1.x64"), Package(PcmWem(20000, 2), 0));
             Write(Path.Combine(plain, "modinfo.ini"), Encoding.UTF8.GetBytes("name=Plain Stage\r\n")); Write(Path.Combine(plain, StageModChecks.LevelPath), new byte[10]);
             string zip = Path.Combine(root, "Stage Songs.zip"); System.IO.Compression.ZipFile.CreateFromDirectory(mod, zip);
             WindowsFormsSynchronizationContext.AutoInstall = false; SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());   // the preview worker ends on this thread
@@ -213,6 +232,7 @@ namespace SlotsInstaller
                     form.PreviewOption(node("Coast")); Require(state() == "Stop" && playing(), "pointing elsewhere keeps it, Stop in reach");
                     form.PreviewOption(node("Song B")); Require(state() == "Play" && playing(), "another song is offered"); before = SilentSong.Frames; button.PerformClick(); Require(state() == "Stop" && wait(() => SilentSong.Frames > before), "one click changes the song");
                     button.PerformClick(); Require(state() == "Play" && !playing(), "Stop");
+                    form.PreviewOption(node("Song E")); Require(state() == "", "a song the game has not"); form.PreviewOption(node("Song D")); Require(state() == "Play", "one of the game's songs"); before = SilentSong.Frames; button.PerformClick(); Require(state() == "Stop" && wait(() => SilentSong.Frames > before), "the game's song plays"); button.PerformClick(); Require(!playing(), "and stops");
                     Action play = delegate { form.PreviewOption(node("Song A")); if (!playing()) button.PerformClick(); Require(playing(), "plays again"); };
                     play(); ((OptionTree)get("componentTree")).SelectedNode = node("Song B"); Require(!playing() && state() == "Play", "choosing another option stops it");
                     play(); call("ShowPage", new[] { get("installedPage") }); Require(!playing(), "another page stops it"); call("ShowPage", new[] { get("libraryPage") }); Require(state() == "Play", "back on the page: " + state());

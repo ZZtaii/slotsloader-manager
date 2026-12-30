@@ -33,7 +33,7 @@ namespace SlotsInstaller
             thumb = new ScrollThumb(this, "Scroll the details") { Visible = false };
             Controls.Add(thumb);
             hideTimer = new Timer { Interval = HideDelayMs };
-            hideTimer.Tick += delegate { if (thumb.Dragging || thumb.Hovering) return; hideTimer.Stop(); thumb.Visible = false; };
+            hideTimer.Tick += delegate { if (thumb.Dragging || thumb.Hovering || PointerAtEdge()) return; hideTimer.Stop(); thumb.Visible = false; };
         }
 
         internal Control Content { get { return content; } }
@@ -45,6 +45,16 @@ namespace SlotsInstaller
         // 1.0.8: called on a wheel turn down while there is nothing (more) to scroll; true when the content grew (the
         // inspector's compact details opened), and the wheel then scrolls it.
         internal Func<bool> Expand;
+        // 1.8, the Filters panel: the thumb also shows while the pointer is at the right edge, and Ctrl+wheel stays the tile size's.
+        internal bool ShowAtEdge, LeaveControlWheel;
+        private bool PointerAtEdge()
+        {
+            if (!ShowAtEdge || !CanScroll || !IsHandleCreated || !Visible) return false;
+            Point p = PointToClient(Cursor.Position); return ClientRectangle.Contains(p) && p.X >= ClientSize.Width - DpiMetrics.Px(this, OptionTree.EdgeWidth);
+        }
+        internal void ShowThumb() { if (CanScroll) Flash(); }
+        // Scrolls just far enough to show this area of the content.
+        internal void ShowArea(int top, int bottom) { if (top < offset) ScrollTo(top, true); else if (bottom > offset + ClientSize.Height) ScrollTo(Math.Min(top, bottom - ClientSize.Height), true); }
 
         // `natural`: the height the content needs at a width; the content is at least as tall as the column.
         internal void SetContent(Control c, Func<int, int> natural)
@@ -163,6 +173,8 @@ namespace SlotsInstaller
         protected override void OnHandleDestroyed(EventArgs e) { if (filtering) { Application.RemoveMessageFilter(this); filtering = false; } base.OnHandleDestroyed(e); }
         public bool PreFilterMessage(ref Message m)
         {
+            if (m.Msg == 0x0200 && ShowAtEdge) { if (!thumb.Visible && PointerAtEdge()) { Control at = Control.FromChildHandle(m.HWnd); if (at == this || Contains(at)) Flash(); } return false; }
+            if (m.Msg == WM_MOUSEWHEEL && LeaveControlWheel && ((long)m.WParam & 0x8) != 0) return false;   // MK_CONTROL
             if (m.Msg != WM_MOUSEWHEEL || (!CanScroll && Expand == null) || !Visible || IsDisposed) return false;
             Control under = Control.FromChildHandle(WindowFromPoint(Cursor.Position));
             if (under == null || (under != this && !Contains(under))) return false;

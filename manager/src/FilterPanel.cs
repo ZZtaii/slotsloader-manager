@@ -59,9 +59,9 @@ namespace SlotsInstaller
 
         internal FilterPanel()
         {
-            BackColor = Palette.Surface; ForeColor = Palette.Text; AutoScroll = true;
+            BackColor = Palette.Surface; ForeColor = Palette.Text;
             body = new Panel { Location = Point.Empty, BackColor = Palette.Surface, Margin = Padding.Empty, Padding = Padding.Empty };
-            header = new Panel { Dock = DockStyle.Top, Height = 22, BackColor = Palette.Surface };
+            header = new Panel { Dock = DockStyle.Top, Height = 22, BackColor = Palette.Surface, Padding = new Padding(0, 0, 10, 0) };   // clear of the thin scroll bar
             // 2.4.1: the FIGHTERS row is just the heading; Clear is next to Filters above the mod list.
             Title = new Label { UseMnemonic = false, Text = "FIGHTERS", Dock = DockStyle.Fill, Font = new Font(Lang.UiFont, 8F, FontStyle.Bold), ForeColor = Palette.Muted, TextAlign = ContentAlignment.MiddleLeft };
             Sizer = new SizeSlider(FighterGrid.MinSize, FighterGrid.MaxSize) { Dock = DockStyle.Right, Width = 116, Value = FighterGrid.DefaultSize, AccessibleName = "Fighter tile size" };
@@ -94,22 +94,27 @@ namespace SlotsInstaller
             body.Controls.Add(Editor); body.Controls.Add(CustomChips);
             body.Controls.Add(MiscChips); body.Controls.Add(CodeChips); body.Controls.Add(Kinds); body.Controls.Add(kindsHeader); body.Controls.Add(Grid); body.Controls.Add(header);
             dockOrder = body.Controls.Cast<Control>().ToArray();
-            Controls.Add(body);
+            Scroller = new OverlayScroller { Dock = DockStyle.Fill, ShowAtEdge = true, LeaveControlWheel = true, AccessibleName = "Filters" };
+            Controls.Add(Scroller); Scroller.SetContent(body, HeightFor);
         }
+        // 1.8 (the user: "i see scroll bar when no mod is selected"): the thin bar that hides, as in the details column, instead of
+        // Windows' own with its dark strip. Shown for a moment when the panel opens with more than fits.
+        internal readonly OverlayScroller Scroller;
+        protected override void OnVisibleChanged(EventArgs e) { base.OnVisibleChanged(e); if (Visible && Scroller != null) { Arrange(); Scroller.ShowThumb(); } }
 
         internal Panel Body { get { return body; } }
         protected override void OnLayout(LayoutEventArgs e) { Arrange(); base.OnLayout(e); }
         protected override void OnResize(EventArgs e) { base.OnResize(e); Arrange(); }
 
         // The grids are as tall as their cards, the chips as their rows; the panel scrolls the rest.
-        internal void Arrange()
+        internal void Arrange() { if (Scroller != null) Scroller.Relayout(); }
+        private int HeightFor(int width)
         {
-            if (arranging || body == null) return;
+            if (arranging) return body.Height;
             arranging = true;
             try
             {
                 if (dockOrder != null) for (int i = 0; i < dockOrder.Length; i++) if (body.Controls.GetChildIndex(dockOrder[i], false) != i) body.Controls.SetChildIndex(dockOrder[i], i);
-                int width = Math.Max(1, ClientSize.Width - Padding.Horizontal);
                 int gridHeight = Grid.HeightFor(width), kindsHeight = Kinds.HeightFor(width);
                 if (Grid.Height != gridHeight) Grid.Height = gridHeight;
                 if (Kinds.Height != kindsHeight) Kinds.Height = kindsHeight;
@@ -119,9 +124,7 @@ namespace SlotsInstaller
                 int custom = CustomChips.GetPreferredSize(new Size(width, 0)).Height; if (CustomChips.Height != custom) CustomChips.Height = custom;
                 int editor = 0;
                 if (Editor.Visible) { editor = Editor.HeightFor(width); if (Editor.Height != editor) Editor.Height = editor; }
-                var size = new Size(width, header.Height + gridHeight + kindsHeader.Height + kindsHeight + chips + custom + editor);
-                if (body.Size != size) body.Size = size;
-                if (body.Left != Padding.Left + AutoScrollPosition.X) body.Left = Padding.Left + AutoScrollPosition.X;
+                return header.Height + gridHeight + kindsHeader.Height + kindsHeight + chips + custom + editor;
             }
             finally { arranging = false; }
         }
@@ -204,13 +207,11 @@ namespace SlotsInstaller
         internal void ShowEditor()
         {
             if (!Editor.Visible) return;
-            // Content coordinates: the client position plus the scrolled distance.
-            int top = -AutoScrollPosition.Y, view = ClientSize.Height;
-            int sectionTop = body.Top + CustomChips.Top + top, editorBottom = body.Top + Editor.Bottom + top;
+            int top = Scroller.Offset, view = Scroller.ClientSize.Height, sectionTop = CustomChips.Top, editorBottom = Editor.Bottom;
             int y = top;
             if (editorBottom > top + view) y = editorBottom - view;
             if (sectionTop < y) y = sectionTop;
-            if (y != top) AutoScrollPosition = new Point(0, Math.Max(0, y));
+            if (y != top) Scroller.ScrollTo(y, true);
         }
         internal void RaiseChanged() { Raise(); }
         private void Raise() { var handler = FiltersChanged; if (handler != null) handler(this, EventArgs.Empty); }
@@ -401,6 +402,11 @@ namespace SlotsInstaller
             Rectangle r = ItemBounds(index); int top = -AutoScrollPosition.Y, pad = Px(4);
             if (!AutoScroll)
             {
+                for (Control c = Parent; c != null; c = c.Parent)
+                {
+                    var column = c as OverlayScroller; if (column == null) continue;
+                    int y0 = column.Content.PointToClient(PointToScreen(r.Location)).Y; column.ShowArea(Math.Max(0, y0 - pad), y0 + r.Height + pad); return;
+                }
                 ScrollableControl scroller = Parent as ScrollableControl; while (scroller != null && !scroller.AutoScroll) scroller = scroller.Parent as ScrollableControl;
                 if (scroller == null) return;
                 Point at = scroller.PointToClient(PointToScreen(r.Location));

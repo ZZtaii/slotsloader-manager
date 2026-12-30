@@ -174,6 +174,13 @@ namespace SlotsInstaller
 
         internal static bool IsCharacter(LibraryEntry e) { return e != null && ((e.CharacterCodes != null && e.CharacterCodes.Count > 0) || (e.CostumeKeys != null && e.CostumeKeys.Count > 0)); }
         internal static bool IsTool(LibraryEntry e) { return LibrarySearch.IsToolMod(e); }
+        // 1.8 (the user: "these 3 are stages but get picked up as reframework scripts"): files of a stage, no fighter's, and a small
+        // script that moves something on it (StageMods.IsStageScript). A plugin or a DLL stays a code mod.
+        internal static bool StageWithScript(ICollection<string> codes, ICollection<string> stages, ICollection<string> tools)
+        {
+            return (codes == null || codes.Count == 0) && tools != null && tools.Count > 0 && tools.All(t => t == Library.ToolScript) && stages != null && stages.Any(s => s != OtherStage);
+        }
+        internal static bool StageWithScript(LibraryEntry e) { return e != null && StageWithScript(e.CharacterCodes, e.StageIds, e.ToolKinds); }
         internal static bool IsMisc(LibraryEntry e) { return e != null && e.MiscAreas != null && e.MiscAreas.Count > 0; }
         // 2.3.1: a Misc (any kind) or Code tools mod without fighter files gets no fighter from its file or folder
         // name ("Back Spotlight Adjuster - Alex Patch" is not an Alex mod). Mods with fighter files never use the guess.

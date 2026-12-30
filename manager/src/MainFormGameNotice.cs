@@ -47,7 +47,7 @@ namespace SlotsInstaller
             var label = new Label { UseMnemonic = false, Text = text, Dock = DockStyle.Top, Height = Px(28), ForeColor = Palette.Text, Font = Palette.Normal, AutoEllipsis = true, Name = "toastText" };
             var row = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.LeftToRight, WrapContents = false, Padding = Padding.Empty };
             FlatButton reapply = Button("Reapply", true, 92, delegate { if (!busy) ReapplyAll(); });
-            FlatButton details = Button("Show details", false, 120, delegate { ShowPage(installedPage); RefreshInstalled(); });
+            FlatButton details = Button("Show details", false, 120, delegate { OpenInstalledPage(); });
             FlatButton close = Button("✕", false, 40, delegate { gameNoticeDismissed = gameStatus == null ? null : gameStatus.Summary; UpdateGameFilesToast(); });
             reapply.Name = "toastReapply"; reapply.Enabled = idle;
             reapply.AccessibleName = "Reapply your replacements to the game files"; details.AccessibleName = "Show the details on the Installed page"; close.AccessibleName = "Dismiss this notice until it changes";

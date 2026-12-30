@@ -23,6 +23,10 @@ namespace SlotsInstaller
         internal void ShowHelp()
         {
             Panel page = EnsureHelpPage();
+            OneRepaint.Do(pagesPanel, delegate { ShowHelpPage(page); });
+        }
+        private void ShowHelpPage(Panel page)
+        {
             ShowPage(page);
             navSettings.SetActive(true);
             if (helpArticle.Topic == null)

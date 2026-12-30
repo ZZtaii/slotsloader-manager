@@ -194,10 +194,12 @@ namespace SlotsInstaller
         {
             base.OnMouseMove(e);
             if (thumbDrag) { DragThumb(e.Y); return; }
-            int h = IndexAt(e.Y); if (h != hover) { hover = h; Invalidate(); }
+            SetHover(IndexAt(e.Y));
         }
         protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); thumbDrag = false; Capture = false; }
-        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); hover = -1; Invalidate(); }
+        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); SetHover(-1); }
+        private int Lit { get { return hover == selected ? -1 : hover; } }   // the row drawn lighter: a selected one shows no hover
+        private void SetHover(int to) { int was = Lit; hover = to; if (Lit != was) Invalidate(); }
         protected override void OnMouseDoubleClick(MouseEventArgs e) { base.OnMouseDoubleClick(e); if (IndexAt(e.Y) == selected && selected >= 0) Raise(Activated); }
         protected override void OnResize(EventArgs e) { base.OnResize(e); ScrollTo(target, false); }
         protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); Invalidate(); }

@@ -144,7 +144,7 @@ namespace SlotsInstaller
             {
                 MainForm form = w.Form; FilterPanel panel = Get<FilterPanel>(form, "filterPanel"); FighterGrid grid = panel.Grid, kinds = panel.Kinds;
                 form.ShowFilters(true, false); Settle(w.Host);
-                Require(panel.TileSize == FighterGrid.DefaultSize && panel.Sizer.Value == panel.TileSize && !panel.VerticalScroll.Visible, w.Context + ": the default size scrolls (" + panel.Body.Height + " of " + panel.ClientSize.Height + ")");
+                Require(panel.TileSize == FighterGrid.DefaultSize && panel.Sizer.Value == panel.TileSize && !panel.Scroller.CanScroll, w.Context + ": the default size scrolls (" + panel.Body.Height + " of " + panel.ClientSize.Height + ")");
                 foreach (FighterCard c in grid.Cards.ToList()) { var b = new Bitmap(FighterPortraits.TileWidth, FighterPortraits.TileHeight); using (Graphics g = Graphics.FromImage(b)) g.Clear(Color.SteelBlue); grid.SetPortrait(c.Code, b, "face"); }
                 // Ctrl+wheel: one column per notch, a part of a notch waits; the ends hold.
                 Action<Control, int> wheel = delegate(Control c, int delta) { c.GetType().GetMethod("WheelTileSize", PrivateInstance).Invoke(c, new object[] { delta }); Settle(w.Host); };

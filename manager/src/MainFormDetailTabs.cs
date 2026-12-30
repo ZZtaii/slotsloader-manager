@@ -107,7 +107,7 @@ namespace SlotsInstaller
         private void PickDetailTab(DetailTab tab)
         {
             if (!detailTabsShown || !detailTabs.Contains(tab)) return;
-            detailTabPick = tab; ApplyDetailTab();
+            detailTabPick = tab; OneRepaint.Do(installedSplit.Panel2, ApplyDetailTab);
         }
         internal void PickDetailTabForTest(DetailTab tab) { PickDetailTab(tab); }
         private bool HasDetailTab(DetailTab tab) { return detailTabsShown && detailTabs.Contains(tab); }
