@@ -18,7 +18,7 @@ namespace SlotsInstaller
         private void OfferSaveSpace()
         {
             string game = config.GameRoot, costumes = config.CostumeRoot;
-            if (!OutfitLinks.Offered || measuringSpace || GameReadOnly || String.IsNullOrWhiteSpace(game) || OutfitLinks.Chosen()) return;
+            if (!OutfitLinks.Suggested || measuringSpace || GameReadOnly || String.IsNullOrWhiteSpace(game) || OutfitLinks.Chosen()) return;
             measuringSpace = true;
             ThreadPool.QueueUserWorkItem(delegate
             {

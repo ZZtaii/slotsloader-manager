@@ -161,10 +161,10 @@ namespace SlotsInstaller
                             Require(update.Visible && update.Parent.ClientRectangle.Contains(update.Bounds), "Linux update button does not fit.");
                         }
                         Capture(form, root, "05b-updates-1280x800", externalCapture, report);
-                        // 1.7: More open (no Save space on Linux), then the update card with its written text and a hover box over a status bar icon, both drawn by the app.
+                        // 1.7: More open (Save space among the other settings), then the update card with its written text and a hover box over a status bar icon, both drawn by the app.
                         form.ShowMoreMenus(true); Pump(100);
                         Control keep = Get<CheckBox>(form, "settingsKeepOnce");
-                        Require((keep.Parent != null) == OutfitLinks.Offered, "Save space is " + (keep.Parent == null ? "missing" : "shown") + ".");
+                        Require(keep.Parent != null, "Save space is missing.");
                         Capture(form, root, "05c-more-1280x800", externalCapture, report);
                         form.ShowMoreMenus(false);
                         var setToast = typeof(MainForm).GetMethod("SetToast", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic, null, new[] { typeof(string), typeof(ReleaseOffer), typeof(string) }, null);
@@ -190,7 +190,7 @@ namespace SlotsInstaller
                             Require(!Rectangle.FromLTRB(seen.Left, seen.Top, seen.Right, seen.Bottom).IntersectsWith(hovered), "The hover box covers its icon.");
                             Cursor.Position = before; Pump(100);
                         }
-                        report.Add("PASS: More opens, the update card fits the window with its written text; Save space is offered on Windows only.");
+                        report.Add("PASS: More opens, the update card fits the window with its written text; Save space is there to tick.");
 
                         Call(form, "ShowAssistant");
                         var assistant = Get<AssistantPage>(form, "assistantPage");

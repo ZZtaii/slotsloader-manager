@@ -20921,6 +20921,26 @@ tr: Sous Proton, il leur faut aussi l'option de lancement Steam : clic droit sur
 en: Move originals to Trash
 tr: Mettre les originaux à la corbeille
 
+# OutfitLinks.cs, OutfitLinksLinux: NoHoles, a message on Linux
+en: The drive with SF6 can't save space this way: its format (exFAT, FAT or NTFS) can't leave a part of a file empty. Nothing was changed.
+tr: Le disque de SF6 ne peut pas gagner de place ainsi : son format (exFAT, FAT ou NTFS) ne permet pas de laisser vide une partie d'un fichier. Rien n'a été modifié.
+
+# OutfitLinks.cs, OutfitLinksLinux.RequireHoles: a message on Linux
+en: The drive with SF6 could not be tried (is it full, or read-only?). Nothing was changed.
+tr: Le disque de SF6 n'a pas pu être testé (est-il plein ou en lecture seule ?). Rien n'a été modifié.
+
+# OutfitLinks.cs, Relist: a message on Linux
+en: The emptied textures of {0} could not be listed: {1}
+tr: Les textures vidées de {0} n'ont pas pu être listées : {1}
+
+# OutfitLinks.cs, OutfitsLock: a message on Linux
+en: Slotsloader's outfits could not be locked: {0}
+tr: Les tenues de Slotsloader n'ont pas pu être verrouillées : {0}
+
+# OutfitLinks.cs, MakeWhole: a message on Linux
+en: The textures of {0} can't be put back while its mod library isn't there. Connect its drive or card first.
+tr: Les textures de {0} ne peuvent pas être remises tant que la bibliothèque de son mod n'est pas là. Branchez d'abord son disque ou sa carte.
+
 # Obsolete: no longer in the source. Kept so the text is not lost; the build leaves this section out,
 # so delete an entry once you are sure it is not needed.
 

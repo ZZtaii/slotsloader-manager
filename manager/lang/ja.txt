@@ -20883,6 +20883,26 @@ tr: このZIPは不完全か破損しています。ダウンロードし直す�
 en: This ZIP is invalid or corrupt. Download or recreate it.
 tr: このZIPは無効か破損しています。ダウンロードし直すか、作り直してください。
 
+# OutfitLinks.cs, OutfitLinksLinux: NoHoles, a message on Linux
+en: The drive with SF6 can't save space this way: its format (exFAT, FAT or NTFS) can't leave a part of a file empty. Nothing was changed.
+tr: SF6のあるドライブでは、この方法で容量を節約できません。その形式（exFAT、FAT、NTFS）では、ファイルの一部を空にしておけません。何も変更していません。
+
+# OutfitLinks.cs, OutfitLinksLinux.RequireHoles: a message on Linux
+en: The drive with SF6 could not be tried (is it full, or read-only?). Nothing was changed.
+tr: SF6のあるドライブを確認できませんでした（空き容量がないか、読み取り専用ではありませんか？）。何も変更していません。
+
+# OutfitLinks.cs, Relist: a message on Linux
+en: The emptied textures of {0} could not be listed: {1}
+tr: {0}の空にされたテクスチャを一覧にできませんでした：{1}
+
+# OutfitLinks.cs, OutfitsLock: a message on Linux
+en: Slotsloader's outfits could not be locked: {0}
+tr: Slotsloaderのコスチュームをロックできませんでした：{0}
+
+# OutfitLinks.cs, MakeWhole: a message on Linux
+en: The textures of {0} can't be put back while its mod library isn't there. Connect its drive or card first.
+tr: {0}のMODのライブラリが見つからないため、テクスチャを元に戻せません。先にそのドライブまたはカードを接続してください。
+
 # Obsolete: no longer in the source. Kept so the text is not lost; the build leaves this section out,
 # so delete an entry once you are sure it is not needed.
 

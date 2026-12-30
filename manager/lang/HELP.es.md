@@ -193,7 +193,11 @@ El icono del dado (**Lista aleatoria**) fija lo que elige Aleatorio: **En orden*
 Una receta anota un atuendo: su mod, sus opciones y las piezas añadidas encima, en orden. En la página Instalados, el icono **Recetas** (o **Recetas** en un atuendo) las muestra: **Instalar como atuendo extra** crea un atuendo nuevo a partir de una, y **Nueva receta** abre el editor con el atuendo seleccionado y sus piezas añadidas. Buscar «recipes» o «rc» encuentra los atuendos que coinciden con una.
 
 ### Ahorrar espacio en disco
-Slotsloader copia tus atuendos extra en su propio PAK de atuendos, así que sus archivos ocupan espacio dos veces. El ajuste **Ahorrar espacio** de la versión de Windows vacía las texturas grandes de `reframework\costume_mods` cuando ya están en ese PAK. No está en la versión de Linux, porque Wine y Proton no pueden vaciar un archivo de esa forma. Conserva tus mods en la Biblioteca de mods de todos modos: un atuendo modificado o dañado se reinstala desde ahí.
+Slotsloader copia tus atuendos extra en su propio PAK de atuendos, así que sus archivos ocupan espacio dos veces. Marca **Ajustes → Slotsloader → Ahorrar espacio** para vaciar las texturas grandes de `reframework\costume_mods` cuando ya estén en ese PAK. Los atuendos se ven igual en el juego. El espacio se libera la próxima vez que abras el juego, cuando Slotsloader haya creado de nuevo su PAK.
+
+En Linux la casilla está desmarcada hasta que la marques (está marcada si la carpeta del juego ya tiene atuendos vaciados), y necesita un Slotsloader que pueda hacerlo allí (el Manager te avisa si el tuyo no puede). Funciona en las unidades habituales de Linux (ext4, Btrfs, XFS). Una unidad con formato exFAT o FAT no puede hacerlo, y allí no se cambia nada. Conserva tus mods en la Biblioteca de mods: un atuendo modificado o dañado se reinstala desde ahí.
+
+**Desmarca la casilla para recuperar todos los archivos.** Hace falta tanto espacio libre como el que se ahorró. Hazlo antes de borrar a mano el PAK o los archivos de Slotsloader, de sacar atuendos de la carpeta del juego con un gestor de archivos o de volver a una versión de Linux del Manager anterior a Ahorrar espacio. La copia de un atuendo vaciado hecha con un gestor de archivos no es una copia de seguridad: usa los **Preajustes** para eso.
 
 ### Jugar sin mods un rato
 Ajustes → Archivos del juego y reemplazos → **Desactivar mods de atuendos** desactiva los reemplazos y los atuendos extra. Los mods de herramienta siguen activados. El mismo botón, o el aviso, los vuelve a activar.

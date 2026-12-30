@@ -35,7 +35,7 @@ Your game and mod folders can be on internal storage or a mounted microSD card. 
 
 **Migrate installed mods** from the Windows version is not included, because other mod managers run on Linux only through workarounds. Use **Import external preset** in Settings, or reinstall those mods here with Replace original.
 
-**Save space** from the Windows version is not included, because Wine and Proton cannot empty a file on the disk the way it needs.
+**Save space** (Settings → Slotsloader) is off until you tick it. It needs a Slotsloader that can empty files on Linux and a drive formatted as ext4, Btrfs or XFS; exFAT and FAT cannot do it. It was tested under Wine with made-up outfits, and it still needs reports from real Steam Decks and PCs. Untick it to put every file back, and do that before going back to an older Linux version.
 
 Assistant keys are session-only on Linux. Windows encrypted keys are not imported. Desktop Mode with a mouse or trackpad is the supported workflow; controller-only use and running Manager in Gaming Mode are not established.
 
