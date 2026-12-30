@@ -95,7 +95,7 @@ Changing the method converts installed replacements; **Undo** converts them back
 An extra outfit is made from one of the fighter's outfits and uses that outfit's own files wherever it doesn't bring its own. A replacement over that outfit shows on those extra outfits too. The Report warns and names them; to leave them as they are, install the mod as an Extra outfit instead.
 
 ### Priority and conflicts
-- On the Installed page, the **Installed** type lists replacements and tool mods in priority order: **#1** is on top and wins files that several mods share, like the mod loaded last in other mod managers. What you install last goes to #1; drag a row, or use **Move up** and **Move down** (the row moves at once and the order is saved a moment after your last click).
+- On the Installed page, **Filters → Replacements** lists replacements and tool mods in priority order: **#1** is on top and wins files that several mods share, like the mod loaded last in other mod managers. What you install last goes to #1; drag a row, or use **Move up** and **Move down** (the row moves at once and the order is saved a moment after your last click).
 - Before you install, **REPLACES** in the inspector and the footer name any installed mod for the same outfit. The link **Uninstall 'name'** removes that other mod.
 - The **N shared files** chip on the Installed page shows which mods share files and which one wins.
 - Installing another option set of a mod you already installed replaces it and puts it at the top. **Reinstall** after the source changed keeps its place.

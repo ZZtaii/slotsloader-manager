@@ -95,7 +95,7 @@ Cambiar el método convierte los reemplazos instalados; **Deshacer** los vuelve 
 Un atuendo extra se crea a partir de uno de los atuendos del luchador y usa los archivos de ese atuendo allí donde no trae los suyos. Un reemplazo sobre ese atuendo también se ve en esos atuendos extra. El Informe lo advierte y los nombra; para dejarlos como están, instala el mod como Atuendo extra.
 
 ### Prioridad y conflictos
-- En la página Instalados, el tipo **Instalados** muestra los reemplazos y los mods de herramienta por orden de prioridad: el **#1** está arriba del todo y gana en los archivos que comparten varios mods, como el mod que se carga el último en otros gestores de mods. Lo último que instalas pasa a ser el #1; arrastra una fila o usa **Subir** y **Bajar** (la fila se mueve al instante y el orden se guarda poco después de tu último clic).
+- En la página Instalados, **Filtros → Reemplazos** muestra los reemplazos y los mods de herramienta por orden de prioridad: el **#1** está arriba del todo y gana en los archivos que comparten varios mods, como el mod que se carga el último en otros gestores de mods. Lo último que instalas pasa a ser el #1; arrastra una fila o usa **Subir** y **Bajar** (la fila se mueve al instante y el orden se guarda poco después de tu último clic).
 - Antes de instalar, **REEMPLAZA** en el inspector y el pie nombran cualquier mod instalado para el mismo atuendo. El enlace **Desinstalar «nombre»** quita ese otro mod.
 - La etiqueta **N archivos compartidos** de la página Instalados muestra qué mods comparten archivos y cuál gana.
 - Instalar otra combinación de opciones de un mod que ya tienes instalado lo reemplaza y lo pone arriba del todo. **Reinstalar** después de que cambie el origen mantiene su posición.

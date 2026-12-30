@@ -2,6 +2,17 @@
 
 ## Next
 
+### 1.8, second round: pages, speed, songs of the game (30 Dec 2026)
+
+- After the user tried 1.8: no repaint under a mouse that only moves (`HoverPaint.cs`), one repaint for a page or tab change (`OneRepaint.cs`), one **Filters**
+  button on Installed, names and new icons on its toolbar, ticks and arrows drawn instead of typed (`TypedMarks.cs`), start pages with one next step.
+- REPLACES lists every mod that changes the same outfit and scrolls; mods that share no file are left out there and in the Report.
+- Faster start (`MainForm.RefreshLibrary`): the scan begins while the window is drawn, reads the library, the outfits and the game's files side by side, and
+  parses `replace-state.json` once (`ReplaceReadOnce.cs`; `ReadFresh` for what writes it). `StartTimes.cs` logs each start.
+- Installed opens without reading when nothing changed (`InstalledStamp.cs`: names, sizes and dates of what it shows).
+- A stage mod that brings a REFramework script is a stage (`ModCategories.StageWithScript`).
+- **Play** for an option that only names one of the game's songs (`GameSongs.cs`): from the game's paks, or the loose file of a replacement.
+
 ### Save space on Linux: the loader's part (30 Dec 2026)
 
 - Slotsloader empties linked outfits' textures under Wine and Proton too, by a small file swapped in (docs/MANAGER_CONTRACT.md, under Wine and Proton).
