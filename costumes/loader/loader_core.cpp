@@ -7381,6 +7381,75 @@ static bool fill_missing_textures(Ctx& c, const std::string& mdf_p, const SlotIn
     return true;
 }
 
+// Manager mode: the face file (FacialBlend_UV.gpbf, where the wrinkles go) a material file of the slot names and nobody ships.
+// robhal's swaps (Nexus 2424, 3096) name it in their texture pack's folder (esf028/C02/00/) as they do their textures; those were
+// filled in (fill_missing_textures), this link stayed dead without the pack (a user's report, 30/12). Each gets, in this order:
+//   1. the mod's own file of that very path, else of that name;
+//   2. the game's of that name (esf028_000_00_... is in esf028/000/00/);
+//   3. what the game binds to a face without one (Default_GpuBuf.gpbf).
+// A link that finds its file, the mod's in the slot or an installed pack's, is never touched.
+static bool fill_missing_buffers(Ctx& c, const std::string& mdf_p, const SlotInfo& slot) {
+    const std::string& fd = slot.fighter_dir;
+    if (!g_manager_mode || !slot.mod_costume || c.gf.paks.empty() || mdf_p.find("/" + fd + "/" + slot.new_folder + "/") == std::string::npos) return false;
+    std::vector<uint8_t> mdf = c.gf.load(mdf_p);
+    auto suf = c.suffixes->find("gpbf");
+    const std::string pre = "natives/stm/", ver = "." + (suf != c.suffixes->end() && !suf->second.empty() ? suf->second : std::string("2"));
+    const std::string esf = "product/model/esf/";
+    auto hash_of = [](const std::string& p) { return pak_path_hash(std::string_view(p)); };
+    std::unordered_map<std::string, std::string> to;
+    std::string said;
+    for (auto& b : mdf2_buffer_bindings(mdf)) {
+        if (b.key.compare(0, 8, "product/") != 0 || !str_ends_with(b.key, ".gpbf") || to.count(b.key) || c.gf.exists(pre + b.key + ver)) continue;
+        bcache::spoil();   // (as fill_missing_textures)
+        const std::string name = b.key.substr(b.key.rfind('/') + 1);
+        // 1. the mod's
+        const ModFileRef* own = nullptr;
+        std::string own_path;
+        auto look = [&](const std::string& p, const ModFileRef& mf) {
+            const std::string low = str_lower(p);
+            if (low.size() <= name.size() + ver.size() || !str_ends_with(low, ("/" + name + ver).c_str())) return;
+            const bool exact = low == pre + b.key + ver, had = own_path == pre + b.key + ver;
+            if (!own || (exact && !had) || (exact == had && low < own_path)) { own = &mf; own_path = low; }
+        };
+        const ModCostume& mc = *slot.mod_costume;
+        for (auto* files : {&mc.files_in_folder, &mc.files_shared, &mc.files_other, &mc.files_donor}) for (auto& [p, mf] : *files) look(p, mf);
+        if (!own && c.all_mod && !mc.files_in_folder.empty()) {
+            const std::string root = mod_root(mc.files_in_folder.begin()->second);
+            for (auto& [p, mf] : *c.all_mod) if (p.find(".gpbf.") != std::string::npos && mod_root(mf) == root) look(p, mf);
+        }
+        std::string target;
+        const char* from = "the mod's";
+        if (own) {
+            char mark[16];
+            snprintf(mark, sizeof mark, "%08x_", (unsigned)hash_of(pre + b.key + ver));
+            target = esf + fd + "/" + slot.new_folder + "/fill/" + mark + name;
+            if (!c.gf.writer->find(hash_of(pre + target + ver))) put_mod_raw(*c.gf.writer, hash_of(pre + target + ver), *own);
+        } else {
+            // 2. the game's; under a replacement that ships its own (YoungerViper), that one: which turned-off row is a .gpbf's is not told (own_kind_of)
+            auto in_game = [&](const std::string& r) { return c.gf.exists(pre + r + ver); };
+            if (name.size() > 14 && name.compare(0, 3, "esf") == 0 && name[6] == '_' && name[10] == '_' && name[13] == '_') {
+                std::string cos = name.substr(7, 3);
+                if (name.compare(0, 6, fd) == 0 && cos == slot.new_folder) cos = slot.original_folder;   // (the slot's number: relocated)
+                const std::string at = esf + name.substr(0, 6) + "/" + cos + "/" + name.substr(11, 2) + "/" + name.substr(0, 7) + cos + name.substr(10);
+                if (in_game(at)) { target = at; from = "the game's"; }
+            }
+            // 3. none of its own
+            if (target.empty() && in_game("product/mastermaterial/default_gpubuf.gpbf")) { target = "product/mastermaterial/default_gpubuf.gpbf"; from = "no wrinkles of its own:"; }
+        }
+        if (target.empty()) {
+            printf("      WARN: %s names %s, which nobody ships\n", mdf_p.c_str(), b.key.c_str());
+            continue;
+        }
+        to[b.key] = target;
+        said += "\n        " + name + ": " + from + " " + (own ? own_path : target);
+    }
+    if (to.empty() || !mdf2_rebind_buffers(mdf, to)) return false;
+    put_file(*c.gf.writer, mdf_p, std::move(mdf));
+    printf("      check: slot %s/%s (%s): the face file its %s names and the mod left out is filled in%s\n", fd.c_str(), slot.new_folder.c_str(),
+           mod_label(slot.mod_id).c_str(), mdf_p.substr(mdf_p.rfind('/') + 1).c_str(), said.c_str());
+    return true;
+}
+
 static void put_file(PakWriter& w, const std::string& p, std::vector<uint8_t> data) {
     uint64_t h = pak_path_hash(std::string_view(p));
     if (w.find(h)) w.replace(h, std::move(data));
@@ -8191,11 +8260,13 @@ static std::string check_slot_run(Ctx& c, const SlotInfo& slot) {
                 if (!is_slot(p) && game_names(p)) continue;
                 return file.substr(file.rfind('/') + 1) + " names " + p + ", which neither the game nor the pak has";
             }
-            if (p.find(".mdf2.") != std::string::npos && is_slot(p))
+            if (p.find(".mdf2.") != std::string::npos && is_slot(p)) {
+                fill_missing_buffers(c, p, slot);
                 if (auto why = texture_problem(c, c.gf.load(p)); !why.empty()) {
                     if (why.compare(0, 16, "texture missing:") == 0 && fill_missing_textures(c, p, slot)) why = texture_problem(c, c.gf.load(p));
                     if (!why.empty()) return p + ": " + why;
                 }
+            }
         }
     return {};
 }
@@ -19473,7 +19544,8 @@ static int costume_loader_run_once(const wchar_t* game_dir_w, const wchar_t* bas
     // 16: a mod's texture that is the game's own picture at a lower resolution is the game's pair (game_own_texture), and no whole texture
     // has the game's sharp half beside it: a pak built before that is built again
     // 17: textures a mod names and does not ship are filled in, the mod's part stays (fill_missing_textures)
-    if (g_manager_mode) new_fp += std::string(";manager_mode17+") + slotcheck::FILLS_MARK;
+    // 18: so is the face file (fill_missing_buffers): a pak built before that has the dead link
+    if (g_manager_mode) new_fp += std::string(";manager_mode18+") + slotcheck::FILLS_MARK;
     if (!g_outfit_labels) new_fp += ";names=outfit";   // Manager mode's "menu_outfit_names": false: turning it on or off rebuilds
     if (g_swap_repairs) new_fp += "|swap_repairs";    // turning them on or off rebuilds
     if (nsfw_kw_set) {   // NsfwKeywords= changes which outfits are NSFW (the default list: part of LOADER_PAK_ID)
