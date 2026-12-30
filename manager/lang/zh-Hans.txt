@@ -20883,6 +20883,26 @@ tr: 这个ZIP不完整或已损坏。请重新下载或重新制作。
 en: This ZIP is invalid or corrupt. Download or recreate it.
 tr: 这个ZIP无效或已损坏。请重新下载或重新制作。
 
+# OutfitLinks.cs, OutfitLinksLinux: NoHoles, a message on Linux
+en: The drive with SF6 can't save space this way: its format (exFAT, FAT or NTFS) can't leave a part of a file empty. Nothing was changed.
+tr: SF6所在的驱动器无法用这种方式节省空间：它的格式（exFAT、FAT或NTFS）不能让文件的一部分留空。没有做任何更改。
+
+# OutfitLinks.cs, OutfitLinksLinux.RequireHoles: a message on Linux
+en: The drive with SF6 could not be tried (is it full, or read-only?). Nothing was changed.
+tr: 无法测试SF6所在的驱动器（是否已满或为只读？）。没有做任何更改。
+
+# OutfitLinks.cs, Relist: a message on Linux
+en: The emptied textures of {0} could not be listed: {1}
+tr: 无法列出{0}被清空的贴图：{1}
+
+# OutfitLinks.cs, OutfitsLock: a message on Linux
+en: Slotsloader's outfits could not be locked: {0}
+tr: 无法锁定Slotsloader的服装：{0}
+
+# OutfitLinks.cs, MakeWhole: a message on Linux
+en: The textures of {0} can't be put back while its mod library isn't there. Connect its drive or card first.
+tr: {0}的MOD库不在，无法放回它的贴图。请先连接MOD库所在的驱动器或存储卡。
+
 # Obsolete: no longer in the source. Kept so the text is not lost; the build leaves this section out,
 # so delete an entry once you are sure it is not needed.
 

@@ -99,7 +99,7 @@ namespace SlotsInstaller
             settingsKeepOnce.Enter += delegate { ShowLoaderPreview(LinkedOutfitsId); };
             var otherRow = new TableLayoutPanel { Height = OptionRow, ColumnCount = 2, RowCount = 1, Margin = Padding.Empty, Padding = Padding.Empty, Name = "settingsOtherRow" };
             otherRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 27)); otherRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 73)); otherRow.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
-            otherRow.Controls.Add(settings[0], 0, 0); if (OutfitLinks.Offered) otherRow.Controls.Add(settingsKeepOnce, 1, 0); add(otherRow);
+            otherRow.Controls.Add(settings[0], 0, 0); otherRow.Controls.Add(settingsKeepOnce, 1, 0); add(otherRow);
             settingsGameNote = new NoteLabel { Height = 26, ForeColor = Palette.Muted, Font = Palette.Small, Name = "settingsGameNote" };
             add(settingsGameNote);
             settingsLoaderPreview = new LoaderPreviewPanel { Dock = DockStyle.Fill, Name = "settingsLoaderPreview" };

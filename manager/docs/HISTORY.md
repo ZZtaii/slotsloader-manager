@@ -2,6 +2,9 @@
 
 ## Next
 
+- Linux: Save space (30 Dec 2026). Off until ticked; no one-time card. Slotsloader puts a file with the same head, size and dates over the texture, whose rest is a hole (docs/MANAGER_CONTRACT.md, Linked outfits, under Wine and Proton). The Manager knows such a file by its own mark, asks Linux how much a file holds, locks `linux_outfits.lock` against SF6's own prefix, and takes a library that isn't mounted for that, not for deleted mods. Tested under Wine, not yet in SF6 on a player's PC.
+  Review: "off" holds the lock until the lists are gone; a file Windows emptied is known by its zeros in a copied game folder; a card that is out is said to be out; one unreadable texture no longer stops the look at the other outfits.
+
 ### Effects on extra outfits, More, Slotsloader 1.47.1 (28 Dec 2026)
 
 - The user: VFX mods should go onto extra outfits with Add to outfit, and mods with effects of their own should install fine as extra. The

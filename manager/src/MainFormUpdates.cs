@@ -491,7 +491,7 @@ namespace SlotsInstaller
             }
             catch (Exception ex) { if (ex is OutOfMemoryException) throw; Program.Log(ex); }
             bool? reads = null;   // 25 Dec 2026: the installed Slotsloader reads emptied textures (OutfitLinks.cs)
-            try { if (!String.IsNullOrWhiteSpace(config.GameRoot) && Directory.Exists(config.GameRoot)) { reads = OutfitLinks.LoaderReads(config.GameRoot); if (reads == null && (loader || LoaderCostumePak.LoaderPresent(config.GameRoot) || InstalledLoaderNow().Version != null)) reads = false; } }   // one from before the DLL is an old one, not none
+            try { if (!String.IsNullOrWhiteSpace(config.GameRoot) && Directory.Exists(config.GameRoot)) { reads = OutfitLinks.LoaderEmpties(config.GameRoot); if (reads == null && (loader || LoaderCostumePak.LoaderPresent(config.GameRoot) || InstalledLoaderNow().Version != null)) reads = false; } }   // one from before the DLL is an old one, not none
             catch (Exception ex) { if (ex is OutOfMemoryException) throw; Program.Log(ex); }
             return new object[] { choices, loader, seen, OutfitLinks.On(), reads };
         }
@@ -506,7 +506,7 @@ namespace SlotsInstaller
             bool? reads = (bool?)read[4];
             Offer(settingsKeepOnce, (bool)read[3] || reads == true);   // an older Slotsloader empties nothing; on stays switchable off
             // 26 Dec 2026: why it does nothing yet, ticked or not (a new Manager starts with it ticked)
-            string why = !OutfitLinks.Offered || reads == true ? null : reads == false ? "Save space needs a newer Slotsloader than yours." : "Save space needs Slotsloader, which isn't installed.";
+            string why = reads == true ? null : reads == false ? "Save space needs a newer Slotsloader than yours." : "Save space needs Slotsloader, which isn't installed.";
             // Not offered = muted text and no response to a click. Never Enabled = false: Windows then draws the text in its
             // own dark grey, which cannot be read on this background (the user, 12 Nov 2026).
             for (int i = 0; i < settingsGameMenus.Length; i++)

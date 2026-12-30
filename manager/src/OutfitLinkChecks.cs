@@ -61,7 +61,7 @@ namespace SlotsInstaller
                 .ToDictionary(f => f.Substring(folder.Length + 1).Replace('\\', '/').ToLowerInvariant(), f => ReplaceEngine.Sha(f) + "|" + new FileInfo(f).Length + "|" + File.GetLastWriteTimeUtc(f).Ticks);
         }
         private static bool Same(Dictionary<string, string> a, Dictionary<string, string> b) { return a.Count == b.Count && a.All(k => b.ContainsKey(k.Key) && b[k.Key] == k.Value); }
-        private static bool Whole(string folder) { return Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories).All(f => (File.GetAttributes(f) & FileAttributes.SparseFile) == 0) && !File.Exists(Path.Combine(folder, OutfitLinks.EmptiedName)); }
+        private static bool Whole(string folder) { return Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories).All(f => (File.GetAttributes(f) & FileAttributes.SparseFile) == 0 && !OutfitLinksLinux.Marked(f)) && !File.Exists(Path.Combine(folder, OutfitLinks.EmptiedName)); }
 
         // ---- Slotsloader's part
         [DllImport("kernel32.dll", SetLastError = true)]
@@ -96,9 +96,20 @@ namespace SlotsInstaller
             }
             return empty.Count;
         }
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] private static extern bool MoveFileExW(string from, string to, int flags);
+        [DllImport("kernel32.dll", SetLastError = true)] private static extern bool LockFileEx(SafeFileHandle file, uint flags, uint reserved, uint low, uint high, ref NativeOverlapped at);
         private static void Empty(string file)
         {
             DateTime time = File.GetLastWriteTimeUtc(file); int got;
+            if (LinuxPlatform.IsWine)
+            {   // hollow::swap_hollow: another file with the head, the mark and a hole, over this one
+                var head = new byte[OutfitLinks.KeptHead]; long size; string made = file + ".new";
+                using (var s = File.OpenRead(file)) { size = s.Length; for (int at = 0, n; at < head.Length && (n = s.Read(head, at, head.Length - at)) > 0; at += n) { } }
+                byte[] mark = Encoding.ASCII.GetBytes("SF6-EMPTIED-1|" + size + "\n");
+                using (var s = new FileStream(made, FileMode.Create, FileAccess.ReadWrite)) { s.Write(head, 0, head.Length); s.Write(mark, 0, mark.Length); s.SetLength(size); }
+                File.SetLastWriteTimeUtc(made, time); if (!MoveFileExW(made, file, 1)) { int error = Marshal.GetLastWin32Error(); File.Delete(made); throw new IOException("emptied: " + new Win32Exception(error).Message); }
+                return;
+            }
             using (var s = new FileStream(file, FileMode.Open, FileAccess.ReadWrite))
             {
                 var range = new byte[16]; BitConverter.GetBytes(OutfitLinks.KeptHead).CopyTo(range, 0); BitConverter.GetBytes(s.Length).CopyTo(range, 8);
@@ -109,11 +120,16 @@ namespace SlotsInstaller
         private static void Loader(Game g, bool reads)
         {
             File.WriteAllText(Path.Combine(g.Root, "amd_ags_x64_real.dll"), "real");
-            File.WriteAllText(Path.Combine(g.Root, OutfitLinks.LoaderDll), reads ? "loader " + OutfitLinks.LoaderMark + " end" : "an older loader, longer than the other one was");
+            File.WriteAllText(Path.Combine(g.Root, OutfitLinks.LoaderDll), reads ? "loader " + OutfitLinks.LoaderMark + " " + OutfitLinksLinux.LoaderMark + " end" : "an older loader, longer than the other one was");
         }
 
         private static void NewManager(Game g)
         {
+            if (!OutfitLinks.Suggested)
+            {   // Linux: nobody is started with it, and what the player ticks stays
+                string fresh = Path.Combine(g.Data, "fresh"); OutfitLinks.FirstStart(fresh); OutfitLinks.Settle(g.Root, fresh); Require(!OutfitLinks.On(fresh) && !File.Exists(Path.Combine(fresh, OutfitLinks.FileName)), "a new Manager on Linux: on");
+                OutfitLinks.SetOn(true, fresh); OutfitLinks.FirstStart(fresh); OutfitLinks.Settle(g.Root, fresh); Require(OutfitLinks.On(fresh), "the player's own choice was lost"); return;
+            }
             Func<string, string> dir = n => Path.Combine(g.Data, n); string a = dir("a"), b = dir("b"), c = dir("c"), d = dir("d"), setting = Path.Combine(a, OutfitLinks.FileName);
             // a new folder, the game chosen later
             OutfitLinks.FirstStart(a); Require(OutfitLinks.On(a) && File.ReadAllText(setting).Contains("\"New\":true"), "a new Manager: off"); OutfitLinks.Settle("", a); OutfitLinks.Settle(Path.Combine(g.Root, "none"), a); Require(OutfitLinks.On(a) && File.ReadAllText(setting).Contains("\"New\":true"), "decided without a game");
@@ -144,8 +160,12 @@ namespace SlotsInstaller
             };
             IProcessProbe probe = GameProcesses.Probe; GameProcesses.Probe = new FakeProcessProbe();
             Installer.MaterialReference = delegate { return null; };
+            var host = LinuxPlatform.TestRequest;
+            if (LinuxPlatform.IsWine) LinuxPlatform.TestRequest = delegate(string method, string route, Dictionary<string, object> body)
+            { var r = new Dictionary<string, object> { { "protocol", 1 }, { "ok", true }, { "game_running", false }, { "fluffy_running", false } }; if (route == "/validate") r["path"] = body["path"]; return r; };
             try
             {
+                if (LinuxPlatform.IsWine) LinuxChecks(check);
                 check("an install lists its big textures only while it is on: not the mesh, not a small one, not with the setting off", Listed);
                 check("the health check of an outfit with emptied textures: they count while the pak or the library has them", Health);
                 check("disabled: whole first; enabled again: still linked, nothing for the refresh to do", Disabled);
@@ -168,12 +188,171 @@ namespace SlotsInstaller
                 check("an outfit the last build left out: a build is asked for once it is whole, whoever put it back", LeftOut);
                 check("Add to outfit while Slotsloader empties: never zeros without a list", AddRace);
                 check("a new Manager starts with it on: not one that is updated, not beside outfits that are there already; a choice stays", NewManager);
-                check("update-rollback to a Manager from before this: whole first, else refused; one that knows it leaves them", OlderManager);
+                if (!LinuxPlatform.IsLinux) check("update-rollback to a Manager from before this: whole first, else refused; one that knows it leaves them", OlderManager);
                 check("only mods in the libraries; renamed there, the list follows; no longer in one: whole again", Outside);
+                check("emptied on Linux, then copied here with other dates: known by the mark, put back from the pak, and the pak stays while it has the only copy", CopiedFromLinux);
             }
-            finally { GameProcesses.Probe = probe; Installer.MaterialReference = null; OutfitLinks.DataDirForTests = null; }
+            finally { GameProcesses.Probe = probe; LinuxPlatform.TestRequest = host; Installer.MaterialReference = null; OutfitLinks.DataDirForTests = null; }
             File.WriteAllLines(Path.Combine(root, "report.txt"), report); foreach (string l in report) Console.WriteLine(l);
             return failures == 0 ? 0 : 1;
+        }
+
+        // What a copy of an emptied file is: every byte there, another date. mark: emptied on Linux; else by Windows
+        private static void Copied(Game g, string folder, bool mark)
+        {
+            foreach (string path in new[] { Albd, Nrrc })
+            {
+                string file = Path.Combine(folder, path.Replace('/', '\\')); byte[] b = File.ReadAllBytes(file); Array.Clear(b, (int)OutfitLinks.KeptHead, b.Length - (int)OutfitLinks.KeptHead);
+                if (mark) { byte[] m = Encoding.ASCII.GetBytes("SF6-EMPTIED-1|" + b.Length + "\n"); m.CopyTo(b, (int)OutfitLinks.KeptHead); }
+                File.Delete(file); File.WriteAllBytes(file, b); File.SetLastWriteTimeUtc(file, new DateTime(2026, 1, 2, 3, 4, 5, DateTimeKind.Utc));
+            }
+        }
+        private static bool Recorded(Game g, string name) { return Installer.CheckInstalledHealth(g.Outfit(name), g.Costumes).Errors.Count == 0 && Whole(g.Folder(name)); }
+        private static void CopiedFromLinux(Game g)
+        {
+            string mod = Mod(g, "Red Dress", 1); Installer.Install(Plan(mod), g.Costumes, "Juri", "Red", "", false); Require(Build(g) == 2, "two emptied"); Copied(g, g.Folder("Red"), true); foreach (PatchPak k in LoaderCostumePak.Generated(g.Root)) File.SetLastWriteTimeUtc(k.Path, new DateTime(2026, 1, 2, 3, 4, 5, DateTimeKind.Utc)); File.Move(mod, mod + ".away"); File.WriteAllText(Path.Combine(g.Library, "another.txt"), "x");
+            Require(OutfitLinks.Emptied(g.Folder("Red")).Count == 2, "taken for real textures: " + OutfitLinks.Emptied(g.Folder("Red")).Count); Require(Installer.CheckInstalledHealth(g.Outfit("Red"), g.Costumes).Errors.Count == 0, "the health check: the pak has them");
+            OutfitLinks.FreeSpaceForTests = p => 1000; bool stays = false; try { LoaderCostumePak.Remove(g.Root); } catch (IOException) { stays = true; } OutfitLinks.FreeSpaceForTests = null; Require(stays && LoaderCostumePak.Generated(g.Root).Count > 0, "the pak went with the only copy");
+            // Slotsloader leaves it out and names it; its own list may have been lost in the copy
+            File.Delete(Path.Combine(g.Folder("Red"), OutfitLinks.EmptiedName)); File.WriteAllText(Path.Combine(g.Root, OutfitLinks.RestoreRelative), "{\"outfits\":[{\"source\":\"Juri/Red\",\"why\":\"x\"}]}"); File.Move(mod + ".away", mod);
+            string said = OutfitLinks.Refresh(g.Costumes, ""); Require(Recorded(g, "Red") && OutfitLinks.Emptied(g.Folder("Red")).Count == 0, "not the recorded bytes: " + said);
+        }
+
+        // ---- Linux (30 Dec 2026): under Wine or Proton only, on the file system of the output folder
+        private static void LinuxChecks(Action<string, Action<Game>> check)
+        {
+            check("Linux: this drive leaves the empty part of a file out, or Save space is refused and nothing changes", delegate(Game g)
+            {
+                bool? holes = OutfitLinksLinux.Holes(g.Root); Require(holes.HasValue, "the drive could not be tried"); Console.WriteLine("  this drive: " + (holes.Value ? "holes" : "no holes"));
+                OutfitLinks.SetOn(false); Installer.Install(Plan(Mod(g, "Red Dress", 1)), g.Costumes, "Juri", "Red", "", false); Dictionary<string, string> was = Snapshot(g.Folder("Red"));
+                if (holes.Value) { Require(OutfitLinks.CouldSave(g.Costumes) > 2000000, "nothing to save"); return; }
+                Require(OutfitLinks.CouldSave(g.Costumes) == 0, "space promised"); Refused(delegate { OutfitLinks.TurnOn(g.Costumes, ""); }, "exFAT", "turned on"); Require(!OutfitLinks.On() && !OutfitLinks.Has(g.Folder("Red")) && Same(was, Snapshot(g.Folder("Red"))), "changed");
+            });
+            check("Linux: an emptied texture is known by its own bytes when Slotsloader's list is lost, and is put back whole", delegate(Game g)
+            {
+                Installer.Install(Plan(Mod(g, "Red Dress", 1)), g.Costumes, "Juri", "Red", "", false); Dictionary<string, string> was = Snapshot(g.Folder("Red")); Require(Build(g) == 2, "two emptied");
+                File.Delete(Path.Combine(g.Folder("Red"), OutfitLinks.EmptiedName)); Require(OutfitLinks.Emptied(g.Folder("Red")).Count == 2, "not known: " + OutfitLinks.Emptied(g.Folder("Red")).Count);
+                Require(OutfitLinks.MakeWhole(g.Folder("Red"), "") == 2700000 && Same(was, Snapshot(g.Folder("Red"))) && Whole(g.Folder("Red")), "not put back");
+            });
+            check("Linux: the space saved is what the drive holds less", delegate(Game g)
+            {
+                Installer.Install(Plan(Mod(g, "Red Dress", 1)), g.Costumes, "Juri", "Red", "", false); Build(g); OutfitLinks.State s = OutfitLinks.Measure(g.Costumes);
+                if (OutfitLinksLinux.Holes(g.Root) == true) Require(s.Files == 2 && s.Saved > 2400000 && s.Saved < 2700000, "files " + s.Files + ", saved " + s.Saved);
+            });
+            check("Linux: free space is the game's drive's, not that of Z:\\ (the system's)", delegate(Game g)
+            {
+                long at = OutfitLinksLinux.FreeSpace(g.Folder("not there yet")), root = new DriveInfo("Z:\\").AvailableFreeSpace; Require(at > 0, "unknown"); Console.WriteLine("  game's drive " + at + ", Z:\\ " + root);
+                string file = Path.Combine(g.Root, "fill"); File.WriteAllBytes(file, new byte[30000000]); long now = OutfitLinksLinux.FreeSpace(g.Root); File.Delete(file); Require(at - now > 20000000, "it does not follow the drive: " + (at - now));
+            });
+            check("Linux: a mod library that isn't mounted is no deleted mod: the textures stay emptied, and come back when the mod is really gone", delegate(Game g)
+            {
+                string mod = Mod(g, "Red Dress", 1); Installer.Install(Plan(mod), g.Costumes, "Juri", "Red", "", false); Dictionary<string, string> was = Snapshot(g.Folder("Red")); Build(g);
+                Directory.Move(g.Library, g.Library + "-out"); string said = OutfitLinks.Refresh(g.Costumes, ""); Require(said == null && OutfitLinks.Emptied(g.Folder("Red")).Count == 2, "put back with the card out: " + said);
+                Directory.CreateDirectory(g.Library); said = OutfitLinks.Refresh(g.Costumes, ""); Require(said == null && OutfitLinks.Emptied(g.Folder("Red")).Count == 2, "put back beside an empty mount folder: " + said);
+                Directory.Delete(g.Library); Directory.Move(g.Library + "-out", g.Library); File.WriteAllText(Path.Combine(g.Library, "another.txt"), "x"); File.Delete(mod);
+                said = OutfitLinks.Refresh(g.Costumes, ""); Require(said != null && said.Contains("no longer in the library") && Same(was, Snapshot(g.Folder("Red"))), "deleted: " + said);
+            });
+            check("Linux: while outfits change, Slotsloader in SF6's own prefix is locked out; while it empties, the Manager waits", delegate(Game g)
+            {
+                string path = Path.Combine(g.Root, @"reframework\data\SF6_Costumes_Data\linux_outfits.lock"); Func<FileStream> open = () => new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.ReadWrite | FileShare.Delete);
+                var at = new NativeOverlapped();
+                using (OutfitLinks.PaksLock.Take(g.Root)) using (OutfitLinks.PaksLock.Take(g.Root)) using (FileStream s = open()) Require(!LockFileEx(s.SafeFileHandle, 3, 0, 1, 0, ref at), "not locked");
+                using (FileStream s = open())
+                {
+                    Require(LockFileEx(s.SafeFileHandle, 3, 0, 1, 0, ref at), "still locked"); bool had = false; var t = new Thread(delegate() { using (OutfitLinks.PaksLock.Take(g.Root)) had = true; });
+                    t.Start(); Thread.Sleep(700); Require(!had, "did not wait"); s.Dispose(); t.Join(5000); Require(had, "waits for ever");
+                }
+            });
+            check("Linux: a Slotsloader that reads emptied textures but empties none here: the box says it needs a newer one, and what is emptied stays", delegate(Game g)
+            {
+                Installer.Install(Plan(Mod(g, "Red Dress", 1)), g.Costumes, "Juri", "Red", "", false); Build(g);
+                File.WriteAllText(Path.Combine(g.Root, OutfitLinks.LoaderDll), "loader " + OutfitLinks.LoaderMark + " only, as in 1.47.1.4"); Require(OutfitLinks.LoaderReads(g.Root) == true && OutfitLinks.LoaderEmpties(g.Root) == false, "told apart");
+                Require(OutfitLinks.Refresh(g.Costumes, "") == null && OutfitLinks.Emptied(g.Folder("Red")).Count == 2, "put back");
+            });
+            check("Linux: both lists lost: the textures are still known. Disabled, turned off or without the pak: whole first", delegate(Game g)
+            {
+                Installer.Install(Plan(Mod(g, "Red Dress", 1)), g.Costumes, "Juri", "Red", "", false); Installer.Install(Plan(Mod(g, "Blue Dress", 50)), g.Costumes, "Juri", "Blue", "", false);
+                Dictionary<string, string> red = Snapshot(g.Folder("Red")), blue = Snapshot(g.Folder("Blue")); Action lose = delegate { foreach (string o in new[] { "Red", "Blue" }) if (Directory.Exists(g.Folder(o))) foreach (string l in new[] { OutfitLinks.EmptiedName, OutfitLinks.ListName }) File.Delete(Path.Combine(g.Folder(o), l)); };
+                Require(Build(g) == 4, "four emptied"); lose(); Require(!OutfitLinks.Has(g.Folder("Red")), "a list is left");
+                string off = Installer.SetEnabled(g.Outfit("Red"), g.Costumes, false); Require(Same(red, Snapshot(off)) && Whole(off), "disabled with emptied textures");
+                foreach (string f in Directory.GetFiles(g.Library)) File.Delete(f);
+                Require(LoaderCostumePak.Remove(g.Root).StartsWith("Removed") && Same(blue, Snapshot(g.Folder("Blue"))) && Whole(g.Folder("Blue")), "the pak went with the only copy");
+            });
+            check("Linux: other dates, or another code page in SF6's prefix: the pak still gives the textures back, by their SHA-256", delegate(Game g)
+            {
+                string a = Mod(g, "Red Dress", 1), b = Mod(g, "Blue Dress", 50); Installer.Install(Plan(a), g.Costumes, "Juri", "Red", "", false); Installer.Install(Plan(b), g.Costumes, "Juri", "Bl\u00fc", "", false);
+                Dictionary<string, string> red = Snapshot(g.Folder("Red")), blue = Snapshot(g.Folder("Bl\u00fc")); Build(g); File.Delete(a); File.Delete(b);
+                foreach (string f in OutfitLinks.Emptied(g.Folder("Red"))) File.SetLastWriteTimeUtc(Path.Combine(g.Folder("Red"), f.Replace('/', '\\')), new DateTime(2026, 1, 2, 3, 4, 5, DateTimeKind.Utc));
+                string list = Path.Combine(g.Root, OutfitLinks.SourcesRelative); Encoding bytes = Encoding.GetEncoding(28591); string text = File.ReadAllText(list, bytes), own = bytes.GetString(Encoding.Default.GetBytes("bl\u00fc")); Require(text.Contains(own), "the fixture's list"); File.WriteAllText(list, text.Replace(own, "bl\u0081\u0040"), bytes);
+                Require(LoaderCostumePak.Remove(g.Root).StartsWith("Removed"), "not removed"); Require(Whole(g.Folder("Red")) && OutfitLinks.Emptied(g.Folder("Red")).Count == 0, "other dates");
+                Require(Installer.CheckInstalledHealth(g.Outfit("Red"), g.Costumes).Errors.Count == 0 && Installer.CheckInstalledHealth(g.Outfit("Bl\u00fc"), g.Costumes).Errors.Count == 0, "not the recorded bytes"); Require(Same(blue, Snapshot(g.Folder("Bl\u00fc"))), "another code page");
+            });
+            check("Linux: a build cut short after it wrote its list: the files in it are still whole, and are nothing to put back", delegate(Game g)
+            {
+                string mod = Mod(g, "Red Dress", 1); Installer.Install(Plan(mod), g.Costumes, "Juri", "Red", "", false); Dictionary<string, string> was = Snapshot(g.Folder("Red"));
+                File.WriteAllText(Path.Combine(g.Folder("Red"), OutfitLinks.EmptiedName), String.Concat(new[] { Albd, Nrrc }.Select(f => f.Replace('/', '\\').ToLowerInvariant() + "\n"))); File.Delete(mod);
+                Require(OutfitLinks.Emptied(g.Folder("Red")).Count == 0 && OutfitLinks.MakeWhole(g.Folder("Red")) == 0 && !File.Exists(Path.Combine(g.Folder("Red"), OutfitLinks.EmptiedName)) && Same(was, Snapshot(g.Folder("Red"))), "called emptied");
+            });
+            check("Linux: the user's own texture in an emptied one's place stays, also one that ends in zeros; a list that can't be written stops what needs whole files", delegate(Game g)
+            {
+                Installer.Install(Plan(Mod(g, "Red Dress", 1)), g.Costumes, "Juri", "Red", "", false); Require(Build(g) == 2, "two emptied"); string own = Path.Combine(g.Folder("Red"), Nrrc.Replace('/', '\\'));
+                var black = new byte[new FileInfo(own).Length]; for (int i = 0; i < 100000; i++) black[i] = 7; File.Delete(own); File.WriteAllBytes(own, black); string sha = ReplaceEngine.Sha(own);
+                Require(OutfitLinks.Emptied(g.Folder("Red")).Single() == Albd, "called emptied"); OutfitLinks.MakeWhole(g.Folder("Red"), ""); Require(ReplaceEngine.Sha(own) == sha, "written over");
+                Installer.Install(Plan(Mod(g, "Blue Dress", 50)), g.Costumes, "Juri", "Blue", "", false); Require(Build(g) > 0, "emptied again"); File.Delete(Path.Combine(g.Folder("Blue"), OutfitLinks.ListName)); File.Delete(Path.Combine(g.Folder("Blue"), OutfitLinks.EmptiedName)); Directory.CreateDirectory(Path.Combine(g.Folder("Blue"), OutfitLinks.EmptiedName));
+                bool kept = false; try { LoaderCostumePak.Remove(g.Root); } catch (IOException) { kept = true; } Require(kept && LoaderCostumePak.Generated(g.Root).Count > 0, "the pak went"); bool stays = false; try { Installer.SetEnabled(g.Outfit("Blue"), g.Costumes, false); } catch (IOException) { stays = true; } Require(stays && Directory.Exists(g.Folder("Blue")), "moved away emptied");
+            });
+            check("Linux: emptied by Windows, then copied here with other dates: never taken for real textures", delegate(Game g)
+            {
+                Installer.Install(Plan(Mod(g, "Red Dress", 1)), g.Costumes, "Juri", "Red", "", false); Require(Build(g) == 2, "two emptied"); Copied(g, g.Folder("Red"), false);
+                Require(OutfitLinks.Emptied(g.Folder("Red")).Count == 2, "taken for real textures"); Require(OutfitLinks.MakeWhole(g.Folder("Red"), "") == 2700000 && Recorded(g, "Red"), "not the recorded bytes");
+            });
+            check("Linux: the user's own black texture, as big as the emptied one it took the place of, is not written over", delegate(Game g)
+            {
+                Installer.Install(Plan(Mod(g, "Red Dress", 1)), g.Costumes, "Juri", "Red", "", false); Require(Build(g) == 2, "two emptied"); string own = Path.Combine(g.Folder("Red"), Nrrc.Replace('/', '\\'));
+                var black = new byte[new FileInfo(own).Length]; for (int i = 0; i < 200; i++) black[i] = 9; File.Delete(own); File.WriteAllBytes(own, black); string sha = ReplaceEngine.Sha(own);
+                Require(OutfitLinks.MakeWhole(g.Folder("Red"), "") > 0 && ReplaceEngine.Sha(own) == sha, "written over"); Require(!File.Exists(Path.Combine(g.Folder("Red"), OutfitLinks.EmptiedName)), "still in Slotsloader's list");
+            });
+            check("Linux: turned off while SF6 starts again and again: Slotsloader never gets in between the textures being back and their list being gone", delegate(Game g)
+            {
+                foreach (string o in new[] { "Red", "Blue", "Green" }) Installer.Install(Plan(Mod(g, o + " Dress", o.Length)), g.Costumes, "Juri", o, "", false); Require(Build(g) == 6, "six emptied");
+                string path = Path.Combine(g.Root, @"reframework\data\SF6_Costumes_Data\linux_outfits.lock"); bool done = false; int got = 0; string bad = null;
+                var t = new Thread(delegate()
+                {
+                    while (!Volatile.Read(ref done))
+                    {
+                        var at = new NativeOverlapped();
+                        using (var s = new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.ReadWrite | FileShare.Delete))
+                            if (LockFileEx(s.SafeFileHandle, 3, 0, 1, 0, ref at)) { got++; foreach (string o in new[] { "Red", "Blue", "Green" }) if (!File.Exists(Path.Combine(g.Folder(o), OutfitLinks.EmptiedName)) && OutfitLinks.Has(g.Folder(o))) bad = o; }
+                    }
+                });
+                t.Start(); try { Thread.Sleep(50); OutfitLinks.TurnOff(g.Costumes, ""); Thread.Sleep(50); } finally { Volatile.Write(ref done, true); t.Join(); }
+                Require(got > 0, "the lock was never free"); Require(bad == null, bad + " could be emptied again"); Require(new[] { "Red", "Blue", "Green" }.All(o => Recorded(g, o) && !OutfitLinks.Has(g.Folder(o))), "not whole");
+            });
+            check("Linux: the card with the library is out and the pak is gone: said so, and no older Slotsloader is let in; a library taken out of Settings is no card", delegate(Game g)
+            {
+                Installer.Install(Plan(Mod(g, "Red Dress", 1)), g.Costumes, "Juri", "Red", "", false); Dictionary<string, string> was = Snapshot(g.Folder("Red")); Build(g); string pak = LoaderCostumePak.Generated(g.Root).Single().Path; File.Move(pak, pak + ".away"); Directory.Move(g.Library, g.Library + "-out");
+                Refused(delegate { OutfitLinks.MakeWhole(g.Folder("Red"), ""); }, "Connect its drive", "put back"); string dll = Path.Combine(g.Root, "older.dll"); File.WriteAllText(dll, "an older loader"); Refused(delegate { OutfitLinks.BeforeLoaderGoesIn(g.Root, dll); }, "Connect its drive", "let in over emptied textures");
+                Directory.Move(g.Library + "-out", g.Library); OutfitLinks.BeforeLoaderGoesIn(g.Root, dll); Require(Same(was, Snapshot(g.Folder("Red"))) && Whole(g.Folder("Red")), "not put back with the card in");
+                File.Move(pak + ".away", pak); OutfitLinks.TurnOn(g.Costumes, ""); Require(Build(g) == 2, "emptied again"); Directory.Move(g.Library, g.Library + "-out"); Require(OutfitLinks.Refresh(g.Costumes, "") == null, "the card is out");
+                OutfitLinks.LibrariesForTests = new List<string> { g.Root }; string said = OutfitLinks.Refresh(g.Costumes, ""); Require(said != null && said.Contains("no longer in the library") && Recorded(g, "Red"), "taken out of Settings: " + said);
+            });
+            check("Linux: an outfit Windows linked in a game folder both use stays as it is: its mod is no deleted one", delegate(Game g)
+            {
+                Installer.Install(Plan(Mod(g, "Red Dress", 1)), g.Costumes, "Juri", "Red", "", false); Build(g); string record = Path.Combine(g.Folder("Red"), ".slots-installer.json"), text = File.ReadAllText(record), own = Json.Read<Dictionary<string, object>>(record)["SourcePath"].ToString();
+                string changed = text.Replace(own.Replace("\\", "\\\\"), "D:\\\\Mods\\\\Red Dress.zip"); Require(changed != text, "the record's path"); File.WriteAllText(record, changed);
+                Require(OutfitLinks.Refresh(g.Costumes, "") == null && OutfitLinks.Emptied(g.Folder("Red")).Count == 2 && OutfitLinks.Has(g.Folder("Red")), "put back");
+            });
+            check("Linux: a texture another program holds keeps nobody from looking after the other outfits", delegate(Game g)
+            {
+                Installer.Install(Plan(Mod(g, "Blue Dress", 50)), g.Costumes, "Juri", "Blue", "", false); string mod = Mod(g, "Red Dress", 1); Installer.Install(Plan(mod), g.Costumes, "Juri", "Red", "", false); Build(g); OutfitLinks.MakeWhole(g.Folder("Blue"), ""); File.Delete(mod);
+                using (new FileStream(Path.Combine(g.Folder("Blue"), Albd.Replace('/', '\\')), FileMode.Open, FileAccess.Read, FileShare.None)) { string said = OutfitLinks.Refresh(g.Costumes, ""); Require(said != null && said.Contains("no longer in the library") && Whole(g.Folder("Red")), "Red was left: " + said); }
+            });
+            check("Linux: a Slotsloader that goes by the lists alone is let in only over whole textures; a Data folder from Windows where nobody chose is not on", delegate(Game g)
+            {
+                Installer.Install(Plan(Mod(g, "Red Dress", 1)), g.Costumes, "Juri", "Red", "", false); Dictionary<string, string> was = Snapshot(g.Folder("Red")); Build(g); File.Delete(Path.Combine(g.Folder("Red"), OutfitLinks.EmptiedName));
+                string dll = Path.Combine(g.Library, "older.dll"); File.WriteAllText(dll, OutfitLinks.LoaderMark); Require(OutfitLinks.AnyEmptied(g.Root), "not seen"); OutfitLinks.BeforeLoaderGoesIn(g.Root, dll); Require(Same(was, Snapshot(g.Folder("Red"))) && !OutfitLinks.AnyEmptied(g.Root), "let in over emptied textures");
+                string data = Path.Combine(g.Library, "data"); Directory.CreateDirectory(data); File.WriteAllText(Path.Combine(data, "linked-outfits.json"), "{\"On\":true,\"New\":true}"); Require(File.ReadAllText(Path.Combine(data, "linked-outfits.json")).Length > 0 && !OutfitLinks.On(data), "on without a choice"); OutfitLinks.Settle(g.Root, data); Require(!OutfitLinks.On(data), "settled to on");
+            });
         }
 
         private static void Listed(Game g)
@@ -250,6 +429,7 @@ namespace SlotsInstaller
         private static void Lost(Game g)
         {
             string mod = Mod(g, "Red Dress", 1); Installer.Install(Plan(mod), g.Costumes, "Juri", "Red", "", false); Dictionary<string, string> was = Snapshot(g.Folder("Red")); Build(g);
+            if (LinuxPlatform.IsLinux) File.WriteAllText(Path.Combine(g.Library, "another mod.txt"), "x"); // an empty library counts as one that isn't mounted there
             // the pak keeps one of the two; the archive is gone
             string list = Path.Combine(g.Root, OutfitLinks.SourcesRelative); File.WriteAllLines(list, File.ReadAllLines(list, Encoding.Default).Where(l => !l.Contains("body_nrrc")).ToArray(), Encoding.Default); File.Delete(mod);
             Refused(delegate { OutfitLinks.MakeWhole(g.Folder("Red"), ""); }, "1 texture of Red can't be put back", "a lost texture");
@@ -265,6 +445,18 @@ namespace SlotsInstaller
         }
         private static void Offer(Game g, string pictures)
         {
+            if (!OutfitLinks.Suggested)
+            {   // Linux: no card, whatever could be saved
+                OutfitLinks.SetOn(false); File.Delete(Path.Combine(OutfitLinks.DataDirForTests, OutfitLinks.FileName)); long was = MainForm.SpaceOfferMin; MainForm.SpaceOfferMin = 1;
+                try
+                {
+                    Installer.Install(Plan(Mod(g, "Red Dress", 1)), g.Costumes, "Juri", "Red", "", false);
+                    using (var form = new MainForm(new AppConfig { GameRoot = g.Root, Libraries = new List<string>(), SevenZipPath = "" }) { ShowInTaskbar = false, StartPosition = FormStartPosition.Manual, Location = new System.Drawing.Point(-32000, -32000) })
+                    { form.Show(); form.ShowUpdateToasts(); var t = Stopwatch.StartNew(); while (t.ElapsedMilliseconds < 1500) { Application.DoEvents(); Thread.Sleep(15); } Require(form.UpdateToast(MainForm.SpaceToast) == null && !OutfitLinks.Chosen(), "offered on Linux"); form.Close(); }
+                }
+                finally { MainForm.SpaceOfferMin = was; }
+                return;
+            }
             const BindingFlags Any = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public; string setting = Path.Combine(OutfitLinks.DataDirForTests ?? AppConfig.DataDir, OutfitLinks.FileName); long min = MainForm.SpaceOfferMin;
             OutfitLinks.SetOn(false); Installer.Install(Plan(Mod(g, "Red Dress", 1)), g.Costumes, "Juri", "Red", "", false); Require(!OutfitLinks.Has(g.Folder("Red")), "linked already"); long size = OutfitLinks.CouldSave(g.Costumes);
             Require(size > 2 * 1024 * 1024 && size == Directory.EnumerateFiles(g.Folder("Red"), "*.tex.*", SearchOption.AllDirectories).Select(f => new FileInfo(f).Length).Where(n => n >= OutfitLinks.MinSize).Sum(), "what it could save: " + size);
@@ -336,7 +528,7 @@ namespace SlotsInstaller
             }
         }
         // ---- found by the review of 25 Dec 2026
-        private static int Zeros(string folder) { return Directory.EnumerateFiles(folder, "*.tex.*", SearchOption.AllDirectories).Count(f => { byte[] b = File.ReadAllBytes(f); return b.Length > 1048576 && b.Skip(65536).Take(4096).All(x => x == 0) && b[b.Length - 1] == 0; }); }
+        private static int Zeros(string folder) { return Directory.EnumerateFiles(folder, "*.tex.*", SearchOption.AllDirectories).Count(f => { byte[] b = File.ReadAllBytes(f); return b.Length > 1048576 && b.Skip(65536).Skip(64).Take(4096).All(x => x == 0) && b[b.Length - 1] == 0; }); }
         private static string Said(Action action) { try { action(); return null; } catch (IOException ex) { return ex.Message; } }
         private static void Vanilla(Game g)
         {
@@ -449,7 +641,7 @@ namespace SlotsInstaller
                     try
                     {
                         if (OutfitLinks.Emptied(folder).Count != 0) { Thread.Sleep(0); continue; }
-                        using (OutfitLinks.PaksLock.Take()) { File.WriteAllText(Path.Combine(folder, OutfitLinks.EmptiedName), Albd.Replace('/', '\\').ToLowerInvariant() + "\n" + Nrrc.Replace('/', '\\').ToLowerInvariant() + "\n", Encoding.Default); Empty(albd); Empty(nrrc); done = true; }
+                        using (OutfitLinks.PaksLock.Take(g.Root)) { File.WriteAllText(Path.Combine(folder, OutfitLinks.EmptiedName), Albd.Replace('/', '\\').ToLowerInvariant() + "\n" + Nrrc.Replace('/', '\\').ToLowerInvariant() + "\n", Encoding.Default); Empty(albd); Empty(nrrc); done = true; }
                     }
                     catch (IOException) { Thread.Sleep(0); }   // the folder on its way
             });

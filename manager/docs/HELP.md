@@ -193,7 +193,11 @@ The dice icon (**Random list**) sets what Random picks: **In order** or **Shuffl
 A recipe writes down one outfit: its mod, its options and the parts added on top, in order. On the Installed page, the **Recipes** icon (or **Recipes** on an outfit) lists them: **Install as extra outfit** makes a new outfit from one, and **New recipe** opens the builder, filled with the selected outfit and its added parts. Searching "recipes" or "rc" finds outfits that match one.
 
 ### Save disk space
-Slotsloader copies your extra outfits into its own costume pak, so their files take space twice. The Windows version's **Save space** setting empties the big textures in `reframework\costume_mods` once they are in that pak. It isn't in the Linux build, because Wine and Proton can't empty a file that way. Keep your mods in the Mod library either way: a changed or damaged outfit is reinstalled from there.
+Slotsloader copies your extra outfits into its own costume pak, so their files take space twice. Tick **Settings → Slotsloader → Save space** to empty the big textures in `reframework\costume_mods` once they are in that pak. Outfits look the same in the game. The space is freed at the next game start, when Slotsloader has built its pak again.
+
+On Linux the box is off until you tick it (it is on beside a game folder whose outfits were already emptied), and it needs a Slotsloader that can do it there (the Manager says so when yours can't). It works on the usual Linux drives (ext4, Btrfs, XFS). A drive formatted as exFAT or FAT can't do it, and nothing is changed there. Keep your mods in the Mod library: a changed or damaged outfit is reinstalled from there.
+
+**Untick the box to put every file back.** It needs as much free space as was saved. Do that before you delete Slotsloader's pak or its files by hand, move outfits out of the game folder with a file manager, or go back to a Linux version of the Manager from before Save space. A copy of an emptied outfit made with a file manager is not a backup: use **Presets** for that.
 
 ### Play vanilla for a while
 Settings → Game files & replacements → **Turn outfit mods off** switches replacements and extra outfits off. Tool mods stay on. The same button, or the banner, turns them back on.
