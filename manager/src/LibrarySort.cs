@@ -319,7 +319,7 @@ namespace SlotsInstaller
                 {
                     FlatButton chip = sortChips[key]; string label = LibrarySorting.Label(key);
                     Font font = tier[3] == 1 ? Palette.Tiny : Palette.Small; if (chip.Font != font) chip.Font = font;
-                    int text = tier[2] == 1 ? Math.Max(TextRenderer.MeasureText(label + " ↓", chip.Font, Size.Empty, flags).Width, TextRenderer.MeasureText(label + " ↑", chip.Font, Size.Empty, flags).Width) : TextRenderer.MeasureText(chip.Text, chip.Font, Size.Empty, flags).Width;
+                    int text = tier[2] == 1 ? TypedMarks.Width(label + " ↓", chip.Font) : TypedMarks.Width(chip.Text, chip.Font);
                     widths[key] = text + room; total += text + room + gap;
                 }
                 if (total - gap <= available) break;

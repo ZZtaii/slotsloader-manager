@@ -136,12 +136,13 @@ namespace SlotsInstaller
             if (health.Files.Count > health.RootFiles) w.Fact(ReplaceMethods.Label(health.Method));
             var conflictTexts = new HashSet<string>(health.ConflictList.Select(c => c.Text));
             w.Section(HealthProblems, Palette.Red, health.Items.Where(i => i.Level == "error").Select(i => i.Text), Palette.Red);
-            if (health.ConflictList.Count > 0 || health.UnknownLoose.Count > 0)
+            List<ReplaceConflict> sharing = health.ConflictList.Where(c => c.Kind != "stack").ToList();   // 1.8: a mod without a shared file is no news
+            if (sharing.Count > 0 || health.UnknownLoose.Count > 0)
             {
                 w.Heading(HealthShared, Palette.Accent);
-                foreach (ReplaceConflict c in health.ConflictList)
+                foreach (ReplaceConflict c in sharing)
                 {
-                    w.Line(c.Text, c.Kind == "stack" ? Palette.Muted : Palette.Accent, false);
+                    w.Line(c.Text, Palette.Accent, false);
                     w.Fold(ReplacePlanner.N(c.SharedPaths.Count, "shared file"), c.SharedPaths.Select(path => path + "  →  " + (!c.Enabled ? "'" + c.ModName + "' is disabled" : c.NewWins ? "this install wins" : "'" + c.ModName + "' wins")));
                 }
                 if (health.ConflictList.Any(c => c.Shared > 0)) w.Line("A new install goes to the top of the list and wins shared files. Reorder with the arrows by its place on the Installed page, or uninstall the other mod with the inspector link.", Palette.Muted, false);

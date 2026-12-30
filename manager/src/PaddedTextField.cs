@@ -12,6 +12,14 @@ namespace SlotsInstaller
         [DllImport("user32.dll", CharSet=CharSet.Unicode)] private static extern IntPtr SendMessage(IntPtr window,int message,IntPtr wParam,string text);
         [DllImport("user32.dll")] private static extern IntPtr SendMessage(IntPtr window,int message,IntPtr wParam,IntPtr value);
         internal readonly TextBox Editor;
+        private sealed class QuietEdit : TextBox
+        {
+            protected override void WndProc(ref Message m)
+            {
+                bool keep=!HoverPaint.Idle(m) || HoverPaint.Before(this);
+                base.WndProc(ref m);HoverPaint.After(this,keep);
+            }
+        }
         private int trailingSpace;
         private string placeholderText = "";
         internal PaddedTextField()
@@ -20,7 +28,7 @@ namespace SlotsInstaller
             SetStyle(ControlStyles.UserPaint|ControlStyles.AllPaintingInWmPaint|ControlStyles.OptimizedDoubleBuffer,true);
             TabStop=false; Size=new Size(150,30); Margin=Padding.Empty;
             BackColor=Palette.Raised; ForeColor=Palette.Text; Font=Palette.Normal;
-            Editor=new TextBox {BorderStyle=BorderStyle.None,AutoSize=false,Multiline=false,WordWrap=false,BackColor=BackColor,ForeColor=ForeColor,Font=Font,Margin=Padding.Empty,TabIndex=0};
+            Editor=new QuietEdit {BorderStyle=BorderStyle.None,AutoSize=false,Multiline=false,WordWrap=false,BackColor=BackColor,ForeColor=ForeColor,Font=Font,Margin=Padding.Empty,TabIndex=0};
             Controls.Add(Editor); NativeDpiFont.Attach(Editor);
             Editor.TextChanged+=delegate {base.OnTextChanged(EventArgs.Empty);};
             Editor.Enter+=delegate {Invalidate();}; Editor.Leave+=delegate {Invalidate();};
@@ -51,7 +59,12 @@ namespace SlotsInstaller
         protected override void OnBackColorChanged(EventArgs e) {base.OnBackColorChanged(e);if(Editor!=null)Editor.BackColor=BackColor;}
         protected override void OnForeColorChanged(EventArgs e) {base.OnForeColorChanged(e);if(Editor!=null)Editor.ForeColor=ForeColor;}
         private bool hovering;
-        private void SetHover(bool value) {if(hovering==value)return;hovering=value;Invalidate();}
+        // Only the frame changes, and not while it is orange: a repaint of the whole field reached the text in it.
+        private void SetHover(bool value)
+        {
+            if(hovering==value)return;hovering=value;if(ContainsFocus)return;
+            int edge=DpiMetrics.Px(this,4);using(var frame=new Region(ClientRectangle)){frame.Exclude(Rectangle.Inflate(ClientRectangle,-edge,-edge));Invalidate(frame);}
+        }
         protected override void OnMouseEnter(EventArgs e) {base.OnMouseEnter(e);SetHover(true);}
         protected override void OnMouseLeave(EventArgs e) {base.OnMouseLeave(e);SetHover(ClientRectangle.Contains(PointToClient(Control.MousePosition)));}
         protected override void OnPaintBackground(PaintEventArgs e)

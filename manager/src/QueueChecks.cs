@@ -32,6 +32,7 @@ namespace SlotsInstaller
                 catch (Exception ex) { failures++; report.Add("FAIL " + name + ": " + ex); Program.Log(ex); }
             };
             bool previousHeadless = Program.Headless; Program.Headless = true;
+            IProcessProbe realProbe = GameProcesses.Probe; GameProcesses.Probe = new FakeProcessProbe();   // 1.8: SF6 open on this computer failed two of these checks
             string previousIndex = Library.IdentityCacheDirectory; Library.IdentityCacheDirectory = Path.Combine(root, "index");
             try
             {
@@ -70,7 +71,7 @@ namespace SlotsInstaller
                 }
             }
             catch (Exception ex) { failures++; report.Add("FAIL setup: " + ex); }
-            finally { Program.Headless = previousHeadless; Library.IdentityCacheDirectory = previousIndex; }
+            finally { Program.Headless = previousHeadless; Library.IdentityCacheDirectory = previousIndex; GameProcesses.Probe = realProbe; }
             report.Add(failures == 0 ? "ALL PASS" : failures + " FAILED");
             File.WriteAllLines(Path.Combine(root, "queue-check.txt"), report);
             Console.WriteLine(String.Join(Environment.NewLine, report));

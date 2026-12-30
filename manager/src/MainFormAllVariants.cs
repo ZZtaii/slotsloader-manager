@@ -35,12 +35,13 @@ namespace SlotsInstaller
         private void LayoutVariantRow()
         {
             if (allVariantsRow == null) return;
-            if (allVariantsButton.Visible != showAllVariants) allVariantsButton.Visible = showAllVariants;
-            if (allVariantsMore != null && allVariantsMore.Visible != showAllVariants) allVariantsMore.Visible = showAllVariants;
-            if (addPartsButton != null && addPartsButton.Visible != showAddParts) addPartsButton.Visible = showAddParts;
+            // Their own setting (Visible reads false while the row is hidden): the first mod with one option showed this button over Add to outfit
+            if (OverlayScroller.OwnVisible(allVariantsButton) != showAllVariants) allVariantsButton.Visible = showAllVariants;
+            if (allVariantsMore != null && OverlayScroller.OwnVisible(allVariantsMore) != showAllVariants) allVariantsMore.Visible = showAllVariants;
+            if (addPartsButton != null && OverlayScroller.OwnVisible(addPartsButton) != showAddParts) addPartsButton.Visible = showAddParts;
             var shown = new List<FlatButton>(); if (showAllVariants) shown.Add(allVariantsButton); if (showAddParts && addPartsButton != null) shown.Add(addPartsButton);
             bool any = shown.Count > 0;
-            if (allVariantsRow.Visible != any) allVariantsRow.Visible = any;
+            if (OverlayScroller.OwnVisible(allVariantsRow) != any) allVariantsRow.Visible = any;
             Rectangle area = allVariantsRow.DisplayRectangle; int gap = Px(8);
             // 1.8 (the details can be narrow): halves; when a label doesn't fit its half, each what it needs; when both don't fit, two rows.
             int middle = (area.Width + gap) / 2; bool stacked = false;
@@ -82,6 +83,7 @@ namespace SlotsInstaller
             bool one = OneOutfitNow;
             string text = one ? "Install as one outfit" : installedAll ? "Reinstall all variants" : "Install all variants";
             if (allVariantsButton.Text != text) { allVariantsButton.Text = text; LayoutVariantRow(); }
+            IconHint(allVariantsButton, one ? "" : AllVariantsHint);
             string described = one ? "Installs every option as one outfit; you pick the options in the game's costume options" : CombinesAddons ? "Copies the archive with its add-ons (" + String.Join(", ", ShownAddonSources().Select(Path.GetFileName)) + ") into costume_mods, so every variant is built" : "Copies the whole archive into costume_mods, like dropping it there";
             if (allVariantsButton.AccessibleDescription != described) allVariantsButton.AccessibleDescription = described;
             allVariantsButton.Enabled = !busy && !ExtraBlocked && TargetCharacter().Length > 0; if (allVariantsMore != null) allVariantsMore.Enabled = allVariantsButton.Enabled;

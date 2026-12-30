@@ -136,7 +136,7 @@ namespace SlotsInstaller
         // when the mod has no natives options, so costume mods carrying colour/data JSON stay costume mods.
         internal static bool IsToolMod(LibraryEntry e)
         {
-            if (e == null || e.ToolKinds == null || e.ToolKinds.Count == 0) return false;
+            if (e == null || e.ToolKinds == null || e.ToolKinds.Count == 0 || ModCategories.StageWithScript(e)) return false;
             return HasTool(e, Library.ToolScript) || HasTool(e, Library.ToolPlugin) || HasTool(e, Library.ToolDll) || (HasTool(e, Library.ToolReframework) && e.OptionCount == 0);
         }
 

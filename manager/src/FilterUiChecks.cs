@@ -193,7 +193,7 @@ namespace SlotsInstaller
                 Require(g.Bottom <= k.Top && title.Bottom <= g.Top, ctx + ": parts out of order: grid " + g + " tiles " + k + " heading " + title);
                 // 2.4.1: the FIGHTERS row has no summary text and no Clear; the summary is the grid's description. 1.8: the size slider at its right end.
                 Control fightersRow = panel.Title.Parent;
-                Require(fightersRow.Controls.Count == 2 && panel.Sizer.Parent == fightersRow && panel.Sizer.Right == fightersRow.ClientSize.Width && panel.Title.Right <= panel.Sizer.Left && panel.Title.Text == "FIGHTERS" && !AllIn(panel).OfType<FlatButton>().Any(b => b.Text == "Clear") && !String.IsNullOrEmpty(grid.AccessibleDescription), ctx + ": FIGHTERS row: " + String.Join(", ", fightersRow.Controls.Cast<Control>().Select(c => c.GetType().Name + " " + c.Text)) + " / description " + grid.AccessibleDescription);
+                Require(fightersRow.Controls.Count == 2 && panel.Sizer.Parent == fightersRow && panel.Sizer.Right == fightersRow.ClientSize.Width - fightersRow.Padding.Right && fightersRow.Padding.Right > 0 && panel.Title.Right <= panel.Sizer.Left && panel.Title.Text == "FIGHTERS" && !AllIn(panel).OfType<FlatButton>().Any(b => b.Text == "Clear") && !String.IsNullOrEmpty(grid.AccessibleDescription), ctx + ": FIGHTERS row: " + String.Join(", ", fightersRow.Controls.Cast<Control>().Select(c => c.GetType().Name + " " + c.Text)) + " / description " + grid.AccessibleDescription);
                 // The only Clear sits left of Filters above the mod list, appears with the first active filter, and moves neither Filters nor the count.
                 FlatButton filtersButton = Get<FlatButton>(form, "filterButton"), headerClear = Get<FlatButton>(form, "filterClearButton");
                 Label countLabel = Get<Label>(form, "libraryCount");
@@ -210,21 +210,22 @@ namespace SlotsInstaller
                 Require(!panel.MiscChips.Visible, ctx + ": chips shown without Misc");
                 Toggle(kinds, FilterPanel.MiscKind); Settle(host);
                 Rectangle chips = In(panel.MiscChips, host);
-                Require(panel.MiscChips.Visible && panel.MiscChips.Controls.Count >= 3 && chips.Top >= In(kinds, host).Bottom && chips.Bottom <= p.Bottom + (panel.VerticalScroll.Visible ? panel.Body.Height : 0), ctx + ": chips " + chips);
+                Require(panel.MiscChips.Visible && panel.MiscChips.Controls.Count >= 3 && chips.Top >= In(kinds, host).Bottom && chips.Bottom <= p.Bottom + (panel.Scroller.CanScroll ? panel.Body.Height : 0), ctx + ": chips " + chips);
                 foreach (Control chip in panel.MiscChips.Controls) { Rectangle r = In(chip, host); Require(r.Left >= chips.Left && r.Right <= chips.Right && r.Bottom <= chips.Bottom && r.Width >= TextRenderer.MeasureText(chip.Text, chip.Font).Width, ctx + ": chip " + chip.Text + " clipped " + r); }
                 // 2.3.1/2.4.0: no hover tooltip anywhere (ui-polish audits the whole app); accessible names stay.
                 Require(UiAudit.ToolTipFindings(form).Count == 0, ctx + ": tooltips: " + String.Join("; ", UiAudit.ToolTipFindings(form)));
                 Require(kinds.AccessibilityObject.GetChild(2).Name.StartsWith("Installed mods only") && kinds.AccessibilityObject.GetChild(4).Name.StartsWith(@"Library ") && panel.MiscChips.Controls.Cast<Control>().All(c => c.AccessibleName.StartsWith("Misc kind ")), ctx + ": accessible names");
                 int content = panel.Body.Height + panel.Padding.Vertical;
-                bool scrolls = panel.VerticalScroll.Visible;
+                bool scrolls = panel.Scroller.CanScroll;
+                Require(!panel.AutoScroll && !panel.VerticalScroll.Visible && panel.Scroller.ClientSize.Width == panel.ClientSize.Width - panel.Padding.Horizontal && panel.Scroller.ThumbShown == scrolls, ctx + ": Windows' scroll bar in the panel, or the thin one missing: " + panel.Scroller.ThumbShown + "/" + scrolls);
                 Require(content <= panel.ClientSize.Height || scrolls, ctx + ": content " + content + " taller than the panel " + panel.ClientSize.Height + " without scrolling");
                 if (scrolls)
                 {
-                    panel.ScrollControlIntoView(panel.MiscChips); Settle(host);
+                    panel.Scroller.ScrollIntoView(panel.MiscChips); Settle(host);
                     Rectangle last = In(panel.MiscChips, host);
                     Require(last.Bottom <= p.Bottom && last.Top >= p.Top, ctx + ": the Misc chips cannot be scrolled into view " + last);
                 }
-                panel.AutoScrollPosition = Point.Empty; Toggle(kinds, FilterPanel.MiscKind); Settle(host);
+                panel.Scroller.ScrollTo(0, false); Toggle(kinds, FilterPanel.MiscKind); Settle(host);
                 string summary = ctx + ": panel " + p.Width + "x" + p.Height + ", list " + l.Width + " px, " + cols + " columns of " + cw + "x" + ch + " px cards, content with Misc chips " + content + " px" + (scrolls ? " (panel scrolls)" : " (fits, no scrolling)");
                 if (logical.Width == 1460 && TestTier.Render)
                 {

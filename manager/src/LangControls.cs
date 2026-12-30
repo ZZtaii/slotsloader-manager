@@ -36,6 +36,9 @@ namespace SlotsInstaller
     public class Form : System.Windows.Forms.Form
     {
         public override string Text { get { return base.Text; } set { base.Text = Lang.T(value); } }
+#if CHECKS
+        protected override void Dispose(bool disposing) { if (disposing) HoverChecks.Closing(this); base.Dispose(disposing); }
+#endif
     }
 
     // 28 Dec 2026 (the user: the hover text "is kinda hard to see and its white, doesn't follow app theme"): Windows drew it in its

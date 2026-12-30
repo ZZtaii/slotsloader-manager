@@ -152,7 +152,7 @@ namespace SlotsInstaller
         internal static void Kind(MainForm form, string option)
         {
             SegmentedChoice kind = Get<SegmentedChoice>(form, "installedKind");
-            int index = Array.IndexOf(kind.Options, option);
+            int index = Array.IndexOf(MainForm.InstalledKinds, option);
             if (index < 0) throw new InvalidOperationException("no '" + option + "' type filter: " + String.Join(", ", kind.Options));
             kind.Choose(index); Application.DoEvents();
             if (kind.SelectedIndex != index) throw new InvalidOperationException("the type filter did not switch to " + option);
@@ -1544,6 +1544,8 @@ namespace SlotsInstaller
             Require(view.Entries.Count >= 1 && view.Entries[0].Link == "Uninstall '" + alt.Name + "'" && view.Entries[0].LinkEnabled && view.Entries[0].Text.EndsWith("already has '" + alt.Name + "'.") && view.Entries[0].Detail.StartsWith("Enabled · installed ") && view.Entries[0].Detail.Contains("This install overrides 1 of them; the other one stays active"), "inspector conflict entry (1.0.8: headline + details): " + view.Entries[0].Text + " / " + view.Entries[0].Detail);
             Require(view.Height > 0 && Get<Panel>(form, "replacesPanel").ClientRectangle.Contains(BoundsIn(view, Get<Panel>(form, "replacesPanel"))), "conflict lines clipped");
             Render(form, Path.Combine(root, "library-conflict-" + form.DeviceDpi + ".png"));
+            var beside = new ReplaceConflict { Kind = "stack", ModName = "Pose Pack", Enabled = true, Areas = new List<string> { "reframework/data" }, Text = "Also on reframework/data files" }; ReplacePlan shownPlan = Get<ReplacePlan>(form, "replacePlan"); int listed = view.Entries.Count;
+            shownPlan.ConflictList.Add(beside); Call(form, "UpdateConflictView"); Require(view.Entries.Count == listed && view.Entries.All(e => !e.Text.Contains("Pose Pack")), "a mod without a shared file is listed"); shownPlan.ConflictList.Remove(beside);   // the user, 1.8
             probe.Fluffy = true; Call(form, "PollGame");
             Require(!view.Entries[0].LinkEnabled && view.Entries[0].LinkTip.Contains("Close the external mod manager"), "link not disabled while Fluffy runs");
             probe.Fluffy = false; Call(form, "PollGame");

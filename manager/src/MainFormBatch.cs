@@ -124,7 +124,7 @@ namespace SlotsInstaller
             batchInstallButton.Name = "batchInstallButton"; batchDeleteButton.Name = "batchDeleteButton"; batchCloseButton.Name = "batchCloseButton";
             batchDeleteButton.AccessibleDescription = "Moves the selected mods to the Recycle Bin. Installed copies stay installed.";
             actions.Controls.Add(batchInstallButton); actions.Controls.Add(batchUninstallButton); actions.Controls.Add(batchDeleteButton); actions.Controls.Add(batchCloseButton);
-            batchSummary = new Label { UseMnemonic = false, Text = "", Dock = DockStyle.Fill, ForeColor = Palette.Muted, Font = Palette.Small, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft };
+            batchSummary = new MarkLabel { UseMnemonic = false, Text = "", Dock = DockStyle.Fill, ForeColor = Palette.Muted, Font = Palette.Small, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft };
             footer.Controls.Add(batchSummary); footer.Controls.Add(actions);
 
             var listHost = new Panel { Dock = DockStyle.Fill, Padding = new Padding(0, 0, 0, 9) };
@@ -146,7 +146,7 @@ namespace SlotsInstaller
             TextRenderer.DrawText(e.Graphics, LibraryRowName(item.Entry), Palette.Strong, new Rectangle(r.Left + Px(13), r.Top + Px(5), r.Width - Px(24) - stateWidth, Px(22)), Palette.Text, one);
             string detail = item.Detail.Length > 0 ? item.Detail : LibraryRowDetail(item.Entry, LibraryRowLabel(item.Entry, null));
             TextRenderer.DrawText(e.Graphics, detail, Palette.Tiny, new Rectangle(r.Left + Px(13), r.Top + Px(28), r.Width - Px(24), Px(18)), item.State == BatchStates.Failed ? Palette.Red : Palette.Muted, one);
-            TextRenderer.DrawText(e.Graphics, item.State, Palette.Small, new Rectangle(r.Right - Px(8) - stateWidth, r.Top + Px(5), stateWidth, Px(22)), stateColor, one | TextFormatFlags.Right);
+            TypedMarks.DrawText(e.Graphics, item.State, Palette.Small, new Rectangle(r.Right - Px(8) - stateWidth, r.Top + Px(5), stateWidth, Px(22)), stateColor, one | TextFormatFlags.Right);
         }
 
         // ---- Selection ------------------------------------------------------------------------------------------

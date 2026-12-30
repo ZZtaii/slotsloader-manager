@@ -89,7 +89,7 @@ namespace SlotsInstaller
         }
         internal static bool Any(LibraryEntry e)
         {
-            if (e == null) return false;
+            if (e == null || ModCategories.StageWithScript(e)) return false;   // 1.8: listed under Stages, not here too
             if (e.CodeKinds != null) return e.CodeKinds.Count > 0;
             return Has(e, Script) || Has(e, Plugin) || Has(e, Reframework);
         }

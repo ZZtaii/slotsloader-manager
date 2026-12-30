@@ -28,7 +28,7 @@ The Manager installs Street Fighter 6 mods from your own mod folders: ZIP, RAR a
 - Many controls say what they do when you rest the mouse on them, such as the two sides of **INSTALL AS**. This Help opens any time with F1 or **Gear → Help**.
 
 ### Your first extra outfit
-- Open **Mod library** and pick a mod. Ctrl+F searches, and Enter opens the top match. You can also drop an archive or folder on the window.
+- Open **Mod library** and pick a mod. Ctrl+F searches, and Enter opens the top match. Ctrl+Shift+C copies the selected mod's path. You can also drop an archive or folder on the window.
 - Drag the gap beside the mod list or the details to resize them; double-click it for the automatic width. Windows such as **Load order** keep the size you give them.
 - **Filters** shows a tile for each fighter. The slider sizes the tiles (or hold Ctrl and turn the mouse wheel). To see a portrait mod's art on them without installing it, right-click the mod and choose **Use its portraits here**; right-click a tile to go back.
 - Search also finds mods by what is in them: `color pack` lists the colour packs (mods that are mostly colour files, whatever their name), and `cmd` lists every mod with colour files, colour packs first.
@@ -200,10 +200,10 @@ On the Installed page, select an outfit or a replacement and click **Options**. 
 Select an extra outfit and click **Load order**. Drag the fighter's outfits into place and click **Save order**. It applies when SF6 starts next; close SF6 first. Outfits SF6 has not loaded yet get a slot after one start.
 
 ### Random list
-The dice icon (**Random list**) sets what Random picks: **In order** or **Shuffled**, with repeats and the colours each outfit may wear (none ticked: any). Drag rows into order. **Random** keeps the usual draw. Costumes a game update adds show up here by themselves.
+**Random** on the Installed page sets what Random picks: **In order** or **Shuffled**, with repeats and the colours each outfit may wear (none ticked: any). Drag rows into order. **Random** keeps the usual draw. Costumes a game update adds show up here by themselves.
 
 ### World Tour masters
-The globe icon (**World Tour masters**) sets what each fighter's master wears in World Tour: one of the game's own outfits, owned or not, or one of your extra outfits. Outfit 1 stays the same everywhere else. It applies when SF6 starts next. Outfits made from Outfit 1 fit best; on others, small clothing details may move less. New extra outfits are listed after SF6 has started once.
+**World Tour** on the Installed page sets what each fighter's master wears in World Tour: one of the game's own outfits, owned or not, or one of your extra outfits. Outfit 1 stays the same everywhere else. It applies when SF6 starts next. Outfits made from Outfit 1 fit best; on others, small clothing details may move less. New extra outfits are listed after SF6 has started once.
 
 ### What other players see
 Other players don't have your mods: online, an extra outfit looks to them like one of the game's outfits. Choose which on **Settings → Slotsloader**, under **Other players see your extra outfits as**. You must own it; for a fighter without it they see Outfit 1. **Random** draws one of those you own, and the number beside each outfit says how often it comes up (0× = never).

@@ -195,7 +195,7 @@ namespace SlotsInstaller
             const TextFormatFlags flags = TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix;
             var bounds = Rectangle.Inflate(e.Bounds,-DpiMetrics.Px(rows,12),0);
             int stateWidth = TextRenderer.MeasureText(e.Graphics,state,Palette.Small,new Size(Int32.MaxValue,bounds.Height),flags).Width;
-            TextRenderer.DrawText(e.Graphics,state,Palette.Small,new Rectangle(bounds.Right - stateWidth,bounds.Top,stateWidth,bounds.Height),stateColor,flags);
+            TypedMarks.DrawText(e.Graphics,state,Palette.Small,new Rectangle(bounds.Right - stateWidth,bounds.Top,stateWidth,bounds.Height),stateColor,flags);
             string number = (order[e.Index] + 1) + ".";
             int numberWidth = DpiMetrics.Px(rows,30);
             TextRenderer.DrawText(e.Graphics,number,rows.Font,new Rectangle(bounds.Left,bounds.Top,numberWidth,bounds.Height),Palette.Muted,flags);
@@ -427,7 +427,7 @@ namespace SlotsInstaller
                 Color fill = done ? Palette.Green : current ? Palette.Accent : Palette.Raised;
                 var circle = new Rectangle(x, mid - dot / 2, dot, dot);
                 using (var brush = new SolidBrush(fill)) e.Graphics.FillEllipse(brush, circle);
-                TextRenderer.DrawText(e.Graphics, done ? "✓" : (i + 1).ToString(), Palette.Tiny, circle, done || current ? Palette.Background : Palette.Muted,
+                TypedMarks.DrawText(e.Graphics, done ? "✓" : (i + 1).ToString(), Palette.Tiny, circle, done || current ? Palette.Background : Palette.Muted,
                     flags | TextFormatFlags.HorizontalCenter);
                 x += dot + gap;
                 Size text = TextRenderer.MeasureText(e.Graphics, Names[i], Font, new Size(Int32.MaxValue, Height), flags);

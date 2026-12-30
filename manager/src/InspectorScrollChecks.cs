@@ -101,6 +101,18 @@ namespace SlotsInstaller
                 Require(conflicts.Entries.All(e => e.MaxLines >= 50) && conflicts.ClientSize.Height >= full && full > 4 * TextRenderer.MeasureText("Ag", conflicts.Font).Height, "notes cut: view " + conflicts.ClientSize.Height + " / needed " + full);
                 Require(scroller.MaxOffset >= 0 && inspector.Height >= scroller.ClientSize.Height, "content shorter than the column");
                 scroller.ScrollIntoView(replaces); SaveShot(w.Host, replaces, Path.Combine(root, "inspector-replaces-notes.png"));
+                // 1.8 (the user): a mod against nine others: compact, two and "Show all"; opened, all nine, and the last one can be scrolled to.
+                MethodInfo size = typeof(MainForm).GetMethod("SizeReplacesPanel", PrivateInstance), collapse = typeof(MainForm).GetMethod("CollapseInspectorDetails", PrivateInstance), all = typeof(MainForm).GetMethod("ShowAllConflicts", PrivateInstance);
+                collapse.Invoke(form, null); int asked = 0;
+                var nine = Enumerable.Range(1, 9).Select(i => new ConflictView.Entry { Text = "Fighter " + i + " Outfit 5 already has 'Mod " + i + "'.", Detail = p1[1], Color = Palette.Accent, Link = "Uninstall 'Mod " + i + "'", In = i > 2 ? ConflictView.Part.Full : ConflictView.Part.Both }).ToList();
+                nine.Add(new ConflictView.Entry { Text = "7 more mods change this too.", Color = Palette.Accent, Link = "Show all", MaxLines = 1, In = ConflictView.Part.Compact, OnLink = delegate { asked++; all.Invoke(form, null); } });
+                conflicts.SetEntries(nine); size.Invoke(form, null); Settle(w.Host);
+                Require(conflicts.Compact && conflicts.ShownEntries.Count() == 3 && conflicts.ShownEntries.Last().Link == "Show all" && !conflicts.AccessibleDescription.Contains("Show all"), "nine, compact: " + conflicts.ShownEntries.Count());
+                Require(conflicts.Activate(9) && asked == 1 && form.InspectorDetailsOpen, "Show all did not open the list"); Settle(w.Host);
+                Require(conflicts.ShownEntries.Count() == 9 && conflicts.ShownEntries.All(e => e.Link.StartsWith("Uninstall")) && conflicts.ClientSize.Height >= conflicts.PreferredHeightFor(conflicts.ClientSize.Width), "nine, opened: " + conflicts.ShownEntries.Count() + " in " + conflicts.ClientSize.Height);
+                Require(scroller.CanScroll && scroller.Offset > 0 && inView(replaces).Top >= 0, "Show all: the list is not in view: " + inView(replaces));
+                for (int i = 0; i < 200 && scroller.Wheel(-120) && scroller.Offset < scroller.MaxOffset; i++) { }
+                Require(scroller.Offset == scroller.MaxOffset && inView(conflicts).Bottom <= scroller.ClientSize.Height, "the last of nine can't be reached: " + inView(conflicts));
                 report.Add("  1110x610 @ " + form.DeviceDpi + " DPI: column " + scroller.ClientSize.Height + " px, long description content " + needed + " px text, thumb " + thumb.Width + "x" + thumb.Height);
             }
             // 1.8: with more room a short description leaves the rest to the picture's box, as in 1.7; a long one takes it, and the

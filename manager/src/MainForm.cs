@@ -9,6 +9,7 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 
 namespace SlotsInstaller
@@ -101,7 +102,7 @@ namespace SlotsInstaller
         private string lastMainPage = "Library";
         private readonly System.Windows.Forms.Timer viewSaveTimer = new System.Windows.Forms.Timer { Interval=600 };
         private PaddedTextField installedSearch;
-        private ComboBox installedState;   // 1.0.1: the character filter is a portrait picker (MainFormCharacterPicker.cs)
+        private SegmentedChoice installedState;   // 1.8: in the Filters panel with the type and the portraits (MainFormCharacterPicker.cs)
         private CheckBox overridesOnly;
         private bool selectingMod;
         // 2.3.1: set while the user clicks or navigates the library list (mouse button or key down), so that a
@@ -219,15 +220,17 @@ namespace SlotsInstaller
             ApplyDpiMetrics();
             DpiChanged += delegate { BeginInvoke((MethodInvoker)delegate { pagesLaidOut.Clear(); ApplyDpiMetrics(); }); };
             UpdateLocation();
+            StartTimes.Mark("built");
             CloakUntilPainted();   // 1.0.11 (MainFormStartPaint.cs): its Shown hook comes first
             WireViewPersistence();
             WireDropTarget();
             WireUninstallKeys();   // 2.5.2 (MainFormKeys.cs)
             searchTimer.Tick += delegate { searchTimer.Stop(); ApplyFilters(); };
-            Load += delegate { if (!Program.Headless && screenshotFile==null) RestoreView(ViewPreferences.Load(ViewPreferencesPath)); };
+            Load += delegate { if (!Program.Headless && screenshotFile==null) RestoreView(ViewPreferences.Load(ViewPreferencesPath)); if (firstLoad && !Program.Headless && screenshotFile == null) { firstLoad = false; RefreshLibrary(); } };   // 1.8: read while the window is drawn (it began after that, 0.3 s later)
             Shown += delegate
             {
                 if (!Program.Headless && screenshotFile==null) { RestoreSplitters(); rememberView=true; }
+                StartTimes.Mark("window");
                 if (firstLoad) { firstLoad = false; if (screenshotFile != null && !screenshotAvailableSize) ClientSize = new Size(Px(1460), Px(920)); RefreshLibrary(); }
             };
             FormClosing += delegate { SaveView(); AssistantShutdown(); };
@@ -330,7 +333,6 @@ namespace SlotsInstaller
             detailSplit.SplitterMoved+=delegate {QueueViewSave();}; detailSplit.AutoWidth+=delegate {LayoutDetails();QueueViewSave();};
             installedSplit.AutoWidth+=delegate {RestoreSplitter(installedSplit,Px(DefaultInstalledWidth));};
             installedSplit.SplitterMoved+=delegate {if(!applyingDpi) installedLogicalWidth=(int)Math.Round(installedSplit.SplitterDistance*96.0/DeviceDpi);QueueViewSave();};
-            installedState.SelectedIndexChanged+=delegate {QueueViewSave();};
             filterPanel.FiltersChanged+=delegate {QueueViewSave();}; filterPanel.TileSizeChanged+=delegate {QueueViewSave();};
             search.TextChanged+=delegate {QueueViewSave();}; installedSearch.TextChanged+=delegate {QueueViewSave();};
             overridesOnly.CheckedChanged+=delegate {QueueViewSave();};
@@ -360,7 +362,7 @@ namespace SlotsInstaller
                 LibraryWidth=librarySplit.Chosen,DetailsWidth=detailSplit.Chosen,InstalledWidth=(int)Math.Round(installedSplit.SplitterDistance*96.0/DeviceDpi),Page=lastMainPage,
                 Search=search.Text,Character=SingleFighterName(),
                 InstalledOnly=filterPanel.InstalledOn,OverridesOnly=overridesOnly.Checked,
-                InstalledSearch=installedSearch.Text,InstalledCharacter=SavedInstalledCharacters(),InstalledState=Convert.ToString(installedState.SelectedItem),
+                InstalledSearch=installedSearch.Text,InstalledCharacter=SavedInstalledCharacters(),InstalledState=InstalledStateFilter,
                 FiltersOpen=filterPanel.Visible,
                 Fighters=filterPanel.Grid.Selected.OrderBy(c=>c,StringComparer.Ordinal).ToList(),
                 Kinds=new[]{FilterPanel.ToolsKind,FilterPanel.MiscKind}.Where(k=>filterPanel.Kinds.Selected.Contains(k)).ToList(),SelectedLibraries=filterPanel.LibrariesSelected.OrderBy(k=>k,StringComparer.OrdinalIgnoreCase).ToList(),MiscAreas=MiscKindsSelectedOrPending().ToList(),
@@ -400,7 +402,7 @@ namespace SlotsInstaller
             }
             search.Text=saved.Search ?? "";
             overridesOnly.Checked=saved.OverridesOnly;
-            installedSearch.Text=saved.InstalledSearch ?? ""; RestoreInstalledCharacters(saved.InstalledCharacter); SelectPreference(installedState,saved.InstalledState);
+            installedSearch.Text=saved.InstalledSearch ?? ""; RestoreInstalledCharacters(saved.InstalledCharacter); installedState.SelectedIndex=Math.Max(0,Array.IndexOf(InstalledStates,saved.InstalledState ?? "")); UpdateCharacterButton();
             filterPanel.TileSize=saved.TileSize>0 ? saved.TileSize : FighterGrid.DefaultSize;   // 1.8
             RestoreFilterPanel(saved);
             RestoreLibraryView(saved);   // 1.0.6: Name · File and Deep search
@@ -457,7 +459,7 @@ namespace SlotsInstaller
         private void BuildWindow()
         {
             Panel status = new Panel { Dock = DockStyle.Bottom, Height = 30, BackColor = Palette.Sidebar, Padding = new Padding(18, 0, 18, 0) };
-            statusText = new Label { UseMnemonic=false, Dock = DockStyle.Fill, Text = "", TextAlign = ContentAlignment.MiddleLeft, ForeColor = Palette.Muted, Font = Palette.Small };
+            statusText = new MarkLabel { UseMnemonic=false, Dock = DockStyle.Fill, Text = "", TextAlign = ContentAlignment.MiddleLeft, ForeColor = Palette.Muted, Font = Palette.Small };
             statusProgress = new ProgressBar { Dock = DockStyle.Right, Width = 150, Height = 6, Style = ProgressBarStyle.Marquee, MarqueeAnimationSpeed = 30, Visible = false };
             cancelWork=Button("Cancel",false,78,delegate {if(activeOperation!=null) {activeOperation.Cancel();cancelWork.Enabled=false;statusText.Text="Cancelling… finishing the current safe step.";}});
             cancelWork.Dock=DockStyle.Right;cancelWork.Font=Palette.Small;cancelWork.Visible=false;
@@ -467,7 +469,7 @@ namespace SlotsInstaller
             Panel header = new Panel { Dock = DockStyle.Top, Height = 48, BackColor = Palette.Sidebar, Padding = new Padding(16, 6, 16, 6) };
             FlowLayoutPanel headerActions = new FlowLayoutPanel { Dock = DockStyle.Left, Width = 448, FlowDirection = FlowDirection.LeftToRight, WrapContents = false, Padding = Padding.Empty };
             navLibrary = Button("Mod library", false, 116, delegate { ShowPage(libraryPage); });
-            navInstalled = Button("Installed", false, 104, delegate { ShowPage(installedPage); RefreshInstalled(); });
+            navInstalled = Button("Installed", false, 104, delegate { OpenInstalledPage(); });
             ContextMenuStrip toolsMenu = new ContextMenuStrip { BackColor = Palette.Surface, ForeColor = Palette.Text, ShowImageMargin = false, Font = Palette.Normal };
             toolsMenu.Renderer = new ToolStripProfessionalRenderer(new DarkMenuColors());
             ToolStripMenuItem settingsItem = new ToolStripMenuItem("Settings", null, delegate { RunShortcut(ShortcutAction.SettingsPage); }) { ShortcutKeyDisplayString = Shortcuts.Display(ShortcutAction.SettingsPage) };
@@ -521,7 +523,7 @@ namespace SlotsInstaller
 
             Panel shell = new Panel { Dock = DockStyle.Fill };
             Panel pages = new Panel { Dock = DockStyle.Fill, Padding = new Padding(14, 10, 14, 10) };
-            libraryPage = BuildLibraryPage(); installedPage = BuildInstalledPage(); settingsPage = BuildSettingsPage(); pagesPanel = pages;
+            libraryPage = BuildLibraryPage(); installedPage = BuildInstalledPage(); settingsPage = BuildSettingsPage(); pagesPanel = pages; AddHoverTexts();
             pages.Controls.Add(libraryPage); pages.Controls.Add(installedPage); pages.Controls.Add(settingsPage);
             shell.Controls.Add(pages);
             dropOverlay = new DropOverlay { Dock = DockStyle.Fill };
@@ -894,18 +896,21 @@ namespace SlotsInstaller
             // One compact toolbar replaces the former page title, subtitle and
             // separate filter row; the top tab already names the page.
             Panel heading = new Panel { Dock = DockStyle.Top, Height = 40 };
-            Panel presetAction=new Panel {Dock=DockStyle.Right,Width=42,Padding=new Padding(0,0,0,10)};
+            Panel presetAction=new Panel {Dock=DockStyle.Right,Width=50,Padding=new Padding(0,0,8,10)}; installedTools.Clear();
             presetsButton=Button("",false,42,delegate {if(!busy)ShowPresetsWindow();});presetsButton.Dock=DockStyle.Fill;presetsButton.Margin=Padding.Empty;   // 1.0.1: icon, hover "Presets"
-            presetsButton.Glyph=ButtonGlyph.Presets;presetsButton.AccessibleName="Presets";IconHint(presetsButton,"Presets");
+            presetsButton.Glyph=ButtonGlyph.Presets;presetsButton.AccessibleName="Presets";presetsButton.Name="presetsButton";AddInstalledTool(presetsButton,presetAction,"Presets","Presets",8);
             presetAction.Controls.Add(presetsButton);
             FlowLayoutPanel filters = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false, Padding = Padding.Empty, Margin = Padding.Empty };
             installedSearch = TextField(); installedSearch.Width = 260; installedSearch.AccessibleName="Search installed"; installedSearch.PlaceholderText="Search installed"; installedSearch.Margin=new Padding(0,0,8,0); installedSearchClear = SearchClear.Attach(installedSearch, FillInstalled);
-            installedState = Combo(); installedState.Width = 150; installedState.Margin=Padding.Empty; installedState.Items.AddRange(new object[] { "All outfits", "Enabled", "Disabled", "Managed", "Manual" }); installedState.SelectedIndex = 0;
-            installedKind = new SegmentedChoice(InstalledKinds) { Width = 240, Height = 30, Margin = new Padding(8, 0, 0, 0), Name = "installedKind", AccessibleName = "Installed type filter" };   // 1.0.1: was a type dropdown
-            filters.Controls.Add(installedSearch); filters.Controls.Add(BuildInstalledCharacterPicker()); dpiLayouts.Add(delegate { installedCharacterButton.Height = installedState.Height; }); filters.Controls.Add(installedState); filters.Controls.Add(installedKind);
-            heading.Controls.Add(filters); heading.Controls.Add(presetAction); filters.BringToFront(); AttachHistoryButton(heading); page.Controls.Add(heading); page.Controls.Add(BuildGameBanner()); page.Controls.Add(BuildInstalledManagerBanner());   // 2.4.1: History (MainFormHistory.cs); 26 Nov 2026: the other mod manager's banner (MainFormManagerNotice.cs)
+            // 1.8 (the user: "this part is taking unnecessary space"): what kind, on or off, and the fighters are one button and its panel
+            // (MainFormCharacterPicker.cs); the toolbar's buttons got their names from the room.
+            installedKind = new SegmentedChoice(InstalledKindLabels) { Height = 32, Name = "installedKind", AccessibleName = "Installed type filter" };
+            installedState = new SegmentedChoice(InstalledStateLabels) { Height = 32, Name = "installedState", AccessibleName = "Installed state filter" };
+            Disposed += delegate { installedKind.Dispose(); installedState.Dispose(); };
+            filters.Controls.Add(installedSearch); filters.Controls.Add(BuildInstalledCharacterPicker()); dpiLayouts.Add(delegate { installedCharacterButton.Height = installedSearch.Height; });
+            heading.Controls.Add(filters); heading.Controls.Add(presetAction); filters.BringToFront(); AttachHistoryButton(heading); heading.Resize += delegate { LayoutInstalledTools(heading); }; dpiLayouts.Add(delegate { LayoutInstalledTools(heading); }); page.Controls.Add(heading); page.Controls.Add(BuildGameBanner()); page.Controls.Add(BuildInstalledManagerBanner());   // 2.4.1: History (MainFormHistory.cs); 26 Nov 2026: the other mod manager's banner (MainFormManagerNotice.cs)
             // 1 Dec 2026: a new search or filter shows the first match, like the Mod library (installedToTop, FillInstalled).
-            installedSearch.TextChanged += delegate { installedToTop = true; FillInstalled(); }; installedState.SelectedIndexChanged += delegate { installedToTop = true; if (!fillingInstalledFilters) FillInstalled(); }; installedKind.SelectionChanged += delegate { installedToTop = true; if (!fillingInstalledFilters) FillInstalled(); };
+            installedSearch.TextChanged += delegate { installedToTop = true; FillInstalled(); }; Action filterChanged = delegate { UpdateCharacterButton(); installedToTop = true; if (!fillingInstalledFilters) FillInstalled(); }; installedState.SelectionChanged += delegate { filterChanged(); QueueViewSave(); }; installedKind.SelectionChanged += delegate { filterChanged(); };
             PaneSplit split = new PaneSplit { Size = new Size(1180, 680), Dock = DockStyle.Fill, SplitterDistance = 650, SplitterWidth = 18, Panel1MinSize = 460, Panel2MinSize = 290 };
             installedSplit=split;
             installedList = CreateList(62); installedList.MultiSelect=true; installedList.Columns.Add("Outfit", 620); installedList.DrawSubItem += DrawInstalledItem; AttachInstalledMenu();   // 1.8: Add to preset
@@ -1035,7 +1040,7 @@ namespace SlotsInstaller
             addLibrary.Height = 32; removeLibraryButton.Height = 32;
             libActions.Controls.Add(removeLibraryButton); libActions.Controls.Add(new Panel { Dock = DockStyle.Top, Height = 8 }); libActions.Controls.Add(addLibrary);
             layout.Controls.Add(libActions, 1, 10);
-            settingsStatus = new Label { UseMnemonic=false, ForeColor = Palette.Muted, Font = Palette.Small, Height = 26, Anchor = noteAnchor, Margin = Padding.Empty, AutoEllipsis = true, Visible = false }; settingsStatus.TextChanged += delegate { settingsStatus.Visible = settingsStatus.Text.Length > 0; }; layout.Controls.Add(settingsStatus, 0, 12); layout.SetColumnSpan(settingsStatus, 2);
+            settingsStatus = new MarkLabel { UseMnemonic=false, ForeColor = Palette.Muted, Font = Palette.Small, Height = 26, Anchor = noteAnchor, Margin = Padding.Empty, AutoEllipsis = true, Visible = false }; settingsStatus.TextChanged += delegate { settingsStatus.Visible = settingsStatus.Text.Length > 0; }; layout.Controls.Add(settingsStatus, 0, 12); layout.SetColumnSpan(settingsStatus, 2);
             FlowLayoutPanel actions = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 56, FlowDirection = FlowDirection.LeftToRight, Padding = new Padding(0, 8, 0, 0) };
             actions.Controls.Add(Button("Save settings", true, 154, delegate { SaveSettings(); }));
             FlatButton openData = Button("Open Data folder", false, 168, delegate { OpenPath(AppConfig.DataDir); }); IconHint(openData, "Settings, install records and the log"); actions.Controls.Add(openData);
@@ -1103,11 +1108,11 @@ namespace SlotsInstaller
                 // Installed (RecipesForm.cs InstalledRecipe): the green rail and a badge on the right, as on a mod's row.
                 RecipeInstall made = InstalledRecipe(entry.Recipe);
                 string made_badge = made.Badge;
-                int madeWidth = made_badge.Length == 0 ? 0 : Math.Max(Px(63), TextRenderer.MeasureText(e.Graphics, made_badge, Palette.Tiny, Size.Empty, TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix).Width + Px(8));
+                int madeWidth = made_badge.Length == 0 ? 0 : Math.Max(Px(63), TypedMarks.Width(made_badge, Palette.Tiny) + Px(14));
                 using (Brush chip = new SolidBrush(made.Any && made.Enabled ? Palette.Green : Palette.Border)) e.Graphics.FillRectangle(chip, rr.Left + Px(1), rr.Top + Px(12), Px(3), rr.Height - Px(24));
                 TextRenderer.DrawText(e.Graphics, entry.Recipe.Name, Palette.Strong, new Rectangle(rr.Left + Px(13), rr.Top + Px(8), rr.Width - Px(24), Px(24)), Palette.Text, TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
                 TextRenderer.DrawText(e.Graphics, RecipeRowText(entry.Recipe), Palette.Tiny, new Rectangle(rr.Left + Px(13), rr.Top + Px(33), rr.Width - Px(24) - madeWidth, Px(20)), Palette.Muted, TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
-                if (madeWidth > 0) TextRenderer.DrawText(e.Graphics, made_badge, Palette.Tiny, new Rectangle(rr.Right - Px(5) - madeWidth, rr.Top + Px(33), madeWidth, Px(20)), made.Enabled ? Palette.Green : Palette.Muted, TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
+                if (madeWidth > 0) TypedMarks.DrawText(e.Graphics, made_badge, Palette.Tiny, new Rectangle(rr.Right - Px(5) - madeWidth, rr.Top + Px(33), madeWidth, Px(20)), made.Enabled ? Palette.Green : Palette.Muted, TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
                 return;
             }
             LibraryInstallState installState = CachedInstallState(entry);
@@ -1124,12 +1129,12 @@ namespace SlotsInstaller
             // 1.0.1: "Extra · " before the state when the mod is installed as an extra outfit (the user).
             bool extra = installState != LibraryInstallState.None && InstalledAsExtra(entry);   // 1.0.1: "Extra" alone when fully installed (the user: no "Full" next to it)
             string badge = installState == LibraryInstallState.None ? "" : extra && installState == LibraryInstallState.Full ? "Extra" : (extra ? "Extra · " : "") + (installState == LibraryInstallState.Full ? "✓ Full" : installState == LibraryInstallState.Partial ? "◐ Partial" : "Disabled");
-            int badgeWidth = badge.Length == 0 ? 0 : Math.Max(Px(63), TextRenderer.MeasureText(e.Graphics, badge, Palette.Tiny, Size.Empty, TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix).Width + Px(8));
+            int badgeWidth = badge.Length == 0 ? 0 : Math.Max(Px(63), TypedMarks.Width(badge, Palette.Tiny) + Px(14));
             subtitle = WithUsage(e.Graphics, subtitle, UsageMeta(entry.SourcePath, installState != LibraryInstallState.None), Palette.Tiny, r.Width - Px(24) - badgeWidth);   // 2.4.1 history, only when it fits
             TextRenderer.DrawText(e.Graphics, subtitle, Palette.Tiny, new Rectangle(r.Left + Px(13), r.Top + Px(33), r.Width - Px(24) - badgeWidth, Px(20)), Palette.Muted, TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
             if (installState != LibraryInstallState.None)
             {
-                TextRenderer.DrawText(e.Graphics, badge, Palette.Tiny, new Rectangle(r.Right - Px(5) - badgeWidth, r.Top + Px(33), badgeWidth, Px(20)), installState == LibraryInstallState.Disabled ? Palette.Muted : Palette.Green, TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
+                TypedMarks.DrawText(e.Graphics, badge, Palette.Tiny, new Rectangle(r.Right - Px(5) - badgeWidth, r.Top + Px(33), badgeWidth, Px(20)), installState == LibraryInstallState.Disabled ? Palette.Muted : Palette.Green, TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
             }
         }
 
@@ -1142,7 +1147,7 @@ namespace SlotsInstaller
             if (groupedSlots.ContainsKey(outfit)) { using (Brush bg = new SolidBrush(selected ? Palette.Selected : Palette.Surface)) e.Graphics.FillRectangle(bg, r); r = new Rectangle(r.Left + Px(20), r.Top, r.Width - Px(20), r.Height); }   // a slot of an expanded group
             using (Brush bg = new SolidBrush(selected ? Palette.Selected : Palette.Surface)) e.Graphics.FillRectangle(bg, r);
             TextRenderer.DrawText(e.Graphics, outfit.Name, Palette.Strong, new Rectangle(r.Left + Px(14), r.Top + Px(10), r.Width - Px(25), Px(24)), Palette.Text, TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
-            string sub = outfit.Character + "   ·   " + (outfit.Enabled ? "Enabled" : "Disabled") + (outfit.Managed ? "" : "   ·   " + (outfit.WholeArchive ? "All variants" : "Manual"));   // 1.8: no "Managed": it is the usual case
+            string sub = outfit.Character + "   ·   " + (outfit.Enabled ? "Enabled" : "Disabled") + (outfit.Managed ? "" : "   ·   " + (outfit.WholeArchive ? "All variants" : "Installed elsewhere"));   // 1.8: no "Managed": it is the usual case
             if(!String.IsNullOrEmpty(outfit.LoaderOutfitName)) sub=outfit.Character+"   ·   "+(outfit.LoaderStatus=="Loaded" ? outfit.LoaderOutfitName : "Last: "+outfit.LoaderOutfitName)+"   ·   "+outfit.LoaderStatus;
             if (groupedSlots.ContainsKey(outfit)) sub = SlotOptions(outfit) + (String.IsNullOrEmpty(outfit.LoaderOutfitName) ? "" : "   ·   " + (outfit.LoaderStatus == "Loaded" ? outfit.LoaderOutfitName : "Last: " + outfit.LoaderOutfitName)) + "   ·   " + (outfit.Enabled ? (String.IsNullOrEmpty(outfit.LoaderStatus) ? "Enabled" : outfit.LoaderStatus) : "Disabled");   // 2.5.0: a slot shows its options
             string addedParts = AddedPartsShort(outfit); if (addedParts != null) sub += "   ·   " + addedParts;   // 1.0.18: Add to outfit shows on the row
@@ -1259,15 +1264,14 @@ namespace SlotsInstaller
                 }
                 finally { if (changed && pages != null) pages.ResumeLayout(true); }
             };
-            swap();
+            OneRepaint.Do(changed ? pages : null, delegate { swap(); LayOutPageOnce(page); });   // laid out before it shows
             if (changed) UpdateGameFilesToast();   // 1.0.10: hidden on Installed, where the banner says it
             if (changed && SettingsReplaceShown) LoadReplaceSettingsFieldsSoon();   // 1.0.16: installs and uninstalls happen on other pages
             if(page==libraryPage || page==installedPage) {lastMainPage=page==installedPage ? "Installed" : "Library"; QueueViewSave();}
             AssistantShown(page);
             // A page needs DPI metrics once per DPI after it first has a real
             // size; repeating the full pass on every tab switch only re-laid
-            // out unchanged controls.
-            LayOutPageOnce(page);
+            // out unchanged controls (LayOutPageOnce, above).
             ShowPageStatus();
         }
 
@@ -1311,13 +1315,29 @@ namespace SlotsInstaller
 
         private void ShowDetailTab(bool files)
         {
-            componentPanel.Visible = !files; filesPanel.Visible = files;
-            if (files) { filesPanel.BringToFront(); FillFiles(); } else componentPanel.BringToFront();
-            componentTab.SetActive(!files); filesTab.SetActive(files);
+            OneRepaint.Do(componentPanel.Parent, delegate
+            {
+                componentPanel.Visible = !files; filesPanel.Visible = files;
+                if (files) { filesPanel.BringToFront(); FillFiles(); } else componentPanel.BringToFront();
+                componentTab.SetActive(!files); filesTab.SetActive(files);
+            });
+        }
+
+        // 1.8: the read when Installed opens is done in a tenth of a second: its busy look (greyed buttons, the status line) only
+        // flashed. It shows when the read takes longer than BusyLookDelay; `busy` itself holds from the start.
+        private const int BusyLookDelay = 250;
+        private bool quietWork; private string busyLookDue; private System.Windows.Forms.Timer busyLookTimer;
+        private bool BusyLookWaits(bool value, string message)
+        {
+            if (busyLookTimer == null) { busyLookTimer = new System.Windows.Forms.Timer { Interval = BusyLookDelay }; busyLookTimer.Tick += delegate { busyLookTimer.Stop(); string due = busyLookDue; busyLookDue = null; if (due != null && busy && !IsDisposed) SetBusy(true, due); }; Disposed += delegate { busyLookTimer.Dispose(); }; }
+            busyLookTimer.Stop(); busyLookDue = null;
+            if (!value || !quietWork) return false;
+            busyLookDue = message; busy = true; ((BufferedModList)modList).InputLocked = true; ((BufferedModList)installedList).InputLocked = true; busyLookTimer.Start(); return true;
         }
 
         private void SetBusy(bool value, string message)
         {
+            if (BusyLookWaits(value, message)) return;
             if (value && hoverTimer != null) { hoverTimer.Stop(); hoverNode = null; }
             if (value) StopMusic();
             if (value) StopReadAhead(true);   // 1.0.12: the archive read ahead may be the one this work renames, deletes or installs
@@ -1354,6 +1374,7 @@ namespace SlotsInstaller
             {
                 if (OffUiThread(delegate { progressed(s, e); })) return;
                 if(IsDisposed || activeOperation!=cancellation) return;
+                if (busyLookDue != null) return;   // too short to show yet
                 var progress=(OperationProgress)e.UserState;
                 cancelWork.Enabled=progress.CanCancel && !cancellation.IsCancellationRequested;
                 statusProgress.Style=progress.Total>0 ? ProgressBarStyle.Continuous : ProgressBarStyle.Marquee;
@@ -1396,7 +1417,7 @@ namespace SlotsInstaller
             return true;
         }
 
-        private sealed class ScanResult { internal List<LibraryEntry> Entries, Pending, NamesPending; internal List<InstalledOutfit> Installed; internal GameRowsResult Game; internal List<UsageRecord> Removed; internal HashSet<string> Changed; internal string Linked; }
+        private sealed class ScanResult { internal string Stamp; internal List<LibraryEntry> Entries, Pending, NamesPending; internal List<InstalledOutfit> Installed; internal GameRowsResult Game; internal List<UsageRecord> Removed; internal HashSet<string> Changed; internal string Linked; }
         // 25 Dec 2026: the outfits whose textures are kept once (OutfitLinks.cs), looked after with every scan, before the list is read
         private static string RefreshLinked(string root, string sevenZip) { return GameReadOnly ? null : OutfitLinks.Refresh(root, sevenZip); }
         private static string WithSkipped(string linked, List<string> skipped) { return skipped.Count == 0 ? linked : (linked == null ? "" : linked + " · ") + "Left out, can't be read: " + skipped[0] + (skipped.Count > 1 ? " (+" + (skipped.Count - 1) + ")" : ""); }
@@ -1408,14 +1429,30 @@ namespace SlotsInstaller
             string[] libraries = config.Libraries.ToArray(); string root = config.CostumeRoot; string sevenZip = config.SevenZipPath;
             // 1.0.6: the quick listing (what the index knows); the rest is read in the background (MainFormIndexing.cs).
             StopIndexing();
-            Work("Scanning libraries and installed outfits…", delegate { string linked = RefreshLinked(root, sevenZip); var skipped = new List<string>(); List<LibraryEntry> pending, names; List<LibraryEntry> entries = Library.ScanQuick(libraries, sevenZip, out pending, out names); List<InstalledOutfit> outfits = Installer.ListInstalled(root, skipped); return WithChangedSources(new ScanResult { Linked = WithSkipped(linked, skipped), Entries = entries, Pending = pending, NamesPending = names, Installed = outfits, Game = LoadGameRows(true), Removed = ReadRemovedUsage(root) }); }, delegate(ScanResult result)
+            string gameRoot = config.GameRoot;
+            Work("Scanning libraries and installed outfits…", delegate
             {
+                string stamp = StartTimes.Part("stamp", FoldersStamp), linked = StartTimes.Part("linked", () => RefreshLinked(root, sevenZip)); var skipped = new List<string>(); List<LibraryEntry> pending = null, names = null;
+                // 1.8: the library beside the installed mods and the game's files (they took five times as long, and the list waited for them)
+                CancellationToken token = OperationContext.Token; Action<OperationProgress> report = OperationContext.Progress;
+                Task<List<LibraryEntry>> listing = Task.Run(() => { using (OperationContext.Begin(token, report)) return StartTimes.Part("library", () => Library.ScanQuick(libraries, sevenZip, out pending, out names)); });
+                ScanResult scan;
+                Task<List<InstalledOutfit>> wearing = Task.Run(() => { using (OperationContext.Begin(token, report)) return StartTimes.Part("outfits", () => Installer.ListInstalled(root, skipped)); });
+                try { scan = new ScanResult { Game = StartTimes.Part("game", () => LoadGameRows(true)), Removed = StartTimes.Part("removed", () => ReadRemovedUsage(root)) }; scan.Installed = wearing.GetAwaiter().GetResult(); scan.Linked = WithSkipped(linked, skipped); }
+                catch { try { Task.WaitAll(listing, wearing); } catch (AggregateException) { } throw; }   // never left running behind a failed scan
+                scan.Entries = listing.GetAwaiter().GetResult(); scan.Pending = pending; scan.NamesPending = names;
+                return StartTimes.Part("sources", () => Stamped(stamp, gameRoot, WithChangedSources(scan)));
+            }, delegate(ScanResult result)
+            {
+                StartTimes.Mark("read");
                 // 1.0.6: LibraryNames.Apply gives the entries the names typed in the Name view.
-                library = result.Entries; LibraryNames.Apply(library); installed = result.Installed; KeepModWords(); UseRemovedUsage(result.Removed); changedSources = result.Changed ?? changedSources; ApplyGameRows(result.Game); UpdateModeUi();
+                library = result.Entries; LibraryNames.Apply(library); installedStamp = result.Stamp; installed = result.Installed; KeepModWords(); UseRemovedUsage(result.Removed); changedSources = result.Changed ?? changedSources; ApplyGameRows(result.Game); UpdateModeUi();
                 quietFilters++; try { filterPanel.SetLibraries(libraries); } finally { quietFilters--; }   // a library removed in Settings loses its tile and selection
-                ApplyFilters(); FillInstalled(); UpdateLibraryUninstall();
+                ApplyFilters(); if (currentPage == libraryPage && !Program.Headless) BeginInvoke((MethodInvoker)delegate { if (!IsDisposed) FillInstalled(); }); else FillInstalled();   // 1.8: the hidden page after the library stands
+                UpdateLibraryUninstall();
                 libraryScanned = true; UpdateLibraryEmpty();   // 1.0.12 (23 Oct)
                 if (toTop && librarySort == LibrarySortKey.Added && !librarySortAscending && modList.Items.Count > 0) modList.EnsureVisible(0);
+                StartTimes.Mark("mods:" + library.Count); StartTimes.Finish("library");
                 StartIndexing(result.Pending, result.NamesPending);   // 1.0.6: two background passes (MainFormIndexing.cs)
                 // 1.8: only Refresh says what it found; no game folder or no mods is the page's own next step (MainFormStart.cs).
                 SetPageStatus(libraryPage, toTop && libraries.Length > 0 ? LibraryFoundText(library.Count, libraries.Length) : "");
@@ -2685,14 +2722,14 @@ namespace SlotsInstaller
         {
             string root = config.CostumeRoot, gameRoot = config.GameRoot, sevenZip = config.SevenZipPath;
             keepUndo = true;   // the refresh reports a result; it is not a new change
-            try { Work("Reading installed outfits…", delegate { SyncGameNameDefaults(gameRoot, root, sevenZip); string linked = RefreshLinked(root, sevenZip); var skipped = new List<string>(); using (InstallMetrics.Measure("installed refresh")) { List<InstalledOutfit> outfits = Installer.ListInstalled(root, skipped); return WithChangedSources(new ScanResult { Linked = WithSkipped(linked, skipped), Installed = outfits, Game = LoadGameRows(true), Removed = ReadRemovedUsage(root) }); } }, RefreshInstalledDone(completionStatus)); }
+            try { Work("Reading installed outfits…", delegate { string stamp = FoldersStamp(); SyncGameNameDefaults(gameRoot, root, sevenZip); string linked = RefreshLinked(root, sevenZip); var skipped = new List<string>(); using (InstallMetrics.Measure("installed refresh")) { List<InstalledOutfit> outfits = Installer.ListInstalled(root, skipped); return Stamped(stamp, gameRoot, WithChangedSources(new ScanResult { Linked = WithSkipped(linked, skipped), Installed = outfits, Game = LoadGameRows(true), Removed = ReadRemovedUsage(root) })); } }, RefreshInstalledDone(completionStatus)); }
             finally { keepUndo = false; }
         }
         private Action<ScanResult> RefreshInstalledDone(string completionStatus)
         {
             return delegate(ScanResult scan)
             {
-                installed = scan.Installed; KeepModWords(); ApplySuggestedName(); UseRemovedUsage(scan.Removed); changedSources = scan.Changed ?? changedSources; ApplyGameRows(scan.Game); FillInstalled(); ApplyFilters(); UpdateLibraryUninstall(); modList.Invalidate();
+                installedStamp = scan.Stamp; installed = scan.Installed; KeepModWords(); ApplySuggestedName(); UseRemovedUsage(scan.Removed); changedSources = scan.Changed ?? changedSources; ApplyGameRows(scan.Game); FillInstalled(); ApplyFilters(); UpdateLibraryUninstall(); modList.Invalidate();
                 if (completionStatus != null)
                 {
                     Color shown = completionStatus.Contains("wasn't saved") || completionStatus.Contains("Not restored") || completionStatus.Contains("was not installed:") || completionStatus.Contains("The game files are not clean yet") ? Palette.Accent : Palette.Green;   // 2.4.2: a warning is not a green success
@@ -2715,8 +2752,8 @@ namespace SlotsInstaller
             InstalledQuery searchQuery = ParseInstalledSearch();   // 2.4.1: the library's matching (aliases, prefixes, terms)
             matches = matches.Where(o => OutfitMatchesSearch(searchQuery, o)).ToList();
             if (installedCharacters.Count > 0) matches = matches.Where(o => installedCharacters.Contains(o.Character ?? ""));   // 1.0.1: the portrait picker (MainFormCharacterPicker.cs)
-            string state = installedState == null ? "" : Convert.ToString(installedState.SelectedItem);
-            matches = matches.Where(o => state == "Enabled" ? o.Enabled : state == "Disabled" ? !o.Enabled : state == "Managed" ? o.Managed || o.WholeArchive : state == "Manual" ? !o.Managed && !o.WholeArchive : true);
+            string state = InstalledStateFilter;
+            matches = matches.Where(o => state == "Enabled" ? o.Enabled : state == "Disabled" ? !o.Enabled : true);
             List<InstalledOutfit> ordered = matches.OrderBy(o => o.Character, StringComparer.OrdinalIgnoreCase).ThenBy(o => o.Name, StringComparer.OrdinalIgnoreCase).ToList();
             Dictionary<string, OutfitGroup> groups = BuildGroups(ordered); var emitted = new HashSet<string>(); groupedSlots.Clear();   // 2.5.0: slots of one source under one row
             var entries = new List<object>();
@@ -2849,7 +2886,7 @@ namespace SlotsInstaller
         {
             if (busy || !InstalledFiltersSet) return;
             fillingInstalledFilters = true;
-            try { SetInstalledCharacters(new string[0]); installedState.SelectedIndex = 0; installedKind.SelectedIndex = 0; }
+            try { SetInstalledCharacters(new string[0]); installedState.SelectedIndex = 0; installedKind.SelectedIndex = 0; UpdateCharacterButton(); QueueViewSave(); }
             finally { fillingInstalledFilters = false; }
             FillInstalled();
         }
@@ -2862,7 +2899,8 @@ namespace SlotsInstaller
             return rows == 0 ? "" : selected == 0 ? ReplacePlanner.N(rows, "mod") : String.Format("{0} of {1} selected", selected, rows);
         }
 
-        private void ShowInstalledSelection()
+        private void ShowInstalledSelection() { OneRepaint.Do(installedSplit == null ? null : installedSplit.Panel2, FillInstalledSelection); }
+        private void FillInstalledSelection()
         {
             if (installedList == null) return;
             var selected=GetInstalledSelections();
@@ -2942,9 +2980,9 @@ namespace SlotsInstaller
                 var counted = new List<ChipStrip.Chip>();   // 1.8: only what there is
                 if (selected.Any(o=>o.Enabled)) counted.Add(ChipStrip.Neutral(selected.Count(o=>o.Enabled)+" enabled"));
                 if (selected.Any(o=>!o.Enabled)) counted.Add(ChipStrip.Quiet(selected.Count(o=>!o.Enabled)+" disabled"));
-                if (selected.Any(o=>!o.Managed)) counted.Add(ChipStrip.Quiet(selected.Count(o=>!o.Managed)+" manual"));
+                if (selected.Any(o=>!o.Managed)) counted.Add(ChipStrip.Quiet(selected.Count(o=>!o.Managed)+" installed elsewhere"));
                 installedChips.SetChips(counted);
-                installedDetail.Text=selected.Count(o=>o.Enabled)+" enabled · "+selected.Count(o=>!o.Enabled)+" disabled · "+selected.Count(o=>o.Managed)+" managed · "+selected.Count(o=>!o.Managed)+" manual";
+                installedDetail.Text=selected.Count(o=>o.Enabled)+" enabled · "+selected.Count(o=>!o.Enabled)+" disabled · "+selected.Count(o=>o.Managed)+" installed here · "+selected.Count(o=>!o.Managed)+" installed elsewhere";
                 installedPathRow.Visible=false;
                 installedSectionCaption.Text="SELECTED OUTFITS";
                 installedHelp.Text=(selected.All(OutfitSetStore.HasSource) ? "" : RemovedCopyHelp(selected)+"\r\n\r\n")+String.Join("\r\n",selected.Select(o=>o.Character+" · "+o.Name+(o.Enabled ? "" : " (disabled)")));
@@ -2966,7 +3004,7 @@ namespace SlotsInstaller
             string state = String.IsNullOrEmpty(outfit.LoaderStatus) ? (outfit.Enabled ? "Enabled" : "Disabled") : outfit.LoaderStatus;
             chips.Add(state == "Loaded" || state == "Enabled" ? ChipStrip.Good(state) : state == "Pending restart" ? ChipStrip.Warn(state) : ChipStrip.Quiet(state));
             if (!outfit.Enabled && state != "Disabled") chips.Add(ChipStrip.Quiet("Disabled"));
-            if (!outfit.Managed) chips.Add(outfit.WholeArchive ? ChipStrip.Neutral("All variants") : ChipStrip.Quiet("Manual"));   // 2.5.4; 1.8: no "Managed", it is the usual case
+            if (!outfit.Managed) chips.Add(outfit.WholeArchive ? ChipStrip.Neutral("All variants") : ChipStrip.Quiet("Installed elsewhere"));   // 2.5.4; 1.8: no "Managed", it is the usual case
             if (outfit.Managed && SourceChanged(outfit.SourcePath)) chips.Add(ChipStrip.Warn("Source changed"));   // 2.4.1
             string sourceGone = outfit.Managed || outfit.WholeArchive ? SourceGoneNote(outfit.SourcePath) : null;
             if (sourceGone != null) chips.Add(ChipStrip.Quiet(sourceGone));   // 2.4.1 Delete: still installed, its source is gone
@@ -3120,6 +3158,19 @@ namespace SlotsInstaller
             if (path.Length == 0) return;
             try { CopyText(path); SetPageStatus(installedPage, "Path copied."); }
             catch (Exception error) { SetPageStatus(installedPage, "Could not copy the path: " + error.Message, Palette.Red); }
+        }
+
+        // 1.8 (the user: "i select a mod then do command and it should give me the path"): the file or folder of the selected mods, one per
+        // line and without quotes; with none selected, of the mod that is open (a dropped one). Recipes have no file.
+        private bool CopyLibraryPaths()
+        {
+            if (currentPage != libraryPage) return false;
+            List<string> paths = modList.SelectedItems.Cast<ListViewItem>().Select(i => i.Tag as LibraryEntry).Where(x => x != null && x.Recipe == null && !String.IsNullOrEmpty(x.SourcePath)).Select(x => x.SourcePath).ToList();
+            if (paths.Count == 0 && modList.SelectedItems.Count == 0 && package != null && !String.IsNullOrEmpty(package.SourcePath)) paths.Add(package.SourcePath);
+            if (paths.Count == 0) return false;
+            try { CopyText(String.Join(Environment.NewLine, paths)); SetPageStatus(libraryPage, paths.Count == 1 ? "Path copied." : String.Format("{0} paths copied.", paths.Count)); }
+            catch (Exception error) { SetPageStatus(libraryPage, "Could not copy the path: " + error.Message, Palette.Red); }
+            return true;
         }
 
         private void InspectOrToggleInstalled()
@@ -3369,6 +3420,7 @@ namespace SlotsInstaller
             settingsStatus.ForeColor = Palette.Muted;
             if (removeLibraryButton != null) removeLibraryButton.Enabled = settingsLibraries.SelectedIndex >= 0;
             LoadAssistantSettings();
+            if (BackgroundTabLoads && !replaceViewRead && currentPage == settingsPage) LoadReplaceSettingsFieldsSoon();
         }
 
         // Found/missing and the mod count from the last scan, cached so that
@@ -3575,16 +3627,17 @@ namespace SlotsInstaller
                     field.Clear(); if (field == search) FlushLibraryFilter(); else if (field == historySearch) FillHistory(); else FillInstalled(); return true;
                 }
                 case ShortcutAction.LibraryPage: ShowPage(libraryPage); return true;
-                case ShortcutAction.InstalledPage: if (currentPage != installedPage) { ShowPage(installedPage); RefreshInstalled(); } return true;
+                case ShortcutAction.InstalledPage: if (currentPage != installedPage) OpenInstalledPage(); return true;
 #if ASSISTANT
                 case ShortcutAction.AssistantPage: if (!assistantTabShown) return false; ShowAssistant(); return true;   // 2.4.1: inert while the tab is off
 #endif
                 case ShortcutAction.SettingsPage: ShowPage(settingsPage); LoadSettingsFields(); if (settingsAboutPanel != null && settingsAboutPanel.Visible) ShowSettingsTab(false); return true;   // 2.5.9: Settings after About = General
                 case ShortcutAction.HelpPage: ShowHelp(); return true;   // 1.0.11
-                case ShortcutAction.RefreshLibraries: if (!busy) RefreshLibrary(true); return true;
+                case ShortcutAction.RefreshLibraries: if (!busy) { ReplaceEngine.ForgetHashes(); RefreshLibrary(true); } return true;
                 case ShortcutAction.OpenArchive: if (!busy) ChoosePackageFile(); return true;
                 case ShortcutAction.OpenFolder: if (!busy) ChoosePackageFolder(); return true;
                 case ShortcutAction.ToggleNames: if (currentPage != libraryPage) return false; SetLibraryFileNames(!libraryFileNames, true); return true;   // 1.0.6
+                case ShortcutAction.CopyPath: return CopyLibraryPaths();
             }
             return false;
         }

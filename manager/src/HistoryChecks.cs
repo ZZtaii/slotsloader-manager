@@ -554,8 +554,8 @@ namespace SlotsInstaller
                 FlatButton historyButton = Get<FlatButton>(form, "historyButton");
                 // 1.0.1: History and Presets are icon buttons (no text; the name is the accessible name and the hover hint).
                 FlatButton presetsButton = Get<FlatButton>(form, "presetsButton");
-                Require(historyButton.Visible && historyButton.Text == "" && historyButton.Glyph == ButtonGlyph.History && historyButton.AccessibleName == "History" && presetsButton.Glyph == ButtonGlyph.Presets && presetsButton.AccessibleName == "Presets" && historyButton.Parent.Right <= presetsButton.Parent.Left + 1,
-                    "History icon button left of the Presets icon: text '" + historyButton.Text + "', glyph " + historyButton.Glyph + ", name " + historyButton.AccessibleName + ", " + historyButton.Parent.Bounds + " vs " + presetsButton.Parent.Bounds);
+                Require(historyButton.Visible && historyButton.Text == "" && historyButton.Glyph == ButtonGlyph.History && historyButton.AccessibleName == "History" && presetsButton.Glyph == ButtonGlyph.Presets && presetsButton.AccessibleName == "Presets" && historyButton.Parent.Left >= presetsButton.Parent.Right - 1 && historyButton.Parent.Right >= historyButton.Parent.Parent.ClientSize.Width - 1,
+                    "History icon button at the far right, after Presets: text '" + historyButton.Text + "', glyph " + historyButton.Glyph + ", name " + historyButton.AccessibleName + ", " + historyButton.Parent.Bounds + " vs " + presetsButton.Parent.Bounds);
                 var gear = Get<FlatButton>(form, "navSettings");
                 Require(gear.ContextMenuStrip.Items.OfType<System.Windows.Forms.ToolStripMenuItem>().Any(i => i.Text == "History"), "gear → History missing");
                 historyButton.PerformClick(); Application.DoEvents();
