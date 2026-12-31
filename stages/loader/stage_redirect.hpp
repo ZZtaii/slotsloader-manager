@@ -14,8 +14,7 @@
 //   { "selected": { "<stage id>": "<variant key>", ... } }
 // Nothing is hooked while nothing is served (no variant selected, the title screen and the UI
 // packs as this launch wrote them), and never in the first seconds of the game
-// (other tools hook the same function at their first frame and scan for it before patching), unless the plugin says a stage is
-// about to load (stage_slots_mark: a mod that skips the title reaches Training within them).
+// (other tools hook the same function at their first frame and scan for it before patching).
 // Once installed, the hook is disarmed (original bytes back) whenever the selection is empty
 // again and armed again when a variant is selected. The detour itself is one bit test for any
 // path it does not serve (the engine hashes paths on many threads, all fight long).
@@ -41,7 +40,7 @@ int stage_slots_apply(const char* state_json);
 // A line of the plugin's in this log ("mark <text>"), so its events (a Random draw, an online battle set up, the VS screen,
 // a stage load) and this log's "selection" / "serve" / "trace" lines read in one order, to the millisecond. Exported by
 // amd_ags_x64.dll as SF6StageSlots_Mark. Written only while reframework\data\SF6_StageSlots_Data\debug.txt asks for a
-// trace (a "trace=<part of a path>" line): off, a call costs two loads. The first one ends the hook's start delay.
+// trace (a "trace=<part of a path>" line): off, a call costs one load.
 void stage_slots_mark(const char* text);
 
 // The title screen's backgrounds (stage_loader_titles), before stage_slots_start. Every visit of the title reads its movies
@@ -76,6 +75,10 @@ void ui_slots_set(const ui_slots::Tables& tables);
 // from copies now, -1 when the UI slots are not running (no reframework\ui_mods at launch, or the stage slots not started).
 // Exported by amd_ags_x64.dll as SF6UISlots_Apply.
 int ui_slots_apply(const char* choices_json);
+// The battle HUD the next fight is loaded with: the key of one of ui_mods' ("huds" in the registry), all its files served from their
+// copies over the ticked options; "" (or a key it has not): the game's own. Applied at once: the plugin calls it when the game asks for a
+// fight's HUD, ahead of its files. Returns the number of real files served from copies now, -1 when not running. Exported as SF6UISlots_Hud.
+int ui_slots_hud(const char* key);
 // The textures served now that differ from what this launch put at their real paths (what the engine already holds), one per
 // line: "<real resource path>\t<resource path to show instead>\n" (ui_slots::overrides_text: no natives/stm/, no version suffix,
 // in the archive's case). cap must hold the text and its terminating NUL: returns its length (0 when nothing differs), the

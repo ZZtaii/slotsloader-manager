@@ -79,6 +79,8 @@ struct StageProbe {
     std::set<std::string> ui_fighters;   // ui_slots::fighter_of_path of those files
     size_t pak_entries = 0;      // entries of the paks found
     size_t ui_nodes = 0;         // UI pack nodes (ui_slots: every folder with a modinfo.ini or a natives tree)
+    std::vector<std::string> huds;   // the battle HUDs among those nodes (ui_slots::build_huds), by name
+    size_t hud_nodes = 0;        // the nodes that make them
     std::string first_other;     // a natives path that is none of the above, for the reason
     std::string option_name;     // the first option's name (modinfo name, else the folder's)
 };

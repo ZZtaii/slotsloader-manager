@@ -10,7 +10,7 @@ the public repository and the source from the same tag in the private one.
 
 ## Copied from
 
-Synced to: `2f6b00a2bbfa999b495b870645f33208a191e8aa` (release `v1.78.7`).
+Synced to: `77806aad6059fe16f70ed97d9102bf50dbd018e0` (release `v1.81.1`).
 
 **The Manager's loader (31 Dec 2026).** `dependencies.json` offers Managers the carried pre-release `slotsloader-v1.47.1.6-fixes`
 (Slots Loader 1.47.1.6) and Native Core 0.9.92 of v1.78.5.

@@ -143,6 +143,7 @@ const char* category_key(Category c) {
         case Category::Costume: return "costume";
         case Category::Stage: return "stage";
         case Category::UIPack: return "ui_pack";
+        case Category::Hud: return "battle_hud";
         case Category::TitlePack: return "title_pack";
         case Category::Colours: return "colours";
         case Category::Music: return "music";
@@ -157,6 +158,7 @@ TextId category_text(Category c) {
         case Category::Costume: return T_CAT_COSTUME;
         case Category::Stage: return T_CAT_STAGE;
         case Category::UIPack: return T_CAT_UI;
+        case Category::Hud: return T_CAT_HUD;
         case Category::TitlePack: return T_CAT_TITLE;
         case Category::Colours: return T_CAT_COLOURS;
         case Category::Music: return T_CAT_MUSIC;
@@ -711,9 +713,11 @@ static Classification classify_base(const std::wstring& path_in, const ClassifyC
     }
     if (kind != 2 && sp.ui_files > 0) {
         // ---- Interface pack ----
-        c.cat = Category::UIPack;
+        // (a battle HUD goes to the same folder; it is not a pack of options but one entry of the game's Battle HUD Design)
+        c.cat = sp.huds.empty() || sp.hud_nodes < sp.ui_nodes ? Category::UIPack : Category::Hud;
+        for (auto& h : sp.huds) c.found.push_back({T_F_HUD, {h}});
         c.found.push_back({sp.ui_files == 1 ? T_F_UI_FILE_1 : T_F_UI_FILES, {num(sp.ui_files)}});
-        if (sp.ui_nodes > 1) c.found.push_back({T_F_UI_NODES, {num(sp.ui_nodes)}});
+        if (sp.ui_nodes > 1 && c.cat == Category::UIPack) c.found.push_back({T_F_UI_NODES, {num(sp.ui_nodes - sp.hud_nodes)}});
         if (sp.gui_files) c.found.push_back({T_F_GUI_ONLY, {num(sp.gui_files)}});
         c.dest_dir = L"reframework\\ui_mods";
         c.dest_name = c.name;

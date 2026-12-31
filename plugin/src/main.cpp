@@ -21,6 +21,7 @@
 #include "ui_retexture.hpp"
 #include "throw_kd.hpp"
 #include "voice_choice.hpp"
+#include "hud_mods.hpp"
 #include "version.hpp"
 #include "lost_mods_logic.hpp"
 #include "../../updater/src/update_host.hpp"
@@ -148,6 +149,7 @@ void on_late_update() {
     ui_retexture::frame();                  // UI packs: the textures the game keeps follow the overrides: nothing without any (ui_retexture.cpp)
     throwkd::frame();                       // Options' Throw Knockdown: normal throws' knockdown in offline Training / Versus (throw_kd.cpp): its own gate
     voicechoice::frame();                   // voice mods in the game's Character-Specific Settings: nothing without any (voice_choice.cpp)
+    hudmods::frame();                       // battle HUD mods in the game's Battle HUD Design list: nothing without any (hud_mods.cpp)
     fgtraining::frame();                    // Fighting Ground list: Y / T opens the game's Training shortcut box (fg_training.cpp): its own gate
 
     uint32_t ev = g_events.exchange(0, std::memory_order_acq_rel);

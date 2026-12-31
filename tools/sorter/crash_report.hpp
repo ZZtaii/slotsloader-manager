@@ -2,7 +2,8 @@
 // row): the same files, cleaned the same way, in one zip of the same name on the Desktop. In the zip:
 //   report.txt               when, Windows / CPU / GPU / memory, the mods found (dinput8.dll and reframework\plugins\*.dll: size,
 //                            date, version, the start of their SHA-256), the Lua scripts of reframework\autorun and the folders
-//                            of reframework\data by name, the crash lines of REFramework's log
+//                            of reframework\data by name, the Slots Loader's state (whose amd_ags_x64.dll, the paks, its last
+//                            start), the crash lines of REFramework's log
 //   re2_framework_log.txt    REFramework's log of the last session (it holds the crash)
 //   sf6core.log              the last 4000 lines of our mods' log (reframework\data\sf6core\sf6core.log)
 //   reframework_crash.dmp    the dump REFramework wrote at the crash, when the player says so (part of the game's memory)
@@ -41,13 +42,14 @@ struct CrashReport {
     // what a send of this report carries (the .bat's body), gathered when the zip is made
     std::vector<std::string> crash_lines, mods;
     std::vector<std::pair<std::string, std::string>> versions;   // a mod's file name, the start of its SHA-256
-    std::string log_text, core_tail, stage_tail, windows, cpu, gpu;
+    std::string log_text, core_tail, stage_tail, loader_state, windows, cpu, gpu;
     double memory_gb = 0;
     bool has_dump = false, with_dump = false, steam_exit = false;
     std::wstring dump_path;
     uint64_t ref_time = 0, ref_size = 0;   // the crash's identity: the dump's (else the log's) write time (FILETIME) and size
 };
 // out_dir "": the Desktop (as the .bat). Never writes in the game folder.
+std::vector<std::string> crash_loader_state(const std::wstring& game_dir);   // the report's Slots Loader lines
 CrashReport crash_make(const std::wstring& game_dir, bool with_dump, const std::wstring& out_dir);
 
 // ---- sending (the .bat's "Send?"): POST <address>/api/report/crash to the mods' server, under the sign-in the in-game Report

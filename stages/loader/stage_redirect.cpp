@@ -40,11 +40,6 @@ ULONGLONG g_start_tick = 0;
 // path_to_hash themselves (REFramework's loose file loader) find it by walking the code from
 // via.io.file.exists and give up when the entry is already a jump.
 const ULONGLONG HOOK_DELAY_MS = 20000;
-// 30/12/2026: a stage about to load ends the wait. With a mod that skips the title and goes straight to Training, the stage is
-// loaded before 20 s are over, unhooked, and the plain Training Room showed in place of the chosen extra stage. The plugin's
-// marks are made as a stage loads or a battle is set up (stages.cpp decision_log): hundreds of frames after the first one, at
-// which those tools have found the function.
-std::atomic<bool> g_stage_loads{ false };
 const int MAX_PATH_CHARS = 1024;
 const long MAX_LOGGED = 5000;
 const long MAX_LOGGED_TRACING = 40000;              // while debug.txt asks for traces (a stage's files: hundreds per load)
@@ -128,6 +123,8 @@ std::vector<std::string> g_visit_pool, g_cycle_pool;   // what Random draws from
 
 // The UI packs (ui_slots_set, ui_slots_apply), all under g_mx
 ui_slots::Tables g_ui;
+ui_slots::Choices g_ui_choices;                     // the ticked options, as last given (the launch's until then)
+std::string g_ui_hud;                               // the battle HUD the fight is loaded with (ui_slots_hud), "" one of the game's
 ui_slots::HashMap g_ui_served;                      // what the ticked options change now (ui_slots::serve)
 ui_slots::HashMap g_ui_published;                   // what the last publish served of them
 
@@ -596,11 +593,9 @@ void publish(const std::string& state, const std::vector<std::wstring>& traces) 
         const StageVariant* v = nullptr;
         for (auto& x : *g_variants) if (x.key == key && x.stage_id == id) { v = &x; break; }
         if (!v) { slog("selection: stage %u -> %s (unknown variant, vanilla)", id, key.c_str()); continue; }
-        if (v->tile) a->map.insert(a->map.end(), v->originals.begin(), v->originals.end());   // (first: the variant's own files win)
         a->map.insert(a->map.end(), v->redirects.begin(), v->redirects.end());
         for (auto& [h, copy] : v->borrowed) a->lent.push_back({ h, copy, id });
-        slog("selection: stage %u -> %s \"%s\" (%zu files%s%s)", id, key.c_str(), v->name.c_str(), v->redirects.size(),
-             !v->tile || v->originals.empty() ? "" : (", " + std::to_string(v->originals.size()) + " of the game's own under a replacement").c_str(),
+        slog("selection: stage %u -> %s \"%s\" (%zu files%s)", id, key.c_str(), v->name.c_str(), v->redirects.size(),
              v->borrowed.empty() ? "" : (", " + std::to_string(v->borrowed.size()) + " of other stages while it loads").c_str());
         ++on_variant;
     }
@@ -769,13 +764,8 @@ DWORD follow_selection() {
     const bool selected = g_hot.active.load() != nullptr;
     if (!g_hooked && !g_gave_up && selected) {
         ULONGLONG since = GetTickCount64() - g_start_tick;
-        if (since >= HOOK_DELAY_MS || g_stage_loads.load()) {
-            if (since < HOOK_DELAY_MS) slog("a stage loads %.1f s after the start: the hook goes in now", since / 1000.0);
-            g_hooked = install_hook();
-            g_gave_up = !g_hooked && since >= HOOK_DELAY_MS;
-            if (!g_hooked) g_stage_loads = false;               // tried too early: again at the next stage, or once the 20 s are over
-        }
-        if (!g_hooked && !g_gave_up) wait = static_cast<DWORD>(HOOK_DELAY_MS - since);
+        if (since >= HOOK_DELAY_MS) { g_hooked = install_hook(); g_gave_up = !g_hooked; }
+        else wait = static_cast<DWORD>(HOOK_DELAY_MS - since);
     }
     if (g_hooked) set_armed(selected && !g_forced_off);
     return wait;
@@ -945,13 +935,6 @@ int title_slots_shown(char* buf, int cap) {
 }
 
 void stage_slots_mark(const char* text) {
-    if (!g_stage_loads.load(std::memory_order_relaxed) && g_variants) {   // the first one: the hook waits no longer (follow_selection)
-        try {
-            std::lock_guard<std::mutex> lk(g_mx);
-            g_stage_loads = true;
-            follow_from_outside();
-        } catch (...) {}
-    }
     if (text && g_marks_on.load(std::memory_order_relaxed)) slog("mark %s", text);
 }
 
@@ -970,6 +953,7 @@ int stage_slots_apply(const char* state_json) {
 void ui_slots_set(const ui_slots::Tables& tables) {
     std::lock_guard<std::mutex> lk(g_mx);
     g_ui = tables;
+    g_ui_choices = tables.launch;
     g_ui_served = ui_slots::serve(g_ui.options, g_ui.launch, g_ui.written, g_ui.game);   // the launch's own choices: nothing
 }
 
@@ -979,10 +963,32 @@ int ui_slots_apply(const char* choices_json) {
         std::lock_guard<std::mutex> lk(g_mx);
         if (!g_ui.present || !g_variants) return -1;
         const ui_slots::Choices ch = ui_slots::parse_choices(choices_json);
-        g_ui_served = ui_slots::serve(g_ui.options, ch, g_ui.written, g_ui.game);
+        g_ui_choices = ch;
+        g_ui_served = ui_slots::serve(g_ui.options, ui_slots::with_hud(g_ui.packs, ch, g_ui_hud), g_ui.written, g_ui.game);
         size_t ticked = 0;
         for (auto& [key, ids] : ui_slots::applied(g_ui.packs, ch)) ticked += ids.size();
         slog("ui packs: %zu option(s) ticked in the game, %zu file(s) differ from what this launch wrote", ticked, g_ui_served.size());
+        publish(g_last_state_json, g_last_traces);
+        follow_from_outside();
+        return static_cast<int>(g_ui_served.size());
+    } catch (...) {
+        return -1;
+    }
+}
+
+int ui_slots_hud(const char* key) {
+    if (!key) return -1;
+    try {
+        std::lock_guard<std::mutex> lk(g_mx);
+        if (!g_ui.present || !g_variants) return -1;
+        std::string name;
+        for (auto& p : g_ui.packs) if (p.hud && p.key == key) name = p.name;
+        const std::string now = name.empty() ? std::string() : key;
+        if (now == g_ui_hud) return static_cast<int>(g_ui_served.size());
+        g_ui_hud = now;
+        g_ui_served = ui_slots::serve(g_ui.options, ui_slots::with_hud(g_ui.packs, g_ui_choices, g_ui_hud), g_ui.written, g_ui.game);
+        if (now.empty()) slog("battle HUD: the game's own");
+        else slog("battle HUD: \"%s\" (%s)", name.c_str(), key);
         publish(g_last_state_json, g_last_traces);
         follow_from_outside();
         return static_cast<int>(g_ui_served.size());
