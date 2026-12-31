@@ -490,6 +490,11 @@ void update(Obj* agent) {
 
 // The options menu's title: the manifest's label, else its name (rto_menu.cpp); else our outfits.json label; else the costume
 // row's own text (the game's), a key icon of ours left out. Uncut (Training's popup shows it whole: popup_preview.cpp)
+bool shown_outfit(Obj* agent, const std::string& row_text, int& fid, int& cos) {
+    const Sel s = fs_selection(agent, row_text);
+    fid = s.fid; cos = s.cos;
+    return s.fid > 0 && s.cos >= 0;
+}
 std::string outfit_name(int fid, int cos, const std::string& row_text, const char** what) {
     std::string row = row_text;
     if (const size_t at = row.find("  <ICON"); at != std::string::npos) row.resize(at);   // a key icon of ours (rto_menu.cpp)

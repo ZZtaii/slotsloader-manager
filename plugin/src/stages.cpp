@@ -241,7 +241,7 @@ void save_state(int apply_menu = stagelogic::kClassic, const char* why = nullptr
     what += what.empty() ? "every stage plain" : "; every other stage plain";
     int r = -1;
     if (ApplyFn fn = loader_apply()) r = fn(o.c_str());
-    logf("stages: %s served%s%s%s: %s%s", serve && serve->empty() ? "nothing" : (std::string(stagelogic::menu_key(apply_menu)) + "'s choice").c_str(), why ? " (" : "", why ? why : "", why ? ")" : "",
+    logf("stages: %s's choice served%s%s%s: %s%s", stagelogic::menu_key(apply_menu), why ? " (" : "", why ? why : "", why ? ")" : "",
          what.c_str(), r < 0 ? "" : r == 0 ? " [loader: not running]" : " [loader told]");
 }
 
@@ -895,7 +895,7 @@ constexpr const char* kCodecheckCache = "reframework/data/SF6_CostumeSlots_data/
 // its flow map's description) and the game's Random draw for Battle Settings (kRandomDraw)
 enum Hook : size_t { kSetupList, kGetList, kConvert, kDecide, kUpdateList, kSelChanged, kBattleDesc, kTrainStage, kReplayDesc,
                      kInitStageList, kButtonY, kTrainApply, kReloadSetup, kLoadSetup, kLoadRequest, kLoadReload, kTrainLoad,
-                     kRandomDraw, kWorldTour, kWorldTourBattle, kHooks };
+                     kRandomDraw, kHooks };
 // 29/11: BattleFlowMap.requestBattleContent (exe+0x552dbb0 in this build; no flow map overrides it) never ran in runs 1 and 2,
 // online or in Training. It stays hooked (harmless); the online look is served at the Random draw (post_random_draw).
 codecheck::Batch g_check;
@@ -1813,28 +1813,6 @@ template <Hook H> int pre_stage_load(int argc, void** argv, REFrameworkTypeDefin
             }
         }
     } catch (...) { logf("stages: EXCEPTION at a stage load (%s)", g_check.entry(H).label.c_str()); }
-    perf::end(perf::HkStgApply, pt);
-    return REFRAMEWORK_HOOK_CALL_ORIGINAL;
-}
-
-// ---- World Tour gets every stage plain (30/12) ----------------------------------------------------------------------------
-// World Tour loads stage 0's files (ess0000_00: camera, level, light, sound and effect scenes) under its own city, and none of its
-// flow maps is a BattleFlowMap: no load above runs, so the tile served for Training stayed. Aokigahara, made of World Tour's own
-// area wtc0202, then brings a second World Tour camera, sound scenes and effect providers into World Tour. A precaution: no harm was
-// seen from it (the effects and sounds missing on 30/12 were the user's 120 fps mod, not this). WTFlowMap.onStart runs before its files are asked for;
-// WTBattleFlowMap.onStart covers its battles outside World Tour (avatar battles). Each menu's own choice is kept: its battle's load
-// serves it again (serve_load).
-int pre_world_tour(int argc, void** argv, REFrameworkTypeDefinitionHandle*, unsigned long long) {
-    if (g_closing.load(std::memory_order_relaxed) || argc < 2) return REFRAMEWORK_HOOK_CALL_ORIGINAL;
-    int64_t pt = perf::begin();
-    try {
-        std::lock_guard<std::recursive_mutex> lk(g_mx);
-        if (!g_applied.empty() || !g_state.active.empty()) {
-            static const sl::Choice none;
-            g_train_draw = {};
-            save_state(sl::kBattle, "World Tour starts: no extra stage in it", &none);
-        }
-    } catch (...) { logf("stages: EXCEPTION at World Tour's start"); }
     perf::end(perf::HkStgApply, pt);
     return REFRAMEWORK_HOOK_CALL_ORIGINAL;
 }
@@ -3327,8 +3305,6 @@ void start_grid_check() {
     if (!t_tfm) logf("stages: Training's flow map type not found (app.battle.TrainingFlowMap...): its load is seen through BattleFlowMap only");
     add(t_tfm, "onLoadBattleResource", -1, "TrainingFlowMap.onLoadBattleResource", load_ok);
     add(t_gui, "GetRandomSelectableStageId", 1, "app.helper.hGUI.GetRandomSelectableStageId(Boolean)", grid_ok);
-    add(tdb->find_type("app.worldtour.WTFlowMap"), "onStart", 3, "app.worldtour.WTFlowMap.onStart(Index,Index,FlowMap.eID)", true);
-    add(tdb->find_type("app.worldtour.WTBattleFlowMap"), "onStart", 3, "app.worldtour.WTBattleFlowMap.onStart(Index,Index,FlowMap.eID)", true);
     g_check.start(kCodecheckCache, "stage grids");
     g_check_started = true;
 }
@@ -3357,8 +3333,6 @@ void install_grid_hooks() {
         { kLoadReload, pre_stage_load<kLoadReload>, nullptr },
         { kTrainLoad, pre_stage_load<kTrainLoad>, nullptr },
         { kRandomDraw, pre_random_draw, post_random_draw },
-        { kWorldTour, pre_world_tour, nullptr },
-        { kWorldTourBattle, pre_world_tour, nullptr },
     };
     // the tiles need the list, its owner (SetupList) and Decide: one refused, none of the three
     const bool core = g_check.unique(kSetupList) && g_check.unique(kGetList) && g_check.unique(kDecide);

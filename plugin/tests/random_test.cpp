@@ -196,7 +196,6 @@ int main() {
               "a listed number neither the loader's nor the table's: never in the pool");
         l = split_listed(listed, 104, slot, nullptr);
         check(l.game == std::vector<int>({ 0, 1, 2, 4, 16, 17 }) && l.unknown.empty(), "the table not known yet: every listed number is the game's");
-        check(list_answers(listed) && !list_answers({}) && !list_answers({ 5, 6 }), "a row without Outfit 1 is not an answer: the inventory is not loaded yet");
         const std::vector<int> game = { 0, 4 };
         check(pool_of(&game, { 5, 7, 4 }) == std::vector<int>({ 0, 4, 5, 7 }), "the pool: the game's listed, then the loader's shown");
         check(pool_of(nullptr, { 5 }) == std::vector<int>({ 0, 5 }), "the row never read: Outfit 1 and the loader's");
@@ -398,6 +397,34 @@ int main() {
         check(lists.count(1) && !lists.at(1).shuffle && lists.at(1).items[0].repeat == kMaxRepeat, "no mode: in order; repeat capped");
         check(parse_lists(R"({ "format": "other", "fighters": { "4": { "outfits": [ { "game": 0 } ] } } })", nullptr).empty()
               && parse_lists("not json", nullptr).empty(), "another format or no JSON: no lists");
+    }
+
+    {   // random_outfits.json: what the player left out, by mod or by game number; written and read back the same
+        OffLists all;
+        all[9] = { { "", 2, -1 }, { "a\\b\"c", 14, 1 } };
+        all[4] = {};
+        const OffLists back = parse_off(off_json(all));
+        check(back.size() == 1 && back.at(9).size() == 2 && back.at(9)[0].same(all[9][0]) && back.at(9)[1].same(all[9][1]) && back.at(9)[1].costume == 14,
+              "left out: written and read back the same, a fighter with nothing off not written");
+        check(parse_off("not json").empty() && parse_off(R"({ "format": "x", "off": { "9": [ { "game": 1 } ] } })").empty() && parse_off(off_json({})).empty(),
+              "left out: no JSON, another format or nothing: nothing off");
+        check(parse_off(R"({ "format": "sf6-random-outfits-1", "off": { "9": [ { "game": 1 }, { "game": 1 }, { "base": 1 }, 5 ], "0": [ { "game": 1 } ] } })").at(9).size() == 1,
+              "left out: a double and bad entries dropped");
+        check(OffItem{ "m", 14, 1 }.same({ "m", 20, 1 }) && !OffItem{ "m", 14, 1 }.same({ "m", 14, 2 }), "left out: a mod's outfit is its mod and base, never its number");
+    }
+    {   // the draws: never one left out, over many rounds; all of them left out: every outfit again
+        const std::vector<int> off = { 1, 5 }, all_off = { 0, 1, 2, 5, 7 };
+        Fighter f;
+        Rng rng = seeded(11);
+        std::set<int> got;
+        for (int i = 0; i < 300; ++i) got.insert(draw_outfit(f, outfits, [&](int c) { return !left_out(c, off, outfits); }, nullptr, rng).costume);
+        check(got == std::set<int>({ 0, 2, 7 }), "300 draws with 2 of 5 outfits off: the 3 others, all of them, never those 2");
+        got.clear();
+        for (int i = 0; i < 60; ++i) got.insert(draw_outfit(f, outfits, [&](int c) { return !left_out(c, all_off, outfits); }, nullptr, rng).costume);
+        check(got.size() == 5, "every outfit off (the one kept on is gone): Random draws from all of them");
+        got.clear();
+        for (int i = 0; i < 20; ++i) got.insert(draw_outfit(f, outfits, [&](int c) { return !left_out(c, { 0, 1, 2, 5 }, outfits); }, nullptr, rng).costume);
+        check(got == std::set<int>({ 7 }), "one outfit on: always that one");
     }
 
     std::printf(fails ? "%d FAILED\n" : "all ok\n", fails);

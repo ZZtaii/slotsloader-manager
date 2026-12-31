@@ -136,6 +136,21 @@ StageProbe stage_probe(const std::wstring& root, const std::string& rel, const s
         std::vector<Option> nodes;
         collect_options(root, rel, name, true, 0, nodes, false, true);
         r.ui_nodes = nodes.size();
+        std::vector<ui_slots::Found> found;                    // the battle HUDs, as the loader will tell them
+        for (auto& o : nodes) {
+            ui_slots::Found f;
+            f.path = "item/" + o.rel;                          // one source: the item itself
+            f.info = ui_slots::parse_modinfo(o.modinfo);
+            if (f.info.name.empty()) f.info.name = ui_slots::to_utf8(o.name);
+            for (auto& file : o.files) {
+                f.files.push_back(file.hash);
+                ui_slots::hud_look(f.hud, lower_a(file.path));
+            }
+            found.push_back(std::move(f));
+        }
+        std::vector<bool> taken;
+        for (auto& p : ui_slots::build_huds(found, taken)) r.huds.push_back(p.name);
+        for (size_t i = 0; i < found.size(); ++i) if (taken[i]) ++r.hud_nodes;
     }
 
     if (!g_sorter_stage) return r;

@@ -10,6 +10,9 @@
 // editor's: the game's tab keys (A / E on an AZERTY keyboard, Q / E on a QWERTY one) or L1 / R1, wrapping, or a
 // click left / right on the title, which reads "<prev>   NAME  -  P1   2/3   <next>". A change is saved at once
 // and shown on the preview by rto.cpp.
+// On the character's Random outfit the same key opens Random Outfit Settings instead ("random" below): one On / Off
+// row per outfit Random can draw, "Turn all on" / "Turn all off" on the first page. The last outfit on stays on. Saved at once
+// by costumes.cpp (random_outfits.json), for every place that draws a Random outfit.
 // (No preset row: the mod's former variants only serve the migration of a Battle Settings choice, rto.cpp.)
 #include "rto.hpp"
 #include "slots_ui.hpp"
@@ -30,12 +33,14 @@ constexpr int kRowsPerPage = 7;
 constexpr int kHeadRows = 2;                        // the first page's own rows: Player side, Restore defaults
 constexpr float kDockX = -430.0f;                   // the dialog docked left: the preview stays visible
 
-struct Act { enum Kind { Side, Option, Restore } kind = Option; int page = 0, pos = 0, row = -1; };
+struct Act { enum Kind { Side, Option, Restore, RandomOne, RandomAll, RandomNone } kind = Option; int page = 0, pos = 0, row = -1; };
 
 struct State {
     bool active = false;
     bool replay = false;                            // Replays > Settings (open_replay): no player side, on_change saves
     ReplayChange on_change = nullptr;
+    int random_fid = 0;                             // Random Outfit Settings of this fighter (no slot): 0 the options menu
+    std::vector<costumes::RandomOutfit> outfits;    // ...its rows
     std::vector<std::string> saved;                 // ...what is saved for this outfit (keep_hidden)
     uint32_t opened_at = 0, closed_at = 0;
     const Slot* slot = nullptr;
@@ -80,6 +85,8 @@ struct Hint {
     bool raw_was = false;                           // F / A down, any row (log of every press)
     int text_log = -1, has_log = -1, guide_log = -1;// last logged: costume row text found, outfit with options, guide text found
     int mode_log = -1;                              // last logged guide_mode
+    int random_fid = 0;                             // the Costume row is on this fighter's Random (two outfits or more): 0 not
+    uint32_t random_at = 0;                         // when that was last looked at
     Obj* gtext = nullptr;                           // the input guide bar's text (written by us only without the Color Mod)
     uint32_t gfound_at = 0;
     Guard row_guard, bar_guard;
@@ -229,7 +236,7 @@ int mouse_on_title() {
 }
 
 // ---- pages ----
-int head_rows() { return S.replay ? kHeadRows - 1 : kHeadRows; }   // Replays > Settings: Restore defaults only
+int head_rows() { return S.random_fid ? 2 : S.replay ? kHeadRows - 1 : kHeadRows; }   // Replays > Settings: Restore defaults only
 int page_rows(int p) {                              // the entries of page p (its option rows, and the first page's own)
     if (p < 0 || p >= static_cast<int>(S.pages.size())) return 0;
     return static_cast<int>(S.pages[static_cast<size_t>(p)].size()) + (p == 0 ? head_rows() : 0);
@@ -249,9 +256,36 @@ int64_t add_entry(int64_t g, int kind, const std::string& key, const std::string
     return A()->opt_entry(C(), g, &d);
 }
 
+// Random Outfit Settings: "Turn all off" leaves the first outfit of the list on (Outfit 1)
+void build_random() {
+    using words::G; using words::W; using words::game; using words::tr; using words::trf;
+    S.pages = split_pages(static_cast<int>(S.outfits.size()), kRowsPerPage, head_rows());
+    const int n = static_cast<int>(S.pages.size());
+    const std::string title = std::string(tr(W::OptionsRandomTitle)) + "  -  " + words::fighter_caption(S.random_fid);
+    for (int p = 0; p < n; ++p) {
+        const int64_t g = A()->opt_group(C(), page_key(p).c_str(), page_title(title, p + 1, n).c_str(), tr(W::OptionsRandomTitle));
+        S.groups.push_back(g);
+        if (g < 0) continue;
+        int pos = 0;
+        auto put = [&](int64_t e, Act a) { a.page = p; a.pos = pos++; if (e >= 0) S.acts[e] = a; };
+        for (int i : S.pages[static_cast<size_t>(p)]) {
+            const auto& o = S.outfits[static_cast<size_t>(i)];
+            Act a; a.kind = Act::RandomOne; a.row = i;
+            put(add_entry(g, SF6CORE_OPT_CHOICE, "random" + std::to_string(i), o.name, trf(W::OptionsRandomDesc, { game(G::Random) }),
+                          { game(G::Off), game(G::On) }, o.on ? 2 : 1), a);
+        }
+        if (p == 0) {
+            put(add_entry(g, SF6CORE_OPT_BUTTON, "random_all", tr(W::OptionsRandomAll), trf(W::OptionsRandomAllDesc, { game(G::Random) }), {}, 0), { Act::RandomAll });
+            put(add_entry(g, SF6CORE_OPT_BUTTON, "random_none", tr(W::OptionsRandomNone),
+                          trf(W::OptionsRandomNoneDesc, { S.outfits.front().name }), {}, 0), { Act::RandomNone });
+        }
+    }
+}
+
 void build() {
     for (int64_t g : S.groups) A()->opt_remove_group(C(), g);
     S.groups.clear();
+    if (S.random_fid) { build_random(); return; }
     S.rows = rows(manifest(), *S.slot, S.chosen);
     S.pages = split_pages(static_cast<int>(S.rows.size()), kRowsPerPage, head_rows());
     const int n = static_cast<int>(S.pages.size());
@@ -339,10 +373,11 @@ void teardown(const char* why) {
     for (int64_t g : S.groups) A()->opt_remove_group(C(), g);
     A()->opt_rebuild(C());
     A()->opt_ensure_built(C());
-    if (!S.replay) g_last_side = S.side;
+    const bool random = S.random_fid != 0;
+    if (!S.replay && !random) g_last_side = S.side;
     S = State{};
     S.closed_at = g_frame;
-    choices_changed();                              // the preview goes back to P1's options
+    if (!random) choices_changed();                 // the preview goes back to P1's options
     logf("rto: menu closed (%s)", why);
 }
 
@@ -362,6 +397,27 @@ void open() {
     S.opened_at = g_frame;
     logf("rto: menu opened on %s/%s (%s), %zu rows on %zu pages", slot->fighter_dir.c_str(), slot->folder.c_str(),
          slot->label.c_str(), S.rows.size(), S.pages.size());
+}
+
+void open_random(int fid) {
+    if (!g_svc) return;
+    S = State{};
+    S.outfits = costumes::random_outfits(fid);
+    if (S.outfits.size() < 2) { S = State{}; logf("rto: Random Outfit Settings not opened (fighter %d: fewer than two outfits)", fid); return; }
+    S.random_fid = fid;
+    build();
+    A()->opt_rebuild(C());
+    A()->opt_ensure_built(C());
+    A()->opt_open_menu(C(), page_key(0).c_str(), -1);
+    S.active = true;
+    S.opened_at = g_frame;
+    logf("rto: Random Outfit Settings opened (fighter %d), %zu outfits on %zu pages", fid, S.outfits.size(), S.pages.size());
+}
+// The ticks as the rows show them now, saved; the last one on is not turned off (its row shows On again)
+void random_commit(const std::vector<costumes::RandomOutfit>& want, const Act& a, bool rows_change) {
+    if (costumes::set_random_outfits(S.random_fid, want)) S.outfits = want;
+    else { logf("rto: Random Outfit Settings: the last outfit stays on"); rows_change = true; }
+    if (rows_change) rebuild_later(a.page, a.pos);
 }
 
 // The tab's menu: the same pages, what they change goes to on_change (rto.hpp)
@@ -405,6 +461,10 @@ void SF6CORE_CALL cb_value(void*, int64_t entry, int64_t value) {
             S.shown = S.chosen;
             choices_changed();
             rebuild_later(a.page, a.pos);
+        } else if (a.kind == Act::RandomOne && a.row >= 0 && a.row < static_cast<int>(S.outfits.size())) {
+            auto want = S.outfits;
+            want[static_cast<size_t>(a.row)].on = value == 2;
+            random_commit(want, a, false);
         } else if (a.kind == Act::Option && a.row >= 0 && a.row < static_cast<int>(S.rows.size())) {
             const Row r = S.rows[static_cast<size_t>(a.row)];
             std::vector<std::string> notes;
@@ -430,7 +490,11 @@ void SF6CORE_CALL cb_button(void*, int64_t entry, SF6CoreOptButtonResult* out) {
     if (it == S.acts.end()) return;
     const Act a = it->second;
     try {
-        if (a.kind == Act::Restore && S.replay) {
+        if (a.kind == Act::RandomAll || a.kind == Act::RandomNone) {
+            auto want = S.outfits;
+            for (size_t i = 0; i < want.size(); ++i) want[i].on = a.kind == Act::RandomAll || i == 0;
+            random_commit(want, a, true);
+        } else if (a.kind == Act::Restore && S.replay) {
             S.chosen = forced_options(manifest(), *S.slot, nullptr);
             S.shown = S.chosen;
             S.saved = S.slot->defaults;
@@ -498,7 +562,9 @@ bool mouse_over_costume_row() {
 const char* kSep = "      ";                        // the Color Mod's separator between entries (six spaces)
 const char* kKeyHint = "  <ICON KeyF><ICON MouseL>";             // the costume row's icon (older Color Mod only)
 const char* kPadHint = "  <ICON BtnD>";
-std::string entry_text(bool pad) { return std::string(pad ? "<ICON BtnD> " : "<ICON KeyF><ICON MouseL> ") + words::tr(words::W::OptionsTitle); }
+std::string entry_text(bool pad, bool random) {     // random: the Costume row is on Random
+    return std::string(pad ? "<ICON BtnD> " : "<ICON KeyF><ICON MouseL> ") + words::tr(random ? words::W::OptionsRandomTitle : words::W::OptionsTitle);
+}
 std::string old_entry_key() { return std::string("<ICON KeyF> ") + words::tr(words::W::OptionsTitle); }   // the entry before the mouse icon: still taken out
 void erase_all(std::string& s, const std::string& what) {
     for (size_t at; (at = s.find(what)) != std::string::npos;) s.erase(at, what.size());
@@ -581,10 +647,10 @@ void own_bar(bool show, bool leaving = false) {
     const std::string cur = str(call_obj(H.gtext, "get_Message"));
     if (cur.empty()) return;                        // the game has not written it yet
     std::string want = cur;
-    erase_all(want, kSep + entry_text(false));
-    erase_all(want, kSep + entry_text(true));
+    for (bool random : { false, true })
+        for (bool pad : { false, true }) erase_all(want, kSep + entry_text(pad, random));
     erase_all(want, kSep + old_entry_key());
-    if (show) want += kSep + entry_text(H.pad);
+    if (show) want += kSep + entry_text(H.pad, H.random_fid > 0);
     if (want == cur) return;                        // never an identical write
     if (!leaving && !H.bar_guard.take("the guide bar text")) return;
     const SF6CoreStatus st = a->ui_set_text(C(), H.gtext, want.c_str());
@@ -642,14 +708,22 @@ void hint_tick() {
     const std::string cur = alive(H.text) ? str(call_obj(H.text, "get_Message")) : std::string();
     std::string base = cur;
     for (const char* s : { kKeyHint, "  <ICON KeyF>", kPadHint }) if (ends_with(base, s)) base.resize(base.size() - std::strlen(s));
-    if (base != H.base) { H.base_at = H.base.empty() ? 0 : g_frame; H.base = base; }   // the first read is no change
+    const bool row_changed = base != H.base;
+    if (row_changed) { H.base_at = H.base.empty() ? 0 : g_frame; H.base = base; }   // the first read is no change
+    // on Random: Random Outfit Settings in place of the options (looked at when the row changes, then every 20 frames)
+    if (row_changed || g_frame - H.random_at >= 20) {
+        H.random_at = g_frame;
+        int fid = 0, cos = -1;
+        const bool on = fsname::shown_outfit(agent, base, fid, cos) && costumes::random_outfit(fid) == cos && costumes::random_outfits(fid).size() >= 2;
+        if ((on ? fid : 0) != H.random_fid) { H.random_fid = on ? fid : 0; logf("rto: costume row '%s': %s", base.c_str(), on ? "Random, its outfits can be chosen" : "not on Random"); }
+    }
     // the preview was identified after the outfit shown changed: it is that outfit's (the row's text alone names the
     // outfit here, no outfit number: rto_data worn_is_shown's rule without one)
-    const bool has = worn_is_shown(slot, static_cast<uint32_t>(std::max(0, preview_since())), nullptr, H.base_at);
+    const bool has = H.random_fid > 0 || worn_is_shown(slot, static_cast<uint32_t>(std::max(0, preview_since())), nullptr, H.base_at);
     if ((has ? 1 : 0) != H.has_log) {
         H.has_log = has ? 1 : 0;
-        if (has) logf("rto: costume row '%s': %s/%s has options (%s)", base.c_str(), slot->fighter_dir.c_str(), slot->folder.c_str(), slot->label.c_str());
-        else logf("rto: costume row '%s': no options (%s)", base.c_str(),
+        if (has && slot && !H.random_fid) logf("rto: costume row '%s': %s/%s has options (%s)", base.c_str(), slot->fighter_dir.c_str(), slot->folder.c_str(), slot->label.c_str());
+        else if (!has) logf("rto: costume row '%s': no options (%s)", base.c_str(),
                   !slot ? "the preview wears no outfit with options" : "the preview was not seen again since the outfit changed");
     }
 
@@ -661,7 +735,7 @@ void hint_tick() {
 
     // the entry: published in every mode (a Color Mod that starts calling gets it at once)
     const bool show = on_row && has && !S.active;
-    publish(show ? entry_text(H.pad) : std::string());
+    publish(show ? entry_text(H.pad, H.random_fid > 0) : std::string());
     const GuideMode mode = guide_mode();
     if (mode != H.mode_log) { H.mode_log = mode; logf("rto: guide bar entry: %s", mode_name(mode)); }
     if (mode == kOwnBar) own_bar(show);
@@ -689,7 +763,10 @@ void hint_tick() {
         logf("rto: key %s on row '%s': %s", key_down(0x46) ? "F" : "A", row.empty() ? "?" : row.c_str(), why ? why : "opening the menu");
     }
     H.raw_was = raw;
-    if (down && !H.key_was && has && !S.active && !a->opt_window_open() && g_frame - S.closed_at > 30) open();
+    if (down && !H.key_was && has && !S.active && !a->opt_window_open() && g_frame - S.closed_at > 30) {
+        if (H.random_fid) open_random(H.random_fid);
+        else open();
+    }
     H.key_was = down;
 }
 

@@ -37,8 +37,6 @@ contract `N - 1` unless this page says otherwise.
 3. **New outfits are numbered after the highest number in use** for their fighter (a later install is listed
    last instead of filling a gap a removed mod left); gaps are filled only once the last reserved number is taken.
    An outfit already in `registry.json` keeps its number (saved choices, colours, replays name outfits by number).
-   After a build that had to leave a damaged pak or archive out, `registry.json` has a `"held"` list beside `"slots"`, with the same
-   fields: numbers kept for outfits that are not in the pak now. Nothing else reads it; the next build with every mod readable drops it.
    **What the game shows** (loader `2026-11-07-outfit-labels`): the text of an extra outfit in the game's own lists is its mod's
    label (`outfits.json`'s `label`, without control characters and `<` `>`), through one name message per slot in the pak's
    `fightercostumemessage.msg.21`; "Outfit V" when it has none. Only that text changes: `slot` here, `outfits.json`'s `name`,
@@ -152,48 +150,6 @@ Everything of contract 1, and:
      part did not replace them, so the outfit itself is the same. The fingerprint holds what the list says (not its
      bytes or date: the same list written again rebuilds nothing) and path, size and date of the files under the
      listed folders;
-   - **old mods' textures** (28/12/2026). The game keeps most textures of its fighters in two halves, and the header at the texture's own path decides
-     what shows (tested in the game, 28/12/2026): a small half (bit 0 of byte 28 set) brings up the sharp one under `streaming/`, a whole
-     texture shows as it is, up close too. So an outfit's whole texture gets no sharp half in its slot: nothing would read it. A whole texture
-     that is the game's own picture, byte for byte, at a lower resolution than its sharp half (256 pixels or more) is replaced by the game's
-     pair (`game_own_texture`; the Manager does the same for Replace original, `TextureHalves.cs`). A texture the mod ships
-     outside `product/` (`natives/stm/zssSuit/...`) is taken for the slot when one of its material files names it and the game has
-     nothing there (`take_loose_textures`; before, only textures under `product/`);
-   - **textures in a folder of the mod's own** (28/12/2026). Many mods keep textures in a folder of the fighter the game does not have
-     (`esf009/tfd/01/...`, `esf016/008/01/...`). They stay at that path, written once, from the first mod that has it: two outfits of
-     one mod with other options showed the first one's pictures, and an outfit beside a Replace original of the same mod showed the
-     replacement's. Where another outfit of the build or a loose file of the game folder has the same path, the slot now gets its own
-     copy (`<slot>/tfd/01/...`) and its material files name it (`named_tex`). A file two outfits share is still in the pak once;
-   - **textures nobody ships** (28/12/2026). A material file of a slot that names a texture found nowhere used to give the whole part back
-     to the original costume (the game waits for such a texture forever). Now each gets a stand-in and the material is bound to it
-     (`fill_missing_textures`), in this order: the mod's file of that very name in another folder; the mod's file beside it that is the
-     same picture by name (`esf009_002_01_Body_1_CMASK` for `esf009_001_01_...`, `toptfd2_ALBD` for `toptfd_ALBD`), unless the material binds
-     that one elsewhere; the game's own file of that name (`esf028/C01/00/esf028_000_00_Eye_ALBD` is the game's in `esf028/000/00/`); the
-     mod's in another folder; the game's of another costume of the fighter, not for clothes; another installed mod's of that very name
-     for the fighter, when it has two or more of them (an add-on worn without its main file); what the game binds there to show nothing.
-     All or none: with one that has no stand-in the part is rebuilt as before. Files that come into the slot are in its `fill/` folder. The
-     log names each. `SF6-FILLS-TEXTURES-1` in the DLL tells the Manager, which then asks for no texture pack for an extra outfit;
-   - **the face file nobody ships** (30/12/2026). A face's material also names a small file that is no texture (`FacialBlend_UV.gpbf`,
-     where the wrinkles go). robhal's swaps name it in the texture pack's folder too, and without the pack that link led nowhere. It is
-     bound (`fill_missing_buffers`) to the mod's own file of that path or name, else the game's of that name
-     (`esf028/C02/00/esf028_000_00_FacialBlend_UV` is the game's in `esf028/000/00/`), else the one the game binds to a face without
-     wrinkles. A link that finds its file, an installed pack's too, stays as it is;
-   - **a part in a folder of the mod's own** (31/12/2026, every mode). A costume scene can name a part in a folder no costume has
-     (`esf013/ino/02/esf013_000_02.mesh`): those files are the outfit's whatever their names, loaded from that path. When another mod or a
-     loose file has different ones there, the outfit keeps the game's part, and the log says `has different files in that folder`;
-   - **texture tables with levels left out** (28/12/2026, every mode). A texture whose table has wrong sizes for its small levels and
-     names fewer levels than the file holds is repaired when the levels down to 1x1 fill the file exactly (`texture_mip_check`);
-     before, the part that used it was replaced by the original costume's;
-   - **an outfit's own effects** (28/12/2026). The effect files (`natives/stm/product/vfx/...`, and the textures, materials, meshes,
-     UV sequences and curves outside `product/model/` they name) in the folder of an outfit are shown by that outfit alone: the mod's
-     own, or a VFX mod's the Manager's "Add to outfit" put there. Nothing goes at the game's paths: the slot's scene names private
-     copies (`_vfxslots/<key>/`, made as for `reframework/vfx_mods`, `stages/loader/vfx_mods.hpp`) of the effect containers that reach
-     a file of the mod. One copy per set of files, however many outfits have it. Effects only the common fighter scene names (hit
-     sparks) stay the game's. Effect textures alone that the outfit's own materials name are its model's, not effects. An option of a
-     modular mod that holds effects alone is not used (it has no costume file); in an outfit the Manager puts together they lie in
-     its one folder. No in-game option switches them, and the Manager leaves a part with effects alone out of
-     `manager_parts.json`. The loader's DLL holds the text `SF6-OUTFIT-EFFECTS-1`: one without it ignores these files, as every
-     install that is not the Manager's does;
    - **names given in the Manager** (any layout). The Manager writes `SF6_Costumes_Data/manager_names.json`, whole
      (temporary file, then renamed over), UTF-8 (a BOM allowed), and removes it when nothing is renamed:
      `{ "format": "sf6-manager-names-1", "sources": [ { "source": "<path below reframework/costume_mods, with />",
@@ -209,25 +165,6 @@ Everything of contract 1, and:
      fingerprint (not its bytes: the same names written again rebuild nothing); no file, or one that names nothing,
      adds nothing to it. Another format or no JSON: one WARN, the mods' own names. The log lists each renamed outfit
      and each name that matched nothing in the build;
-   - **World Tour masters** (any layout). The Manager writes `SF6_Costumes_Data/manager_masters.json`, whole, UTF-8, and removes
-     it when no master is given an outfit: `{ "format": "sf6-manager-masters-1", "masters": [ { "fighter_dir": "esf004",
-     "source": "<path below reframework/costume_mods, with />", "outfit": "<variant label>" } ] }`, one entry per fighter.
-     `source` and the label compare as in `manager_names.json`; a mod with one outfit for that fighter is taken whatever its
-     label. Or one of the game's own outfits, which every install has the files of: `{ "fighter_dir": "esf004", "costume": 3 }`
-     (its number: 1 = Outfit 2, 4 = DriveTech); a pak is then made without any extra outfit too. That fighter's World Tour master wears the outfit: its prefab
-     (`product/model/npc/prefab/npc0 l/npc0<number>_00.pfb`, Outfit 1's look; the second look is left alone) is made at each
-     build from the game's own, under a replacement too, by naming the files the outfit's match scene names (models, colours,
-     chains, cloth), the skeleton of the fighter prefab that scene starts from (a costume can stand on another fighter's) and, part by part, the
-     joint files and the Havok cloth the match gives it: entries the master's prefab lacks are added, ones the outfit has not are taken out
-     (`master_rsz.hpp`; a prefab it cannot write again byte for byte is left with its own entries). One of the game's own outfits under a
-     replacement is read as the replacement has it. Without a choice for a fighter one case is made too: a replacement of Outfit 1 whose match
-     scene stands on another skeleton (Sakura as Ryu Outfit 1) and that brings no prefab for the master; the master is made from that scene, and
-     the fingerprint holds the replacement (`find_swapped_masters`). A name of another length than the prefab's (Luke's materials, some of his
-     chains) is given as a copy of the file under a name that fits, one the game has not. The prefab is the one file written at a path of the game's for an
-     outfit, and only when asked; Outfit 1 and its replacements are untouched. `outfits.json` marks the outfit
-     `"world_tour_master": true`. A choice whose outfit is not in the build, or a master that cannot be made, keeps Outfit 1,
-     with a line in the log. What the file names is part of the pak fingerprint. The DLL holds the text
-     `SF6-WORLD-TOUR-MASTER-2`; one without it ignores the file;
    - **a costume options choice per outfit** (one outfit per variant): the outfits made from one mod each keep their
      own choice. In `costume_options.json` such an outfit's `mod` is `<the mod's key>#<its variant's label, lower
      case>` (the label `variants.json` gives it, its path below `costume_mods`: the same through a mod update), with a
@@ -267,10 +204,7 @@ Everything of contract 1, and:
 
      `"menu_additions": false` leaves out every one of them whose own key is not in the file. The "Display NSFW Outfits"
      row of that place has no key: it is never added in Manager mode. The stage select is not
-     concerned; `online_outfit` is still read from that file (as without the Native Core; `"Outfit 1"` to `"Outfit 4"`,
-     `"DriveTech"` or `"Random"`, any other text is Outfit 1, and so is an outfit the account does not own; Outfit 2 to 4 and Random need a plugin that
-     holds the text `SF6-OTHERS-SEE-OUTFITS-2`, an older one takes them as Outfit 1; `online_outfit_chances`, five numbers 0 to 20 for Outfit 1 to 4 and
-     DriveTech: how often Random draws each, 0 never, a missing one 1; `resend_profile`, missing: on with Random, else off: the plugin's README), `title_pack`
+     concerned; `online_outfit` is still read from that file (as without the Native Core), `title_pack`
      and `skip_intro` by the loader at the next launch, so the Manager can set them from outside the game. Not checked in the
      game yet: the interface packs' choices (`ui_choices`) with the section left out.
 
@@ -362,68 +296,6 @@ Everything of contract 1, and:
 
 What the Manager must keep doing for Manager mode: write `manager_installs.json` (with the loader's own files, their
 sizes and their `sha256`), `swap_repairs.txt` and its opt-out marker where it does now.
-
-### Linked outfits: big textures kept once (Manager mode only, 25 Dec 2026)
-
-An outfit folder the Manager installed can hold a list `.slots-linked`: its big textures that the mod in the user's library
-gives back byte for byte. The loader builds as always. After a build whose pak and `pak_sources.tsv` are in place it empties
-those files (the way it empties the archive cache: NTFS sparse, size, dates and the first 64 KiB kept). Later builds take their
-bytes from the pak in place. The pak's entries are the same as without the list.
-
-- `.slots-linked` (Manager writes, loader reads): ANSI, `\n`. `slots-linked-1|<source stamp>`, `source|<the mod's path, UTF-8
-  as hex>`, then a line per file: `path\in\the\folder|size|FILETIME|sha256|crc32`. Only `.tex.` files of 1 MiB or more. A
-  file whose size or date differs from its line is an ordinary file. Only mods inside the user's library folders are listed.
-- The loader empties nothing of an outfit whose mod is not at that path as the stamp says it (`file:<size>:<ticks>`,
-  `folder:<files>:<bytes>:<latest ticks>`), and no file whose first 64 KiB differ from what the pak holds (a texture it
-  repaired on the way).
-- `.hollow` (loader writes): the files it emptied, a lower-case path per line, written before the first one is emptied. A file
-  listed there and still whole is harmless. When a list is lost, a file with no data after its first 64 KiB counts as emptied.
-- An emptied file is only ever read from the pak. When no list maps the pak in place, no build runs and the pak stays. When
-  the pak does not hold a file's bytes, the outfit is left out of the build and named in
-  `SF6_Costumes_Data/linked_needs_restore.json` (`{"outfits": [{"source", "why"}]}`); the file goes once nothing is missing.
-- An emptied texture that no slot uses for a while stays in the pak under a private hash.
-- The Manager puts files back with their size and dates, under `Local\SF6_SlotsLoader_paks` (the lock of a build): from the
-  pak by `pak_sources.tsv`, checked by SHA-256, else from the library. It does so before it moves, copies, disables or
-  changes an outfit, before the mod leaves the library, and before it removes the costume pak. A pak with the only copy of a
-  file is not removed.
-- A loader reads emptied files when `amd_ags_x64.dll` has the text `SF6-LINKED-OUTFITS-1:`. The Manager puts every file back
-  before it installs, restores or turns on one without it. To such a loader the lists mean nothing.
-- Outside Manager mode nothing is emptied. Files already emptied are still read from the pak. An outfit moved to
-  `costume_mods_nsfw` meanwhile is left out of the build.
-- A moved game folder changes nothing: the pak's list is read by the path after `reframework\costume_mods\`.
-- When the pak is gone and only left out outfits remain, `registry.json` keeps its slots (their numbers) and no possession.
-
-Under Wine and Proton (Linux, 30 Dec 2026) the same lists hold, and the emptying differs:
-
-- A file cannot be emptied in place there. The loader writes `.hollow.new` in the outfit's folder (the first 64 KiB, then the text
-  `SF6-EMPTIED-1|<size>` and a line end, then a hole up to the same size, the same dates), checks it, and renames it over the
-  texture. The texture is whole or emptied at every moment. A left over `.hollow.new` holds nothing of the user's: no build takes it
-  for a texture, and the next one deletes it.
-- That text is how an emptied file is known when the lists are lost. No size, date or attribute tells it from a whole one there. The
-  loader looks for lost lists before a build too, so that the new pak keeps the bytes of textures no slot uses.
-- A file `.hollow` names is emptied when it has that text, or when nothing but zeros comes after its head (emptied by Windows). Its date
-  doesn't matter: a copied game folder has others. With another date the outfit is left out, and the pak keeps the bytes for the Manager.
-  A black texture of the user's looks the same: the Manager puts nothing over a file without that text whose head isn't the original's,
-  and takes it out of `.hollow`.
-- Before the swap, every byte of the texture is compared with the pak in place, and the pak, `pak_sources.tsv` and `.hollow` are flushed.
-- The loader tries a 1 MiB file first. On a drive that gives it real space (exFAT, FAT) nothing is emptied. A texture that is
-  read-only, a link, or has a second name (hard link) stays whole.
-- `SF6_Costumes_Data/linux_outfits.lock`: byte 0 is locked (`LockFileEx`, exclusive) by the loader for its whole run and by the
-  Manager while it puts files back, changes lists or asks for a build; when the setting is turned off, from the first texture to the
-  last list. SF6 and the Manager are in two Wine prefixes there, and a named mutex is known in one. The loader waits 20 s for it.
-  Still held then: with emptied files in place nothing is built at that start, else that build empties nothing. The file itself stays.
-  The stage pass runs before it is taken, so on Linux only the game may start a build.
-- `<pak>.undo` is renamed to `<pak>.undo.done` and flushed before it is deleted (Btrfs may lose a deletion in a power cut). A left
-  over `.undo.done` means nothing.
-- The mark is read on Windows too, by the loader and the Manager, when nothing else tells of an emptied file (a folder copied there from
-  Linux): the outfit is left out and named in `linked_needs_restore.json`. Outside the outfit folders such a file is not used.
-- The two prefixes may have other ANSI code pages, and a copied folder has other dates. When `pak_sources.tsv` has no line for a file, the
-  Manager looks for the same path below `natives` and the same size, and takes the bytes whose SHA-256 is the recorded one.
-- A loader that empties there has the text `SF6-LINKED-LINUX-1` in `amd_ags_x64.dll`. An older one with
-  `SF6-LINKED-OUTFITS-1:` reads emptied files by their lists and empties nothing.
-
-In Manager mode the header of `pak_sources.tsv` names the game's paks by what the build asked of them, not by the base pak's
-date: a Replace original install or uninstall changes that date, and the next build no longer reads every outfit again.
 
 ### What the Manager checks in the install (Manager 1.0.17, the download of 2026-11-06, source 0f2c7b1)
 

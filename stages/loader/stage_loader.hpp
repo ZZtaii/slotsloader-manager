@@ -41,9 +41,6 @@ struct StageVariant {
     // Files of other stages the mod lends its scenes (stage_classify.hpp, stage_group_builds): vanilla hash -> hash in our pak,
     // served only while this variant's own stage loads (stage_loader_roots), so the stage they belong to stays itself.
     std::vector<std::pair<uint64_t, uint64_t>> borrowed;
-    // The game's own copies of its stage's files that a mod replaces in the game and this mod does not bring: vanilla hash -> hash
-    // in our pak. Served for a tile (a place of its own): else the replacement's scene, props or lights showed in it.
-    std::vector<std::pair<uint64_t, uint64_t>> originals;
     // What it is (stage_classify.hpp): guessed from its files when the pak is built, kept in variants.tsv...
     bool tile_auto = false;
     std::string reason_auto;

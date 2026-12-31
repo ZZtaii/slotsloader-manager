@@ -4,19 +4,18 @@
   "packages": {
     "slots_loader": {
       "name": "SF6 Slots Loader",
-      "version": "1.47.1.6",
-      "release": "v1.78.7",
-      "file": "SF6_SlotsLoader_v1.47.1.zip",
-      "size": 7425887,
-      "sha256": "4041bd71c2c407b5acea16dad5ea89f19673edfefb7d5bc5eab093700c9262de",
-      "note": "Patches mods that use custom folders, like Aki I-No.",
+      "version": "1.49.0",
+      "release": "v1.81.0",
+      "file": "SF6_SlotsLoader_v1.49.0.zip",
+      "size": 7494603,
+      "sha256": "382ad79b2f607f4ef397ddc29c7b4a6c8a92164aaa671cc8a8144d192879fead",
       "slim": {
         "repository": "ZZtaii/slotsloader-manager",
-        "release": "slotsloader-v1.47.1.6-fixes",
-        "file": "SF6_SlotsLoader_v1.47.1.6-fixes-manager.zip",
-        "size": 4938270,
-        "sha256": "093432a6faae660bb61bcc750d163291a4de11706cc655c79a66d8ca511f97fc",
-        "from_sha256": "4041bd71c2c407b5acea16dad5ea89f19673edfefb7d5bc5eab093700c9262de",
+        "release": "slotsloader-v1.49.0",
+        "file": "SF6_SlotsLoader_v1.49.0-manager.zip",
+        "size": 4789358,
+        "sha256": "62c3033bbf416769bf076d9c545c7a21c7dec0eebe7f8821f550cc26ca1ae096",
+        "from_sha256": "382ad79b2f607f4ef397ddc29c7b4a6c8a92164aaa671cc8a8144d192879fead",
         "skip": [
           "SF6_SlotsClean.exe",
           "reframework/data/SF6_CostumeSlots_data/slots_loader_cover.jpg",
@@ -31,11 +30,11 @@
     },
     "native_core": {
       "name": "SF6 Native Core",
-      "version": "0.9.92",
-      "release": "v1.78.5",
-      "file": "SF6_NativeCore_0.9.92.zip",
-      "size": 1156735,
-      "sha256": "04b4d89e42e0c69e1511858e3242ea9c266a337a4de6263351819bc9c60ade02"
+      "version": "0.9.97",
+      "release": "v1.81.0",
+      "file": "SF6_NativeCore_0.9.97.zip",
+      "size": 1158226,
+      "sha256": "8bb8be816e5797d9185711824b88f5168481db15799e92e5ae4ee407688504ed"
     }
   }
 }
