@@ -2,8 +2,8 @@
 // suite's tools tell the two apart, the Manager by AMD's own description ("AMD GPU Services").
 #include <winver.h>
 #ifndef SLOTS_VERSION_COMMAS
-#define SLOTS_VERSION_COMMAS 1,47,1,5
-#define SLOTS_VERSION_TEXT "1.47.1.5"
+#define SLOTS_VERSION_COMMAS 1,47,1,6
+#define SLOTS_VERSION_TEXT "1.47.1.6"
 #endif
 VS_VERSION_INFO VERSIONINFO
 FILEVERSION SLOTS_VERSION_COMMAS

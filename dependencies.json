@@ -4,18 +4,18 @@
   "packages": {
     "slots_loader": {
       "name": "SF6 Slots Loader",
-      "version": "1.47.1.5",
+      "version": "1.47.1.6",
       "release": "v1.78.7",
       "file": "SF6_SlotsLoader_v1.47.1.zip",
       "size": 7425887,
       "sha256": "4041bd71c2c407b5acea16dad5ea89f19673edfefb7d5bc5eab093700c9262de",
-      "note": "World Tour masters can wear your outfits, and other players can see Outfit 2, 3 or 4, or a random one.",
+      "note": "Patches mods that use custom folders, like Aki I-No.",
       "slim": {
         "repository": "ZZtaii/slotsloader-manager",
-        "release": "slotsloader-v1.47.1.5-fixes",
-        "file": "SF6_SlotsLoader_v1.47.1.5-fixes-manager.zip",
-        "size": 4936536,
-        "sha256": "ba0c854a211a5b3f5ca5c10bab1ad854eb87ce3f1c1f1574d0a147a3c63b037f",
+        "release": "slotsloader-v1.47.1.6-fixes",
+        "file": "SF6_SlotsLoader_v1.47.1.6-fixes-manager.zip",
+        "size": 4938270,
+        "sha256": "093432a6faae660bb61bcc750d163291a4de11706cc655c79a66d8ca511f97fc",
         "from_sha256": "4041bd71c2c407b5acea16dad5ea89f19673edfefb7d5bc5eab093700c9262de",
         "skip": [
           "SF6_SlotsClean.exe",

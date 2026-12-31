@@ -178,6 +178,9 @@ Everything of contract 1, and:
      bound (`fill_missing_buffers`) to the mod's own file of that path or name, else the game's of that name
      (`esf028/C02/00/esf028_000_00_FacialBlend_UV` is the game's in `esf028/000/00/`), else the one the game binds to a face without
      wrinkles. A link that finds its file, an installed pack's too, stays as it is;
+   - **a part in a folder of the mod's own** (31/12/2026, every mode). A costume scene can name a part in a folder no costume has
+     (`esf013/ino/02/esf013_000_02.mesh`): those files are the outfit's whatever their names, loaded from that path. When another mod or a
+     loose file has different ones there, the outfit keeps the game's part, and the log says `has different files in that folder`;
    - **texture tables with levels left out** (28/12/2026, every mode). A texture whose table has wrong sizes for its small levels and
      names fewer levels than the file holds is repaired when the levels down to 1x1 fill the file exactly (`texture_mip_check`);
      before, the part that used it was replaced by the original costume's;

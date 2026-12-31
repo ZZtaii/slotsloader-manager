@@ -12,11 +12,11 @@ the public repository and the source from the same tag in the private one.
 
 Synced to: `2f6b00a2bbfa999b495b870645f33208a191e8aa` (release `v1.78.7`).
 
-**The Manager's loader (30 Dec 2026).** `dependencies.json` offers Managers the carried pre-release `slotsloader-v1.47.1.5-fixes`
-(Slots Loader 1.47.1.5) and Native Core 0.9.92 of v1.78.5.
+**The Manager's loader (31 Dec 2026).** `dependencies.json` offers Managers the carried pre-release `slotsloader-v1.47.1.6-fixes`
+(Slots Loader 1.47.1.6) and Native Core 0.9.92 of v1.78.5.
 
-1.47.1.5 is Wael's 1.47.1 zip of v1.78.7, slimmed,
-with its own `amd_ags_x64.dll`, `SF6_CostumeSlotsNative.dll` and `modinfo.ini` saying 1.47.1.5. The Manager 1.8 zip carries it too. The DLLs are
+1.47.1.6 is Wael's 1.47.1 zip of v1.78.7, slimmed,
+with its own `amd_ags_x64.dll`, `SF6_CostumeSlotsNative.dll` and `modinfo.ini` saying 1.47.1.6. The Manager 1.8 zip carries 1.47.1.5, which differs in `amd_ags_x64.dll` only. The DLLs are
 built from the source here, which is v1.78.7 plus these changes that are **not in the suite** (how they work: docs/MANAGER_CONTRACT.md):
 
 - Borrowed physics, `costumes/loader/loader_core.cpp` (`borrow_parts`, `LOADER_PAK_ID`), carried since 1.42.0.2. An outfit that
@@ -39,6 +39,9 @@ built from the source here, which is v1.78.7 plus these changes that are **not i
   `LinuxLock`), `loader_core.hpp`, `proxy/slots_proxy.cpp`, test `common/tests/hollow_linux_test.cpp`. Not tried in SF6 on Linux yet.
 - The face file a swap names in its texture pack's folder (`FacialBlend_UV.gpbf`, 1.47.1.5): `fill_missing_buffers` in `loader_core.cpp`,
   `mdf2_buffer_bindings` and `mdf2_rebind_buffers` in `patch.*`. Manager mode only. Of use to the suite.
+- Parts a mod keeps in a folder of its own (`esf013/ino/02/`, 1.47.1.6): the files the mod's scene names there are the
+  outfit's (`detect_mod_costumes`, `follow_mod_scene` in `loader_core.cpp`). Without it the outfit kept the game's hair and the log
+  said "file not found, not followed". Of use to the suite.
 - World Tour masters (`SF6-WORLD-TOUR-MASTER-2`, 1.47.1.5): `costumes/loader/master_prefab.hpp` and `master_rsz.hpp` (new) and `load_manager_masters`, `dress_masters` in
   `loader_core.cpp`. Manager mode only.
 - File properties for `amd_ags_x64.dll`: `proxy/slots_proxy.rc` and its two lines in `build.bat`. They must never describe the
