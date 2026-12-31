@@ -2365,6 +2365,20 @@ static std::vector<ModCostume> detect_mod_costumes(
             for (auto& [p, mf] : other_files)
                 if (str_lower(p) == want) mc.files_scene[p] = mf;
         }
+        // The files that scene names in a folder no costume of the game has ("AKI Ino": Ino's hair is esf013/ino/02/esf013_000_02.mesh,
+        // so that A.K.I.'s other outfits keep theirs). Their name need not be this costume's (000 here), so the prefix above
+        // misses them: follow_mod_scene took them for files that do not exist and the slot kept the game's hair.
+        for (auto& [sp, smf] : mc.files_scene) {
+            const auto scene = smf.read_data();
+            for (bool user : {false, true})
+                for (auto& r : scene_model_refs(scene, user)) {
+                    auto f = mod_files.find(scene_ref_pak_path(r.text, inv.suffixes));
+                    if (f == mod_files.end()) continue;
+                    std::string pfd, pf;
+                    if (parse_model_folder(f->first, pfd, pf) && (pf == "000" || inv.folder_to_costume.count(pfd + "\t" + pf))) continue;
+                    mc.files_other[f->first] = f->second;
+                }
+        }
     }
     // Reject partial mods: require at least one body mesh (part 01)
     std::vector<ModCostume> result;
@@ -3587,11 +3601,36 @@ static std::set<std::string> scene_body(const std::vector<uint8_t>& d) {
 //   constraints with Ryu's 8 parts): taken over part by part, the slot kept Ryu's prefab and shape and the
 //   outfit came out on Ryu's skeleton.
 static int follow_mod_scene(std::vector<uint8_t>& vdata, const std::vector<uint8_t>& mdata,
-                            const ModCostume& mc, PakReader& base_pak, const VanillaIndex& inv) {
+                            const ModCostume& mc, PakReader& base_pak, const VanillaIndex& inv,
+                            const std::unordered_map<std::string, ModFileRef>& all_mod) {
     const auto& suffixes = inv.suffixes;
     auto v = scene_model_refs(vdata), m = scene_model_refs(mdata);
     if (m.empty()) return 0;
+    // A file in a folder of the mod's own (esf013/ino/...) is loaded from that path, where the pak has one file only: the first
+    // mod's (add_restorations), or a loose file of the game folder. Another mod's hair must not come with this outfit: such a
+    // folder is followed only when the files there are the same (each variant of one mod has copies of its own), and whole or
+    // not at all: the game's hair with the mod's material file would show wrong.
+    std::map<std::string, bool> taken_dirs;
+    auto taken = [&](const std::string& p) {
+        std::string pfd, pf;
+        if (!mc.files_other.count(p) || parse_model_folder(p, pfd, pf)) return false;   // (a numbered one: borrow_parts moves it)
+        static const std::string esf = std::string(BASE_PFX) + "model/esf/";
+        const size_t own_dir = esf.size() + 7;   // "esf013/"
+        const size_t end = p.compare(0, esf.size(), esf) == 0 && p.size() > own_dir ? p.find('/', own_dir) : std::string::npos;
+        const std::string dir = p.substr(0, (end == std::string::npos ? p.rfind('/') : end) + 1);
+        auto [it, fresh] = taken_dirs.emplace(dir, false);
+        if (!fresh) return it->second;
+        for (auto& [q, mf] : mc.files_other) {
+            if (q.compare(0, dir.size(), dir) != 0) continue;
+            if (!loose_game_path(q).empty()) it->second = read_loose_game_file(q) != mf.read_data();
+            else if (auto first = all_mod.find(q); first != all_mod.end() && first->second.source() != mf.source())
+                it->second = first->second.read_data() != mf.read_data();
+            if (it->second) break;
+        }
+        return it->second;
+    };
     auto exists = [&](const std::string& p) {
+        if (taken(p)) return false;
         for (auto* files : {&mc.files_in_folder, &mc.files_shared, &mc.files_other})
             if (files->count(p)) return true;
         return game_file_exists(base_pak, p);
@@ -3672,7 +3711,8 @@ static int follow_mod_scene(std::vector<uint8_t>& vdata, const std::vector<uint8
             if (str_lower(vt) == str_lower(mt)) continue;
             std::string target = scene_ref_pak_path(mt, suffixes);
             if (target.empty() || !exists(target)) {
-                printf("      mod scene: %s -> %s, file not found, not followed\n", vt.c_str(), mt.c_str());
+                printf("      mod scene: %s -> %s, %s, not followed\n", vt.c_str(), mt.c_str(),
+                       !target.empty() && taken(target) ? "another mod or a replacement has different files in that folder" : "file not found");
                 continue;
             }
             if (mt.size() != vt.size()) {
@@ -5444,7 +5484,7 @@ static void add_slot_files(PakWriter& writer,
             auto scene_data = base_pak.read(*se);
             vdata.assign(scene_data.begin(), scene_data.end());
             for (auto& [sp, smf] : mc->files_scene)
-                patched += follow_mod_scene(vdata, smf.read_data(), *mc, base_pak, inv);
+                patched += follow_mod_scene(vdata, smf.read_data(), *mc, base_pak, inv, all_mod);
         } else if (!mc->files_scene.empty()) {
             // The game's scene cannot be read: its pak entry is turned off, which a mod manager's "PAK method"
             // does when it installs a replacement that ships that scene. The mod's own scene of that outfit is
@@ -19660,7 +19700,8 @@ static int costume_loader_run_once(const wchar_t* game_dir_w, const wchar_t* bas
     // has the game's sharp half beside it: a pak built before that is built again
     // 17: textures a mod names and does not ship are filled in, the mod's part stays (fill_missing_textures)
     // 18: so is the face file (fill_missing_buffers): a pak built before that has the dead link
-    if (g_manager_mode) new_fp += std::string(";manager_mode18+") + slotcheck::FILLS_MARK;
+    // 19: a part the mod's scene names in a folder of its own is followed (detect_mod_costumes): a pak built before that has the game's part
+    if (g_manager_mode) new_fp += std::string(";manager_mode19+") + slotcheck::FILLS_MARK;
     if (!g_outfit_labels) new_fp += ";names=outfit";   // Manager mode's "menu_outfit_names": false: turning it on or off rebuilds
     if (g_swap_repairs) new_fp += "|swap_repairs";    // turning them on or off rebuilds
     if (nsfw_kw_set) {   // NsfwKeywords= changes which outfits are NSFW (the default list: part of LOADER_PAK_ID)

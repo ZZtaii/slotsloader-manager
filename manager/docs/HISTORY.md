@@ -2,6 +2,13 @@
 
 ## Next
 
+### Slots Loader 1.47.1.6: parts in a folder of the mod's own (31 Dec 2026)
+
+- "AKI Ino" as an extra outfit kept A.K.I.'s hair: Ino's is `esf013/ino/02/esf013_000_02.mesh`, named only by the mod's costume scene, and the loader gave an
+  outfit files outside the numbered folders only when their name holds the costume (`esf013_001_`). Now what the scene names is the outfit's
+  (`detect_mod_costumes`). When another mod or a replacement has other files in that folder it is not followed at all, and the log says so
+  (`follow_mod_scene`). Confirmed in the game by the user; 101 other mods with a scene of their own give the same pak as 1.47.1.5.
+
 ### 1.8, second round: pages, speed, songs of the game (30 Dec 2026)
 
 - After the user tried 1.8: no repaint under a mouse that only moves (`HoverPaint.cs`), one repaint for a page or tab change (`OneRepaint.cs`), one **Filters**
