@@ -2,6 +2,51 @@
   "format": "sf6suite-notes-1",
   "releases": [
     {
+      "version": "1.81.2",
+      "date": "2027-01-01",
+      "fixed": [
+        "Mods installed with Fluffy Mod Manager: the outfit a mod replaces could miss body parts, for example C. Viper's arms on Outfit 2 with a \"No jacket\" option. The mod is now shown whole. The outfits are prepared again once, at the next start."
+      ]
+    },
+    {
+      "version": "1.81.1",
+      "date": "2026-12-31",
+      "fixed": [
+        "Random outfit and Random colour were missing for players who had not installed any outfit mod. They are now there for every fighter, with or without mods."
+      ],
+      "modified": [
+        "SF6 OVERDRIVE Manager: Patreon now comes first in the Support me links."
+      ]
+    },
+    {
+      "version": "1.81.0",
+      "date": "2026-12-31",
+      "new": [
+        "Random outfit: you choose which outfits it draws. In Battle Settings, on a fighter's page, set Costume to Random and press F (A on a pad): each outfit, mod outfits included, has its own On / Off row, with Turn all on and Turn all off."
+      ],
+      "modified": [
+        "Logs: they now say whether the Zen Mode and Breathing tabs are shown in Battle Settings, to help players who do not see them."
+      ]
+    },
+    {
+      "version": "1.80.0",
+      "date": "2026-12-30",
+      "new": [
+        "SF6 OVERDRIVE Manager: every mod you add now has its own Install button at the right of its row, and \"Install all\" at the bottom right installs the rest in one click.",
+        "SF6 OVERDRIVE Manager: a mod you already have shows Replace instead. \"Install all\" leaves it as it is.",
+        "SF6 OVERDRIVE Manager: a short tutorial at the first start, in 4 steps. To see it again: the gear > Show the tutorial."
+      ]
+    },
+    {
+      "version": "1.79.0",
+      "date": "2026-12-30",
+      "new": [
+        "Battle HUD mods: drop one on SF6 OVERDRIVE Manager and it joins the game's own HUDs in Battle Settings > Other > Battle HUD Design, with its picture. Its own Round and Fight announcements show too. Like the game's HUDs, it does not apply to Special Matches, Avatar Battles or World Tour.",
+        "SF6 OVERDRIVE Manager: a \"Battle HUD\" category for these mods.",
+        "SF6 OVERDRIVE Manager: a crash report now also says whether the mod loader was running and what it did at its last start. Nothing is sent without you."
+      ]
+    },
+    {
       "version": "1.78.7",
       "date": "2026-12-27",
       "new": [
@@ -723,16 +768,13 @@
       "version": "1.48.0",
       "date": "2026-11-21",
       "new": [
-        "[Custom Combos] Rhythm mode: Input History Display has a third value, Rhythm. The trial's inputs come down to a line like a rhythm game, each press judged Perfect, Marvelous, Early, Late or Miss, held buttons drawn as corridors. The recipe's asked strength wins over the example's button.",
-        "[Custom Combos] Watch Example has the replay's control bar: play / pause, one frame back or forward (across Drive Impacts and supers, down to the first frame), previous / next input (L1 / R1), previous / next recipe line (L2 / R2).",
-        "[Custom Combos] During an example, Up / Down and the pause menu's Game Speed set 50%, 80%, Standard or 150%; the speed icon under the Frame Meter shows play, pause and the speed.",
-        "[Suite] Each release's news can have its own picture, set on the community server."
+        "[Custom Combos] Rhythm mode: the trial's inputs come down to a line like a rhythm game, each press judged.",
+        "[Custom Combos] Watch Example has the replay's control bar and its game speeds.",
+        "[Suite] Each release's news can have its own picture."
       ],
       "fixed": [
-        "[Slots Loader] A title screen pack without its own loop or end movie kept the previous pack's movies after a switch: it now gets the game's own.",
-        "[Slots Loader] A title screen pack's music and narrator follow the pack chosen. A pack whose sounds the game cannot play keeps the game's own sounds instead of a silent title.",
-        "[Slots Loader] The unpacked copies of stage, title and UI mod archives no longer pile up: the ones no mod uses any more are removed.",
-        "[Suite] Starting an update could crash the game in rare cases (its progress strip)."
+        "[Slots Loader] Title screen packs: the right movies, music and narrator after a switch. Old unpacked copies are removed.",
+        "[Suite] Starting an update could crash the game in rare cases."
       ],
       "modified": []
     },
@@ -751,17 +793,13 @@
       "version": "1.46.0",
       "date": "2026-11-19",
       "new": [
-        "[Profile Mod] Zen Mode now works with every REFramework, the public 1.5.8 included. It used to need a nightly build: on an older one it was switched off without a word. Nothing to set: the Native Core now hooks the game's interface drawing itself when REFramework cannot do it."
+        "[Profile Mod] Zen Mode now works with every REFramework, the public 1.5.8 included."
       ],
       "fixed": [
-        "[Recording Manager] Drive Rush moves in Reversal Settings: after a perfect parry taken when the player had jumped over the dummy, the dummy stayed in its parry and no rush came out. It now rushes on the 3rd frame, as when facing the player.",
-        "[Recording Manager] Drive Rush moves: the move after the rush was lost when the rush started a little late. Its button is now pressed inside the rush's window in every situation, Medium Punch and Medium Kick included.",
-        "[Recording Manager] Reversal Settings: pressing a row that holds a Drive Rush move opens the action list on Normal Moves, Drive Rush mode on, the cursor on that move. It used to open on Record, Slot 8."
+        "[Recording Manager] Drive Rush moves in Reversal Settings: several cases where the dummy stayed in its parry or lost the move after the rush."
       ],
       "modified": [
-        "[Recording Manager] Drive Rush moves come out as early as the game allows: on the frame after a normal parry (one frame earlier than before), on the 3rd frame after a block, a hit, a wake-up or a perfect parry. MP+MK stays held until the rush starts.",
-        "[Recording Manager] After a perfect parry the dummy lets the parry go for one frame and presses it again: the game then gives its usual invincibility, and the frame meter shows the first 2 frames of the rush as invincible.",
-        "[Recording Manager] A Reversal Settings row with a Delay keeps the game's own timing: its Drive Rush comes out that many frames later."
+        "[Recording Manager] Drive Rush moves come out as early as the game allows. A row with a Delay keeps the game's own timing."
       ]
     },
     {

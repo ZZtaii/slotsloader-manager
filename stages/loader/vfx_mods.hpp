@@ -140,8 +140,6 @@ struct ModIndex {
     std::set<std::string> backwards;                   // its UV sequences whose picture is drawn backwards (find_backwards)
     bool common_stays = false;                         // a file of the common effects is never copied for naming a private one: the colour
                                                        // slots' grey pictures are the Drive's and the hit sparks' too, which Drive Colors paints
-    bool plain_words = false;                          // no flipped copies of a common effect's words (vfx_words.hpp): the Color Mod chooses
-                                                       // between the two, and an outfit's own effects are shown without it
 };
 // mod: natives path (lower case, with its version) -> bytes; its VFX files and resources only are kept
 ModIndex index_mod(const std::map<std::string, std::vector<uint8_t>>& mod, const ReadFn& game);

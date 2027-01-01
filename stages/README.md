@@ -282,12 +282,9 @@ song (carried byte for byte, Vorbis in its 3 banks, prefetch on a packet boundar
   original back, select it again on the stage select screen. **Online play has not been tested.**
 - Only the stage select screen of Fighting Ground > Versus was tested. The other places where a stage is
   chosen (rooms, Battle Hub, matchmaking settings) were not checked and probably show no UP / DOWN hint.
-- A mod that replaces the stage itself (a patch pak, loose files) no longer shows in the tiles made on it: a tile gets the game's own copy
-  (`_stageslots/_game/<hash>`) of each replaced file it does not bring. Not for cameras, nor for a stage whose sound alone is replaced.
 - Files of a mod outside the stage's own folder (shared props: the bridge and World Tour area of Aokigahara,
-  the lamps of the lighting pack) are replaced wherever the game loads them while the variant is selected. World
-  Tour gets every stage plain since 30/12: it loads stage 0's files under its city, and Aokigahara's (World Tour's
-  own area) bring a second camera, sound scenes and effect providers. A precaution; no harm was seen.
+  the lamps of the lighting pack) are replaced wherever the game loads them while the variant is selected. In
+  theory; not seen.
 - The UP / DOWN hints were tested with a keyboard only.
 - The preview is a 4:1 band cut from the mod's screenshot, more zoomed in than the game's own pictures.
 - A mod's files under `natives/stm/product/gui/` (the game's menu pictures, such as the stage select images) are
@@ -324,7 +321,7 @@ The game imports `amd_ags_x64.dll` from its own folder, before any engine code r
 3. **Redirection** (`stages/loader/stage_redirect.cpp`). The engine turns every file path into a pak hash through one
    function, `path_to_hash`. A small block of memory is reserved near the executable at startup; once a
    variant is selected, or a title screen or UI pack choice differs from what the launch wrote (and never in the
-   first 20 s, unless a stage is about to load), the entry of `path_to_hash` gets a 5-byte jump to our
+   first 20 s), the entry of `path_to_hash` gets a 5-byte jump to our
    detour, which swaps the hash of each vanilla file the selected variant replaces for its copy's hash. A
    tool that hooked the function first (HARD READ) stays in the chain. The selection is re-read from
    `state.json` when it changes.

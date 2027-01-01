@@ -25,6 +25,13 @@
 // An id may be "<node id>@<fid>": that option for one fighter only (its files under character_image/<fid>/). It is kept when the
 // node is an option that has files under that folder, and dropped when the whole id is ticked too (the whole covers it).
 //
+// A battle HUD is no pack of options (Wael 30/12: the CvS2 HUD "selectable in the list of HUDs everywhere the game has it"): the mods
+// of one archive (or folder), of one bundle when they name one (NameAsBundle), that together write the screens of a HUD (its life
+// bars, drive gauge, super gauge, portraits, timer: HUD_PARTS_MIN of them) are one entry of the game's own list, Battle HUD Design
+// (the plugin, hud_mods.cpp). Never written at the real paths, whatever settings.json says: all its files are served together from
+// their copies while a fight is loaded with it (with_hud), so the game's own HUDs stay as they are. Its mods that only write files
+// another one has already (a variant of it) are left out, with a note.
+//
 // In the stage pak: every option's files at private paths (private_path), the launch's winner of each real file at its real path
 // too (the game reads some files once at boot and keeps them: the character select's portraits), and the game's own copy of each
 // real path written that way (game_path), so a choice changed in the game switches live both ways (serve).
@@ -182,10 +189,18 @@ inline std::string pack_preview(const std::string& pack) { return "_uislots/" + 
 
 // ---- The tree ----
 // A node as found: path "<source>/<node folder>" (collect_options' rel), its modinfo, its files' real hashes
+// What a mod's files say of a battle HUD (hud_look, one call per file)
+struct HudLook {
+    unsigned parts = 0;                  // a bit per screen of the HUD it writes (HUD_SCREENS)
+    bool plain = false;                  // the life bars' prefab of the game's default HUD itself
+    std::map<int, int> variants;         // the number of a HUD of the game (ui30010_07.gui: 7) -> how many of its screens
+};
+
 struct Found {
     std::string path;
     ModInfo info;
     std::vector<uint64_t> files;
+    HudLook hud;
 };
 
 struct Node {
@@ -210,6 +225,10 @@ struct Pack {
     bool gathered = false;       // several roots that write the same files
     bool picture = false;        // the loader made its picture
     std::vector<Node> nodes;     // depth first, display order
+    int hud = 0;                 // a battle HUD: the number of the game's HUD its files stand in for (1: the default one); 0: a pack of options
+    bool thumbs = false;         // a battle HUD: the loader made its two thumbnails (hud_thumb)
+    std::vector<std::string> faces;   // a battle HUD: the portraits it has prefabs of its own for ("001_1": fighter 1, left; hud_face)
+    std::vector<std::string> screens; // a battle HUD: the announcements it has screens of its own for ("ui30201"; hud_screen)
 };
 
 // The packs of every node found, in registry order (by name, any case, then key). notes: what was not as expected (an AddonFor
@@ -459,6 +478,285 @@ inline std::vector<Pack> build_packs(const std::vector<Found>& in, std::vector<s
     return packs;
 }
 
+// ---- Battle HUDs ----
+constexpr const char* HUD_SCREENS[] = { "ui30010", "ui30011", "ui30012", "ui30013", "ui30102" };   // life, drive, super, portraits, timer
+constexpr int HUD_PARTS_MIN = 3;
+
+// One file of a mod (its natives path, lower case)
+inline void hud_look(HudLook& l, const std::string& path) {
+    if (path.find("/product/gui/es/ui30") == std::string::npos) return;
+    const std::string file = path.substr(path.rfind('/') + 1);
+    const bool gui = file.find(".gui.") != std::string::npos, pfb = file.find(".pfb.") != std::string::npos;
+    if (!gui && !pfb) return;
+    for (size_t i = 0; i < sizeof(HUD_SCREENS) / sizeof(HUD_SCREENS[0]); ++i) {
+        if (path.find(std::string("/") + HUD_SCREENS[i] + "/") == std::string::npos) continue;
+        l.parts |= 1u << i;
+        const size_t dot = file.find('.');
+        // "<screen>_07.gui" / "battlehud_timer_07.pfb": a HUD's own; "battlehud_vitalgaugesingle.pfb": the default one's
+        const bool numbered = dot >= 3 && file[dot - 3] == '_' && isdigit((unsigned char)file[dot - 2]) && isdigit((unsigned char)file[dot - 1]);
+        if (numbered) ++l.variants[(file[dot - 2] - '0') * 10 + (file[dot - 1] - '0')];
+        else if (i == 0) l.plain = true;
+    }
+}
+// The game's HUD it stands in for: the default one when the mod writes that one's life bars (whatever screens it points them to), else
+// the one most of its screens are of. 0: not a battle HUD.
+inline int hud_base(const HudLook& l) {
+    int n = 0;
+    for (unsigned b = l.parts; b; b &= b - 1) ++n;
+    if (n < HUD_PARTS_MIN) return 0;
+    if (l.plain || l.variants.empty()) return 1;
+    int best = 1, most = 0;
+    for (auto& [v, c] : l.variants) if (c > most) { best = v; most = c; }
+    return best < 1 ? 1 : best;
+}
+// Its name in the list: the bundle's (else the words its mods' names share), without the version at its end
+inline std::string hud_name(std::string s) {
+    s = d::trim(s);
+    for (;;) {
+        const size_t sp = s.rfind(' ');
+        if (sp == std::string::npos) break;
+        std::string w = s.substr(sp + 1);
+        const bool v = !w.empty() && (w[0] == 'v' || w[0] == 'V');
+        if (v) w.erase(0, 1);
+        if (w.empty() || w.find_first_not_of("0123456789.") != std::string::npos || (!v && w.find('.') == std::string::npos)) break;   // "KOF 98" stays
+        s = detail::trim_name(s.substr(0, sp));
+    }
+    return detail::trim_name(s);
+}
+// The name without the name of the game's HUD it stands in for ("CvS2 HUD Sim Sim" -> "CvS2 HUD": it says which files the mod takes the
+// place of, and here it takes the place of none). As it was when nothing else is left.
+inline std::string hud_short_name(const std::string& name) {
+    static const char* const GAME[] = { "Sim Sim", "SimSim", "SF6", "SSF2T", "SSF2", "SFA3", "SFIII 3s", "SF3 3S", "3rd Strike", "SFIV", "SF4", "SFV", "SF5", "Default" };
+    const std::string low = d::lower(name);
+    for (const char* g : GAME) {
+        const std::string w = d::lower(g);
+        for (size_t at = low.find(w); at != std::string::npos; at = low.find(w, at + 1)) {
+            const bool a = at == 0 || !isalnum((unsigned char)low[at - 1]), b = at + w.size() == low.size() || !isalnum((unsigned char)low[at + w.size()]);
+            if (!a || !b) continue;
+            std::string left = detail::trim_name(name.substr(0, at)), right = detail::trim_name(name.substr(at + w.size()));
+            const std::string both = left.empty() ? right : right.empty() ? left : left + " " + right;
+            if (!both.empty() && d::lower(both) != "hud") return both;
+        }
+    }
+    return name;
+}
+// The battle HUDs among what was found; taken[i]: found i belongs to one (used or left out)
+inline std::vector<Pack> build_huds(const std::vector<Found>& in, std::vector<bool>& taken, std::vector<std::string>* notes = nullptr) {
+    taken.assign(in.size(), false);
+    std::map<std::pair<std::string, std::string>, std::vector<size_t>> groups;   // (archive or folder, bundle) -> its mods, by path
+    for (size_t i = 0; i < in.size(); ++i)
+        if (!in[i].files.empty()) groups[{ in[i].path.substr(0, in[i].path.find('/')), d::lower(in[i].info.bundle) }].push_back(i);
+    std::vector<Pack> out;
+    for (auto& [who, mods] : groups) {
+        HudLook all;
+        for (size_t i : mods) {
+            all.parts |= in[i].hud.parts;
+            all.plain = all.plain || in[i].hud.plain;
+            for (auto& [v, c] : in[i].hud.variants) all.variants[v] += c;
+        }
+        const int base = hud_base(all);
+        if (!base) continue;
+        Pack p;
+        p.hud = base;
+        std::vector<uint64_t> have;
+        std::vector<std::string> shared;                    // the words every mod's name starts with
+        bool first = true;
+        for (size_t i : mods) {
+            taken[i] = true;
+            const Found& f = in[i];
+            size_t same = 0;
+            for (uint64_t h : f.files) if (std::find(have.begin(), have.end(), h) != have.end()) ++same;
+            if (same * 2 > f.files.size()) {                // a variant of what is already in: one of them only
+                if (notes) notes->push_back("the battle HUD of " + who.first + ": \"" + f.info.name + "\" writes the files of another of its options: left out");
+                continue;
+            }
+            have.insert(have.end(), f.files.begin(), f.files.end());
+            Node nd;
+            nd.id = node_id(f.path);
+            nd.name = f.info.name;
+            nd.description = f.info.description;
+            nd.path = f.path;
+            nd.found = i;
+            p.nodes.push_back(nd);
+            if (p.author.empty()) p.author = f.info.author;
+            const std::vector<std::string> w = detail::words(f.info.name);
+            if (first) shared = w;
+            size_t k = 0;
+            while (k < shared.size() && k < w.size() && shared[k] == w[k]) ++k;
+            shared.resize(k);
+            first = false;
+        }
+        std::string name = in[mods[0]].info.bundle;
+        if (name.empty()) for (auto& w : shared) name += (name.empty() ? "" : " ") + w;
+        name = hud_name(name);
+        if (name.empty()) name = hud_name(in[mods[0]].info.name);
+        if (name.empty()) name = "HUD";
+        p.name = name;
+        p.key = pack_key("hud:" + d::lower(p.author) + ":" + d::lower(p.name));   // the same for the mod's next version
+        out.push_back(std::move(p));
+    }
+    // the short name where no two HUDs end up with the same; two of one key (the same mod twice): told apart by where they are
+    std::map<std::string, int> uses;
+    for (auto& p : out) ++uses[d::lower(hud_short_name(p.name))];
+    std::map<std::string, int> keys;
+    for (auto& p : out) {
+        const std::string s = hud_short_name(p.name);
+        if (uses[d::lower(s)] == 1) p.name = s;
+        if (keys[p.key]++) p.key = pack_key("hud:" + p.nodes[0].path);
+    }
+    std::sort(out.begin(), out.end(), [](const Pack& a, const Pack& b) {
+        const std::string x = d::lower(a.name), y = d::lower(b.name);
+        return x != y ? x < y : a.key < b.key;
+    });
+    return out;
+}
+// The packs of options, then the battle HUDs (after them: a HUD in use wins a file a ticked option has too)
+inline std::vector<Pack> build_all(const std::vector<Found>& in, std::vector<std::string>* notes = nullptr) {
+    std::vector<bool> taken;
+    std::vector<Pack> huds = build_huds(in, taken, notes);
+    std::vector<Found> rest;
+    std::vector<size_t> at;
+    for (size_t i = 0; i < in.size(); ++i) if (!taken[i]) { rest.push_back(in[i]); at.push_back(i); }
+    std::vector<Pack> out = build_packs(rest, notes);
+    for (auto& p : out) for (auto& nd : p.nodes) nd.found = at[nd.found];
+    for (auto& h : huds) out.push_back(std::move(h));
+    return out;
+}
+// A battle HUD's thumbnails, as the game names its own: a prefab (small in the spin's, large in the previews) that names a picture. The
+// prefab is the game's, with our picture's path in place of its own: the same length, so nothing else in it moves.
+inline std::string hud_thumb(const std::string& key, bool large) { return "_uislots/" + key + (large ? "/hud_l.pfb" : "/hud_s.pfb"); }
+inline std::string hud_picture(const std::string& key, const std::string& name, size_t length) {
+    std::string s = "_uislots/" + key + "/" + name;
+    if (length < s.size() + 4) return std::string();
+    s.append(length - s.size() - 4, '_');
+    return s + ".tex";
+}
+// Every UTF-16 text of the prefab that ends with .tex: ours. The picture's path; "" when it has none (or two of different lengths).
+inline std::string hud_pfb_patch(std::vector<uint8_t>& pfb, const std::string& key, const std::string& name) {
+    std::string mine;
+    for (size_t i = 0; i + 8 <= pfb.size(); i += 2) {
+        size_t n = 0;
+        while (i + 2 * n + 1 < pfb.size() && pfb[i + 2 * n] >= 0x20 && pfb[i + 2 * n] < 0x7F && pfb[i + 2 * n + 1] == 0) ++n;
+        if (n < 5) continue;
+        std::string t;
+        for (size_t k = 0; k < n; ++k) t += char(pfb[i + 2 * k]);
+        if (t.size() > 4 && d::lower(t.substr(t.size() - 4)) == ".tex" && t.find('/') != std::string::npos) {
+            const std::string to = hud_picture(key, name, n);
+            if (to.empty() || (!mine.empty() && mine != to)) return std::string();
+            for (size_t k = 0; k < n; ++k) pfb[i + 2 * k] = uint8_t(to[k]);
+            mine = to;
+        }
+        i += 2 * n - 2;
+    }
+    return mine;
+}
+
+// A battle HUD's portraits: a fighter's picture is one file for every HUD of the game, and stays in memory while a HUD that shows it is
+// up: Battle HUD Settings, where HUDs follow each other, would show one HUD's portraits on the next (seen 30/12). So a HUD mod's go in
+// prefabs of their own, made as the thumbnails' (the plugin hands them to the game), and the real files stay the game's.
+// The natives path of a portrait -> "001_1" (fighter, side); "" for any other file
+inline std::string hud_face(const std::string& path) {
+    const std::string root = "natives/stm/product/gui/data/character_image/";
+    if (path.compare(0, root.size(), root) != 0) return {};
+    if (path.size() < root.size() + 3) return {};
+    const std::string id = path.substr(root.size(), 3), rest = path.substr(root.size() + 3);
+    for (const char* side : { "1", "2" }) {
+        const std::string want = "/battlehud/tex_battlehud_" + id + "_" + side + "p_iam.tex.";
+        if (rest.compare(0, want.size(), want) == 0) return id + "_" + side;
+    }
+    return {};
+}
+// The game's own prefab of that portrait, and ours
+inline std::string hud_face_game(const std::string& face) {
+    const std::string id = face.substr(0, 3);
+    return "natives/stm/product/gui/data/character_image/" + id + "/battlehud/prefab/tex_battlehud_" + face + "p_iam.pfb.17";
+}
+inline std::string hud_face_pfb(const std::string& key, const std::string& face) { return "_uislots/" + key + "/face_" + face + ".pfb"; }
+
+// A battle HUD's announcements (Round 1, Fight, K.O...): the game makes these screens once, at boot, and keeps them for the session, so
+// files served later are never asked for (seen 30/12). A HUD mod's are screens of their own, that the plugin gives to the game's
+// objects while the HUD is in use; the real files stay the game's. Each is the mod's screen, or the game's when the mod only has
+// pictures for it, naming the mod's pictures by paths of their own: the game's stay in memory under the real ones. A screen names some
+// of its pictures through a material (.mdf2) or a sheet (.uvs): those get a copy that names ours too.
+constexpr const char* kHudScreens = "product/gui/es/ui30200/";
+inline std::string hud_screen_game(const std::string& id) { return std::string("natives/stm/") + kHudScreens + id + "/" + id + ".gui.530035"; }
+inline std::string hud_screen(const std::string& key, const std::string& id) { return "_uislots/" + key + "/" + id + ".gui"; }
+inline std::string hud_screen_entry(const std::string& key, const std::string& id) { return "natives/stm/" + hud_screen(key, id) + ".530035"; }
+// A natives path (streamed half or not) cut in three: its root, the resource path (lower case), the version from its dot on. False: none of
+// what these screens are made of (a screen, a picture, a material, a sheet)
+struct HudPath { std::string root, resource, version; };
+inline bool hud_path(const std::string& path, HudPath& out) {
+    out.root = "natives/stm/";
+    const std::string low = d::lower(path);
+    if (low.compare(0, out.root.size() + 10, out.root + "streaming/") == 0) out.root += "streaming/";
+    if (low.compare(0, out.root.size(), out.root) != 0) return false;
+    for (const char* ext : { ".tex.", ".gui.", ".mdf2.", ".uvs." }) {
+        const size_t t = low.rfind(ext);
+        if (t == std::string::npos || low.find('/', t) != std::string::npos) continue;
+        const size_t end = t + std::string(ext).size() - 1;
+        out.resource = low.substr(out.root.size(), end - out.root.size());
+        out.version = low.substr(end);
+        return true;
+    }
+    return false;
+}
+inline bool hud_is(const std::string& resource, const char* ext) {
+    const std::string e = ext;
+    return resource.size() > e.size() && resource.compare(resource.size() - e.size(), e.size(), e) == 0;
+}
+// Is it a file of these screens that the game only asks for at boot?
+inline bool hud_kept(const std::string& path) {
+    HudPath p;
+    return hud_path(path, p) && p.resource.compare(0, std::string(kHudScreens).size(), kHudScreens) == 0;
+}
+// Our path for one of these files (its resource path, lower case), as long as its own; "" when it is too short for one
+inline std::string hud_own(const std::string& key, const std::string& resource) {
+    const size_t dot = resource.rfind('.');
+    if (dot == std::string::npos) return {};
+    std::string s = "_uislots/" + key + "/s" + hex12(resource).substr(0, 8);
+    if (s.size() > dot) return {};
+    s.append(dot - s.size(), '_');
+    return s + resource.substr(dot);
+}
+// The natives path of `path` under that name; "" when it has none
+inline std::string hud_own_entry(const std::string& key, const std::string& path) {
+    HudPath p;
+    if (!hud_path(path, p)) return {};
+    const std::string own = hud_own(key, p.resource);
+    return own.empty() ? own : p.root + own + p.version;
+}
+// The materials and sheets a screen names (resource paths, lower case)
+inline std::vector<std::string> hud_screen_links(const std::vector<uint8_t>& gui) {
+    std::vector<std::string> out;
+    std::string t;
+    for (size_t i = 0; i + 1 < gui.size(); i += 2) {
+        if (gui[i] >= 0x20 && gui[i] < 0x7F && gui[i + 1] == 0) { t += char(gui[i]); continue; }
+        t = d::lower(t);
+        if ((hud_is(t, ".mdf2") || hud_is(t, ".uvs")) && std::find(out.begin(), out.end(), t) == out.end()) out.push_back(t);
+        t.clear();
+    }
+    return out;
+}
+// The files of `have` (resource paths in lower case) a screen, a material or a sheet names: by our paths. How many places changed.
+inline size_t hud_screen_patch(std::vector<uint8_t>& gui, const std::string& key, const std::vector<std::string>& have) {
+    size_t changed = 0;
+    for (size_t i = 0; i + 8 <= gui.size(); i += 2) {
+        size_t n = 0;
+        while (i + 2 * n + 1 < gui.size() && gui[i + 2 * n] >= 0x20 && gui[i + 2 * n] < 0x7F && gui[i + 2 * n + 1] == 0) ++n;
+        if (n < 5) continue;
+        std::string t;
+        for (size_t k = 0; k < n; ++k) t += char(gui[i + 2 * k]);
+        t = d::lower(t);
+        if (std::find(have.begin(), have.end(), t) != have.end()) {
+            const std::string to = hud_own(key, t);
+            for (size_t k = 0; k < to.size(); ++k) gui[i + 2 * k] = uint8_t(to[k]);
+            changed += !to.empty();
+        }
+        i += 2 * n - 2;
+    }
+    return changed;
+}
+
 // ---- Choices and what is served ----
 using Choices = std::map<std::string, std::vector<std::string>>;   // pack key -> ticked node ids (lower case)
 using HashMap = std::vector<std::pair<uint64_t, uint64_t>>;         // sorted by its first hash, one entry per first hash
@@ -624,7 +922,7 @@ inline Choices applied(const std::vector<Pack>& packs, const Choices& ch) {
     Choices out;
     for (auto& p : packs) {
         auto it = ch.find(p.key);
-        if (it == ch.end()) continue;
+        if (it == ch.end() || p.hud) continue;             // a battle HUD is not ticked: with_hud
         auto ticked = [&](const std::string& id) { return std::find(it->second.begin(), it->second.end(), id) != it->second.end(); };
         std::vector<std::string> ids;
         for (auto& nd : p.nodes) {
@@ -636,6 +934,16 @@ inline Choices applied(const std::vector<Pack>& packs, const Choices& ch) {
         if (!ids.empty()) out[p.key] = ids;
     }
     return out;
+}
+
+// The choices with every file of the battle HUD `key` added ("" or no HUD's key: the choices alone)
+inline Choices with_hud(const std::vector<Pack>& packs, Choices ch, const std::string& key) {
+    for (auto& p : packs) {
+        if (!p.hud) continue;
+        ch.erase(p.key);
+        if (p.key == key) for (auto& nd : p.nodes) ch[p.key].push_back(nd.id);
+    }
+    return ch;
 }
 
 // Real hash -> the copy of the ticked option that wins it: in the later pack (by name) when two packs have it, then the deepest in
@@ -706,9 +1014,12 @@ inline HashMap serve(const std::vector<Served>& opts, const Choices& ch, const H
 inline std::string registry_text(const std::vector<Pack>& packs, const Choices& applied_now,
                                  const std::map<std::string, std::string>& game_textures) {
     std::string js = "{\n  \"version\": 1,\n  \"packs\": [";
+    bool any = false;
     for (size_t k = 0; k < packs.size(); ++k) {
         const Pack& p = packs[k];
-        js += k ? ",\n" : "\n";
+        if (p.hud) continue;
+        js += any ? ",\n" : "\n";
+        any = true;
         js += "    { \"key\": \"" + p.key + "\", \"name\": \"" + detail::json(p.name) + "\", \"author\": \"" + detail::json(p.author) +
               "\", \"picture\": \"" + (p.picture ? pack_preview(p.key) : std::string()) + "\",\n      \"nodes\": [";
         for (size_t i = 0; i < p.nodes.size(); ++i) {
@@ -735,7 +1046,22 @@ inline std::string registry_text(const std::vector<Pack>& packs, const Choices& 
         }
         js += p.nodes.empty() ? "] }" : "\n      ] }";
     }
-    js += packs.empty() ? "],\n" : "\n  ],\n";
+    js += any ? "\n  ],\n" : "],\n";
+    // the battle HUDs (only when there is one): "base" the game's HUD each stands in for, its thumbnails' prefabs ("" none)
+    any = false;
+    for (auto& p : packs) {
+        if (!p.hud) continue;
+        js += any ? ",\n" : "  \"huds\": [\n";
+        any = true;
+        js += "    { \"key\": \"" + p.key + "\", \"name\": \"" + detail::json(p.name) + "\", \"author\": \"" + detail::json(p.author) +
+              "\", \"base\": " + std::to_string(p.hud) + ", \"small\": \"" + (p.thumbs ? hud_thumb(p.key, false) : std::string()) +
+              "\", \"large\": \"" + (p.thumbs ? hud_thumb(p.key, true) : std::string()) + "\", \"faces\": [";
+        for (size_t f = 0; f < p.faces.size(); ++f) js += (f ? ", \"" : "\"") + p.faces[f] + "\"";
+        js += "], \"screens\": [";
+        for (size_t f = 0; f < p.screens.size(); ++f) js += (f ? ", \"" : "\"") + p.screens[f] + "\"";
+        js += "] }";
+    }
+    if (any) js += "\n  ],\n";
     // before "applied": the loader compares the text from "applied" on to see whether the choices changed
     js += "  \"game_textures\": {";
     bool first = true;

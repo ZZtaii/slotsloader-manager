@@ -125,6 +125,35 @@ int main() {
     SetEnvironmentVariableW(L"SF6CR_API", nullptr);
     SetEnvironmentVariableW(L"SF6CR_TOKEN", nullptr);
 
+    // ---- the Slots Loader's lines: whose DLL, the paks, the mod folders, its last start only, and all of it in what is sent
+    auto put = [&](const char* rel, const std::string& text) { fs::create_directories((game / rel).parent_path()); std::ofstream(game / rel, std::ios::binary) << text; };
+    auto state = [&] { std::string t; for (auto& l : crash_loader_state(game.wstring())) t += l + "\n"; return t; };
+    std::string t = state();
+    check(t.find("amd_ags_x64.dll: MISSING") != std::string::npos && t.find("SF6_CostumeLoader.log: none") != std::string::npos &&
+          t.find("mod folders: none") != std::string::npos && t.find("the dump") == std::string::npos, "no loader, no mod, no dump: said so");
+    put("amd_ags_x64.dll", "not a DLL");
+    put("re_chunk_000.pak.patch_002.pak", "12345");
+    put("reframework/costume_mods/Ryu/x.txt", "");
+    put("reframework/costume_mods/a.zip", "");
+    put("reframework/costume_mods/costume_slots.ini", "");
+    put("reframework/ui_mods/.cache/x", "");
+    put("SF6_CostumeLoader.log", "[1] === SF6 Costume Slot Loader ===\r\n[1] old start\r\n[2] === SF6 Costume Slot Loader ===\r\n[2] new start\r\n");
+    std::string dump = "MDMP";
+    for (char c : std::string("C:\\Game\\AMD_ags_x64_real.dll")) { dump += c; dump += '\0'; }
+    put("reframework_crash.dmp", dump);
+    t = state();
+    check(t.find("amd_ags_x64.dll: another program's, 9 bytes") != std::string::npos && t.find("patch_002.pak: 5 bytes") != std::string::npos, "a DLL that is not the loader's, and the pak");
+    check(t.find("costume_mods 2\n") != std::string::npos, "one folder and one archive counted, neither the .ini nor the cache");
+    check(t.find("new start") != std::string::npos && t.find("old start") == std::string::npos, "the last start only");
+    check(t.find("the loader was running") != std::string::npos, "the dump holds the loader's module");
+    put("reframework_crash.dmp", "MDMP");
+    check(state().find("the loader was NOT running") != std::string::npos, "the dump does not");
+    CrashReport full;
+    full.stage_tail = std::string(90000, 's');
+    full.loader_state = "STATE LINE";
+    bool left = false;
+    check(crash_payload(full, left).find("=== Slots Loader ===\\r\\nSTATE LINE\"}") != std::string::npos, "sent at the end of the loader's log, never cut off by it");
+
     // ---- send: a redirect is the answer
     b.response = "HTTP/1.1 200 OK\r\nContent-Length: 11\r\nConnection: close\r\n\r\n{\"ok\":true}";
     a.response = "HTTP/1.1 307 Temporary Redirect\r\nLocation: " + b.base() + "/api/report/crash\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
