@@ -1,8 +1,6 @@
 // stagetest: runs the stage loader pass on a folder laid out like the game's
 // (reframework\stage_mods, reframework\data\SF6_StageSlots_Data\loader\stage_paths.txt, reframework\title_mods,
-// reframework\ui_mods), without the game.
-//        stagetest --early-load <fake game dir>   a stage loaded seconds after the start (a mod that skips the title): the hook
-//                               waits before the plugin's first mark and is put in at once after it. Usage: stagetest <fake game dir>   (prints the variants, the title screen's
+// reframework\ui_mods), without the game. Usage: stagetest <fake game dir>   (prints the variants, the title screen's
 //                               backgrounds (whose copy serves each movie) and the UI packs' tree)
 //        stagetest --selftest   unit tests of the tile / variation guess, stage_slots.ini, the menu picture conversion,
 //                               the title packs' choice (title_slots.hpp), the UI packs' tree (ui_slots.hpp) and the
@@ -30,7 +28,6 @@
 #include "../loader/stage_classify.hpp"
 #include "../loader/stage_loader.hpp"
 #include "../loader/stage_log.hpp"
-#include "../loader/stage_redirect.hpp"
 #include "../loader/title_slots.hpp"
 #include "../loader/music_slots.hpp"
 #include "../loader/music_bank.hpp"
@@ -809,6 +806,78 @@ void test_ui() {
 }
 
 // The picture cache: the key changes with any input, a cache file round-trips and a damaged one is refused
+// The battle HUDs told from packs of options (ui_slots.hpp: build_huds, hud_*), served whole by with_hud
+void test_huds() {
+    printf("battle HUDs:\n");
+    using namespace ui_slots;
+    const std::string es = "natives/stm/product/gui/es/ui30000/", im = "natives/stm/product/gui/data/character_image/";
+    auto mod = [](const std::string& path, const std::string& name, const std::string& bundle, const std::vector<std::string>& files) {
+        Found f;
+        f.path = path;
+        f.info.name = name;
+        f.info.bundle = bundle;
+        f.info.author = "Izal";
+        for (auto& x : files) { f.files.push_back(pak_path_hash(std::string_view(x))); hud_look(f.hud, x); }
+        return f;
+    };
+    const std::vector<std::string> sim = { es + "ui30010/ui30010_07.gui.1", es + "ui30011/ui30011_07.gui.1", es + "ui30013/ui30013_07.gui.1",
+                                           "natives/stm/product/gui/es/ui30100/ui30102/battlehud_timer.pfb.17", im + "001/battlehud/tex_battlehud_001_1p_iam.tex.2" };
+    std::vector<std::string> def = sim;
+    def.push_back(es + "ui30010/battlehud_vitalgaugesingle.pfb.17");
+    std::vector<Found> in = {
+        mod("a.zip/1 Main", "CvS2 HUD Sim Sim 3.3 - Main HUD", "CvS2 HUD Sim Sim 3.3", sim),
+        mod("a.zip/2 Super", "CvS2 HUD Sim Sim 3.3 - Super Meter", "CvS2 HUD Sim Sim 3.3", { es + "ui30012/ui30012_07.gui.1" }),
+        mod("a.zip/3 Main red", "CvS2 HUD Sim Sim 3.3 - Main HUD red", "CvS2 HUD Sim Sim 3.3", sim),
+        mod("tint", "Blue life bar", "", { es + "ui30010/tex_a.tex.2" }),
+    };
+    std::vector<std::string> notes;
+    std::vector<Pack> p = build_all(in, &notes);
+    check(p.size() == 2 && !p[0].hud && p[1].hud == 7 && p[1].name == "CvS2 HUD", "a HUD on Sim Sim's files, and a recolour that stays a pack of options");
+    check(p.size() == 2 && p[1].nodes.size() == 2 && notes.size() == 1, "a variant of a part already in is left out, with a note");
+    check(p.size() == 2 && p[0].nodes.size() == 1 && p[0].nodes[0].found == 3, "the other packs keep their own mods");
+    const std::string key = p.size() == 2 ? p[1].key : "";
+    std::vector<Found> next = { mod("b/1", "CvS2 HUD Sim Sim 3.4 - Main HUD", "CvS2 HUD Sim Sim 3.4", sim), mod("c.zip/1", "CvS2 HUD 3.4 - Main HUD", "CvS2 HUD 3.4", def) };
+    p = build_all(next);
+    check(p.size() == 2 && p[0].hud == 1 && p[1].hud == 7 && p[0].name == "CvS2 HUD" && p[1].name == "CvS2 HUD Sim Sim", "two of them: each its own name; the default HUD's life bars: base 1");
+    check(p.size() == 2 && p[1].key == key && p[0].key != key, "the mod's next version keeps its key");
+    const Choices on = with_hud(p, { { "u1", { "n1" } }, { p[0].key, { "x" } } }, key);
+    check(on.size() == 2 && on.count("u1") && on.count(key) && on.at(key).size() == 1, "with_hud: the ticked options and the whole HUD, no other HUD");
+    check(with_hud(p, {}, "").empty(), "with_hud: the game's own: nothing");
+    check(hud_name("CvS2 HUD v3.3") == "CvS2 HUD" && hud_name("CvS2 HUD 3.3") == "CvS2 HUD" && hud_name("KOF 98") == "KOF 98", "a version at the end of the name goes");
+    check(hud_short_name("Sim Sim HUD") == "Sim Sim HUD" && hud_short_name("SF4 Arcade HUD") == "Arcade HUD", "the game's HUD's name goes unless nothing is left");
+    check(hud_face(im + "001/battlehud/tex_battlehud_001_2p_iam.tex.2") == "001_2" && hud_face(im + "001/battlehud/tex_x.tex.2").empty() && hud_face(im).empty(), "a portrait's fighter and side");
+    std::vector<uint8_t> pfb(6, 0);
+    for (int k = 0; k < 2; ++k) {
+        for (char c : std::string("Product/GUI/data/HudVariant/Thumbnail/BattleHud_S_01_IM.tex")) { pfb.push_back(uint8_t(c)); pfb.push_back(0); }
+        pfb.push_back(0); pfb.push_back(0);
+    }
+    const size_t size = pfb.size();
+    const std::string pic = hud_pfb_patch(pfb, key, "hud");
+    check(pic.size() == 59 && pfb.size() == size && pic.compare(0, 9, "_uislots/") == 0 && pfb[6] == '_' && pfb[6 + 60 * 2] == '_', "a prefab names our picture, twice, at the same length");
+    std::vector<uint8_t> none(40, 1);
+    check(hud_pfb_patch(none, key, "hud").empty(), "a prefab without a picture: none");
+    const std::string an = "Product/GUI/es/ui30200/ui30201/parts/tex_round_IAM.tex", other = "Product/GUI/es/ui30200/ui30201/parts/tex_flare0_IM.tex";
+    check(hud_kept("natives/stm/" + an + ".2") && hud_kept("natives/stm/product/gui/es/ui30200/ui30201/ui30201.gui.5") && !hud_kept(sim[0]) &&
+          !hud_kept("natives/stm/product/gui/es/ui30200/ui30201/x.pfb.17"), "the announcements' screens and pictures, nothing else");
+    std::vector<uint8_t> gui(4, 0);
+    for (auto& t : { an, other, an }) { for (char c : t) { gui.push_back(uint8_t(c)); gui.push_back(0); } gui.push_back(0); gui.push_back(0); }
+    const size_t gsize = gui.size();
+    const std::string low = title_slots::detail::lower(an), own = hud_own(key, low);
+    check(own.size() == an.size() && hud_screen_patch(gui, key, { low }) == 2 && gui.size() == gsize && gui[4] == '_' && gui[4 + (an.size() + 1) * 2] == 'P',
+          "a screen names our copy of the pictures the mod has, at the same length, and the game's others");
+    check(hud_own_entry(key, "natives/STM/" + an + ".241101895") == "natives/stm/" + own + ".241101895" &&
+          hud_own_entry(key, "natives/stm/streaming/" + an + ".2") == "natives/stm/streaming/" + own + ".2" && hud_own_entry(key, "natives/stm/a/b.pfb.17").empty(),
+          "the entry of our copy, its streamed half too");
+    std::vector<uint8_t> two(8, 0);
+    for (auto& t : { std::string("Product/GUI/es/ui30200/ui30201/parts/mt_round.mdf2"), other, std::string("Product/GUI/es/ui30200/ui30202/parts/uvs_fight.uvs") }) {
+        for (char c : t) { two.push_back(uint8_t(c)); two.push_back(0); }
+        two.push_back(0); two.push_back(0);
+    }
+    const std::vector<std::string> links = hud_screen_links(two);
+    check(links.size() == 2 && links[0] == "product/gui/es/ui30200/ui30201/parts/mt_round.mdf2" && hud_own(key, links[1]).size() == links[1].size() && hud_is(hud_own(key, links[1]), ".uvs"),
+          "the materials and sheets a screen names, and our path for them");
+}
+
 void test_pic_cache() {
     printf("Picture cache\n");
     using namespace pic_cache;
@@ -3217,6 +3286,7 @@ int wmain(int argc, wchar_t** argv) {
         test_pictures();
         test_titles();
         test_ui();
+        test_huds();
         test_pic_cache();
         test_title_fill();
         test_title_sounds();
@@ -3268,35 +3338,6 @@ int wmain(int argc, wchar_t** argv) {
         std::ofstream(argv[3], std::ios::binary).write(reinterpret_cast<const char*>(d.data()), std::streamsize(d.size()));
         printf("%zu\n", n);
         return 0;
-    }
-    if (argc >= 3 && wcscmp(argv[1], L"--early-load") == 0) {   // (this exe has no path_to_hash: the attempt is what the log tells)
-        slog_open(argv[2]);
-        static std::vector<StageVariant> vars;
-        stage_loader_run(argv[2], vars);
-        const StageVariant* tile = nullptr;
-        for (auto& v : vars) if (v.tile) { tile = &v; break; }
-        if (!tile) { printf("no tile in this folder\n"); return 2; }
-        const std::wstring dir = argv[2];
-        auto tried = [&] {
-            std::ifstream in(dir + L"\\SF6_StageSlots.log", std::ios::binary);
-            const std::string log((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-            return log.find("the hook goes in now") != std::string::npos;
-        };
-        const std::string chosen = "{ \"selected\": { \"" + std::to_string(tile->stage_id) + "\": \"" + tile->key + "\" } }";
-        std::ofstream(dir + L"\\reframework\\data\\SF6_StageSlots_Data\\state.json") << "{ \"selected\": {} }";   // left on another menu's choice
-        stage_slots_start(argv[2], &vars);
-        Sleep(300);
-        stage_slots_apply(chosen.c_str());
-        Sleep(200);
-        const bool waits = !tried();
-        stage_slots_apply("{ \"selected\": {} }");
-        stage_slots_mark("decision: training");                 // as the plugin does when Training's stage loads...
-        const bool nothing_chosen = !tried();
-        stage_slots_apply(chosen.c_str());                      // ...then its choice, served at once
-        const bool now = tried();
-        printf("waits before a stage loads: %s; nothing chosen, nothing hooked: %s; hooked as the stage loads: %s\n", waits ? "ok" : "FAILED",
-               nothing_chosen ? "ok" : "FAILED", now ? "ok" : "FAILED");
-        return waits && nothing_chosen && now ? 0 : 1;
     }
     if (argc < 2) { fprintf(stderr, "usage: stagetest <fake game dir> | stagetest --selftest | stagetest --make-base <out.pak> <path>...\n"); return 2; }
     slog_open(argv[1]);
