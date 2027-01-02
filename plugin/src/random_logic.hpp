@@ -18,9 +18,9 @@
 //     (next_colour), as it keeps the Random outfit's next draw.
 //   - Local modes (the outfit is picked on a select screen): drawn when the cursor lands on Random, on a copy of the rounds,
 //     given in the rounds (give_draw) once a battle wears it.
-//   - Online, rooms, Battle Hub (Battle Settings' choice): the next draw is made before matchmaking. An outfit the account
-//     owns goes in the save in Color 1 / 2, which the fighter profile sends (the opponent sees it); any other outfit (a Slots
-//     Loader outfit, one not owned) and a colour from Color 3 on leave the carrier there and the alias wears them on this
+//   - Online, rooms, Battle Hub (Battle Settings' choice): the next draw is made before matchmaking. Outfit 1 or DriveTech goes
+//     in the save in Color 1 / 2, which the fighter profile sends (the opponent sees it); any other outfit (a Slots Loader
+//     outfit, the game's Outfit 2, 3...) and a colour from Color 3 on leave the carrier there and the alias wears them on this
 //     PC only (save_holds). A match against a new opponent (the first load of its fighters' files) takes the next draw for the
 //     whole set (rematches keep it) and makes the one after (bind_set).
 // The rounds and the next draw are kept in state.json ("random"): they go on after a restart (forget: numbers no longer known
@@ -307,14 +307,72 @@ inline std::map<int, List> parse_lists(const std::string& text, const Resolve& r
     return out;
 }
 
+// ---- the outfits the player left out of Random (random_outfits.json, written by Random Outfit Settings, rto_menu.cpp) ------
+// Only what is off is kept: an outfit installed later is drawn like the others. An extra outfit is named by its mod (the loader
+// can number it again); one whose mod is gone stays in the file, for the day it comes back.
+// { "format": "sf6-random-outfits-1", "off": { "<fighter id>": [ { "game": <0 = Outfit 1> },
+//     { "mod_id": "<registry mod_id>", "base": <outfit it was made from>, "costume": <its number when written> } ] } }
+struct OffItem {
+    std::string mod_id;            // "": one of the game's outfits (its number: costume)
+    int costume = -1, base = -1;
+    bool same(const OffItem& o) const { return mod_id == o.mod_id && (mod_id.empty() ? costume == o.costume : base == o.base); }
+};
+using OffLists = std::map<int, std::vector<OffItem>>;
+inline OffLists parse_off(const std::string& text) {
+    OffLists out;
+    Json j;
+    if (!json_parse(text, j) || j.kind != Json::Object) return out;
+    const Json* fmt = j.get("format");
+    const Json* off = j.get("off");
+    if (!fmt || fmt->kind != Json::String || fmt->s != "sf6-random-outfits-1" || !off || off->kind != Json::Object) return out;
+    for (auto& [k, v] : off->obj) {
+        const int fid = std::atoi(k.c_str());
+        if (fid <= 0 || v.kind != Json::Array) continue;
+        for (auto& e : v.arr) {
+            if (e.kind != Json::Object) continue;
+            OffItem it;
+            const Json* game = e.get("game");
+            const Json* mod = e.get("mod_id");
+            if (game && game->kind == Json::Number) it.costume = static_cast<int>(game->num);
+            else if (mod && mod->kind == Json::String && !mod->s.empty()) {
+                it.mod_id = mod->s;
+                if (const Json* c = e.get("costume"); c && c->kind == Json::Number) it.costume = static_cast<int>(c->num);
+                if (const Json* b = e.get("base"); b && b->kind == Json::Number) it.base = static_cast<int>(b->num);
+            } else continue;
+            if (it.mod_id.empty() && it.costume < 0) continue;
+            auto& l = out[fid];
+            if (std::none_of(l.begin(), l.end(), [&](const OffItem& o) { return o.same(it); })) l.push_back(it);
+        }
+    }
+    return out;
+}
+inline std::string off_json(const OffLists& all) {
+    std::string o = "{\n    \"format\": \"sf6-random-outfits-1\",\n    \"off\": {";
+    bool first = true;
+    for (auto& [fid, l] : all) {
+        if (l.empty()) continue;
+        o += std::string(first ? "" : ",") + "\n        \"" + std::to_string(fid) + "\": [";
+        for (size_t i = 0; i < l.size(); ++i)
+            o += std::string(i ? ", " : " ")
+                 + (l[i].mod_id.empty() ? "{ \"game\": " + std::to_string(l[i].costume) + " }"
+                                        : "{ \"mod_id\": \"" + json_escape(l[i].mod_id) + "\", \"base\": " + std::to_string(l[i].base)
+                                              + ", \"costume\": " + std::to_string(l[i].costume) + " }");
+        o += " ]";
+        first = false;
+    }
+    return o + (first ? "}\n}\n" : "\n    }\n}\n");
+}
+// The outfit `cos` is left out of the draws: it is off, and another outfit the draws may take now (`can`: the pool's, hidden ones
+// out) is on. With none on (the ones kept on are gone or hidden), the ticks are not followed: Random always has something to draw.
+inline bool left_out(int cos, const std::vector<int>& off, const std::vector<int>& can) {
+    return has(off, cos) && std::any_of(can.begin(), can.end(), [&](int c) { return !has(off, c); });
+}
+
 // ---- the pool ----
 // What a character's Costume row listed, split: the game's outfits (`in_table`: the game's costume table has it; none given: not
 // known, every number is taken as the game's) and the numbers neither one of the loader's (`is_slot`) nor the table's (a pak
 // another program left: never drawn). The loader's outfits and Random's own number (`random_no`) are left out: pool_of adds the
 // loader's from the registry.
-// A list without Outfit 1 (every character's, nothing hides it) is no answer: the inventory is not loaded yet (at the game's
-// start, before the login). What was read before stays, else the pool is "not read yet".
-inline bool list_answers(const std::vector<int>& listed) { return has(listed, 0); }
 struct Listed { std::vector<int> game, unknown; };
 inline Listed split_listed(const std::vector<int>& listed, int random_no, const std::function<bool(int)>& is_slot,
                            const std::function<bool(int)>& in_table) {

@@ -931,6 +931,18 @@ options in the set (see `slots[].required`).
   kept, so a fight shows them at once; other holders are given back 10 s after their last use.
 - 5 exceptions: the runtime options stop for the session (one log line).
 
+### A part with Havok cloth (01/01/2027, `set_mesh` in `rto.cpp`)
+
+The engine maps a cloth's bones on the mesh's joints once, when the cloth is set up, from the `.havokcloth` file, and
+empties that file's root right after loading it. When the mesh worn later has another number of joints, the cloth job
+(exe+0x7d4c080) reads the emptied root again: null, access violation at exe+0x7d88c40. The game's own outfits never
+change a mesh under a cloth. So every mesh this module gives a part goes through `set_mesh`: the cloth's resource is
+taken off (`set_Resource(null)` drops what was set up), the mesh set, the resource given back: the next cloth job sets it
+up from the start on the mesh now worn. Read in the game's code, then run in game on 01/01/2027
+(report 9fcb12e3, Viper Outfit 2): a 627-joint body over the 503-joint one crashed 1.81.2 at once with the report's own
+address and calls; with `set_mesh`, no crash in the preview (9 swaps back and forth), the character select, the VS screen
+and a Training fight. Not run: an online match, a replay, a body of the same mod with cloth parts of its own.
+
 ### Textures and the shared material question
 
 The probe saw a texture change leak to the other player (or not revert). Before relying on `setMaterialTexture`:

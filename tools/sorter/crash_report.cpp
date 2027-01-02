@@ -1,5 +1,5 @@
 // SF6_ModSorter -- the crash report (see crash_report.hpp): tools/crash_report/SF6_CrashReport.bat's PowerShell, line by line,
-// in C++. Kept the same on purpose: what a player's zip holds does not depend on which of the two made it.
+// in C++. Kept the same on purpose: what a player's zip holds does not depend on which of the two made it, except the Slots Loader's state (crash_loader_state), which only this one writes.
 
 #define NOMINMAX
 #include <windows.h>
@@ -14,6 +14,7 @@
 #include <ctime>
 #include <regex>
 
+#include "../../updater/src/update_pe.hpp"   // whose amd_ags_x64.dll
 #include "../../common/net_guard.hpp"   // https only, the token to the configured server's host only
 #include "crash_report.hpp"
 #include "miniz.h"
@@ -416,6 +417,74 @@ CrashLook crash_look(const std::wstring& game) {
     return c;
 }
 
+// The Slots Loader as this PC has it: Steam's file check puts the game's own amd_ags_x64.dll back over the loader, and the mods of its last
+// paks then stay in the game whatever is added or removed since (a player's crash, 27/12: nothing in the report said so). Whose the DLL
+// is, whether the loader was running in the crashed session (the dump's list of modules: only the loader loads amd_ags_x64_real.dll),
+// the paks above the game's, how many mods each folder holds, and the loader's own lines of its last start.
+std::vector<std::string> crash_loader_state(const std::wstring& game) {
+    std::vector<std::string> v;
+    const std::wstring data = game + L"\\reframework\\";
+    for (const wchar_t* n : {L"amd_ags_x64.dll", L"amd_ags_x64_real.dll", L"amd_ags_x64_chain.dll"}) {
+        const std::wstring p = game + L"\\" + n;
+        WIN32_FILE_ATTRIBUTE_DATA fa{};
+        const bool there = file_info(p, fa);
+        if (!there && wcscmp(n, L"amd_ags_x64_chain.dll") == 0) continue;
+        const char* whose = "MISSING";
+        if (there) switch (sf6up::file_ags_kind(p)) {
+            case sf6up::AgsKind::Ours: whose = "the Slots Loader"; break;
+            case sf6up::AgsKind::Amd: whose = "AMD's own"; break;
+            default: whose = "another program's"; break;
+        }
+        v.push_back(to_utf8(n) + ": " + whose + (there ? ", " + std::to_string(size_of(fa)) + " bytes, " + local_time(fa.ftLastWriteTime, "M") + ", sha " + sha12(p) : std::string()));
+    }
+    std::string dump;
+    WIN32_FILE_ATTRIBUTE_DATA fa{};
+    if (file_info(game + L"\\reframework_crash.dmp", fa) && size_of(fa) < (64u << 20) && read_bytes(game + L"\\reframework_crash.dmp", dump)) {
+        std::string l, name;
+        for (char c : dump) l += lower_ascii(c);
+        for (char c : std::string("\\amd_ags_x64_real.dll")) { name += c; name += '\0'; }
+        v.push_back(std::string("In the crashed session (the dump): ") + (l.find(name) != std::string::npos ? "the loader was running" : "the loader was NOT running"));
+    }
+    for (auto& [p, fd] : list(game + L"\\re_chunk_000.pak.patch_*", false))
+        v.push_back(to_utf8(fd.cFileName) + ": " + std::to_string((uint64_t(fd.nFileSizeHigh) << 32) | fd.nFileSizeLow) + " bytes, " + local_time(fd.ftLastWriteTime, "M"));
+    std::string mods;
+    for (const wchar_t* n : {L"costume_mods", L"costume_mods_nsfw", L"stage_mods", L"ui_mods", L"title_mods", L"vfx_mods", L"sound_mods", L"music_mods"}) {
+        size_t k = 0;
+        for (bool dirs : {false, true})
+            for (auto& f : list(data + n + L"\\*", dirs)) {
+                const std::wstring name = f.second.cFileName, ext = name.substr(std::min(name.size(), name.find_last_of(L'.')));
+                k += dirs ? name[0] != L'.' : !_wcsicmp(ext.c_str(), L".zip") || !_wcsicmp(ext.c_str(), L".rar") || !_wcsicmp(ext.c_str(), L".7z") || !_wcsicmp(ext.c_str(), L".pak");
+            }
+        if (k) mods += (mods.empty() ? "" : ", ") + to_utf8(n) + " " + std::to_string(k);
+    }
+    v.push_back("Folders and archives in the mod folders: " + (mods.empty() ? std::string("none") : mods));
+    for (const wchar_t* n : {L"SF6_CostumeLoader.log", L"SF6_StageSlots.log"})
+        v.push_back(to_utf8(n) + ": " + (file_info(game + L"\\" + n, fa) ? "last written " + local_time(fa.ftLastWriteTime, "S") : std::string("none")));
+    bool found = false;
+    std::vector<std::string> last;                         // the costume loader's last start, its last 150 lines
+    for (const std::string& l : split_lines(tail(game + L"\\SF6_CostumeLoader.log", 4000, found))) {
+        if (l.find("=== SF6 Costume Slot Loader ===") != std::string::npos) last.clear();
+        if (!l.empty()) last.push_back(l);
+    }
+    if (!last.empty()) v.push_back("The costume loader's last start (" + std::to_string(last.size()) + " lines):");
+    for (size_t i = last.size() > 150 ? last.size() - 150 : 0; i < last.size(); ++i) v.push_back("  " + last[i]);
+    return v;
+}
+
+// The costume module's own log (SF6_CostumeSlotsNative.dll): the outfit each screen shows, its meshes and the options changed on
+// it, which the game's log does not hold (report 9fcb12e3, 01/01/2027: a crash in a fighter's cloth, the outfit unknown). It goes on
+// over the game's starts; past 512 KB a start moves it to native_log.old.txt, read first when the new one is still short.
+std::string crash_costume_tail(const std::wstring& game) {
+    const std::wstring dir = game + L"\\reframework\\data\\SF6_CostumeSlots_data\\";
+    bool found = false, old_found = false;
+    std::string t = tail(dir + L"native_log.txt", 3000, found);
+    if (t.size() < 30000) {
+        const std::string old = tail(dir + L"native_log.old.txt", 1000, old_found);
+        if (!old.empty()) t = old + "\r\n" + t;
+    }
+    return t;
+}
+
 CrashReport crash_make(const std::wstring& game, bool with_dump_asked, const std::wstring& out_dir) {
     CrashReport r;
     if (game.empty()) { r.error = {E_NO_GAME, {}}; return r; }
@@ -483,6 +552,10 @@ CrashReport crash_make(const std::wstring& game, bool with_dump_asked, const std
     rep.push_back("Lua scripts in autorun (" + std::to_string(lua.size()) + "): " + join(lua, ", "));
     rep.push_back("Data folders: " + join(data, ", "));
     rep.push_back("");
+    const std::vector<std::string> loader = crash_loader_state(game);
+    rep.push_back("Slots Loader:");
+    for (auto& l : loader) rep.push_back("  " + l);
+    rep.push_back("");
     rep.push_back("The crash, as REFramework's log has it (" + std::to_string(crash_lines.size()) + " lines):");
     for (auto& l : crash_lines) rep.push_back("  " + l);
 
@@ -502,6 +575,8 @@ CrashReport crash_make(const std::wstring& game, bool with_dump_asked, const std
     r.log_text = log_text;
     r.core_tail = core_tail;
     r.stage_tail = stage_tail;
+    r.costume_tail = crash_costume_tail(game);
+    r.loader_state = join(loader, "\r\n");
     r.has_dump = has_dmp;
     r.with_dump = with_dmp;
     r.steam_exit = has_dmp && dump_at_steam_exit(game, size_of(dfa));
@@ -530,6 +605,7 @@ CrashReport crash_make(const std::wstring& game, bool with_dump_asked, const std
     if (has_log) add_text("re2_framework_log.txt", log_text);
     if (core_found && !core_tail.empty()) add_text("sf6core.log", core_tail);
     if (stages_found && !stage_tail.empty()) add_text("SF6_StageSlots.log", stage_tail);
+    if (!r.costume_tail.empty()) add_text("native_log.txt", r.costume_tail);
     if (ok && with_dmp) {
         FILE* df = nullptr;
         if (!_wfopen_s(&df, long_path_w(dmp).c_str(), L"rb") && df) {
@@ -699,7 +775,8 @@ std::string crash_payload(const CrashReport& r, bool& dump_left_out) {
     j += std::string(",\"memory_gb\":") + mem;
     j += ",\"lines\":" + json_esc(last_chars(crash_clean(lines), 9000)) + "}";
     j += ",\"logs\":{\"crash\":" + json_esc(last_chars(crash_clean(r.log_text), 120000)) +
-         ",\"core\":" + json_esc(last_chars(crash_clean(r.core_tail), 120000)) + ",\"loader\":" + json_esc(last_chars(crash_clean(r.stage_tail), 60000)) + "}";
+         ",\"core\":" + json_esc(last_chars(crash_clean(r.core_tail), 120000)) + ",\"loader\":" + json_esc(last_chars(crash_clean(r.stage_tail), 35000) + "\r\n=== Slots Loader ===\r\n" + last_chars(crash_clean(r.loader_state), 24000)) +
+         ",\"plugin\":" + json_esc(last_chars(crash_clean(r.costume_tail), 60000)) + "}";
     j += ",\"versions\":{";
     for (size_t i = 0; i < r.versions.size(); ++i) j += (i ? "," : "") + json_esc(r.versions[i].first) + ":" + json_esc(r.versions[i].second);
     j += "},\"mods\":[";

@@ -1,7 +1,6 @@
 #pragma once
 #include <cstdint>
 #include <cstdio>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -73,13 +72,6 @@ struct PakEntry {
 // and its decompressed size.
 std::vector<uint8_t> pak_decompress(std::vector<uint8_t> raw, int comp, int64_t decompressed_size);
 
-class PakReader;
-// The data of an entry of this pak cannot be right (does not decompress, a size or a place outside the file): which pak it is
-struct PakReadError : std::runtime_error {
-    const PakReader* pak;
-    PakReadError(const PakReader* p, const std::string& what) : std::runtime_error(what), pak(p) {}
-};
-
 class PakReader {
 public:
     PakReader() = default;
@@ -92,8 +84,6 @@ public:
     void close();
 
     size_t entry_count() const { return entries_.size(); }
-    // The entry's stored data lies inside the file (a pak cut short by an interrupted download: it does not)
-    bool in_file(const PakEntry& e) const { return e.offset >= 0 && e.compressed_size >= 0 && e.offset <= size_ && e.compressed_size <= size_ - e.offset; }
 
     const PakEntry* find(uint64_t hash) const;
 
@@ -158,7 +148,6 @@ public:
 
 private:
     FILE*    fp_ = nullptr;
-    int64_t  size_ = 0;   // of the file (open)
     EntryMap entries_;
     std::vector<PakReader*> over_;
     // A turned-off entry and the hashes of the entries around it (0 / UINT64_MAX at the table's ends)
@@ -186,7 +175,6 @@ public:
         uint64_t             size = 0;     // size of the stored (possibly compressed) data
         uint64_t             sig = 0;      // content signature of that data
         bool                 replaced = false;
-        uint64_t             data_id = 0;  // names the data this entry holds: another one whenever it changes, never given twice in this process
         mutable std::string  token;        // what these bytes are, for content_token(): empty until known
     };
 
@@ -270,18 +258,10 @@ public:
     uint64_t update_unused_after() const { return upd_dead_after_; }    // after write(): unused bytes in it
     // After write(): where the pak written holds each lasting source noted (entries replaced since left out).
     std::vector<std::pair<std::string, SourceData>> lasting_sources() const;
-    // Before write() too: the lasting sources noted so far whose entry still holds their data (what lasting_sources will list)
-    std::unordered_set<std::string> held_sources() const {
-        std::unordered_set<std::string> out;
-        for (auto& [key, i] : lasting_) if (!entries_[i].replaced) out.insert(key);
-        return out;
-    }
 
     // The entry last added under this hash, its data decompressed, or null / empty.
     const RawEntry* find(uint64_t hash) const;
     std::vector<uint8_t> get(uint64_t hash) const;
-    // Which data an entry (find) has: the same number, the same stored bytes
-    uint64_t data_id(const RawEntry& e) const { return e.alias >= 0 ? entries_[size_t(e.alias)].data_id : e.data_id; }
     // The first n bytes (fewer if shorter) of an entry stored uncompressed; false otherwise.
     bool head(uint64_t hash, size_t n, std::vector<uint8_t>& out) const;
     // n bytes at `at` of an entry stored uncompressed; false otherwise or past its end. total: its size.

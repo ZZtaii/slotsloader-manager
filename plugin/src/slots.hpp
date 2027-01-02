@@ -78,7 +78,6 @@ enum Event : uint32_t {
     EV_RTO_REPLAY    = 1u << 16,  // Replays > Settings: a replay's forced options set, or its preview on (rto.cpp)
     EV_STAGE_GRID    = 1u << 15,  // a stage grid built, refreshed, focused, decided or a cycle key pressed (stages.cpp)
     EV_REPLAY_DAMAGE = 1u << 17,  // a fighter built in a replay set up with Character Damage On (replay_damage.cpp)
-    EV_SET_OVER      = 1u << 18,  // the online match's flow ended, rematches and all (costumes.cpp, only with "resend_profile" on)
     EV_DIAG          = 1u << 31,  // a method watched for the log was called
 };
 // Methods watched for the log only: which of them the game calls, and when
@@ -191,6 +190,12 @@ namespace costumes {
     std::string slot_label(int fighter, int costume_no);   // one of our outfits: its label (outfits.json), else ""
     int slot_by_name(int fighter, const std::string& name); // one of our outfits by its game name ("Outfit II"), else -1
     bool display_nsfw();              // settings.json "display_nsfw": NSFW outfits and options shown
+    // Random Outfit Settings (rto_menu.cpp): the outfits the fighter's Random can draw now, by their names, and whether the player
+    // left each one on. Empty: no Random outfit, or Manager mode. set_: saved at once (random_outfits.json), followed by the next
+    // draw; false (nothing changed): none on. Game thread.
+    struct RandomOutfit { int costume; std::string name; bool on; };
+    std::vector<RandomOutfit> random_outfits(int fighter);
+    bool set_random_outfits(int fighter, const std::vector<RandomOutfit>& all);
     int random_outfit(int fighter);   // the fighter's Random outfit's costume number (registry "random": true), -1: none
     bool registry_slot(int fighter, int costume);   // one of the loader's outfits (registry.json), not one of the game's
     // one of the loader's outfits the player hid (show=no in costume_mods\costume_slots.ini): in no list, never drawn, never
@@ -198,8 +203,8 @@ namespace costumes {
     bool slot_hidden(int fighter, int costume);
     void nsfw_row_present(bool on);   // the in-game row exists: settings.json is followed even with no NSFW content
     void set_display_nsfw(bool on);   // the row changed: settings.json written, applied on the next tick
-    int online_outfit();              // settings.json "online_outfit": the costume others see in place of a slot (0 to 4, 5 = Random: carrier.hpp)
-    void set_online_outfit(int costume);  // the row changed: settings.json written, applied on the next tick
+    bool online_drivetech();          // settings.json "online_outfit": "DriveTech" (else Outfit 1) is the carrier
+    void set_online_drivetech(bool on);   // the row changed: settings.json written, applied on the next tick
     std::string title_pack();         // settings.json "title_pack": "" (the game's own), a pack key or "random"
     bool skip_intro();                // settings.json "skip_intro"
     void set_title_pack(const std::string& key);   // the title rows changed: settings.json written (read by the loader at the next launch)
@@ -242,6 +247,9 @@ namespace costumes {
     // settings.json "voice_choices": { "<fighter id>": "<voice slot key>" } (voice_choice.cpp), as ui_choices
     Json voice_choices();
     bool set_voice_choices(const Json& v);
+    // settings.json "hud_choice": the key of the battle HUD mod in use, "" one of the game's own (hud_mods.cpp)
+    std::string hud_choice();
+    void set_hud_choice(const std::string& key);
     // The slot the online alias dressed the player's fighter in: that FighterDesc's, else the last one dressed for `fid` still
     // alive (any thread); false: none
     bool dressed_slot(Obj* fd, int fid, int& slot, int& color);
@@ -312,6 +320,8 @@ namespace fsname {
     void install_hooks();             // first frame (needs the core's ui_clone_control)
     bool busy();
     void tick(uint32_t events);
+    // The fighter and outfit Fighter Settings shows (its agent, its Costume row's text without our icon); false: not known
+    bool shown_outfit(Obj* agent, const std::string& row_text, int& fid, int& cos);
     // The full name of a fighter's outfit (costume number), as Fighter Settings' name shows it uncut: the options manifest's
     // label (else its name), else our outfits.json label, else `row_text` (what its Costume row shows). what: which, for the log
     std::string outfit_name(int fid, int cos, const std::string& row_text, const char** what = nullptr);
