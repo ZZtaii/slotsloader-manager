@@ -418,9 +418,8 @@ def main():
     body.append("- [Release notes](%s)" % rel.get("html_url", "https://github.com/%s/releases/tag/%s" % (source, tag)))
     if reuploaded:
         body += ["", "Merge after checking: Managers accept the re-uploaded file the next time they check."]
-    else:
-        body += ["", "Merge after testing: Managers offer the new version the next time they check." if moved
-                 else "Merging keeps the code in step; nothing new is offered to Managers."]
+    elif not moved:
+        body += ["", "Merging keeps the code in step; nothing new is offered to Managers."]
 
     branch = "suite-sync/%s-%s-%s" % (tag, commit[:7], loader.get("sha256", "0" * 7)[:7])
     if (loader.get("slim") or {}).get("sha256"):
