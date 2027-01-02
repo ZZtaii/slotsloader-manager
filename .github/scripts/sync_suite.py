@@ -375,10 +375,6 @@ def main():
         block, slim_path, slim_upload = slim_package(source, loader_entry, old_loader, a.out, a.prerelease)
         if block:
             loader_entry["slim"] = block
-        elif loader_entry["sha256"] != old_loader.get("sha256"):
-            lines.append("- No pre-release was made: Managers get the suite's own zip, %.2f MB. For the slim zip, run \"Sync with the "
-                         "SF6 Mod Suite\" by hand with \"Make the pre-release\" ticked; its pull request replaces this one"
-                         % (loader_entry["size"] / 1048576.0))
         if block and block != old_loader.get("slim"):
             packages_changed = True
             lines.append("- `dependencies.json`: the Manager's slim zip `%s`, %.2f MB instead of %.2f MB (%d files left out), "
