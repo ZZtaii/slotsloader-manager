@@ -2,7 +2,6 @@
 #include <cstring>
 #include <cctype>
 #include <cstdlib>
-#include <atomic>
 #include <algorithm>
 #include <stdexcept>
 #include <io.h>
@@ -177,13 +176,6 @@ bool PakReader::open(const char* path) {
         close(); return false;
     }
 
-    // (a damaged count: no memory is asked for a table the file cannot hold; the read below failed for such a file before)
-    _fseeki64(fp_, 0, SEEK_END);
-    size_ = _ftelli64(fp_);
-    if (size_ < int64_t(sizeof(hdr) + uint64_t(hdr.count) * sizeof(PakEntryDisk)) || _fseeki64(fp_, sizeof(hdr), SEEK_SET) != 0) {
-        close(); return false;
-    }
-
     // Read full entry table in one shot
     std::vector<PakEntryDisk> table(hdr.count);
     size_t table_bytes = size_t(hdr.count) * sizeof(PakEntryDisk);
@@ -221,6 +213,21 @@ void PakReader::close() {
     if (fp_) { std::fclose(fp_); fp_ = nullptr; }
     entries_.clear();
     turned_off_.clear();
+}
+
+void PakReader::forget(uint64_t hash) {
+    auto it = entries_.find(hash);
+    if (hash == 0 || it == entries_.end()) return;
+    TurnedOff row{0, UINT64_MAX, it->second};
+    row.e.hash_lower = row.e.hash_upper = 0;
+    entries_.erase(it);
+    for (auto& [h, e] : entries_) {
+        if (h && h < hash && h > row.after) row.after = h;
+        if (h > hash && h < row.before) row.before = h;
+    }
+    size_t at = 0;
+    while (at < turned_off_.size() && turned_off_[at].after < row.after) at++;
+    turned_off_.insert(turned_off_.begin() + at, row);
 }
 
 std::vector<const PakEntry*> PakReader::turned_off_candidates(uint64_t hash) const {
@@ -296,7 +303,6 @@ int PakReader::source_of(const PakEntry& e) const {
 std::vector<uint8_t> PakReader::read_raw(const PakEntry& e) {
     if (auto* o = owner_of(e)) return o->read_raw(e);
     if (!fp_) return {};
-    if (e.compressed_size < 0 || e.compressed_size > size_) throw PakReadError(this, "an entry larger than the pak");
     std::vector<uint8_t> buf(size_t(e.compressed_size));
     _fseeki64(fp_, e.offset, SEEK_SET);
     std::fread(buf.data(), 1, buf.size(), fp_);
@@ -304,12 +310,7 @@ std::vector<uint8_t> PakReader::read_raw(const PakEntry& e) {
 }
 
 std::vector<uint8_t> PakReader::read(const PakEntry& e) {
-    std::vector<uint8_t> raw = read_raw(e);
-    if (e.compression() != 0 && e.decompressed_size != e.compressed_size
-        && (e.decompressed_size < 0 || e.decompressed_size > (int64_t(1) << 32))) throw PakReadError(this, "an entry of an impossible size");
-    try { return pak_decompress(std::move(raw), e.compression(), e.decompressed_size); }
-    catch (const std::bad_alloc&) { throw; }   // (short of memory: not the pak's fault)
-    catch (const std::exception& x) { throw PakReadError(this, x.what()); }
+    return pak_decompress(read_raw(e), e.compression(), e.decompressed_size);
 }
 
 std::vector<uint8_t> PakReader::read_head(const PakEntry& e, size_t n) {
@@ -610,18 +611,6 @@ void PakWriter::cancel_update() { undo_update(); }
 bool PakWriter::commit_update() {
     if (!updated_ || spill_pak_.empty()) return true;
     const std::string up = spill_pak_ + ".undo";
-    // Linux (Wine, Proton): on Btrfs a deletion may be lost in a power cut while files flushed after it are kept, and the undo file that is back
-    // would cut the entries of textures emptied since out of the pak. A new name is on the disk once the file is flushed under it.
-    static const bool wine = GetProcAddress(GetModuleHandleA("ntdll.dll"), "wine_get_version") != nullptr;
-    if (wine && GetFileAttributesA(up.c_str()) != INVALID_FILE_ATTRIBUTES) {
-        const std::string done = up + ".done";
-        if (!MoveFileExA(up.c_str(), done.c_str(), MOVEFILE_REPLACE_EXISTING)) return false;
-        HANDLE h = CreateFileA(done.c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-        const bool ok = h != INVALID_HANDLE_VALUE && FlushFileBuffers(h) != 0;
-        if (h != INVALID_HANDLE_VALUE) CloseHandle(h);
-        DeleteFileA(done.c_str());   // (left behind by a power cut, it means nothing: the next update writes over it)
-        return ok;
-    }
     return DeleteFileA(up.c_str()) != 0 || GetFileAttributesA(up.c_str()) == INVALID_FILE_ATTRIBUTES;
 }
 
@@ -926,11 +915,8 @@ bool PakWriter::stored_equal(const RawEntry& a, const RawEntry& b) const {
     return true;
 }
 
-static uint64_t new_data_id() { static std::atomic<uint64_t> last{0}; return ++last; }
-
 void PakWriter::push(RawEntry e) {
     mutations_++;
-    e.data_id = new_data_id();
     by_hash_[e.hash] = entries_.size();
     e.size = e.blob.size();
     e.sig = blob_signature(e.blob, e.attributes);
@@ -954,7 +940,6 @@ void PakWriter::push(RawEntry e) {
 
 void PakWriter::push_stored(RawEntry e) {
     mutations_++;
-    e.data_id = new_data_id();
     by_hash_[e.hash] = entries_.size();
     auto& same = by_sig_[e.sig];
     for (size_t idx : same) {
@@ -1067,7 +1052,6 @@ bool PakWriter::replace(uint64_t hash, std::vector<uint8_t> data) {
                 h.spill_at = e.spill_at;
                 h.prev_at = e.prev_at;
                 h.size = e.size;
-                h.data_id = e.data_id;
                 h.alias = -1;
                 same.push_back(j);
             } else {
@@ -1078,7 +1062,6 @@ bool PakWriter::replace(uint64_t hash, std::vector<uint8_t> data) {
     }
     mutations_++;
     e.token.clear();
-    e.data_id = new_data_id();
     e.blob = std::move(data);
     e.attributes = 0;
     e.decompressed_size = int64_t(e.blob.size());

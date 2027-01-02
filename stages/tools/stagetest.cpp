@@ -1,8 +1,6 @@
 // stagetest: runs the stage loader pass on a folder laid out like the game's
 // (reframework\stage_mods, reframework\data\SF6_StageSlots_Data\loader\stage_paths.txt, reframework\title_mods,
-// reframework\ui_mods), without the game.
-//        stagetest --early-load <fake game dir>   a stage loaded seconds after the start (a mod that skips the title): the hook
-//                               waits before the plugin's first mark and is put in at once after it. Usage: stagetest <fake game dir>   (prints the variants, the title screen's
+// reframework\ui_mods), without the game. Usage: stagetest <fake game dir>   (prints the variants, the title screen's
 //                               backgrounds (whose copy serves each movie) and the UI packs' tree)
 //        stagetest --selftest   unit tests of the tile / variation guess, stage_slots.ini, the menu picture conversion,
 //                               the title packs' choice (title_slots.hpp), the UI packs' tree (ui_slots.hpp) and the
@@ -30,7 +28,6 @@
 #include "../loader/stage_classify.hpp"
 #include "../loader/stage_loader.hpp"
 #include "../loader/stage_log.hpp"
-#include "../loader/stage_redirect.hpp"
 #include "../loader/title_slots.hpp"
 #include "../loader/music_slots.hpp"
 #include "../loader/music_bank.hpp"
@@ -809,6 +806,78 @@ void test_ui() {
 }
 
 // The picture cache: the key changes with any input, a cache file round-trips and a damaged one is refused
+// The battle HUDs told from packs of options (ui_slots.hpp: build_huds, hud_*), served whole by with_hud
+void test_huds() {
+    printf("battle HUDs:\n");
+    using namespace ui_slots;
+    const std::string es = "natives/stm/product/gui/es/ui30000/", im = "natives/stm/product/gui/data/character_image/";
+    auto mod = [](const std::string& path, const std::string& name, const std::string& bundle, const std::vector<std::string>& files) {
+        Found f;
+        f.path = path;
+        f.info.name = name;
+        f.info.bundle = bundle;
+        f.info.author = "Izal";
+        for (auto& x : files) { f.files.push_back(pak_path_hash(std::string_view(x))); hud_look(f.hud, x); }
+        return f;
+    };
+    const std::vector<std::string> sim = { es + "ui30010/ui30010_07.gui.1", es + "ui30011/ui30011_07.gui.1", es + "ui30013/ui30013_07.gui.1",
+                                           "natives/stm/product/gui/es/ui30100/ui30102/battlehud_timer.pfb.17", im + "001/battlehud/tex_battlehud_001_1p_iam.tex.2" };
+    std::vector<std::string> def = sim;
+    def.push_back(es + "ui30010/battlehud_vitalgaugesingle.pfb.17");
+    std::vector<Found> in = {
+        mod("a.zip/1 Main", "CvS2 HUD Sim Sim 3.3 - Main HUD", "CvS2 HUD Sim Sim 3.3", sim),
+        mod("a.zip/2 Super", "CvS2 HUD Sim Sim 3.3 - Super Meter", "CvS2 HUD Sim Sim 3.3", { es + "ui30012/ui30012_07.gui.1" }),
+        mod("a.zip/3 Main red", "CvS2 HUD Sim Sim 3.3 - Main HUD red", "CvS2 HUD Sim Sim 3.3", sim),
+        mod("tint", "Blue life bar", "", { es + "ui30010/tex_a.tex.2" }),
+    };
+    std::vector<std::string> notes;
+    std::vector<Pack> p = build_all(in, &notes);
+    check(p.size() == 2 && !p[0].hud && p[1].hud == 7 && p[1].name == "CvS2 HUD", "a HUD on Sim Sim's files, and a recolour that stays a pack of options");
+    check(p.size() == 2 && p[1].nodes.size() == 2 && notes.size() == 1, "a variant of a part already in is left out, with a note");
+    check(p.size() == 2 && p[0].nodes.size() == 1 && p[0].nodes[0].found == 3, "the other packs keep their own mods");
+    const std::string key = p.size() == 2 ? p[1].key : "";
+    std::vector<Found> next = { mod("b/1", "CvS2 HUD Sim Sim 3.4 - Main HUD", "CvS2 HUD Sim Sim 3.4", sim), mod("c.zip/1", "CvS2 HUD 3.4 - Main HUD", "CvS2 HUD 3.4", def) };
+    p = build_all(next);
+    check(p.size() == 2 && p[0].hud == 1 && p[1].hud == 7 && p[0].name == "CvS2 HUD" && p[1].name == "CvS2 HUD Sim Sim", "two of them: each its own name; the default HUD's life bars: base 1");
+    check(p.size() == 2 && p[1].key == key && p[0].key != key, "the mod's next version keeps its key");
+    const Choices on = with_hud(p, { { "u1", { "n1" } }, { p[0].key, { "x" } } }, key);
+    check(on.size() == 2 && on.count("u1") && on.count(key) && on.at(key).size() == 1, "with_hud: the ticked options and the whole HUD, no other HUD");
+    check(with_hud(p, {}, "").empty(), "with_hud: the game's own: nothing");
+    check(hud_name("CvS2 HUD v3.3") == "CvS2 HUD" && hud_name("CvS2 HUD 3.3") == "CvS2 HUD" && hud_name("KOF 98") == "KOF 98", "a version at the end of the name goes");
+    check(hud_short_name("Sim Sim HUD") == "Sim Sim HUD" && hud_short_name("SF4 Arcade HUD") == "Arcade HUD", "the game's HUD's name goes unless nothing is left");
+    check(hud_face(im + "001/battlehud/tex_battlehud_001_2p_iam.tex.2") == "001_2" && hud_face(im + "001/battlehud/tex_x.tex.2").empty() && hud_face(im).empty(), "a portrait's fighter and side");
+    std::vector<uint8_t> pfb(6, 0);
+    for (int k = 0; k < 2; ++k) {
+        for (char c : std::string("Product/GUI/data/HudVariant/Thumbnail/BattleHud_S_01_IM.tex")) { pfb.push_back(uint8_t(c)); pfb.push_back(0); }
+        pfb.push_back(0); pfb.push_back(0);
+    }
+    const size_t size = pfb.size();
+    const std::string pic = hud_pfb_patch(pfb, key, "hud");
+    check(pic.size() == 59 && pfb.size() == size && pic.compare(0, 9, "_uislots/") == 0 && pfb[6] == '_' && pfb[6 + 60 * 2] == '_', "a prefab names our picture, twice, at the same length");
+    std::vector<uint8_t> none(40, 1);
+    check(hud_pfb_patch(none, key, "hud").empty(), "a prefab without a picture: none");
+    const std::string an = "Product/GUI/es/ui30200/ui30201/parts/tex_round_IAM.tex", other = "Product/GUI/es/ui30200/ui30201/parts/tex_flare0_IM.tex";
+    check(hud_kept("natives/stm/" + an + ".2") && hud_kept("natives/stm/product/gui/es/ui30200/ui30201/ui30201.gui.5") && !hud_kept(sim[0]) &&
+          !hud_kept("natives/stm/product/gui/es/ui30200/ui30201/x.pfb.17"), "the announcements' screens and pictures, nothing else");
+    std::vector<uint8_t> gui(4, 0);
+    for (auto& t : { an, other, an }) { for (char c : t) { gui.push_back(uint8_t(c)); gui.push_back(0); } gui.push_back(0); gui.push_back(0); }
+    const size_t gsize = gui.size();
+    const std::string low = title_slots::detail::lower(an), own = hud_own(key, low);
+    check(own.size() == an.size() && hud_screen_patch(gui, key, { low }) == 2 && gui.size() == gsize && gui[4] == '_' && gui[4 + (an.size() + 1) * 2] == 'P',
+          "a screen names our copy of the pictures the mod has, at the same length, and the game's others");
+    check(hud_own_entry(key, "natives/STM/" + an + ".241101895") == "natives/stm/" + own + ".241101895" &&
+          hud_own_entry(key, "natives/stm/streaming/" + an + ".2") == "natives/stm/streaming/" + own + ".2" && hud_own_entry(key, "natives/stm/a/b.pfb.17").empty(),
+          "the entry of our copy, its streamed half too");
+    std::vector<uint8_t> two(8, 0);
+    for (auto& t : { std::string("Product/GUI/es/ui30200/ui30201/parts/mt_round.mdf2"), other, std::string("Product/GUI/es/ui30200/ui30202/parts/uvs_fight.uvs") }) {
+        for (char c : t) { two.push_back(uint8_t(c)); two.push_back(0); }
+        two.push_back(0); two.push_back(0);
+    }
+    const std::vector<std::string> links = hud_screen_links(two);
+    check(links.size() == 2 && links[0] == "product/gui/es/ui30200/ui30201/parts/mt_round.mdf2" && hud_own(key, links[1]).size() == links[1].size() && hud_is(hud_own(key, links[1]), ".uvs"),
+          "the materials and sheets a screen names, and our path for them");
+}
+
 void test_pic_cache() {
     printf("Picture cache\n");
     using namespace pic_cache;
@@ -1288,6 +1357,74 @@ void test_vfx_mods() {
             check(vfx_mods::slots_text({ v }).empty() && vfx_mods::merged_text({ v }).rfind(v.key + "\t" + KF + "\t" + K + "\t", 0) == 0, "merged slot: in its own list only");
             cp.priv.clear();
             check(!vfx_mods::merge_slots(fp, cp, files, v), "merged slot: none when his prefabs name nothing of the common slot");
+        }
+        {   // a mod and the fighter's colour together: C1 -> P1, P2; C2 -> P1; P1 -> E1, ED. The mod: C2 with an effect of its own (EN) and the
+            // picture T1 that E1 shows. The colour: E1, E2 nudged
+            const std::string KM = "x0000000000a1", KC = "x0000000000c1", EN = F + "EffectEditor/efd_new.efx", PN = F + "EffectProvider/epvs_n.pfb";
+            G(E1, cat({ { 50 }, u16(T1) }));
+            G(E2, { 60 });
+            G(P2, cat({ { 8 }, u16(E2), u16(ED) }));
+            std::map<std::string, std::vector<uint8_t>> mm, mc;
+            mm[vfx_mods::natives_of(C2, "2")] = usr(kCont, { P1, P2, PN });
+            mm[vfx_mods::natives_of(PN, "17")] = cat({ { 9 }, u16(EN) });
+            mm[vfx_mods::natives_of(EN, "3474371")] = { 90 };
+            mm[vfx_mods::natives_of(T1, "241101895")] = { 91 };
+            mc[vfx_mods::natives_of(E1, "3474371")] = cat({ { 51 }, u16(T1) });
+            mc[vfx_mods::natives_of(E2, "3474371")] = { 61 };
+            const vfx_mods::ModIndex im = vfx_mods::index_mod(mm, rd);
+            vfx_mods::ModIndex ic = vfx_mods::index_mod(mc, rd);
+            ic.common_stays = true;
+            const vfx_mods::Chain hm = vfx_mods::build_chain(KM, 28, im, rd, rdh), hc = vfx_mods::build_chain(KC, 28, ic, rd, rdh);
+            auto part_of = [](const std::string& key, const vfx_mods::Chain& h, bool leaves) {
+                vfx_mods::MergePart p;
+                p.key = key; p.fighter = 28; p.priv = h.priv; p.namers = h.namers; p.containers = h.containers; p.shapes = h.shapes; p.served = h.served;
+                if (leaves) for (auto& [l, at] : h.copy_of) if (vfx_mods::kind_of(l) == vfx_mods::kFighterEfx) p.leaves[l] = h.files[at].second;
+                return p;
+            };
+            const vfx_mods::MergePart pm = part_of(KM, hm, false), pc = part_of(KC, hc, true);
+            std::vector<std::pair<std::string, std::vector<uint8_t>>> files;
+            vfx_mods::Slot v;
+            vfx_mods::MergePart both;
+            const bool ok = vfx_mods::combine_slots(pm, pc, {}, files, v, both);
+            auto in_slot = [](const std::string& ref, const std::string& key) { std::string o; vfx_mods::private_ref(ref, key, o); return o; };
+            auto at = [&](const std::string& ref, const char* ver) { return vfx_mods::natives_of(in_slot(ref, v.key), ver); };
+            std::map<std::string, std::vector<uint8_t>> by(files.begin(), files.end());
+            check(ok && hm.ok && hc.ok && v.with_fighter == KM && v.with_common == KC && v.fighter == 28 && both.key == v.key, "a mod with a colour: one more slot");
+            check(by[at(E1, "3474371")] == cat({ { 51 }, u16(in_slot(T1, KM)) }), "... the coloured effect that shows the mod's picture: once more, with that picture");
+            check(!by.count(at(E2, "3474371")) && !by.count(at(EN, "3474371")) && !by.count(at(T1, "241101895")), "... an effect only one of them changes: its own copy serves");
+            check(by[at(C2, "2")] == usr(kCont, { in_slot(P1, v.key), in_slot(P2, KC), in_slot(PN, KM) }) ||
+                      by[at(C2, "2")] == usr(kCont, { in_slot(P1, v.key), in_slot(P2, v.key), in_slot(PN, KM) }),
+                  "... the mod's container names the pair's, the colour's and the mod's prefabs");
+            check(v.containers.size() == 2 && v.shapes.size() == 2 && by.count(at(C1, "2")), "... both containers, with their shapes");
+            std::string shape;
+            for (size_t i = 0; i < v.containers.size(); ++i) if (v.containers[i].find("=" + C2) != std::string::npos) shape = v.shapes[i];
+            check(!shape.empty() && shape.substr(0, shape.find('=')) == vfx_mods::rsz_shape(by[at(C2, "2")]), "... a container's shape is its copy's");
+            vfx_mods::MergePart cp;
+            cp.key = K; cp.priv = x.priv;
+            vfx_mods::Slot w;
+            std::vector<std::pair<std::string, std::vector<uint8_t>>> f2;
+            check(vfx_mods::merge_slots(both, cp, f2, w) && w.with_fighter == v.key &&
+                      std::any_of(f2.begin(), f2.end(), [&](auto& e) { return e.first == vfx_mods::natives_of(in_slot(P1, w.key), "17") &&
+                                  e.second == cat({ { 7 }, u16(in_slot(E1, v.key)), u16(in_slot(ED, K)) }); }),
+                  "... and with a common mod: the pair's prefab once more, naming the three");
+            {   // P2 is the colour's alone, but it names the common ED and the mod's C2 names it: copied too, for the common mod to reach it
+                std::set<std::string> cm;
+                for (auto& [l, pr] : x.priv) cm.insert(l);
+                std::vector<std::pair<std::string, std::vector<uint8_t>>> f3, f4;
+                vfx_mods::Slot v3, w3;
+                vfx_mods::MergePart b3;
+                const bool ok3 = vfx_mods::combine_slots(pm, pc, cm, f3, v3, b3) && vfx_mods::merge_slots(b3, cp, f4, w3);
+                std::map<std::string, std::vector<uint8_t>> by3(f4.begin(), f4.end());
+                check(ok3 && by3[vfx_mods::natives_of(in_slot(P2, w3.key), "17")] == cat({ { 8 }, u16(in_slot(E2, KC)), u16(in_slot(ED, K)) }) &&
+                          by3[vfx_mods::natives_of(in_slot(C2, w3.key), "2")] == usr(kCont, { in_slot(P1, w3.key), in_slot(P2, w3.key), in_slot(PN, KM) }),
+                      "... a prefab of the colour's alone under the mod's container: the common mod reaches it");
+            }
+            vfx_mods::MergePart none = pm;
+            none.priv.clear(); none.namers.clear(); none.containers.clear(); none.served.clear();
+            check(!vfx_mods::combine_slots(none, pc, {}, files, v, both), "... nothing in both: no slot");
+            G(E1, cat({ { 1 }, u16(T1), u16(SM) }));
+            G(E2, cat({ { 2 }, u16(T2), u16(MAT1) }));
+            G(P2, cat({ { 8 }, u16(E2) }));
         }
         G(P1, cat({ { 7 }, u16(E1) }));
     }
@@ -3217,6 +3354,7 @@ int wmain(int argc, wchar_t** argv) {
         test_pictures();
         test_titles();
         test_ui();
+        test_huds();
         test_pic_cache();
         test_title_fill();
         test_title_sounds();
@@ -3268,35 +3406,6 @@ int wmain(int argc, wchar_t** argv) {
         std::ofstream(argv[3], std::ios::binary).write(reinterpret_cast<const char*>(d.data()), std::streamsize(d.size()));
         printf("%zu\n", n);
         return 0;
-    }
-    if (argc >= 3 && wcscmp(argv[1], L"--early-load") == 0) {   // (this exe has no path_to_hash: the attempt is what the log tells)
-        slog_open(argv[2]);
-        static std::vector<StageVariant> vars;
-        stage_loader_run(argv[2], vars);
-        const StageVariant* tile = nullptr;
-        for (auto& v : vars) if (v.tile) { tile = &v; break; }
-        if (!tile) { printf("no tile in this folder\n"); return 2; }
-        const std::wstring dir = argv[2];
-        auto tried = [&] {
-            std::ifstream in(dir + L"\\SF6_StageSlots.log", std::ios::binary);
-            const std::string log((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-            return log.find("the hook goes in now") != std::string::npos;
-        };
-        const std::string chosen = "{ \"selected\": { \"" + std::to_string(tile->stage_id) + "\": \"" + tile->key + "\" } }";
-        std::ofstream(dir + L"\\reframework\\data\\SF6_StageSlots_Data\\state.json") << "{ \"selected\": {} }";   // left on another menu's choice
-        stage_slots_start(argv[2], &vars);
-        Sleep(300);
-        stage_slots_apply(chosen.c_str());
-        Sleep(200);
-        const bool waits = !tried();
-        stage_slots_apply("{ \"selected\": {} }");
-        stage_slots_mark("decision: training");                 // as the plugin does when Training's stage loads...
-        const bool nothing_chosen = !tried();
-        stage_slots_apply(chosen.c_str());                      // ...then its choice, served at once
-        const bool now = tried();
-        printf("waits before a stage loads: %s; nothing chosen, nothing hooked: %s; hooked as the stage loads: %s\n", waits ? "ok" : "FAILED",
-               nothing_chosen ? "ok" : "FAILED", now ? "ok" : "FAILED");
-        return waits && nothing_chosen && now ? 0 : 1;
     }
     if (argc < 2) { fprintf(stderr, "usage: stagetest <fake game dir> | stagetest --selftest | stagetest --make-base <out.pak> <path>...\n"); return 2; }
     slog_open(argv[1]);

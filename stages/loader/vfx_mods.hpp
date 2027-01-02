@@ -52,6 +52,11 @@
 // mod's Drive Impact never showed. For each pair, the few prefabs and containers of the fighter's slot that name a file of the common
 // slot, once more, naming both slots' copies. One line per pair that needs one: "key\tfighter slot's key\tcommon slot's key\t
 // containers\tshapes\n". A common effect that both change stays the fighter's slot's.
+//
+// The same list holds (2/1/2027) a fighter's mod and his VFX colour chosen together: "key\tthe mod's slot\tthe colour slot\t...". A
+// container names one copy of each effect, and the two slots each have their own: with a colour on, a mod that adds an aura was not
+// seen. combine_slots: the files both slots hold a copy of, once more, naming the mod's copy where the mod has the file, else the
+// colour's. What only one of the two holds stays that slot's. A combined slot is merged with each common slot like any fighter's.
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -140,8 +145,6 @@ struct ModIndex {
     std::set<std::string> backwards;                   // its UV sequences whose picture is drawn backwards (find_backwards)
     bool common_stays = false;                         // a file of the common effects is never copied for naming a private one: the colour
                                                        // slots' grey pictures are the Drive's and the hit sparks' too, which Drive Colors paints
-    bool plain_words = false;                          // no flipped copies of a common effect's words (vfx_words.hpp): the Color Mod chooses
-                                                       // between the two, and an outfit's own effects are shown without it
 };
 // mod: natives path (lower case, with its version) -> bytes; its VFX files and resources only are kept
 ModIndex index_mod(const std::map<std::string, std::vector<uint8_t>>& mod, const ReadFn& game);
@@ -181,6 +184,7 @@ struct Chain {
     std::map<std::string, std::string> priv;                            // every private file: the game's reference -> the private one (lower case)
     std::vector<std::pair<std::string, std::vector<uint8_t>>> namers;   // its prefabs and containers: the game's reference -> the copy's bytes
     std::set<std::string> served;                                       // the mod's files served (references)
+    std::map<std::string, size_t> copy_of;                              // every private file: its place in files
     KindCount kinds[kKinds];
     size_t scenes = 0;                                                  // the fighter's costume scenes read (common slot: 0)
     size_t roots = 0, roots_common = 0;                                 // containers named (fighter's / common)
@@ -213,10 +217,17 @@ struct MergePart {
     std::map<std::string, std::string> priv;                            // Chain::priv
     std::vector<std::pair<std::string, std::vector<uint8_t>>> namers;   // Chain::namers (a fighter's slot)
     std::vector<std::string> containers, shapes;                        // Chain's (a fighter's slot)
+    std::set<std::string> served;                                       // Chain::served (a fighter's slot)
+    std::map<std::string, std::vector<uint8_t>> leaves;                 // a colour slot's efx, materials and UV sequences: reference -> the copy's bytes
 };
 // The fighter's slot `f` with the common slot `c`: the copies to add (natives path -> bytes) and the merged slot; false when none of its
 // prefabs or containers names a file of the common slot
 bool merge_slots(const MergePart& f, const MergePart& c, std::vector<std::pair<std::string, std::vector<uint8_t>>>& files, Slot& out);
+// The fighter's mod slot `m` with his colour slot `c` (see SF6VfxSlots_Merged above): the copies to add, the combined slot and what a merge
+// with a common slot needs of it; false when no file is in both (each slot's containers then do as they are). common: the files the
+// common slots hold: a prefab under a combined file that names one of them is copied too, or its merge could not reach it.
+bool combine_slots(const MergePart& m, const MergePart& c, const std::set<std::string>& common, std::vector<std::pair<std::string, std::vector<uint8_t>>>& files, Slot& out,
+                   MergePart& part);
 // One line per slot, "key\tfighter\tname\tcontainers\tshapes[\twords]\n" (SF6VfxSlots_List); the merged slots are not in it
 std::string slots_text(const std::vector<Slot>& slots);
 // The merged slots, "key\tfighter slot\tcommon slot\tcontainers\tshapes\n" (SF6VfxSlots_Merged)

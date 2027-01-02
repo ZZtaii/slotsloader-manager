@@ -107,6 +107,9 @@ struct Types {
     Method *set_color = nullptr;
     Method *crf_obj = nullptr, *crf_setup = nullptr, *pb_go = nullptr, *pb_applied = nullptr;
     Method *pcc_go = nullptr, *tr_parent = nullptr;
+    TD *cloth = nullptr;
+    Obj *t_cloth = nullptr;
+    Method *mesh_go = nullptr, *cl_get = nullptr, *cl_set = nullptr;
 };
 Types T;
 
@@ -157,6 +160,12 @@ bool types() {
     T.pb_applied = method_of(T.pb, "get_IsAppliedResource", 0);
     T.pcc_go = method_of(T.pcc, "get_GameObject", 0);          // the character select's models (not required)
     T.tr_parent = method_of(T.tr, "get_Parent", 0);
+    T.cloth = tdb->find_type("via.havok.HavokCloth");          // set_mesh: a part's Havok cloth
+    T.t_cloth = T.cloth ? api().typeof("via.havok.HavokCloth") : nullptr;
+    T.cl_get = T.cloth ? method_of(T.cloth, "get_Resource", 0) : nullptr;
+    T.cl_set = T.cloth ? method_of(T.cloth, "set_Resource", 1) : nullptr;
+    T.mesh_go = method_of(T.mesh, "get_GameObject", 0);
+    if (!T.t_cloth || !T.cl_get || !T.cl_set || !T.mesh_go) logf("rto: Havok cloth cannot be reached: a part's cloth is not set up again after a swap");
     T.ok = T.t_mesh && T.t_chain && T.t_pcc && T.get_comp && T.go_tr && T.tr_child && T.tr_next && T.tr_go && T.get_mesh
         && T.get_mat && T.set_mesh && T.set_mat && T.mesh_ready && T.mat_ready && T.mat_num && T.tex_num && T.get_tex
         && T.set_tex && T.ch_get && T.ch_set && T.ch_restart && T.set_color && T.crf_obj && T.pb_go;
@@ -521,6 +530,31 @@ void reset(Model& md) {
 void tell_once(Model& md, const std::string& line);
 Obj* comp_of(Obj* go, Obj* type) { return call_obj(T.get_comp, go, { arg_obj(type) }); }
 
+// Every mesh this module gives a part goes through here: the part's Havok cloth (same GameObject) is taken off before
+// and given back after, in the same frame. The cloth maps its bones on the mesh's joints once, when it is set up, from
+// a file the engine empties right after loading it. A mesh with another number of joints under a cloth already set up
+// makes the engine read that emptied file again: null, the game stops (report 9fcb12e3, 01/01/2027: Viper Outfit 2's
+// body, exe+0x7d88c40). set_Resource(null) drops what was set up at once; the resource given back is set up from the
+// start on the mesh now worn, as when the game loads the outfit.
+void set_mesh(Obj* mesh, Obj* holder) {
+    Obj* cloth = nullptr;
+    Obj* res = nullptr;
+    if (T.t_cloth && T.cl_get && T.cl_set && T.mesh_go) {
+        if (Obj* go = call_obj(T.mesh_go, mesh)) cloth = comp_of(go, T.t_cloth);
+        if (cloth) res = call_obj(T.cl_get, cloth);
+    }
+    if (res) {
+        res->add_ref();                              // its holder keeps the file loaded while the cloth has none
+        call(T.cl_set, cloth, { arg_obj(nullptr) });
+    }
+    call(T.set_mesh, mesh, { arg_obj(holder) });
+    if (res) {
+        call(T.cl_set, cloth, { arg_obj(res) });
+        logf("rto: cloth %s set up again on the new mesh", short_path(holder_path(res)).c_str());
+        res->release();
+    }
+}
+
 void visit(Model& md, Obj* go) {
     if (!go) return;
     Obj* m = comp_of(go, T.t_mesh);
@@ -780,7 +814,7 @@ bool drawable(Obj* mesh, bool m, bool t) {
 // loader checked that the chain set first names no joint that goes away with the mesh it replaces.
 void put_unit(Obj* mesh, Obj* chain, Res* m, Res* t, Res* c) {
     if (c) { call(T.ch_set, chain, { arg_obj(c->holder) }); call(T.ch_restart, chain); }
-    if (m) call(T.set_mesh, mesh, { arg_obj(m->holder) });
+    if (m) set_mesh(mesh, m->holder);
     if (t) call(T.set_mat, mesh, { arg_obj(t->holder) });
     if (c) call(T.ch_restart, chain);
 }
@@ -965,7 +999,10 @@ void pass(Model& md) {
         const bool ok = v.mesh ? ret_bool(T.mesh_ready, v.c) : (ret_bool(T.mat_ready, v.c) && ret_u32(T.mat_num, v.c) > 0);
         if (ok) continue;
         auto it = g_res.find(v.prev);
-        if (it != g_res.end() && it->second.holder) call(v.mesh ? T.set_mesh : T.set_mat, v.c, { arg_obj(it->second.holder) });
+        if (it != g_res.end() && it->second.holder) {
+            if (v.mesh) set_mesh(v.c, it->second.holder);
+            else call(T.set_mat, v.c, { arg_obj(it->second.holder) });
+        }
         wrote(md, "put back " + short_path(v.prev));
         backoff(v.path);
         logf("rto: %s %s not ready a frame later, back to %s", md.name, short_path(v.path).c_str(), short_path(v.prev).c_str());
@@ -1077,14 +1114,14 @@ void pass(Model& md) {
                  need_t ? short_path(wt).c_str() : "", short_path(wc).c_str(), joints_at(g_m, s, pm), joints_at(g_m, s, wm));
             continue;
         }
-        if (need_m) call(T.set_mesh, mc.c, { arg_obj(rm->holder) });
+        if (need_m) set_mesh(mc.c, rm->holder);
         if (need_t) call(T.set_mat, mc.c, { arg_obj(rt->holder) });
         const bool ok = (!need_m || ret_bool(T.mesh_ready, mc.c)) && (!need_t || (ret_bool(T.mat_ready, mc.c) && ret_u32(T.mat_num, mc.c) > 0));
         if (!ok) {
             // Put back in the same frame. A material set again comes with its file's colours, not the ones SetColor
             // wrote: without a recolour the part stays black (20/10, Ryu Aloha C2's body on its first pick)
             if (need_t) call(T.set_mat, mc.c, { arg_obj(back_t->holder) });
-            if (need_m) call(T.set_mesh, mc.c, { arg_obj(back_m->holder) });
+            if (need_m) set_mesh(mc.c, back_m->holder);
             if (need_m) backoff(wm);
             if (need_t) backoff(wt);
             wrote(md, mc.go + " put back at once");

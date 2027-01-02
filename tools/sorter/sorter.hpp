@@ -9,10 +9,10 @@
 
 #include "texts.hpp"
 
-enum class Category { Unknown, Costume, Stage, UIPack, TitlePack, Colours, Music, Sound, Vfx };
+enum class Category { Unknown, Costume, Stage, UIPack, TitlePack, Colours, Music, Sound, Vfx, Hud };
 enum class ItemKind { Missing, Folder, Archive, Pak, ColourFile, Audio, Other };
 
-const char* category_key(Category c);          // "costume", "stage", "ui_pack", "title_pack", "colours", "music", "unknown"
+const char* category_key(Category c);          // "costume", "stage", "ui_pack", "battle_hud", "title_pack", "colours", "music", "unknown"
 TextId category_text(Category c);
 
 struct Classification {

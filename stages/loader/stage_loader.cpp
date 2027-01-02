@@ -639,11 +639,10 @@ bool load_table(const std::wstring& path, std::string& fingerprint, size_t& pak_
             if (f.size() >= 14) v.look_of = f[13];
             by_key[v.key] = out.size();
             out.push_back(v);
-        } else if ((f[0] == "R" || f[0] == "B" || f[0] == "O") && f.size() >= 4) {
+        } else if ((f[0] == "R" || f[0] == "B") && f.size() >= 4) {
             auto it = by_key.find(f[1]);
             if (it == by_key.end()) continue;
-            StageVariant& v = out[it->second];
-            auto& list = f[0] == "R" ? v.redirects : f[0] == "O" ? v.originals : v.borrowed;
+            auto& list = f[0] == "R" ? out[it->second].redirects : out[it->second].borrowed;
             list.push_back({ strtoull(f[2].c_str(), nullptr, 16), strtoull(f[3].c_str(), nullptr, 16) });
         } else if (f[0] == "L" && f.size() >= 3) {
             roots.push_back({ strtoull(f[1].c_str(), nullptr, 16), (uint32_t)strtoul(f[2].c_str(), nullptr, 10) });
@@ -667,7 +666,6 @@ bool save_table(const std::wstring& data_dir, const std::string& fingerprint, si
                tsv_clean(v.reason_auto) + "\t" + tsv_clean(v.banner) + "\t" + v.look_of + "\n";
         for (auto& r : v.redirects) tsv += "R\t" + v.key + "\t" + hex16(r.first) + "\t" + hex16(r.second) + "\n";
         for (auto& r : v.borrowed) tsv += "B\t" + v.key + "\t" + hex16(r.first) + "\t" + hex16(r.second) + "\n";
-        for (auto& r : v.originals) tsv += "O\t" + v.key + "\t" + hex16(r.first) + "\t" + hex16(r.second) + "\n";
     }
     return write_text(data_dir + L"\\loader\\variants.tsv", tsv);
 }
@@ -1656,18 +1654,21 @@ UIScan scan_ui(const std::wstring& game_dir) {
         f.path = o.rel;
         f.info = ui_slots::parse_modinfo(o.modinfo);
         if (f.info.name.empty()) f.info.name = ui_slots::to_utf8(o.name);   // no modinfo: the folder's or the archive's name
-        for (auto& file : o.files) f.files.push_back(file.hash);
+        for (auto& file : o.files) {
+            f.files.push_back(file.hash);
+            ui_slots::hud_look(f.hud, file.path);
+        }
         found.push_back(std::move(f));
     }
     std::vector<std::string> notes;
-    u.packs = ui_slots::build_packs(found, &notes);
+    u.packs = ui_slots::build_all(found, &notes);
     for (auto& s : notes) slog("  ui_mods: %s", s.c_str());
 
     std::vector<uint8_t> data;
     const bool have_settings = read_file(game_dir + L"\\reframework\\data\\SF6_CostumeSlots_data\\settings.json", data);
     for (auto& p : u.packs)                                // the fighter folders of each node's files: what "<id>@<fid>" may name
         for (auto& nd : p.nodes) {
-            if (nd.title) continue;
+            if (nd.title || p.hud) continue;
             std::set<std::string> fids;
             for (auto& file : u.opts[nd.found].files) {
                 const std::string fid = ui_slots::fighter_of_path(file.path);
@@ -1692,6 +1693,8 @@ UIScan scan_ui(const std::wstring& game_dir) {
         if (s.dir) fingerprint_dir(s.path, "ui_mods/" + n, u.fingerprint);
         else u.fingerprint += "ui_mods/" + n + "|" + std::to_string(s.size) + "|" + std::to_string(s.mtime) + "\n";
     }
+    for (auto& p : u.packs)                                // only with a battle HUD: every other pak stays up to date
+        if (p.hud) u.fingerprint += "hud-4|" + p.key + "|" + std::to_string(p.hud) + "\n";
     for (auto& [key, ids] : u.applied) {
         u.fingerprint += "ticked|" + key;
         for (auto& id : ids) u.fingerprint += "|" + id;
@@ -1700,6 +1703,11 @@ UIScan scan_ui(const std::wstring& game_dir) {
 
     std::string names;
     for (auto& p : u.packs) {
+        if (p.hud) {
+            names += (names.empty() ? "\"" : ", \"") + p.name + "\" (a battle HUD, " + std::to_string(p.nodes.size()) + " part(s), on the game's HUD " +
+                     std::to_string(p.hud) + ")";
+            continue;
+        }
         size_t options = 0, one = 0, groups = 0;
         std::vector<std::string> seen;
         for (auto& nd : p.nodes) {
@@ -1742,6 +1750,13 @@ void add_ui_files(UIScan& u, PakWriter& writer, const std::wstring& game_dir, si
     struct Copy { std::string src; OptFile listed; };
     std::unordered_map<uint64_t, Copy> copies;            // private hash -> what its data was read from
     std::map<uint64_t, std::string> fighter_tex;          // real hash -> path, for every fighter texture of any option
+    PakReader face_base;                                  // the game's own portraits' prefabs, for the battle HUDs' (ui_slots::hud_face)
+    std::vector<std::unique_ptr<PakReader>> face_subs;
+    const bool faces = std::any_of(u.packs.begin(), u.packs.end(), [](const ui_slots::Pack& p) { return p.hud != 0; }) &&
+                       open_game_paks(game_dir, face_base, face_subs);
+    size_t n_faces = 0;
+    struct Screens { std::map<std::string, std::vector<uint8_t>> files; std::vector<std::string> have; };   // resource path -> data (not the pictures')
+    std::map<std::string, Screens> screens;               // a battle HUD's key -> its announcements' files (ui_slots::hud_kept)
     for (size_t pi = 0; pi < u.packs.size(); ++pi) {
         const ui_slots::Pack& p = u.packs[pi];
         for (size_t k = 0; k < p.nodes.size(); ++k) {
@@ -1764,14 +1779,39 @@ void add_ui_files(UIScan& u, PakWriter& writer, const std::wstring& game_dir, si
             ui_slots::Served s{ p.key, nd.id, nd.depth, int(k), {}, int(pi), {} };
             for (auto& f : sel.files) {
                 const uint64_t h = pak_path_hash(std::string_view(ui_slots::private_path(p.key, nd.id, f.path)));
-                const std::string fid = ui_slots::fighter_of_path(f.path);
+                const std::string fid = p.hud ? std::string() : ui_slots::fighter_of_path(f.path);   // a HUD's portraits: no choice per fighter
                 if (!fid.empty()) {
                     s.fid[f.hash] = fid;
                     if (!ui_slots::texture_resource(f.cased).empty()) fighter_tex[f.hash] = f.path;
                 }
                 Copy c{ "ui:" + nd.id + ":" + f.path, OptFile{ f.hash, {}, 0, 0, f.path, f.file, f.cased } };
+                const std::string face = p.hud && faces ? ui_slots::hud_face(f.path) : std::string();
+                std::vector<uint8_t> face_pfb;
+                std::string face_tex;
+                if (const PakEntry* e = face.empty() ? nullptr : face_base.find(pak_path_hash(std::string_view(ui_slots::hud_face_game(face))))) {
+                    face_pfb = face_base.read(*e);
+                    face_tex = ui_slots::hud_pfb_patch(face_pfb, p.key, "face_" + face);
+                }
+                if (p.hud && ui_slots::hud_kept(f.path)) {
+                    ui_slots::HudPath at;
+                    ui_slots::hud_path(f.path, at);
+                    Screens& sc = screens[p.key];
+                    const std::string own = ui_slots::hud_own_entry(p.key, f.path);
+                    if (!ui_slots::hud_is(at.resource, ".tex")) {
+                        sc.files[at.resource] = f.data;
+                    } else if (!own.empty()) {
+                        writer.add_raw(pak_path_hash(std::string_view(own)), std::vector<uint8_t>(f.data), f.attrib, f.dsize);
+                        sc.have.push_back(at.resource);
+                    }
+                }
+                if (!face_tex.empty())
+                    writer.add_raw(pak_path_hash(std::string_view(ui_tex_entry(face_tex))), std::vector<uint8_t>(f.data), f.attrib, f.dsize);
                 writer.add_raw(h, std::move(f.data), f.attrib, f.dsize);
                 writer.note_source(c.src);
+                if (!face_tex.empty()) {
+                    writer.add_uncompressed(pak_path_hash(std::string_view("natives/stm/" + ui_slots::hud_face_pfb(p.key, face) + ".17")), std::move(face_pfb));
+                    ++n_faces;
+                }
                 copies[h] = std::move(c);
                 s.files.push_back({ f.hash, h });
                 ++n_private;
@@ -1781,6 +1821,46 @@ void add_ui_files(UIScan& u, PakWriter& writer, const std::wstring& game_dir, si
         }
     }
     const double ms_private = since(t_start);
+    if (faces) slog("  ui_mods: battle HUDs: %zu portrait(s) with a prefab of their own", n_faces);
+    for (auto& [key, sc] : screens) {
+        // the mod's own file, else the game's
+        auto file = [&](const std::string& resource, const std::string& version, bool& mods) {
+            auto it = sc.files.find(resource);
+            mods = it != sc.files.end();
+            if (mods) return it->second;
+            const PakEntry* e = faces ? face_base.find(pak_path_hash(std::string_view("natives/stm/" + resource + version))) : nullptr;
+            return e ? face_base.read(*e) : std::vector<uint8_t>();
+        };
+        std::map<std::string, std::vector<uint8_t>> made;
+        std::vector<std::string> links;
+        for (int n = 30201; n <= 30219; ++n) {
+            const std::string id = "ui" + std::to_string(n);
+            bool mods = false;
+            std::vector<uint8_t> gui = file(std::string(ui_slots::kHudScreens) + id + "/" + id + ".gui", ".530035", mods);
+            if (gui.empty()) continue;
+            for (auto& l : ui_slots::hud_screen_links(gui)) if (std::find(links.begin(), links.end(), l) == links.end()) links.push_back(l);
+            made[id] = std::move(gui);
+        }
+        const std::vector<std::string> pictures = sc.have;
+        for (auto& l : links) {
+            bool mods = false;
+            const std::string version = ui_slots::hud_is(l, ".uvs") ? ".7" : ".31";
+            std::vector<uint8_t> data = file(l, version, mods);
+            const std::string own = ui_slots::hud_own(key, l);
+            if (data.empty() || own.empty() || (ui_slots::hud_screen_patch(data, key, pictures) == 0 && !mods)) continue;
+            writer.add_uncompressed(pak_path_hash(std::string_view("natives/stm/" + own + version)), std::move(data));
+            sc.have.push_back(l);
+        }
+        std::string names;
+        for (auto& [id, gui] : made) {
+            const bool mods = sc.files.count(std::string(ui_slots::kHudScreens) + id + "/" + id + ".gui") != 0;
+            if (ui_slots::hud_screen_patch(gui, key, sc.have) == 0 && !mods) continue;
+            writer.add_uncompressed(pak_path_hash(std::string_view(ui_slots::hud_screen_entry(key, id))), std::move(gui));
+            names += " " + id;
+        }
+        slog("  ui_mods: battle HUD %s: announcements of its own:%s (%zu picture(s), %zu material(s) and sheet(s))", key.c_str(),
+             names.empty() ? " none" : names.c_str(), pictures.size(), sc.have.size() - pictures.size());
+    }
     const ui_slots::HashMap written = ui_slots::winners(served, u.applied);
     for (auto& [real, h] : written) {
         const Copy& c = copies[h];
@@ -1832,10 +1912,35 @@ void add_ui_files(UIScan& u, PakWriter& writer, const std::wstring& game_dir, si
          n_real, n_game, n_fighter, ms_private, ms_read, ms_check, since(t_game));
 }
 
+// The battle HUDs' thumbnails: the game's own prefabs of its default HUD's (small, large), naming the mod's picture (`tex`, its first
+// part's). The registry says "" for a HUD without them: the plugin shows the thumbnail of the HUD it stands in for.
+std::string hud_thumb_entry(const std::string& key, bool large) { return "natives/stm/" + ui_slots::hud_thumb(key, large) + ".17"; }
+void add_hud_thumbs(const std::map<std::string, std::vector<uint8_t>>& pictures, PakWriter& writer, const std::wstring& game_dir) {
+    if (pictures.empty()) return;
+    PakReader base;
+    std::vector<std::unique_ptr<PakReader>> subs;
+    if (!open_game_paks(game_dir, base, subs)) { slog("  ui_mods: re_chunk_000.pak not readable: the battle HUDs without thumbnails"); return; }
+    for (auto& [key, tex] : pictures) {
+        std::vector<uint8_t> pfb[2];
+        std::string picture[2];
+        for (int large = 0; large < 2; ++large) {
+            const PakEntry* e = base.find(pak_path_hash(std::string_view(std::string("natives/stm/product/gui/data/hudvariant/thumbnail/prefab/battlehud_") +
+                                                                         (large ? "l" : "s") + "_01_im.pfb.17")));
+            if (e) pfb[large] = base.read(*e);
+            if (!pfb[large].empty()) picture[large] = ui_slots::hud_pfb_patch(pfb[large], key, "hud");
+        }
+        if (picture[0].empty() || picture[1].empty()) { slog("  ui_mods: %s: no thumbnail (the game's own not found, or not as expected)", key.c_str()); continue; }
+        for (int large = 0; large < 2; ++large) {
+            if (large == 0 || picture[1] != picture[0]) writer.add_uncompressed(pak_path_hash(std::string_view(ui_tex_entry(picture[large]))), tex);
+            writer.add_uncompressed(pak_path_hash(std::string_view(hud_thumb_entry(key, large != 0))), std::move(pfb[large]));
+        }
+    }
+}
+
 // Every node's picture (its modinfo screenshot, else the first image of its folder) at 1920x1080 like a title pack's, and the
 // pack's: the first of its nodes that has one (the root's when it has one). Identical pictures are stored once (the writer
 // compares contents). Past UI_PICTURES_BUDGET the others are left out (the registry says so: preview "").
-size_t add_ui_previews(UIScan& u, PakWriter& writer) {
+size_t add_ui_previews(UIScan& u, PakWriter& writer, const std::wstring& game_dir) {
     size_t n = 0;
     uint64_t bytes = 0;
     const auto t_start = std::chrono::steady_clock::now();
@@ -1846,6 +1951,11 @@ size_t add_ui_previews(UIScan& u, PakWriter& writer) {
                  std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count());
         }
     } done{ n, g_pic_ui, t_start };
+    std::map<std::string, std::vector<uint8_t>> huds;      // a battle HUD's key -> its picture
+    struct Thumbs {                                        // written whichever way the function ends
+        std::map<std::string, std::vector<uint8_t>>& h; PakWriter& w; const std::wstring& g;
+        ~Thumbs() { add_hud_thumbs(h, w, g); }
+    } thumbs{ huds, writer, game_dir };
     for (auto& p : u.packs) {
         bool pack_done = false;
         for (auto& nd : p.nodes) {
@@ -1863,7 +1973,9 @@ size_t add_ui_previews(UIScan& u, PakWriter& writer) {
             }
             bytes += tex.size();
             if (!pack_done) writer.add_uncompressed(pak_path_hash(std::string_view(ui_tex_entry(ui_slots::pack_preview(p.key)))), tex);
+            if (p.hud && !pack_done) huds[p.key] = tex;
             pack_done = true;
+            if (p.hud) break;                              // one picture: a HUD is one entry
             writer.add_uncompressed(pak_path_hash(std::string_view(ui_tex_entry(ui_slots::node_preview(p.key, nd.id)))), std::move(tex));
             ++n;
         }
@@ -1891,6 +2003,9 @@ void make_ui_tables(UIScan& u, const std::wstring& pak_path) {
     for (size_t pi = 0; pi < u.packs.size(); ++pi) {
         ui_slots::Pack& p = u.packs[pi];
         p.picture = has(ui_tex_entry(ui_slots::pack_preview(p.key)));
+        p.thumbs = p.hud && has(hud_thumb_entry(p.key, false)) && has(hud_thumb_entry(p.key, true));
+        for (int n = 30201; p.hud && n <= 30219; ++n)
+            if (has(ui_slots::hud_screen_entry(p.key, "ui" + std::to_string(n)))) p.screens.push_back("ui" + std::to_string(n));
         for (size_t k = 0; k < p.nodes.size(); ++k) {
             ui_slots::Node& nd = p.nodes[k];
             nd.preview = has(ui_tex_entry(ui_slots::node_preview(p.key, nd.id)));
@@ -1901,7 +2016,16 @@ void make_ui_tables(UIScan& u, const std::wstring& pak_path) {
             for (auto& file : u.opts[nd.found].files) {
                 const uint64_t h = pak_path_hash(std::string_view(ui_slots::private_path(p.key, nd.id, file.path)));
                 if (!held.count(h)) continue;
+                if (p.hud) {
+                    if (ui_slots::hud_kept(file.path)) continue;   // the plugin gives the screen (Pack::screens)
+                    const std::string face = ui_slots::hud_face(file.path);
+                    if (!face.empty() && has("natives/stm/" + ui_slots::hud_face_pfb(p.key, face) + ".17")) {
+                        p.faces.push_back(face);           // the plugin hands it over: the real file stays the game's
+                        continue;
+                    }
+                }
                 s.files.push_back({ file.hash, h });
+                if (p.hud) continue;                       // served while a fight is loaded with it: nothing on screen is changed for it
                 listed[file.hash] = &file;
                 const std::string fid = ui_slots::fighter_of_path(file.path);
                 if (!fid.empty()) {
@@ -2114,8 +2238,9 @@ SoundScan scan_sounds(const std::wstring& game_dir) {
 // is built from the game's own files, so a game update rebuilds it too.
 // 3 (18/12): every VFX file of a mod, common slots, shapes; 4 (19/12): colour slots; 5 (20/12): the resources a mod's effects name
 // outside the VFX folder, the colour slots' reflection maps in grey; 9 (22/12): a mod's textures of before 241101895, the flipped copies
-// of a common effect's words, the merged slots (a fighter's slot with a common one), a 7th and an 8th column
-const char* VFX_FORMAT_VERSION = "vfxmods-9";
+// of a common effect's words, the merged slots (a fighter's slot with a common one), a 7th and an 8th column; 10, 11 (2/1/2027): the
+// combined slots (a fighter's mod with his colour)
+const char* VFX_FORMAT_VERSION = "vfxmods-11";
 SoundScan scan_vfx(const std::wstring& game_dir) {
     SoundScan s = scan_mod_folder(game_dir, L"vfx_mods", "vfx_mods", [](const std::string& p) { return vfx_mods::is_vfx_path(p) || vfx_mods::is_resource_path(p); },
                                   vfx_mods::is_vfx_path, VFX_FORMAT_VERSION);
@@ -2455,6 +2580,36 @@ void add_vfx_files(const SoundScan& s, PakWriter& writer, const std::wstring& ga
     };
     vfx_mods::GameCache cache;                                  // the game's files read once for every slot of the pass
     std::vector<vfx_mods::MergePart> fighters_parts, common_parts;   // what the merged slots are made from
+    std::vector<size_t> mod_parts;                              // the mods' slots in fighters_parts (the colours come after every mod)
+    std::vector<vfx_mods::Slot> combined;                       // a mod's slot with a colour of the same fighter's
+    size_t combined_files = 0;
+    uint64_t combined_bytes = 0;
+    auto combine = [&](size_t colour_part) {
+        std::set<std::string> common;                           // what the common slots hold (every mod is read before the colours)
+        for (const vfx_mods::MergePart& cp : common_parts) for (auto& [l, pr] : cp.priv) common.insert(l);
+        for (const size_t i : mod_parts) {
+            if (fighters_parts[i].fighter != fighters_parts[colour_part].fighter) continue;
+            std::vector<std::pair<std::string, std::vector<uint8_t>>> made;
+            vfx_mods::Slot v;
+            vfx_mods::MergePart part;
+            if (!vfx_mods::combine_slots(fighters_parts[i], fighters_parts[colour_part], common, made, v, part)) continue;
+            size_t effects = 0;
+            for (auto& [path, data] : made) {
+                const uint64_t h = pak_path_hash(std::string_view(path));
+                if (writer.find(h)) { slog("  vfx_mods: %s is in the pak already: left out", path.c_str()); continue; }
+                effects += path.find(".efx.") != std::string::npos;
+                combined_bytes += data.size();
+                writer.add_uncompressed(h, data);
+                ++n_files;
+                ++combined_files;
+            }
+            slog("  vfx_mods: slot %s with colour %s: %s, %zu container(s), %zu file(s) (%zu effect(s))", v.with_fighter.c_str(), v.with_common.c_str(),
+                 v.key.c_str(), v.containers.size(), made.size(), effects);
+            combined.push_back(std::move(v));
+            fighters_parts.push_back(std::move(part));           // merged with each common slot like any other
+        }
+        fighters_parts[colour_part].leaves.clear();
+    };
     const auto t_pass = std::chrono::steady_clock::now();
     // The slots of one mod (its rel: the slot keys), from its VFX files (natives path, lower case -> bytes)
     auto add_slots = [&](const std::string& rel, const std::string& shown, const std::map<std::string, std::vector<uint8_t>>& files,
@@ -2504,8 +2659,17 @@ void add_vfx_files(const SoundScan& s, PakWriter& writer, const std::wstring& ga
                 part.key = key;
                 part.fighter = fighter;
                 part.priv = c.priv;
-                if (fighter) { part.namers = c.namers; part.containers = c.containers; part.shapes = c.shapes; }
-                (fighter ? fighters_parts : common_parts).push_back(std::move(part));
+                if (fighter) { part.namers = c.namers; part.containers = c.containers; part.shapes = c.shapes; part.served = c.served; }
+                const bool with_mod = colour && std::any_of(mod_parts.begin(), mod_parts.end(), [&](size_t i) { return fighters_parts[i].fighter == fighter; });
+                if (with_mod)                                    // combined below: its effects' copies, for those that name a file of the mod's
+                    for (auto& [l, at] : c.copy_of) {
+                        const vfx_mods::Kind k = vfx_mods::kind_of(l);
+                        if (k == vfx_mods::kFighterEfx || k == vfx_mods::kOtherEfx || k == vfx_mods::kMaterial || k == vfx_mods::kUvs) part.leaves[l] = c.files[at].second;
+                    }
+                std::vector<vfx_mods::MergePart>& parts = fighter ? fighters_parts : common_parts;
+                parts.push_back(std::move(part));
+                if (fighter && !colour) mod_parts.push_back(parts.size() - 1);
+                if (with_mod) combine(parts.size() - 1);
             }
             std::string kinds;
             for (int k = 0; k < vfx_mods::kKinds; ++k) {
@@ -2610,8 +2774,13 @@ void add_vfx_files(const SoundScan& s, PakWriter& writer, const std::wstring& ga
             add_slots(vfx_colour::slot_rel(t.fighter, p), shown, page[p - 1], t.fighter);
         }
     }
-    // The merged slots: every fighter's slot with every common one, the few files that name both
+    // The combined slots before the merged ones, which name them
     const size_t alone = g_vfx_built.size();
+    const size_t n_combined = combined.size();
+    for (vfx_mods::Slot& v : combined) g_vfx_built.push_back(std::move(v));
+    if (n_combined)
+        slog("  vfx_mods: %zu combined slot(s) (a mod with a VFX colour), %zu file(s), %.1f MB", n_combined, combined_files, double(combined_bytes) / 1048576.0);
+    // The merged slots: every fighter's slot with every common one, the few files that name both
     size_t merged_files = 0;
     uint64_t merged_bytes = 0;
     for (const auto& cp : common_parts)
@@ -2630,7 +2799,7 @@ void add_vfx_files(const SoundScan& s, PakWriter& writer, const std::wstring& ga
             g_vfx_built.push_back(std::move(v));
         }
     if (!common_parts.empty())
-        slog("  vfx_mods: %zu merged slot(s) (%zu fighters' x %zu common), %zu file(s), %.1f MB", g_vfx_built.size() - alone, fighters_parts.size(),
+        slog("  vfx_mods: %zu merged slot(s) (%zu fighters' x %zu common), %zu file(s), %.1f MB", g_vfx_built.size() - alone - n_combined, fighters_parts.size(),
              common_parts.size(), merged_files, double(merged_bytes) / 1048576.0);
     slog("  vfx_mods: %zu slot(s), %zu game file(s) read, %.0f ms", alone, cache.reads,
          std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t_pass).count());
@@ -2716,88 +2885,7 @@ void make_vfx_tables(const std::wstring& pak_path, const std::wstring& slots_pat
         g_vfx.push_back(std::move(v));
     }
     slog("vfx slots: %zu%s%s", g_vfx.size() - merged, names.empty() ? "" : ": ", names.c_str());
-    if (merged) slog("vfx slots: %zu merged (a fighter's with a common one)", merged);
-}
-
-// ---------------------------------------------------------------------------------------------
-// The game's own stage files under a replacement (30/12/2026)
-// ---------------------------------------------------------------------------------------------
-
-// A mod installed over a stage (a patch pak, loose files) also shows in every extra stage made on it, where that one brings no file
-// of its own: Dotonbori at Night and Mass Effect Coast bring the Training Room's mesh and lights, not its scene, so another arena
-// over the Training Room put its scene, props and music in them.
-// Stage code (lower case) -> the vanilla hashes a mod has replaced, sorted. Left out: the menus' pictures (never served), the
-// cameras (a camera mod changes every stage's on purpose), and a stage whose sound alone is replaced (a music mod, wanted
-// everywhere).
-std::map<std::string, std::vector<uint64_t>> replaced_stage_files(const std::wstring& game_dir, const std::vector<PatchPak>& paks,
-                                                                  const std::unordered_map<uint64_t, std::string>& index,
-                                                                  const std::unordered_map<uint64_t, std::string>& paths) {
-    std::unordered_set<uint64_t> in_paks;
-    for (auto& p : paks) {
-        if (p.kind != PakKind::Mod) continue;
-        FILE* f = nullptr;
-        if (_wfopen_s(&f, lp(p.path).c_str(), L"rb") != 0 || !f) continue;
-        std::vector<KpkaEntry> idx;
-        if (kpka_index(f, idx)) for (auto& e : idx) if (index.count(e.hash)) in_paks.insert(e.hash);
-        fclose(f);
-    }
-    std::unordered_map<std::string, bool> dirs;                // a folder that is not there is asked for once
-    auto loose = [&](const std::string& path) {
-        const std::string dir = path.substr(0, path.find_last_of('/'));
-        auto d = dirs.find(dir);
-        if (d == dirs.end()) d = dirs.emplace(dir, GetFileAttributesW(lp(game_dir + L"\\" + widen(dir)).c_str()) != INVALID_FILE_ATTRIBUTES).first;
-        return d->second && file_exists(game_dir + L"\\" + widen(path));
-    };
-    std::map<std::string, std::vector<uint64_t>> out;
-    std::set<std::string> more_than_sound;
-    for (auto& [h, code] : index) {
-        auto p = paths.find(h);
-        if (p == paths.end()) continue;
-        const std::string& path = p->second;                   // lower case
-        if (path.compare(0, strlen(GUI_PREFIX), GUI_PREFIX) == 0 || path.find("/product/camera/") != std::string::npos) continue;
-        if (!in_paks.count(h) && !loose(path)) continue;
-        const std::string ess = lower_a(code);
-        out[ess].push_back(h);
-        if (path.find("/product/sound/") == std::string::npos) more_than_sound.insert(ess);
-    }
-    for (auto it = out.begin(); it != out.end();) {
-        if (!more_than_sound.count(it->first)) { it = out.erase(it); continue; }
-        std::sort(it->second.begin(), it->second.end());
-        ++it;
-    }
-    return out;
-}
-// For the pack's fingerprint: which files are replaced (not by what: the game's own are copied) and the game's paks' sizes (an
-// update; their dates change with every mod another manager installs). "" when nothing is
-std::string replaced_text(const std::wstring& game_dir, const std::map<std::string, std::vector<uint64_t>>& replaced) {
-    std::string t;
-    for (auto& [ess, list] : replaced) { t += "own|" + ess; for (uint64_t h : list) t += "|" + hex16(h); t += "\n"; }
-    if (t.empty()) return t;
-    for (int k = -1; k < 16; ++k) {
-        wchar_t name[64];
-        if (k < 0) wcscpy_s(name, L"re_chunk_000.pak"); else swprintf_s(name, L"re_chunk_000.pak.sub_%03d.pak", k);
-        WIN32_FILE_ATTRIBUTE_DATA fa;
-        if (GetFileAttributesExW(lp(game_dir + L"\\" + name).c_str(), GetFileExInfoStandard, &fa))
-            t += "size|" + std::to_string((uint64_t(fa.nFileSizeHigh) << 32) | fa.nFileSizeLow) + "\n";
-    }
-    return t;
-}
-// The game's own file of a hash. Turned off by a mod manager's PAK method: its row, when one alone can have held it and it is of the
-// path's type. nullptr: not known
-const PakEntry* own_entry(PakReader& base, uint64_t hash, const std::string& path) {
-    if (const PakEntry* e = base.find(hash)) return e;
-    static const std::pair<const char*, const char*> kMagic[] = { { ".scn.", "SCN" }, { ".mesh.", "MESH" }, { ".mdf2.", "MDF" }, { ".tex.", "TEX" }, { ".user.", "USR" }, { ".pfb.", "PFB" },
-                                                                  { ".sbnk.", "BKHD" }, { ".spck.", "AKPK" } };
-    const char* magic = "";
-    for (auto& [ext, m] : kMagic) if (path.find(ext) != std::string::npos) magic = m;
-    const PakEntry* one = nullptr;
-    for (const PakEntry* e : base.turned_off_candidates(hash)) {
-        const std::vector<uint8_t> head = base.read_head(*e, 4);
-        if (head.size() < 4 || memcmp(head.data(), magic, strlen(magic)) != 0) continue;
-        if (one) return nullptr;
-        one = e;
-    }
-    return one;
+    if (merged) slog("vfx slots: %zu merged (a fighter's with a common one or with his VFX colour)", merged);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -2829,14 +2917,10 @@ void run(const std::wstring& game_dir, std::vector<StageVariant>& out) {
     const SoundScan sounds = scan_sounds(game_dir);                 // reframework\sound_mods ("" without any)
     const SoundScan vfx = scan_vfx(game_dir);                       // reframework\vfx_mods ("" without any)
     const std::wstring vfx_slots_path = data_dir + L"\\loader\\vfx_slots.tsv";
-    auto paks = classify_patch_paks(game_dir);
-    // The stage index is needed for stage mods only (title or UI packs alone build without it)
-    std::unordered_map<uint64_t, std::string> index, gui_index, index_paths;
-    const bool index_ok = !sources.empty() && load_stage_index(index_path, index, gui_index, index_paths);
-    const std::map<std::string, std::vector<uint64_t>> replaced = replaced_stage_files(game_dir, paks, index, index_paths);
     const std::string fp = compute_fingerprint(sources, index_path, title.fingerprint + ui.fingerprint + music.fingerprint + suite.fingerprint +
-                                                                    sounds.fingerprint + vfx.fingerprint + replaced_text(game_dir, replaced));
+                                                                    sounds.fingerprint + vfx.fingerprint);
 
+    auto paks = classify_patch_paks(game_dir);
     int max_mod = 0;
     std::vector<PatchPak> stage_paks, stubs;   // stubs: marker-only placeholders, ours and the costume loader's
     for (auto& p : paks) {
@@ -2889,7 +2973,9 @@ void run(const std::wstring& game_dir, std::vector<StageVariant>& out) {
     const std::wstring suite_list = suite.dir + L"\\packed.txt";
     if (file_exists(suite_list) && !DeleteFileW(lp(suite_list).c_str())) slog("  WARN: %s not removed", narrow(suite_list).c_str());
 
-    if (!index_ok && !sources.empty()) {
+    // The stage index is needed for stage mods only (title or UI packs alone build without it)
+    std::unordered_map<uint64_t, std::string> index, gui_index, index_paths;
+    if (!load_stage_index(index_path, index, gui_index, index_paths) && !sources.empty()) {
         slog("ERROR: %s missing or empty: stage mods cannot be recognised", narrow(index_path).c_str());
         return;
     }
@@ -3284,37 +3370,6 @@ void run(const std::wstring& game_dir, std::vector<StageVariant>& out) {
                  own_files, mv.redirects.size());
         }
     }
-    // The game's own files under a replacement (replaced_stage_files), one copy of each for every variant of its stage
-    if (!replaced.empty() && !vars.empty()) {
-        PakReader own;
-        std::vector<std::unique_ptr<PakReader>> own_subs;
-        const bool open = open_game_paks(game_dir, own, own_subs);
-        if (!open) slog("  re_chunk_000.pak not readable: a mod installed over a stage shows in the extra stages made on it");
-        std::map<std::string, std::vector<std::pair<uint64_t, uint64_t>>> copies;
-        for (auto& [ess, list] : replaced) {
-            if (!open || std::none_of(vars.begin(), vars.end(), [&](const StageVariant& v) { return lower_a(v.ess) == ess; })) continue;
-            std::string missing;
-            for (uint64_t h : list) {
-                const std::string& path = index_paths[h];
-                const PakEntry* e = own_entry(own, h, path);
-                std::vector<uint8_t> raw;
-                if (e) { try { raw = own.read_raw(*e); } catch (const std::exception&) {} }
-                if (raw.empty()) { missing += (missing.empty() ? "" : ", ") + path.substr(path.find_last_of('/') + 1); continue; }
-                const uint64_t copy = pak_path_hash(std::string_view("natives/stm/_stageslots/_game/" + hex16(h)));
-                writer.add_raw(copy, std::move(raw), e->attributes, e->decompressed_size);
-                copies[ess].push_back({ h, copy });
-            }
-            slog("  %s: a mod replaces %zu of its files: the extra stages made on it get the game's own of the ones they don't bring%s%s", ess.c_str(),
-                 list.size(), missing.empty() ? "" : "; not found in the game's paks: ", missing.c_str());
-        }
-        for (StageVariant& v : vars) {
-            auto c = copies.find(lower_a(v.ess));
-            if (c == copies.end()) continue;
-            std::set<uint64_t> own_files;
-            for (auto& r : v.redirects) own_files.insert(r.first);
-            for (auto& r : c->second) if (!own_files.count(r.first)) v.originals.push_back(r);
-        }
-    }
     // By stage, then by name; a look right after its mod's variant, by MenuPriority (Fluffy's order: the higher first), then by
     // its folder (the archives number their options)
     {
@@ -3364,7 +3419,7 @@ void run(const std::wstring& game_dir, std::vector<StageVariant>& out) {
     if (ui.present) pic_open(g_pic_ui, game_dir + L"\\reframework\\ui_mods\\.cache\\_pictures");
     const double t_ui = ms();
     add_ui_files(ui, writer, game_dir, ui_private, ui_real, ui_game);
-    const size_t ui_pictures = add_ui_previews(ui, writer);
+    const size_t ui_pictures = add_ui_previews(ui, writer, game_dir);
     if (ui.present) slog("  ui packs: %zu private copies, %zu picture(s) (%.0f ms in all)", ui_private, ui_pictures, ms() - t_ui);
 
     // Added music (music_slots.cpp): its tracks', series' and the game tables' files at their real paths (music_mods' and the stage
