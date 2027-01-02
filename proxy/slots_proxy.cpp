@@ -90,6 +90,11 @@ extern "C" __declspec(dllexport) int SF6UISlots_Apply(const char* choices_json) 
     __try { return ui_slots_apply(choices_json); }
     __except (EXCEPTION_EXECUTE_HANDLER) { return -1; }
 }
+// The battle HUD the next fight is loaded with, "" the game's own (the plugin's hud_mods.cpp, when the game asks for a fight's HUD)
+extern "C" __declspec(dllexport) int SF6UISlots_Hud(const char* key) {
+    __try { return ui_slots_hud(key); }
+    __except (EXCEPTION_EXECUTE_HANDLER) { return -1; }
+}
 // The textures served now that the engine holds otherwise, for the plugin's swap on screen (stage_redirect.hpp)
 extern "C" __declspec(dllexport) int SF6UISlots_Overrides(char* buf, int cap) {
     __try { return ui_slots_overrides(buf, cap); }
@@ -244,7 +249,6 @@ static int build_costumes() {
         return costume_loader_run(g_dll_dir, nullptr);
     }
     __except (EXCEPTION_EXECUTE_HANDLER) {
-        costume_loader_release_lock();
         return -2;
     }
 }
@@ -361,7 +365,6 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID reserved) {
         __except (EXCEPTION_EXECUTE_HANDLER) {
             // Silently swallow: the log file (if opened) holds the diagnostics.
         }
-        costume_loader_release_lock();
         if (pak_lock) { if (!lock_timed_out) ReleaseMutex(pak_lock); CloseHandle(pak_lock); }
 
 #ifndef SLOTS_NO_STAGES

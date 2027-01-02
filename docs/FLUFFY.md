@@ -17,6 +17,8 @@ outfit slots of their own, like mods dropped in `reframework\costume_mods\`.
   game, and the game reads that copy over everything else. When two mods replace the same outfit, the
   outfit shows the one installed last. To keep the original outfit as well, do not tick the mod in
   Fluffy: put its archive in `reframework\costume_mods\<Character>\` instead.
+  The loader leaves every game file Fluffy replaced as Fluffy put it: it never writes the game's own copy back over it
+  (the log says `N left to loose game files`), whatever loads Fluffy's files (REFramework's loose file loader, FirstNatives).
 - Stage mods installed with Fluffy still replace the stage (see [stages/README.md](../stages/README.md)).
 
 ## How the loader finds your mods

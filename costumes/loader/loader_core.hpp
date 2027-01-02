@@ -8,8 +8,6 @@
 // Safe to call from DllMain(DLL_PROCESS_ATTACH): uses only kernel32+bcrypt,
 // static CRT (/MT), no LoadLibrary, no COM, no thread sync.
 int costume_loader_run(const wchar_t* game_dir, const wchar_t* base_pak_override = nullptr);
-// Linux: gives back the lock shared with the Manager when a run ended in a fault (it does so itself otherwise). Nothing on Windows.
-void costume_loader_release_lock();
 
 // After the paks lock timed out: true (and one log line) when the build must be skipped because emptied files are in the game's
 // archive caches (the build that holds the lock may still be filling or emptying them). The pak in place stays.

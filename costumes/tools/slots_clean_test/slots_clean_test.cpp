@@ -549,13 +549,15 @@ static int run_row_test(const char* build, const char* work, const char* game, c
     system(("cmd /c mklink /J \"" + old_entry + "\\natives\\link\" \"" + outside + "\" >nul 2>&1").c_str());
     check((GetFileAttributesA((old_entry + "\\natives\\link").c_str()) & FILE_ATTRIBUTE_REPARSE_POINT) != 0, "a junction made in an old cache entry");
     DeleteFileA(zip.c_str());
-    run_loader("costume");  expect_row("costume mod removed, loader run", "1M 2c 3M");
+    // the pak stays, with each character's Random outfit alone (31/12: Random needs no costume mod)
+    run_loader("costume");  expect_row("costume mod removed, loader run", "1M 2c 3M 4C");
+    expect_said("costume", "No costume mods detected: the pak holds each character's Random outfit");
     expect_said("costume", "archive cache: removed Old.zip_00000000 (archive no longer installed)");
     expect_said("costume", "archive cache: 0 in use, ");
     expect_said("costume", "not removed (error", false);
     check(!exists(old_entry) && exists(outside + "\\precious.txt"), "the old cache entry gone, the junction's target untouched");
     drop(3);
-    run_loader("costume");  expect_row("foreign 003 removed, loader run", "1M");
+    run_loader("costume");  expect_row("foreign 003 removed, loader run", "1M 2C");
     CopyFileA(mod_archive, zip.c_str(), FALSE);
     drop(2);
 

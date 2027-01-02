@@ -3,7 +3,6 @@
 #include "../src/carrier.hpp"
 
 #include <cstdio>
-#include <map>
 
 using namespace slots::carrier;
 
@@ -22,8 +21,8 @@ int main() {
     check(choose({0}) == O1, "Outfit 1 alone");
     check(choose({1, 2}) == -1, "neither Outfit 1 nor DriveTech: no carrier");
     check(choose({}) == -1, "no record: no carrier");
-    check(choose({0, 1, 4}, DT) == DT, "DriveTech set: DriveTech where the fighter has it");
-    check(choose({0, 1}, DT) == O1, "DriveTech set, no DriveTech (Arjun): Outfit 1");
+    check(choose({0, 1, 4}, true) == DT, "DriveTech set: DriveTech where the fighter has it");
+    check(choose({0, 1}, true) == O1, "DriveTech set, no DriveTech (Arjun): Outfit 1");
     check(choose({1, 4}) == DT, "no Outfit 1: DriveTech");
 
     // stale: the save still holds a former carrier (DriveTech until 1.14)
@@ -53,25 +52,12 @@ int main() {
     // ---- Wael 24/11/2026: what the account really owns is sent as it is (owned_carrier, decide, intent_of, real_choice) ----
     const Own Y = Own::Yes, N = Own::No, U = Own::Unknown;
     const std::set<int> all = {0, 1, 2, 3, 4}, arjun = {0, 1, 2};
-    check(owned_carrier(all, DT, Y) == DT, "DriveTech carrier: asked for, present and really owned");
-    check(owned_carrier(all, DT, N) == O1, "DriveTech asked for but not owned (unlock-all only): Outfit 1");
-    check(owned_carrier(all, DT, U) == O1, "DriveTech asked for, ownership not known: Outfit 1");
-    check(owned_carrier(arjun, DT, Y) == O1, "DriveTech asked for, the fighter has none (Arjun): Outfit 1");
-    check(owned_carrier(all, O1, Y) == O1, "Outfit 1 asked for, DriveTech owned: Outfit 1");
-    check(owned_carrier({}, DT, Y) == -1 && owned_carrier({1, 2}, O1, U) == -1, "neither Outfit 1 nor DriveTech: no carrier");
-
-    // ---- 29/12/2026: Outfit 2, 3 and 4 as what others see (owned for that fighter, else Outfit 1) ----
-    for (int want = 1; want <= 3; ++want) {
-        check(owned_carrier(all, want, Y) == want, "Outfit 2 / 3 / 4 asked for, present and owned: that outfit");
-        check(owned_carrier(all, want, N) == O1 && owned_carrier(all, want, U) == O1, "... not owned, or not known: Outfit 1");
-        check(owned_carrier({0, 4}, want, Y) == O1, "... the fighter has none: Outfit 1, not DriveTech");
-        check(stale(O1, want, O1, true, true) && stale(want, O1, want, true, true) && stale(DT, want, DT, true, true), "the setting changed: a save held for a slot moves");
-        check(!stale(want, O1, want, false, true) && !stale(O1, want, O1, false, true), "... the player's own choice of that outfit stays");
-    }
-    for (int c = 0; c <= 4; ++c) check(wanted_of(wanted_text(c)) == c, "settings.json's word read back");
-    check(wanted_text(0) == "Outfit 1" && wanted_text(3) == "Outfit 4" && wanted_text(4) == "DriveTech" && wanted_text(9) == "Outfit 1", "... the words older versions write");
-    check(wanted_of("drivetech") == DT && wanted_of("Drive Tech") == DT && wanted_of("OUTFIT 3") == 2, "... any case, with or without the space");
-    check(wanted_of("") == O1 && wanted_of("Outfit 5") == O1 && wanted_of("Outfit 0") == O1 && wanted_of("Outfit 22") == O1 && wanted_of("Any") == O1, "anything else: Outfit 1");
+    check(owned_carrier(all, true, Y) == DT, "DriveTech carrier: asked for, present and really owned");
+    check(owned_carrier(all, true, N) == O1, "DriveTech asked for but not owned (unlock-all only): Outfit 1");
+    check(owned_carrier(all, true, U) == O1, "DriveTech asked for, ownership not known: Outfit 1");
+    check(owned_carrier(arjun, true, Y) == O1, "DriveTech asked for, the fighter has none (Arjun): Outfit 1");
+    check(owned_carrier(all, false, Y) == O1, "Outfit 1 asked for, DriveTech owned: Outfit 1");
+    check(owned_carrier({}, true, Y) == -1 && owned_carrier({1, 2}, false, U) == -1, "neither Outfit 1 nor DriveTech: no carrier");
 
     // ---- 24/12/2026: the grounds of an ownership (a player's Mai in Outfit 1 colour 100, sent and refused) ----
     check(own_of({}) == N, "no ground at all (a special colour never bought, given by no DLC): not owned, never sent");
@@ -174,42 +160,6 @@ int main() {
         check(is(p, O2, 1, O2, 1) && intent_of(p).slot == 0, "an older alias of an owned Outfit 2: the save gets Outfit 2, no intent");
     }
 
-    {   // a slot over Outfit 3 as the carrier: Outfit 3 goes on the network in Color 1 / 2, the slot is worn here
-        const Pick p = decide(ask(Kind::Slot, 7, 6, U, U, 2)), q = decide(ask(Kind::Slot, 7, 1, U, U, 2));
-        check(p.net_cos == 2 && p.net_col == 0 && p.worn_cos == 7 && p.worn_col == 6 && q.net_col == 1, "a slot with Outfit 3 as what others see");
-        const Pick r = decide(ask(Kind::Game, 3, 0, N, U, 2)), s = decide(ask(Kind::Game, 3, 0, Y, U, 2));
-        check(r.net_cos == 2 && r.worn_cos == 3 && s.net_cos == 3, "a game outfit not owned: Outfit 3 too; one owned: itself");
-        check(intent_of(p).slot == 7 && real_choice(2, 0, 7, 6, true, true).costume == 7, "the choice is found again from the save");
-    }
-    {   // "Outfit Others See" on Random
-        check(wanted_of("Random") == kRandom && wanted_of("random") == kRandom && wanted_text(kRandom) == "Random" && wanted_of(wanted_text(kRandom)) == kRandom, "settings.json: \"Random\", read and written");
-        check(wanted_of("Random list") == O1 && wanted_text(DT) == "DriveTech" && wanted_text(3) == "Outfit 4", "... another text is Outfit 1");
-        const std::set<int> has = { 0, 1, 2, 3, 4, 7, 33 };
-        auto yes = [](int) { return Y; };
-        auto some = [](int c) { return c == 2 ? U : c == 3 ? N : Y; };
-        check(cards(has, kEven, yes) == std::vector<int>({ 0, 1, 2, 3, 4 }), "a card for each of the five outfits, never a slot's number");
-        check(cards(has, kEven, some) == std::vector<int>({ 0, 1, 4 }), "not owned, or not known: no card");
-        check(cards({ 0, 4 }, kEven, yes) == std::vector<int>({ 0, 4 }) && cards({ 0, 1 }, kEven, [](int) { return N; }) == std::vector<int>({ 0 }), "only what the fighter has; Outfit 1 is every player's");
-        check(cards(has, chances_of({ 0, 3, 1, 0, 2 }), yes) == std::vector<int>({ 1, 1, 1, 2, 4, 4 }), "the chances: 0 never, 3 three cards");
-        check(cards({ 0 }, chances_of({ 0 }), yes).empty() && chances_of({}) == kEven && chances_of({ -4, 99 }) == Chances({ 0, kMaxChance, 1, 1, 1 }), "nothing left to draw; missing chances are 1; out of range is brought back");
-        uint32_t x = 12345;
-        auto pick = [&](size_t n) { x = x * 1664525 + 1013904223; return static_cast<size_t>((x >> 8) % n); };
-        Deck d;
-        std::map<int, int> n;
-        int same = 0, before = -1;
-        for (int i = 0; i < 5000; ++i) { const int c = draw(d, cards(has, kEven, yes), pick); ++n[c]; same += c == before; before = c; }
-        check(n.size() == 5 && n[0] == 1000 && n[1] == 1000 && n[4] == 1000 && same == 0, "even chances: each a fifth of the sets, never the same twice in a row");
-        d = Deck{}; n.clear();
-        const auto two = cards(has, chances_of({ 0, 3, 1, 0, 2 }), yes);
-        for (int i = 0; i < 6000; ++i) ++n[draw(d, two, pick)];
-        check(n.size() == 3 && n[1] == 3000 && n[2] == 1000 && n[4] == 2000, "3, 1 and 2: half, a sixth and a third of the sets");
-        d = Deck{};
-        bool alone = true;
-        for (int i = 0; i < 9; ++i) alone = alone && draw(d, { 0 }, pick) == 0;
-        check(alone && draw(d, {}, pick) == -1, "one outfit: that one each time; none: nothing");
-        d = Deck{}; draw(d, { 0, 1 }, pick);
-        for (int i = 0; i < 50; ++i) { const int c = draw(d, { 1, 2 }, pick); check(c == 1 || c == 2, "the outfits changed: only the new ones") ; if (i == 2) break; }
-    }
     std::printf(fails ? "%d FAILED\n" : "all ok\n", fails);
     return fails ? 1 : 0;
 }

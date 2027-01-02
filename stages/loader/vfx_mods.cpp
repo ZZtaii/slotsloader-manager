@@ -576,7 +576,6 @@ Chain build_chain(const std::string& key, int fighter, const ModIndex& mod, cons
     }
 
     // 6. the copies
-    std::map<std::string, size_t> copy_of;                      // ref -> c.files index
     for (const std::string& l : priv) {
         const Node& n = reached.at(l);
         std::vector<uint8_t> bytes;
@@ -590,7 +589,7 @@ Chain build_chain(const std::string& key, int fighter, const ModIndex& mod, cons
         }
         const Kind k = kind_of(l);
         private_ref(l, key, tmp);
-        if (n.mf && !mod.plain_words && k == kOtherEfx && l.compare(0, strlen(kRefCmn), kRefCmn) == 0) {   // a common effect's words, readable on both sides
+        if (n.mf && k == kOtherEfx && l.compare(0, strlen(kRefCmn), kRefCmn) == 0) {   // a common effect's words, readable on both sides
             const size_t made = vfx_words::both_ways(bytes, [&](const std::string& r) {
                 auto u = mod.used.find(r);
                 return u != mod.used.end() && mod.files[u->second].state == kAdded;
@@ -607,13 +606,13 @@ Chain build_chain(const std::string& key, int fighter, const ModIndex& mod, cons
             ++c.kinds[k].game;
         }
         for (const Ref& r : refs_in(bytes)) c.left += priv.count(norm(r.text));
-        copy_of[l] = c.files.size();
+        c.copy_of[l] = c.files.size();
         c.files.push_back({ natives_of(tmp, version), std::move(bytes) });
     }
     for (auto& f : c.files) c.bytes += f.second.size();
     for (auto& [l, written] : roots) {
-        auto it = copy_of.find(l);
-        if (it == copy_of.end()) continue;
+        auto it = c.copy_of.find(l);
+        if (it == c.copy_of.end()) continue;
         std::string p;
         private_ref(written, key, p);
         c.containers.push_back(p + "=" + written);
@@ -660,6 +659,121 @@ std::string merged_text(const std::vector<Slot>& slots) {
     return out;
 }
 
+namespace {
+// The private files of slot `key` named in `d`: where, and the private reference (lower case)
+std::vector<std::pair<size_t, std::string>> private_refs_in(const std::vector<uint8_t>& d, const std::string& key) {
+    const std::string mine = "_vfxslots/" + key + "/";
+    std::vector<std::pair<size_t, std::string>> r;
+    for (size_t i = 0; i + mine.size() * 2 <= d.size(); ++i) {
+        if (d[i] != '_' || !at16(d, i, mine.c_str())) continue;
+        std::string t;
+        for (size_t j = i; j + 1 < d.size() && !d[j + 1] && d[j] > 0x20 && d[j] < 0x7f; j += 2) t += char(d[j]);
+        r.push_back({ i, norm(t) });
+        i += t.size() * 2 - 1;
+    }
+    return r;
+}
+bool names_files(Kind k) {
+    return k == kFighterPrefab || k == kFighterContainer || k == kOtherPrefab || k == kOtherContainer;
+}
+}  // namespace
+
+bool combine_slots(const MergePart& m, const MergePart& c, const std::set<std::string>& common, std::vector<std::pair<std::string, std::vector<uint8_t>>>& files, Slot& out,
+                   MergePart& part) {
+    files.clear();
+    out = Slot{};
+    part = MergePart{};
+    out.key = part.key = vfx_key(m.key + "+" + c.key, m.fighter);
+    out.fighter = part.fighter = m.fighter;
+    out.with_fighter = m.key;
+    out.with_common = c.key;
+    out.name = m.key + "+" + c.key;
+    auto root_of = [](const std::string& key) { return "_vfxslots/" + key + "/"; };
+    const size_t root = root_of(out.key).size();                // the same for every key: a private path differs by its key alone
+    std::map<std::string, std::string> ref_at;                  // what follows the key -> the game's reference
+    for (const MergePart* p : { &m, &c }) for (auto& [l, pr] : p->priv) ref_at.emplace(pr.substr(root), l);
+    std::map<std::string, const std::vector<uint8_t>*> bytes_m, bytes_c;
+    for (auto& [l, d] : m.namers) bytes_m[l] = &d;
+    for (auto& [l, d] : c.namers) bytes_c[l] = &d;
+    for (auto& [l, d] : c.leaves) bytes_c[l] = &d;
+
+    // each file that names others: whose copy it is made from (the mod's where the mod has the file, else the colour's, else the one
+    // there is), and the files it names, by the game's reference
+    struct Name { size_t at; std::string ref; std::string text; };   // text: as written when at the game's path, "" when private
+    struct Node { const std::vector<uint8_t>* d = nullptr; std::string key; bool both = false, common = false; std::vector<Name> names; };
+    std::map<std::string, Node> nodes;
+    for (const MergePart* p : { &m, &c })
+        for (auto& [l, pr] : p->priv) {
+            if (nodes.count(l)) continue;
+            const bool of_mod = m.served.count(l) != 0, in_m = m.priv.count(l) != 0, in_c = c.priv.count(l) != 0;
+            if (of_mod && !names_files(kind_of(l))) continue;     // an effect, a picture of the mod's own: as the mod made it
+            const bool from_m = of_mod || !in_c;
+            const auto& from = from_m ? bytes_m : bytes_c;
+            auto b = from.find(l);
+            if (b == from.end()) continue;                       // a picture, a mesh: names nothing
+            Node n;
+            n.d = b->second;
+            n.key = from_m ? m.key : c.key;
+            n.both = in_m && in_c;
+            for (auto& [at, t] : private_refs_in(*n.d, n.key))
+                if (auto r = ref_at.find(t.substr(root)); r != ref_at.end()) n.names.push_back({ at, r->second, {} });
+            for (Ref& r : refs_in(*n.d)) {
+                std::string l2 = norm(r.text);
+                n.common = n.common || (names_files(kind_of(l)) && common.count(l2));
+                if (m.priv.count(l2) || c.priv.count(l2)) n.names.push_back({ r.at, std::move(l2), std::move(r.text) });
+            }
+            nodes.emplace(l, std::move(n));
+        }
+    // copied once more: what both hold, what names one of those, and under them what names a common slot's file
+    std::set<std::string> in;
+    for (auto& [l, n] : nodes) if (n.both) in.insert(l);
+    if (in.empty()) return false;
+    for (bool more = true; more;) {
+        more = false;
+        for (auto& [l, n] : nodes)
+            if (!in.count(l) && std::any_of(n.names.begin(), n.names.end(), [&](const Name& x) { return in.count(x.ref) != 0; })) { in.insert(l); more = true; }
+        std::deque<std::string> under(in.begin(), in.end());
+        for (std::set<std::string> seen = in; !under.empty(); under.pop_front()) {
+            auto at = nodes.find(under.front());
+            if (at == nodes.end()) continue;
+            if (at->second.common && in.insert(at->first).second) more = true;
+            for (const Name& x : at->second.names) if (seen.insert(x.ref).second) under.push_back(x.ref);
+        }
+    }
+    auto whose = [&](const std::string& l) -> const std::string& {
+        if (in.count(l)) return out.key;
+        if (m.served.count(l) || !c.priv.count(l)) return m.key;
+        return c.key;
+    };
+    std::string p;
+    for (const std::string& l : in) {
+        const Node& n = nodes.at(l);
+        std::vector<uint8_t> d = *n.d;
+        for (const Name& x : n.names) {
+            const std::string& k = whose(x.ref);
+            if (x.text.empty()) put16(d, x.at, root_of(k));
+            else if (private_ref(x.text, k, p)) put16(d, x.at, p);
+        }
+        const MergePart& from = n.key == m.key ? m : c;
+        const std::string path = root_of(out.key) + from.priv.at(l).substr(root);
+        part.priv[l] = path;
+        if (names_files(kind_of(l))) part.namers.push_back({ l, d });
+        files.push_back({ natives_of(path, game_version(l)), std::move(d) });
+    }
+    for (const MergePart* f : { &m, &c })
+        for (size_t i = 0; i < f->containers.size(); ++i) {
+            const size_t eq = f->containers[i].find('=');
+            const std::string pr = f->containers[i].substr(0, eq);
+            auto r = ref_at.find(norm(pr).substr(root));
+            if (r == ref_at.end() || !in.count(r->second) || nodes.at(r->second).key != f->key) continue;
+            out.containers.push_back(root_of(out.key) + pr.substr(root) + f->containers[i].substr(eq));
+            out.shapes.push_back(i < f->shapes.size() ? f->shapes[i] : std::string());
+        }
+    part.containers = out.containers;
+    part.shapes = out.shapes;
+    return !out.containers.empty();
+}
+
 bool merge_slots(const MergePart& f, const MergePart& c, std::vector<std::pair<std::string, std::vector<uint8_t>>>& files, Slot& out) {
     files.clear();
     out = Slot{};
@@ -669,24 +783,12 @@ bool merge_slots(const MergePart& f, const MergePart& c, std::vector<std::pair<s
     out.with_common = c.key;
     out.name = f.key + "+" + c.key;
     const std::string mine = "_vfxslots/" + f.key + "/", theirs = "_vfxslots/" + out.key + "/";
-    // the fighter slot's private files named in a copy: where, and the private reference (lower case)
-    auto own_refs = [&](const std::vector<uint8_t>& d) {
-        std::vector<std::pair<size_t, std::string>> r;
-        for (size_t i = 0; i + mine.size() * 2 <= d.size(); ++i) {
-            if (d[i] != '_' || !at16(d, i, mine.c_str())) continue;
-            std::string t;
-            for (size_t j = i; j + 1 < d.size() && !d[j + 1] && d[j] > 0x20 && d[j] < 0x7f; j += 2) t += char(d[j]);
-            r.push_back({ i, norm(t) });
-            i += t.size() * 2 - 1;
-        }
-        return r;
-    };
     struct Node { std::vector<Ref> common; std::vector<std::pair<size_t, std::string>> own; bool in = false; };
     std::vector<Node> nodes(f.namers.size());
     std::set<std::string> in;                                   // private references (the fighter slot's) copied once more
     for (size_t i = 0; i < nodes.size(); ++i) {
         for (Ref& r : refs_in(f.namers[i].second)) if (c.priv.count(norm(r.text))) nodes[i].common.push_back(std::move(r));
-        nodes[i].own = own_refs(f.namers[i].second);
+        nodes[i].own = private_refs_in(f.namers[i].second, f.key);
         if (!nodes[i].common.empty()) { nodes[i].in = true; in.insert(f.priv.at(f.namers[i].first)); }
     }
     if (in.empty()) return false;

@@ -10,7 +10,6 @@ struct UiOptions {
     std::vector<std::wstring> items;   // added at start (--items)
     std::wstring shot;                 // --shot <png>: render offscreen and exit, no window
     int select = -1;                   // --select N: the item selected (0 first; -1: the first)
-    bool select_sub = false;           // --select-sub N: its Skip / Replace row instead
     bool install = false;              // --install: place every ready item before the shot (tests: an installed row)
     std::vector<int> nsfw_yes;         // --nsfw N: NSFW Yes on item N (tests)
     std::vector<int> replace;          // --replace N: Replace on item N (tests)
@@ -25,6 +24,8 @@ struct UiOptions {
     int category = 0;                  // --category N: the category selected there
     int running = -1;                  // --running 0|1|2: as if the game were not running / running / being started (tests); -1: look
     bool move = false;                 // --move (tests): N pressed on the Installed tab's selected picture before the render
+    int tour = -1;                     // --tour N (tests): the tutorial at its step N (0..3)
+    bool first_run = false;            // no settings.ini yet: this Manager's first start, the tutorial is shown
     bool maximized = false;            // --maximized (tests): the header's buttons as in a maximised window
     int update = 0;                    // --update check|checking|installing|install|downloading|self-downloading (tests): the
                                        // Options tab's updates rows after the check (1), as if looking up (2), as if installing

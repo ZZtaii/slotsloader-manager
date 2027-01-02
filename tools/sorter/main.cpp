@@ -4,7 +4,7 @@
 //
 //   SF6_ModSorter.exe                        the window (its Home page; the To install page when files are dropped on its icon)
 //   SF6_ModSorter.exe --classify <path>...   no window: one JSON line per path (category, character, reason, destination...)
-//   SF6_ModSorter.exe --shot <out.png> [--items <path>...] [--lang <code>] [--select N | --select-sub N] [--install]
+//   SF6_ModSorter.exe --shot <out.png> [--items <path>...] [--lang <code>] [--select N] [--install]
 //                     [--nsfw N] [--replace N] [--size WxH] [--page installed|options|crash|more|help|support|uninstall|hitboxes]
 //                     [--lang-step N] [--hb-row N]
 //                     [--category N] [--running 0|1|2]
@@ -404,10 +404,10 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         else if (a == L"--items") { while (i + 1 < args.size() && !is_flag(i + 1)) o.items.push_back(full_path(args[++i])); }
         else if (a == L"--lang") lang = next();
         else if (a == L"--select") o.select = _wtoi(next().c_str());
-        else if (a == L"--select-sub") { o.select = _wtoi(next().c_str()); o.select_sub = true; }
         else if (a == L"--install") o.install = true;
         else if (a == L"--move") o.move = true;
         else if (a == L"--maximized") o.maximized = true;
+        else if (a == L"--tour") o.tour = _wtoi(next().c_str());
         else if (a == L"--verbose") verbose = true;
         else if (a == L"--nsfw") o.nsfw_yes.push_back(_wtoi(next().c_str()));
         else if (a == L"--replace") o.replace.push_back(_wtoi(next().c_str()));
@@ -861,7 +861,12 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         const std::string h = pc_handoff(fwd);
         if (h == "started" || h == "replaced") rc = 0;
         else if (!pc_instance_claim()) pc_instance_forward(L"show");   // another copy came up in between
-        else rc = run_window(o);
+        else {
+            // the first start on this PC: no settings kept yet. Remembered until the tutorial is over (or skipped)
+            if (GetFileAttributesW((settings_dir() + L"\\settings.ini").c_str()) == INVALID_FILE_ATTRIBUTES) save_settings_value("tour", "first");
+            o.first_run = settings_value("tour") == "first";
+            rc = run_window(o);
+        }
     }
     delete_tree(o.work_dir);
     if (g_out != INVALID_HANDLE_VALUE) CloseHandle(g_out);
