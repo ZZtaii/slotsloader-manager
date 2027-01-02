@@ -365,7 +365,6 @@ def main():
                          (short, info["version"], old["sha256"][:12], info["sha256"][:12]))
         else:
             lines.append("- `dependencies.json`: %s %s → %s, new SHA-256" % (short, old["version"] if old else "none", info["version"]))
-            lines.append("- %s %s has no line for the update notice yet: add an approved `\"note\": \"...\"` to its entry before merging" % (short, info["version"]))
 
     # 6. The Manager's slim zip (Manager 1.0.21): rebuilt when the loader zip or the skip list changed.
     slim_path, slim_upload = None, False
