@@ -51,8 +51,6 @@ REPO = os.environ.get("GITHUB_REPOSITORY") or "ZZtaii/slotsloader-manager"
 UPSTREAM_MD = os.path.join(ROOT, "UPSTREAM.md")
 # Where the suite's code is (private since 21 Nov 2026). Releases and their zips stay on deps["source"].
 CODE_SOURCE = os.environ.get("SUITE_SOURCE_REPO") or "Wael3rd/SF6_ModSuite_Private"
-STARTER = ("Slotsloader from this fork and the Mod Suite are now one, with combined fixes and "
-           "improvements. Latest releases are now synced.")
 PACKAGES = {
     "slots_loader": ("SF6 Slots Loader", re.compile(r"SF6_SlotsLoader_v(\d+(?:\.\d+)+)\.zip")),
     "native_core": ("SF6 Native Core", re.compile(r"SF6_NativeCore_(\d+(?:\.\d+)+)\.zip")),
@@ -415,7 +413,7 @@ def main():
     else:
         title = "Source sync (SF6 Mod Suite %s)" % tag
 
-    body = [STARTER, ""]
+    body = []
     if reuploaded:
         body += ["**Check before merging:** %s was re-uploaded upstream under a name already approved. Managers refuse "
                  "the new file until this is merged; compare it with the approved one first." % " and ".join(reuploaded), ""]
